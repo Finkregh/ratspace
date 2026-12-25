@@ -46,6 +46,7 @@ fn parse(bytes: &[u8], cwd: &Path) -> Vec<Row> {
         }
         let current = cwd.starts_with(path);
         rows.push(Row {
+            approval: None,
             key: path.into(),
             target: path.into(),
             label: branch

@@ -56,7 +56,7 @@ pub(crate) enum Builtin {
     Explorer,
     /// Review live Git changes file by file
     Diff,
-    /// Follow progress, requests and errors
+    /// Review approvals, attention requests and progress
     Activity,
     /// Compose a prompt from files, terminal output and screenshots
     PromptBuilder,

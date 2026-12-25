@@ -325,3 +325,52 @@ fn prompt_review_freezes_context_and_never_submits_the_draft() {
             .contains("selected text")
     });
 }
+
+#[test]
+fn approval_decisions_are_one_shot_and_bound_to_a_live_requester() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let ask = || {
+        home.command(&["ask", "--pane", "pane-1", "Apply patch?"])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let pending = || home.run(&["pane", "inspect", "pane-1"])["approval"]["request"].as_u64();
+    let child = ask();
+    until(|| pending() == Some(1));
+    let inbox = home.run(&["component", "run", "activity", "--pane", "pane-1"]);
+    let id = inbox["id"].as_str().unwrap();
+    let shows = |what: &str| {
+        home.run(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap()
+            .contains(what)
+    };
+    until(|| shows("Apply patch?"));
+    let key = |key| home.run(&["send", "-b", id, "--key", key]);
+    key("y");
+    assert_eq!(pending(), Some(1));
+    key("Enter");
+    until(|| shows("y approve"));
+    key("y");
+    until(|| pending().is_none());
+    let result = child.wait_with_output().unwrap();
+    assert!(result.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()["approved"],
+        true
+    );
+    let next = ask();
+    until(|| pending() == Some(2));
+    home.fails(&["answer", "pane-1", "1", "approve"]);
+    home.fails(&["answer", id, "2", "approve"]);
+    home.run(&["answer", "pane-1", "2", "deny"]);
+    assert!(!next.wait_with_output().unwrap().status.success());
+    let mut cancelled = ask();
+    until(|| pending() == Some(3));
+    cancelled.kill().unwrap();
+    cancelled.wait().unwrap();
+    until(|| pending().is_none());
+    home.fails(&["answer", "pane-1", "3", "approve"]);
+}

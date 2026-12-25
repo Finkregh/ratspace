@@ -40,6 +40,7 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
             detail = format!("{}  {detail}", owner.pane);
         }
         rows.push(Row {
+            approval: None,
             key: socket.inode.to_string(),
             target: owner.app.unwrap_or(owner.pane).to_owned(),
             label: format!(":{:<5}  {name}", socket.local.port()),

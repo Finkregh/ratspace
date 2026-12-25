@@ -236,7 +236,7 @@ fn dispatch(
             checkpoint = Some(result);
             Transport::Checkpoint(reply)
         }
-        "events.subscribe" | "component.watch" => {
+        "events.subscribe" | "component.watch" | "approval.request" => {
             let (subscriber, receiver) =
                 subscription::channel(request.method == "component.watch")?;
             *events = Some(receiver);

@@ -31,6 +31,7 @@ pub(super) fn rows(cwd: &Path) -> anyhow::Result<Vec<Row>> {
         files.push((
             meta.modified().ok(),
             Row {
+                approval: None,
                 key: target.into(),
                 target: target.into(),
                 label: name,

@@ -4,15 +4,27 @@ use crate::terminal::status::State;
 use ratspace_component::prelude::*;
 
 pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>> {
+    let mut rows = Vec::new();
     let mut reports = Vec::new();
     for pane in &snapshot.panes {
+        if let Some(approval) = &pane.approval {
+            rows.push(Row {
+                key: format!("approval-{}", approval.request),
+                target: pane.id.clone(),
+                approval: Some(approval.request),
+                label: format!("{} · Approval", pane.id),
+                value: "↵ Review".into(),
+                color: Color::Rgb(229, 190, 114),
+                detail: approval.question.clone(),
+            });
+        }
         let app = snapshot.app(pane);
         for report in &pane.statuses {
             reports.push((pane, app, report));
         }
     }
     reports.sort_by_key(|(_, _, report)| std::cmp::Reverse(report.priority()));
-    let mut rows = Vec::with_capacity(reports.len());
+
     for (pane, app, report) in reports {
         let (state, color) = match report.state {
             State::Blocked => ("Blocked", Color::Rgb(229, 190, 114)),
@@ -38,6 +50,7 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
             detail = format!("{}  {detail}", pane.id);
         }
         rows.push(Row {
+            approval: None,
             key: format!("{}:{}", pane.id, report.id.as_deref().unwrap_or_default()),
             target: app.map_or(&pane.id, |a| &a.id).clone(),
             color,
@@ -49,6 +62,80 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
         });
     }
     Ok(rows)
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct Approval {
+    request: u64,
+    question: String,
+}
+
+pub(super) struct Review {
+    pub number: u64,
+    pane: String,
+    question: String,
+    scroll: u16,
+    end: u16,
+}
+
+impl Review {
+    pub fn new(number: u64, row: &Row) -> Self {
+        Self {
+            number,
+            pane: row.target.clone(),
+            question: row.detail.clone(),
+            scroll: 0,
+            end: u16::MAX,
+        }
+    }
+
+    pub fn event(&mut self, event: Event) -> Option<std::io::Result<()>> {
+        let Event::Key(key) = event else { return None };
+        if key.kind != crossterm::event::KeyEventKind::Press {
+            return None;
+        }
+        match key.code {
+            KeyCode::Esc=>return Some(Ok(())),
+            KeyCode::Down|KeyCode::Char('j')=>self.scroll=self.scroll.saturating_add(1).min(self.end),
+            KeyCode::Up|KeyCode::Char('k')=>self.scroll=self.scroll.saturating_sub(1),
+            KeyCode::Char('y'|'n') if key.code==KeyCode::Char('n') || self.scroll>=self.end=>{
+                return Some(workspace::call("approval.respond",&serde_json::json!({
+                    "id":self.pane,"request":self.number,"approved":key.code==KeyCode::Char('y')
+                })).map(|_|()))
+            }
+            _=>{}
+        }
+        None
+    }
+
+    pub fn render(&mut self, buf: &mut Buffer) {
+        let [title, body, hint] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Fill(1),
+            Constraint::Length(1),
+        ])
+        .areas(buf.area);
+        Line::from(format!(" {} · Request #{}", self.pane, self.number))
+            .bold()
+            .fg(BLUE)
+            .render(title, buf);
+        if body.is_empty() {
+            self.end = u16::MAX;
+            return;
+        }
+        let question = Paragraph::new(self.question.as_str()).wrap(widgets::Wrap { trim: false });
+        self.end = question
+            .line_count(body.width)
+            .saturating_sub(body.height.into()) as u16;
+        self.scroll = self.scroll.min(self.end);
+        question.scroll((self.scroll, 0)).render(body, buf);
+        let hint_text = if self.scroll < self.end {
+            " ↓ read more   n deny   esc back"
+        } else {
+            " y approve   n deny   esc back"
+        };
+        Line::from(hint_text).fg(GREEN).render(hint, buf);
+    }
 }
 
 #[cfg(test)]

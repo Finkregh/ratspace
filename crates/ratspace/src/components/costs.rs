@@ -159,6 +159,7 @@ impl Tracker {
                     s.micros.unwrap_or_default() as f64
                 });
                 Row {
+                    approval: None,
                     key: format!("{}/{}", s.pane, s.name),
                     target: s.pane,
                     color: PALETTE[i % PALETTE.len()],

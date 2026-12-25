@@ -176,6 +176,19 @@ pub(crate) enum Command {
         #[arg(long)]
         pane: Option<String>,
     },
+    /// Wait for approval in Activity. Returns success only on approval.
+    Ask {
+        #[arg(long)]
+        pane: Option<String>,
+        question: String,
+    },
+    /// Approve or deny one pending request by pane and request number.
+    Answer {
+        pane: String,
+        request: u64,
+        #[arg(value_parser=["approve","deny"])]
+        decision: String,
+    },
     /// Report program status in the calling terminal.
     Status {
         /// Target a specific pane instead of RATSPACE_PANE.
@@ -451,6 +464,24 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             }
         },
         Command::Timeline { pane } => ("timeline.list".into(), pane),
+        Command::Ask { pane, question } => {
+            params["question"] = json!(question);
+            (
+                "approval.request".into(),
+                Some(
+                    pane.or(pane_context)
+                        .context("use --pane outside Ratspace")?,
+                ),
+            )
+        }
+        Command::Answer {
+            pane,
+            request,
+            decision,
+        } => {
+            params = json!({"request":request,"approved":decision=="approve"});
+            ("approval.respond".into(), Some(pane))
+        }
         Command::Status { pane, report } => {
             let pane = pane
                 .or(pane_context)
@@ -500,6 +531,31 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         })
     {
         bail!("watch terminal.output from a different pane or redirect it to a file");
+    }
+    if method == "approval.request" {
+        reader.get_ref().set_read_timeout(None)?;
+        let mut line = String::new();
+        if reader.read_line(&mut line)? == 0 {
+            bail!("approval cancelled")
+        }
+        let event: Value = serde_json::from_str(&line)?;
+        let decision = &event["params"];
+        if event["method"] != "approval.decision"
+            || decision["request"] != result["request"]
+            || decision["id"] != result["id"]
+        {
+            bail!("unexpected approval response");
+        }
+        let approved = decision["approved"] == true;
+        if json_output {
+            println!("{decision}")
+        } else {
+            println!("{}", if approved { "Approved" } else { "Denied" })
+        }
+        if !approved {
+            std::process::exit(1)
+        }
+        return Ok(());
     }
     if method == "pane.wait" {
         let start = std::time::Instant::now();

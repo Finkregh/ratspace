@@ -15,6 +15,7 @@ use smithay::reexports::calloop::{EventLoop, channel};
 use smithay::reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface};
 use std::time::Instant;
 
+mod approval;
 mod capture;
 mod component;
 mod control;
@@ -37,6 +38,8 @@ pub(super) struct WorkspaceApi {
     timeline: timeline::Timeline,
     completed: std::collections::VecDeque<control::Completed>,
     apps: FxHashMap<WlSurface, App>,
+    approvals: Vec<approval::Pending>,
+    next_approval: u64,
     capture: Option<capture::Capture>,
     next_app_id: u64,
     subscribers: Vec<Subscriber>,
@@ -311,6 +314,8 @@ impl State {
                 {"method":"component.scope","description":"Set the component lifetime when its data scope changes"},
                 {"method":"component.get", "description":"Inspect a component pane and optionally read its rendered text"},
                 {"method":"component.open", "description":"Open or reload a component beside a pane"},
+                {"method":"approval.request","description":"Wait for a one-time decision in Activity"},
+                {"method":"approval.respond","description":"Answer a pending approval"},
                 {"method":"pane.status", "description":"Report or clear program status in a pane"},
                 {"method":"pane.focus", "description":"Focus a pane"},
                 {"method":"app.capture","description":"Save one application window as a PNG"},
@@ -417,6 +422,7 @@ impl State {
                 pane.set_scope(scope)?;
                 Ok(json!({"scope": scope}))
             }
+            "approval.respond" => self.answer(request),
             "pane.status" => self.api_report_status(request),
             "pane.cwd" => {
                 // Resolve only the requested pane, outside the snapshot/event hot path.

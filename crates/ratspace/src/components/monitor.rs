@@ -21,6 +21,7 @@ pub(super) struct Snapshot {
 pub(super) struct Pane {
     pub id: String,
     pub pid: Option<u32>,
+    pub approval: Option<super::activity::Approval>,
     pub statuses: Vec<Report>,
 }
 
@@ -43,6 +44,7 @@ impl Snapshot {
 
 #[derive(PartialEq)]
 pub(super) struct Row {
+    pub approval: Option<u64>,
     pub key: String,
     pub target: String,
     pub color: Color,
@@ -74,6 +76,7 @@ struct Monitor {
     visible: usize,
     first_row: u16,
     error: Option<String>,
+    review: Option<super::activity::Review>,
 }
 
 pub(super) fn run(empty: &'static str, load: Load) -> anyhow::Result<()> {
@@ -108,6 +111,7 @@ fn start(empty: &'static str, source: Source) -> anyhow::Result<()> {
         visible: 0,
         first_row: 1,
         error: None,
+        review: None,
     };
     monitor.refresh();
     ratspace_component::run(monitor)?;
@@ -198,6 +202,13 @@ impl Monitor {
             .get(self.selected)
             .and_then(|old| rows.iter().position(|row| row.key == old.key))
             .unwrap_or(0);
+        if self
+            .review
+            .as_ref()
+            .is_some_and(|r| !rows.iter().any(|row| row.approval == Some(r.number)))
+        {
+            self.review = None;
+        }
         self.context = context;
         self.rows = rows;
         self.error = error;
@@ -225,6 +236,10 @@ impl Monitor {
 
     fn jump(&mut self) {
         if let Some(row) = self.rows.get(self.selected) {
+            if let Some(number) = row.approval {
+                self.review = Some(super::activity::Review::new(number, row));
+                return;
+            }
             if row.target.is_empty() {
                 return;
             }
@@ -250,6 +265,16 @@ impl Component for Monitor {
     }
 
     fn event(&mut self, event: Event) -> bool {
+        if let Some(review) = &mut self.review {
+            if let Some(result) = review.event(event) {
+                self.review = None;
+                self.refresh();
+                if let Err(error) = result {
+                    self.error = Some(error.to_string())
+                }
+            }
+            return true;
+        }
         let last = self.rows.len().saturating_sub(1);
         match event {
             Event::Key(key) if key.kind != crossterm::event::KeyEventKind::Release => {
@@ -298,6 +323,10 @@ impl Component for Monitor {
             return;
         }
         buf.set_style(area, Style::default().bg(PANEL).fg(TEXT));
+        if let Some(review) = &mut self.review {
+            review.render(buf);
+            return;
+        }
         let mut lines = area.rows();
         let header = lines.next().unwrap();
         let toggle = if self.detached {
