@@ -1,5 +1,7 @@
 //! Software presentation for a local session. The host retains one output image.
 //! The viewer copies damage before acknowledging it, so the two never race.
+mod thumbnail;
+
 use crate::{
     compositor::state::State,
     session::wire::{self, Reply},
@@ -95,7 +97,13 @@ impl Surface {
         }
         .context("create shared frame")?;
         let mut target = renderer.bind(&mut image)?;
-        let elements = super::scene::elements(state, renderer, output)?;
+        let mut elements = super::scene::elements(state, renderer, output)?;
+        thumbnail::prepare(
+            renderer,
+            &mut elements,
+            output.current_scale().fractional_scale(),
+            self.size,
+        )?;
         let rendered = self.tracker.render_output(
             renderer,
             &mut target,

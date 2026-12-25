@@ -38,11 +38,12 @@ pub(super) fn output_scale(socket: UnixStream) -> i32 {
 }
 
 pub(super) fn exercise(socket: UnixStream, inspect: impl FnOnce()) {
-    exercise_with_size(socket, |_| inspect())
+    exercise_with_buffer(socket, (64, 64), |_| inspect())
 }
 
-pub(super) fn exercise_with_size(
+pub(super) fn exercise_with_buffer(
     socket: UnixStream,
+    (width, height): (i32, i32),
     inspect: impl FnOnce(&mut dyn FnMut() -> (i32, i32)),
 ) {
     let connection = Connection::from_socket(socket).unwrap();
@@ -65,12 +66,21 @@ pub(super) fn exercise_with_size(
     assert_eq!(client.mode, Some((1280, 720, 60000)));
 
     let file = tempfile::tempfile().unwrap();
-    file.set_len(64 * 64 * 4).unwrap();
+    let bytes = width * height * 4;
+    file.set_len(bytes as u64).unwrap();
     std::os::unix::fs::FileExt::write_all_at(&file, &[3, 17, 222, 0], 0).unwrap();
-    let pool = shm.create_pool(file.as_fd(), 64 * 64 * 4, &handle, ());
-    let buffer = pool.create_buffer(0, 64, 64, 64 * 4, wl_shm::Format::Xrgb8888, &handle, ());
+    let pool = shm.create_pool(file.as_fd(), bytes, &handle, ());
+    let buffer = pool.create_buffer(
+        0,
+        width,
+        height,
+        width * 4,
+        wl_shm::Format::Xrgb8888,
+        &handle,
+        (),
+    );
     surface.attach(Some(&buffer), 0, 0);
-    surface.damage(0, 0, 64, 64);
+    surface.damage(0, 0, width, height);
     for expected in 1..=2 {
         surface.frame(&handle, ());
         surface.commit();

@@ -3,12 +3,13 @@ use crate::compositor::state::State;
 use anyhow::{Context, Result};
 use smithay::{
     backend::renderer::{
-        ImportAll, ImportMem, Renderer,
+        ImportAll, ImportMem, Renderer, RendererSuper,
         element::{
             Kind,
             memory::MemoryRenderBufferRenderElement,
             surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
-            utils::{Relocate, RelocateRenderElement},
+            texture::TextureRenderElement,
+            utils::{Relocate, RelocateRenderElement, RescaleRenderElement},
         },
     },
     input::pointer::{CursorImageStatus, CursorImageSurfaceData},
@@ -17,11 +18,14 @@ use smithay::{
     utils::Rectangle,
 };
 
+type Thumbnail<R> = RescaleRenderElement<TextureRenderElement<<R as RendererSuper>::TextureId>>;
+
 smithay::backend::renderer::element::render_elements! {
     pub(super) OutputElement<R> where R: ImportAll + ImportMem, R::TextureId: Clone;
     Beam=smithay::backend::renderer::element::solid::SolidColorRenderElement,
     Terminal=MemoryRenderBufferRenderElement<R>,
     Window=RelocateRenderElement<crate::compositor::state::PaneWindowRenderElement<R>>,
+    Thumbnail=Thumbnail<R>,
     Layer=smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement<R>,
 }
 

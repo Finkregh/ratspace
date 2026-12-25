@@ -1146,8 +1146,9 @@ fn space_zoom_scales_the_frame_without_reflowing_the_client() {
     peer.send(json!({"Resize":{"width":1280,"height":720,"scale":1.0}}));
     let frame = peer.receive().1.unwrap();
     home.run(&["mode", "space"]);
-    client::exercise_with_size(
+    client::exercise_with_buffer(
         UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        (64, 64),
         |size| {
             // The shared-memory client is a black square on a non-black starfield.
             let width = || {
@@ -1195,6 +1196,60 @@ fn space_zoom_scales_the_frame_without_reflowing_the_client() {
             tap(9); // Escape leaves resize mode
             until(|| home.run(&["app", "list"])[0]["focused"] == true);
             home.run(&["close", "pane-1"]);
+        },
+    );
+}
+
+#[test]
+fn tty_space_transition_keeps_other_tabs_windows_and_viewer_alive() {
+    let home = Home::new();
+    // Hold the first few frames near one cell, even on a slow debug build.
+    home.config("compositor.animations.space_ms = 30000\ncompositor.animations.tab_ms = 0");
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let peer = Viewer::connect(&info);
+    assert_eq!(peer.receive().0, json!({"Hello":1}));
+    peer.send(json!({"Resize":{"width":1280,"height":720,"scale":1.0,"tty":true}}));
+    let frame = peer.receive().1.unwrap();
+    let shortcut = |code| {
+        peer.key(SUPER_L, true);
+        peer.key(code, true);
+        peer.key(code, false);
+        peer.key(SUPER_L, false);
+    };
+    shortcut(28); // T
+    until(|| home.run(&["tab", "list"])[1]["focused"] == true);
+    client::exercise_with_buffer(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        (3200, 2000),
+        |_| {
+            shortcut(10); // 1
+            until(|| home.run(&["tab", "list"])[0]["focused"] == true);
+            shortcut(65); // Space
+            peer.send(json!("Ready"));
+            assert!(peer.receive().0["Frame"].is_object());
+            // The other tab's black window should still draw at the center.
+            use std::os::unix::fs::FileExt;
+            let mut pixels = vec![0; 1280 * 4 * 48];
+            frame.read_exact_at(&mut pixels, 1280 * 4 * 336).unwrap();
+            assert!(
+                pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|pixel| pixel[..3] == [0, 0, 0])
+            );
+            assert_eq!(home.run(&["workspace", "snapshot"])["mode"], "space");
+            home.config("compositor.animations.enabled = false");
+            home.run(&["reload"]);
+            assert_eq!(peer.receive().0, json!("ReloadPointer"));
+            shortcut(65);
+            until(|| home.run(&["workspace", "snapshot"])["mode"] == "multiplexer");
+            peer.send(json!("Ready"));
+            assert!(peer.receive().0["Frame"].is_object());
+            peer.key(SUPER_L, true);
+            peer.key(40, true); // D still detaches intentionally.
+            until(|| home.run(&["session", "inspect", "work"])["attached"] == false);
+            home.run(&["close", "pane-2"]);
         },
     );
 }
