@@ -50,7 +50,9 @@ where
     let memory = state.terminal_pixels();
     let gpu = state.gpu_frame();
     let terminal_element = if memory.is_some() || gpu.is_some() {
-        let source_size = state.terminal_source_size();
+        // Smithay defaults the texture source to the logical destination size.
+        // Always sample the full pixel frame, including on scaled outputs.
+        let source = Rectangle::from_size(state.terminal_source_size().into());
         let logical_size = state
             .output_geometry_size(output)
             .context("output is not mapped in the desktop space")?;
@@ -101,7 +103,7 @@ where
                     1,
                     smithay::utils::Transform::Normal,
                     opacity,
-                    None,
+                    Some(source),
                     Some(size),
                     None,
                     frame.damage.snapshot(),
@@ -116,7 +118,7 @@ where
                     position,
                     terminal_pixels,
                     opacity,
-                    Some(Rectangle::from_size(source_size.into())),
+                    Some(source),
                     Some(size),
                     Kind::Unspecified,
                 )
