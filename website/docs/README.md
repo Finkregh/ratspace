@@ -79,6 +79,20 @@ under `[bindings.multiplexer]` and in any other modes you use.
 When moving or resizing, use the arrow keys and press <kbd>Enter</kbd> to finish.
 You can also [group windows by tab](api.md#group-windows-by-tab) with scripts or app rules.
 
+### Multiplexer wallpaper
+
+Set a PNG, JPEG or WebP image under `[theme]`. Paths can start with `~/` or
+be relative to your config file. Space keeps its starfield.
+
+```toml
+[theme]
+background_image = "~/Pictures/wallpaper.jpg"
+pane_opacity = 0.8
+```
+
+Pane backgrounds range from `0.0` (transparent) to `1.0` (opaque). The default
+is `0.8` with a wallpaper and `1.0` without one.
+
 ### Status bar
 
 Hold <kbd>Super</kbd> for tab numbers or <kbd>Super</kbd>+<kbd>Shift</kbd> for the full bar.
