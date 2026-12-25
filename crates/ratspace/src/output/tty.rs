@@ -517,6 +517,7 @@ impl TtyBackend {
             return Ok(false);
         }
         self.needs_redraw = false;
+        state.capture_gpu(&mut self.renderer);
         state.prepare_frame()?;
 
         let mut elements = Vec::new();

@@ -38,6 +38,7 @@ pub(crate) struct Message {
 
 pub(crate) enum Transport {
     Request,
+    Capture(CaptureReply),
     Subscribe(Subscriber),
     Switch(UnixStream),
     Reload(Box<crate::compositor::state::Reload>),
@@ -222,8 +223,14 @@ fn dispatch(
 ) -> Result<Response> {
     let deadline = Instant::now() + REQUEST_TIMEOUT;
     let mut checkpoint = None;
+    let mut capture = None;
     let delete = request.method == "session.delete";
     let transport = match request.method.as_str() {
+        "app.capture" => {
+            let (reply, result) = mpsc::sync_channel(1);
+            capture = Some(result);
+            Transport::Capture(reply)
+        }
         "session.save" | "session.stop" | "session.delete" => {
             let (reply, result) = mpsc::sync_channel(1);
             checkpoint = Some(result);
@@ -260,6 +267,17 @@ fn dispatch(
     // a delete must finish even if the client drops its socket mid-request.
     let timeout = (!delete).then_some(deadline);
     let response = wait_for_reply(receiver, timeout).context("compositor did not respond")?;
+    if response.error.is_none()
+        && let Some(result) = capture
+    {
+        let image = wait_for_reply(result, timeout)
+            .context("capture timed out")
+            .and_then(|image| image);
+        return Ok(match image.and_then(save_capture) {
+            Ok(value) => Response::success(response.id, value),
+            Err(error) => Response::error(response.id, -32000, format!("{error:#}")),
+        });
+    }
     // Only the calling client waits for the durable write. A timeout or write
     // error must never turn a stop request into an unacknowledged shutdown.
     if response.error.is_none()
@@ -278,4 +296,21 @@ fn dispatch(
         }
     }
     Ok(response)
+}
+
+pub(crate) type CaptureReply = mpsc::SyncSender<Result<image::RgbaImage>>;
+
+// Encoding and disk I/O run on the calling client's worker, never the display loop.
+fn save_capture(image: image::RgbaImage) -> Result<Value> {
+    let dir = dirs::cache_dir()
+        .context("no cache directory")?
+        .join("ratspace/captures");
+    std::fs::create_dir_all(&dir)?;
+    let mut file = tempfile::Builder::new()
+        .prefix("window-")
+        .suffix(".png")
+        .tempfile_in(dir)?;
+    image.write_to(&mut file, image::ImageFormat::Png)?;
+    let (_, path) = file.keep()?;
+    Ok(serde_json::json!({"path":path,"width":image.width(),"height":image.height()}))
 }

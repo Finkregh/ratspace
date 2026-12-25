@@ -58,6 +58,7 @@ pub(super) fn exercise(socket: UnixStream, inspect: impl FnOnce()) {
 
     let file = tempfile::tempfile().unwrap();
     file.set_len(64 * 64 * 4).unwrap();
+    std::os::unix::fs::FileExt::write_all_at(&file, &[3, 17, 222, 0], 0).unwrap();
     let pool = shm.create_pool(file.as_fd(), 64 * 64 * 4, &handle, ());
     let buffer = pool.create_buffer(0, 64, 64, 64 * 4, wl_shm::Format::Xrgb8888, &handle, ());
     surface.attach(Some(&buffer), 0, 0);
@@ -127,6 +128,7 @@ pub(super) fn exercise_children(
     queue.roundtrip(&mut client).unwrap();
     let file = tempfile::tempfile().unwrap();
     file.set_len(64 * 64 * 4).unwrap();
+    std::os::unix::fs::FileExt::write_all_at(&file, &[3, 17, 222, 0], 0).unwrap();
     let pool = shm.create_pool(file.as_fd(), 64 * 64 * 4, &q, ());
     let buffer = pool.create_buffer(0, 64, 64, 256, wl_shm::Format::Xrgb8888, &q, ());
     surface.attach(Some(&buffer), 0, 0);

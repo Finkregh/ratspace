@@ -15,6 +15,7 @@ use smithay::reexports::calloop::{EventLoop, channel};
 use smithay::reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface};
 use std::time::Instant;
 
+mod capture;
 mod component;
 mod control;
 mod events;
@@ -36,6 +37,7 @@ pub(super) struct WorkspaceApi {
     timeline: timeline::Timeline,
     completed: std::collections::VecDeque<control::Completed>,
     apps: FxHashMap<WlSurface, App>,
+    capture: Option<capture::Capture>,
     next_app_id: u64,
     subscribers: Vec<Subscriber>,
     snapshot: Option<Value>,
@@ -102,6 +104,7 @@ impl State {
                     }
                     let mut request = message.request;
                     let result = match message.transport {
+                        server::Transport::Capture(reply) => state.queue_capture(&request, reply),
                         server::Transport::Subscribe(subscription) => {
                             let _ = message
                                 .reply
@@ -310,6 +313,7 @@ impl State {
                 {"method":"component.open", "description":"Open or reload a component beside a pane"},
                 {"method":"pane.status", "description":"Report or clear program status in a pane"},
                 {"method":"pane.focus", "description":"Focus a pane"},
+                {"method":"app.capture","description":"Save one application window as a PNG"},
                 {"method":"app.list", "description":"List graphical apps"},
                 {"method":"app.get", "description":"Inspect a graphical app"},
                 {"method":"app.focus", "description":"Focus a graphical app"},

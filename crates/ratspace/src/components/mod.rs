@@ -9,6 +9,7 @@ mod ports;
 mod preview;
 mod processes;
 mod sessions;
+mod window_capture;
 mod worktrees;
 
 use clap::ValueEnum;
@@ -16,6 +17,7 @@ pub(crate) use monitor::PANEL;
 use ratspace_component::{ports::Port, workspace::Scope};
 
 /// An absolute path, or the empty string when the selection is a directory.
+const SCREENSHOT: Port<String> = Port::state("screenshot");
 const FILE: Port<String> = Port::state("file");
 const REFRESH: Port<()> = Port::signal("refresh");
 
@@ -52,6 +54,8 @@ pub(crate) enum Builtin {
     Explorer,
     /// Follow progress, requests and errors
     Activity,
+    /// Capture a graphical app and share a PNG
+    WindowCapture,
     /// Inspect sockets and local services
     Ports,
     /// Inspect running processes and memory use
@@ -90,6 +94,7 @@ impl Builtin {
 
     pub fn run(self) -> anyhow::Result<()> {
         match self {
+            Self::WindowCapture => window_capture::run(),
             Self::Processes => monitor::run("No live processes", processes::rows),
             Self::Preview => preview::run(),
             Self::Artifacts => monitor::project("No recent files", artifacts::rows, preview::open),

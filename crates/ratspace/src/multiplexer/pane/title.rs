@@ -57,6 +57,9 @@ fn basename(name: &str) -> &str {
 }
 
 pub(super) fn component(name: &str) -> String {
+    if name == "window-capture" {
+        return "Window Capture".into();
+    }
     if name == "picker" {
         return "Components".into();
     }

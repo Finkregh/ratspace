@@ -36,6 +36,7 @@ impl Workspace {
             .args(["--headless", "--json", "--size", "1280x720"])
             .env("HOME", home.path())
             .env("XDG_CONFIG_HOME", home.path())
+            .env("XDG_CACHE_HOME", home.path())
             .env("XDG_CONFIG_DIRS", home.path())
             .env("SHELL", "/bin/sh")
             .env("XDG_SESSION_TYPE", "tty")
@@ -282,6 +283,13 @@ fn virtual_output_drives_a_native_wayland_window() {
     client::exercise(socket(), || {
         let apps = host.cli(&["app", "list"]);
         assert_eq!(apps[0]["title"], "Virtual window");
+        let png = host.cli(&["screenshot", "app-1"]);
+        let image = image::open(png["path"].as_str().unwrap())
+            .unwrap()
+            .into_rgba8();
+        assert_eq!(image.dimensions(), (64, 64));
+        assert_eq!(image.get_pixel(0, 0).0, [222, 17, 3, 255]);
+        assert_eq!(image.get_pixel(0, 63).0, [0, 0, 0, 255]);
         assert_eq!(apps[0]["pane"], "pane-1");
         host.cli(&["app", "focus", "app-1"]);
         host.cli(&["move", "app-1", "--tab", "4"]);
