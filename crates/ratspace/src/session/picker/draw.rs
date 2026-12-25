@@ -4,7 +4,7 @@ use ratatui::{
     buffer::Buffer,
     layout::Rect,
     style::{Style, Stylize},
-    text::Line,
+    text::{Line, Span},
     widgets::{Clear, Widget},
 };
 
@@ -20,7 +20,14 @@ impl Picker {
             self.confirmation_visible = self.draw_confirmation(buf, delete);
             return;
         }
-        let width = area.width.saturating_sub(2).clamp(1, 60);
+        let has_apps = self
+            .sessions
+            .iter()
+            .any(|entry| matches!(entry, Entry::Live(info) if !info.app_names.is_empty()));
+        let width = area
+            .width
+            .saturating_sub(2)
+            .clamp(1, if has_apps { 78 } else { 60 });
         let left = (area.width - width) / 2;
         let logo = width >= ui::logo_width() && area.height >= 17;
         let header = if area.height < 4 {
@@ -92,7 +99,7 @@ impl Picker {
             self.rows.height = 0;
         } else {
             for (row, line) in table.rows().enumerate() {
-                self.draw_row(buf, line, self.offset + row);
+                self.draw_row(buf, line, self.offset + row, has_apps);
             }
         }
         if footer > 0 {
@@ -220,7 +227,7 @@ impl Picker {
         true
     }
 
-    fn draw_row(&self, buf: &mut Buffer, row: Rect, index: usize) {
+    fn draw_row(&self, buf: &mut Buffer, row: Rect, index: usize, has_apps: bool) {
         let selected = index == self.selected;
         let text = Style::default().fg(self.theme.ui.text);
         let muted = text.fg(self.theme.ui.muted);
@@ -257,12 +264,23 @@ impl Picker {
                 end -= 9;
                 buf.set_string(end + 1, row.y, label, text.fg(dot));
             }
-            if row.width >= 45
-                && let Entry::Live(info) = s
-            {
-                let (w, h) = (info.width, info.height);
-                end -= 15;
-                buf.set_string(end, row.y, format!("{w:>4} × {h:<4}"), muted);
+            if let Entry::Live(info) = s {
+                if row.width >= 70 || (!has_apps && row.width >= 45) {
+                    let (w, h) = (info.width, info.height);
+                    end -= 15;
+                    buf.set_string(end, row.y, format!("{w:>4} × {h:<4}"), muted);
+                }
+                let gap = if row.width < 48 { 12 } else { 18 };
+                let start = x + (info.name.as_str().len() as u16 + 2).max(gap);
+                let width = end.saturating_sub(start + 1);
+                if width >= 6 && !info.app_names.is_empty() {
+                    draw_apps(
+                        buf,
+                        Rect::new(start, row.y, width, 1),
+                        &info.app_names,
+                        muted,
+                    );
+                }
             }
             if selected && inset > 0 {
                 buf.set_string(row.x, row.y, " ▸", accent);
@@ -302,5 +320,42 @@ impl Picker {
                 }
             }
         }
+    }
+}
+
+/// Keep complete names where possible and count the remaining apps.
+fn draw_apps(buf: &mut Buffer, area: Rect, names: &[String], style: Style) {
+    let mut x = area.x;
+    for (index, name) in names.iter().enumerate() {
+        let remaining = names.len() - index - 1;
+        // Reserve space for " +N" if the following name won't fit.
+        let reserve = remaining.checked_ilog10().map_or(0, |n| n as usize + 3);
+        let gap = if index == 0 { "" } else { " · " };
+        let available = usize::from(area.right() - x);
+        if Span::raw(gap).width() + Span::raw(name).width() + reserve <= available {
+            x = buf.set_stringn(x, area.y, gap, available, style).0;
+            x = buf
+                .set_stringn(x, area.y, name, usize::from(area.right() - x), style)
+                .0;
+            continue;
+        }
+        let mut hidden = names.len() - index;
+        if index == 0 {
+            let max = available.saturating_sub(1 + reserve);
+            let (end, _) = buf.set_stringn(x, area.y, name, max, style);
+            buf.set_string(end, area.y, "…", style);
+            x = end + 1;
+            hidden -= 1;
+        }
+        if hidden > 0 {
+            buf.set_stringn(
+                x,
+                area.y,
+                format!(" +{hidden}"),
+                usize::from(area.right() - x),
+                style,
+            );
+        }
+        break;
     }
 }

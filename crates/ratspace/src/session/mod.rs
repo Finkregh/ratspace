@@ -65,6 +65,8 @@ pub(crate) struct Info {
     pub height: i32,
     #[serde(default)]
     pub attached: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub app_names: Vec<String>,
 }
 
 #[cfg(test)]

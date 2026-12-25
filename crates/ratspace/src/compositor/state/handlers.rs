@@ -186,6 +186,10 @@ impl XdgShellHandler for State {
         self.pending_toplevels.push(surface);
     }
 
+    fn app_id_changed(&mut self, _surface: ToplevelSurface) {
+        self.api.app_names_dirty = true;
+    }
+
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
         self.position_popup(&surface, positioner);
         if let Err(error) = self.popups.track_popup(surface.into()) {

@@ -5,6 +5,38 @@ use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
 use smithay::wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData};
 
+impl super::WorkspaceApi {
+    pub(super) fn session_app_names(&self) -> Vec<String> {
+        let mut names: Vec<_> = self
+            .apps
+            .iter()
+            .filter_map(|(surface, app)| {
+                // Titles often contain private document names or browser tabs.
+                let name = with_states(surface, |states| {
+                    let data = states
+                        .data_map
+                        .get::<XdgToplevelSurfaceData>()?
+                        .lock()
+                        .ok()?;
+                    let id = data.app_id.as_deref()?.trim();
+                    let id = id.strip_suffix(".desktop").unwrap_or(id);
+                    Some(id.rsplit(['.', '/']).next()?.to_owned())
+                })
+                .filter(|name| !name.is_empty())
+                .or_else(|| {
+                    let exe = std::fs::read_link(format!("/proc/{}/exe", app.pid?)).ok()?;
+                    Some(exe.file_name()?.to_string_lossy().into_owned())
+                })?;
+                let name: String = name.chars().filter(|c| !c.is_control()).take(48).collect();
+                (!name.is_empty()).then_some(name)
+            })
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+}
+
 impl State {
     pub(super) fn api_snapshot(&self, source: Option<&[PaneId]>) -> Result<Value> {
         let mux = self

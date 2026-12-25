@@ -38,6 +38,7 @@ pub(super) struct WorkspaceApi {
     timeline: timeline::Timeline,
     completed: std::collections::VecDeque<control::Completed>,
     apps: FxHashMap<WlSurface, App>,
+    pub(super) app_names_dirty: bool,
     approvals: Vec<approval::Pending>,
     next_approval: u64,
     capture: Option<capture::Capture>,
@@ -50,6 +51,7 @@ pub(super) struct WorkspaceApi {
 
 impl WorkspaceApi {
     pub(super) fn register_app(&mut self, surface: WlSurface, pid: Option<u32>) {
+        self.app_names_dirty = true;
         self.next_app_id += 1;
         self.apps.insert(
             surface,
@@ -65,7 +67,7 @@ impl WorkspaceApi {
     }
 
     pub(super) fn unregister_app(&mut self, surface: &WlSurface) {
-        self.apps.remove(surface);
+        self.app_names_dirty |= self.apps.remove(surface).is_some();
     }
 }
 
@@ -157,17 +159,27 @@ impl State {
         Ok(())
     }
 
-    /// Keep discovery cheap for other processes. Publish a new record only
-    /// on attachment changes or when the output actually changes size.
+    /// Keep discovery cheap. App changes update the live registry only,
+    /// without scheduling a layout checkpoint or polling idle sessions.
     pub(in crate::compositor) fn sync_session(&mut self, lease: &mut crate::session::Lease) {
         let attached = !self.detached();
         let info = &mut lease.info;
-        if info.attached == attached && (info.width, info.height) == self.output_size {
+        let output_changed =
+            info.attached != attached || (info.width, info.height) != self.output_size;
+        let names = std::mem::take(&mut self.api.app_names_dirty)
+            .then(|| self.api.session_app_names())
+            .filter(|names| *names != info.app_names);
+        if !output_changed && names.is_none() {
             return;
         }
-        self.schedule_save();
-        info.attached = attached;
-        (info.width, info.height) = self.output_size;
+        if let Some(names) = names {
+            info.app_names = names;
+        }
+        if output_changed {
+            self.schedule_save();
+            info.attached = attached;
+            (info.width, info.height) = self.output_size;
+        }
         self.api.session = Some(info.clone());
         if let Err(e) = lease.publish() {
             eprintln!("ratspace: update session record: {e:#}");

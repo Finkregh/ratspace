@@ -249,9 +249,12 @@ fn viewer_loss_preserves_wayland_apps_and_components() {
         || {
             let apps = || home.run(&["-s", "work", "app", "list"]);
             let initial = apps();
+            let names = || home.run(&["session", "inspect", "work"])["app_names"].clone();
+            assert_eq!(names(), json!(["Test"]));
             let peer = Viewer::attach(&info);
             drop(peer);
             until(|| home.run(&["session", "inspect", "work"])["attached"] == false);
+            assert_eq!(names(), json!(["Test"]));
             let second = Viewer::attach(&info);
             second.send(json!("Ready"));
             home.config("font.size = 23.0\ncompositor.style.border = 'none'\nbar.command = []");
@@ -262,6 +265,7 @@ fn viewer_loss_preserves_wayland_apps_and_components() {
             home.run(&["-s", "work", "close", initial[0]["pane"].as_str().unwrap()]);
         },
     );
+    until(|| home.run(&["session", "inspect", "work"])["app_names"].is_null());
 }
 
 #[test]

@@ -76,6 +76,7 @@ impl Registry {
             width: size.width,
             height: size.height,
             attached: false,
+            app_names: Vec::new(),
         };
         Ok(Lease {
             path,

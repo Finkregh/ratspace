@@ -325,6 +325,7 @@ mod tests {
             width: 1920,
             height: 1080,
             attached,
+            app_names: Vec::new(),
         })
     }
 
@@ -458,6 +459,33 @@ mod tests {
                 assert!(
                     matches!(p.choose(), Action::Create(Some(draft)) if draft.as_str() == name)
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn live_apps_fit_between_the_session_and_status() {
+        let mut entry = info("cheese-orbit", false);
+        let Entry::Live(session) = &mut entry else {
+            unreachable!()
+        };
+        session.app_names = ["discord", "firefox", "spotify", "telegram"]
+            .map(String::from)
+            .into();
+        let mut picker = picker(Mode::Open, vec![entry]);
+        for width in [80, 60, 42, 24] {
+            let mut buf = Buffer::empty(Rect::new(0, 0, width, 10));
+            picker.draw(&mut buf);
+            let row = picker.rows.y;
+            let text: String = (0..width).map(|x| buf[(x, row)].symbol()).collect();
+            assert!(text.contains("Detached"), "{text}");
+            if width >= 42 {
+                assert!(text.contains("cheese-orbit"), "{text}");
+            }
+            match width {
+                80 | 60 => assert!(text.contains("discord · firefox +2"), "{text}"),
+                42 => assert!(text.contains("disco… +3"), "{text}"),
+                _ => assert!(!text.contains("discord"), "{text}"),
             }
         }
     }

@@ -286,7 +286,9 @@ fn opening_again_preserves_the_wayland_connection() {
         || {
             let apps = home.run(&["-s", "work", "app", "list"]);
             assert_eq!(apps[0]["title"], "Virtual window");
-            assert_eq!(home.run(&["open", "work"]), info);
+            let mut running = info.clone();
+            running["app_names"] = json!(["Test"]);
+            assert_eq!(home.run(&["open", "work"]), running);
             assert_eq!(home.run(&["-s", "work", "app", "list"]), apps);
             home.run(&["-s", "work", "close", "pane-1"]);
         },
