@@ -1,166 +1,157 @@
 # Components
 
-Components are interactive panes. For example, you can connect Explorer to
-Preview to read files as you browse a project. Built-in components ship with Ratspace.
+Connect [Ratatui](https://ratatui.rs/) panes to terminals, apps or each other. Try them here with sample data.
 
-<div class="component-grid">
+<div class="component-start">
 <section>
 
 ## Open a component
 
-Press <kbd>Super</kbd>+<kbd>C</kbd> to open the picker. Search with <kbd>/</kbd>
-or browse with <kbd>j</kbd> and <kbd>k</kbd>. Press <kbd>Enter</kbd> or click a
-component to open it beside the focused pane.
+Press <kbd>Super</kbd>+<kbd>C</kbd>, search with <kbd>/</kbd> and press <kbd>Enter</kbd> to open your selection.
 
 </section>
-
-[![Component picker with Explorer selected](../components/picker.png)](../components/picker.png)
-
 <section>
 
 ## Connect panes
 
-In Space, hover over the middle of a pane's edge. Drag **⊕** to a component.
-Repeat to disconnect, or press <kbd>Esc</kbd> to cancel.
-
-You can link several panes. When the last one closes, only components in
-the workspace view stay open.
+In Space, drag **⊕** from a pane's edge to a component. Repeat to disconnect.
 
 </section>
+</div>
+
+<div id="component-picker">
+
+[State](component-sdk.md#connect-panes-and-share-data) holds the latest value. A signal fires once.
+
 </div>
 
 ## Work with an agent
 
 ### Window Capture
 
-Open Window Capture from a graphical app. Use <kbd>←</kbd> and <kbd>→</kbd>
-to pick a linked window, then press <kbd>Enter</kbd> to save a PNG. Captures
-stay in `$XDG_CACHE_HOME/ratspace/captures` (usually `~/.cache/ratspace/captures`).
+Choose a window with <kbd>←</kbd> or <kbd>→</kbd>. Press <kbd>Enter</kbd> to share its PNG path with [Prompt Builder](#prompt-builder).
+
+<div class="component-demo" data-example="window-capture"></div>
+
+| Type | Input | Output |
+| --- | --- | --- |
+| Workspace | Linked app window | Local PNG file |
+| State | Saved image | `screenshot` · PNG path |
 
 ### Prompt Builder
 
-Open Prompt Builder from the agent's terminal. Connect Explorer for the selected
-file, Window Capture for a screenshot or another terminal for its visible output.
+Press <kbd>Enter</kbd> to review and again to paste. Submit the draft in the agent terminal.
 
-1. Type your request. Press <kbd>Tab</kbd> to choose a linked terminal or publish only.
-2. Press <kbd>Enter</kbd> to review the file and terminal excerpts and local PNG paths.
-3. Press <kbd>Esc</kbd> to edit or <kbd>Enter</kbd> to publish and paste. Submit in the agent terminal yourself.
+<div class="component-demo" data-example="prompt-builder"></div>
 
-The agent needs access to the image path. Check for private text before sharing.
-The reviewed prompt is available to connected components on the `prompt` port.
-
-### Diff
-
-Review local Git changes against HEAD, including staged edits and untracked files.
-Press <kbd>[</kbd> or <kbd>]</kbd> to switch files and <kbd>Esc</kbd> to open the list.
-Connect Explorer to follow a changed file as you select it.
-
-## Explore a project
-
-<div class="component-grid">
-<section>
-
-### Explorer
-
-[![Explorer showing Git changes in a project tree](../components/explorer.png)](../components/explorer.png)
-
-Press <kbd>Super</kbd>+<kbd>E</kbd> to browse the terminal's current directory. Try `cd src` in
-the terminal. Explorer follows along. Press <kbd>c</kbd> to see changes and <kbd>d</kbd>
-to view a diff.
-
-</section>
-<section>
-
-### Preview
-
-[![Preview rendering a Markdown checklist and table](../components/preview.png)](../components/preview.png)
-
-Press <kbd>p</kbd> on a file in Explorer. Preview follows your selection and reloads
-the file when it changes. It supports plain text, Markdown and JSON.
-
-</section>
-<section>
-
-### Artifacts
-
-[![Artifacts listing recently changed files and their sizes](../components/artifacts.png)](../components/artifacts.png)
-
-Find the files a build or agent just changed. Artifacts lists modified and
-untracked files, newest first. Press <kbd>Enter</kbd> to preview one.
-
-</section>
-<section>
-
-### Worktrees
-
-[![Worktrees showing Git branches and checkout paths](../components/worktrees.png)](../components/worktrees.png)
-
-Select a Git worktree and press <kbd>Enter</kbd> to open a terminal there in a new
-tab. Your current checkout stays on the same branch.
-
-</section>
-</div>
-
-## Monitor your workspace
-
-Press <kbd>Tab</kbd> in any of these components to switch between the linked panes
-and the whole workspace. Press <kbd>Enter</kbd> on a row to focus its pane.
-
-<div class="component-grid">
-<section>
+| Type | Input | Output |
+| --- | --- | --- |
+| State | `file`, `screenshot` · paths | `prompt` · reviewed text |
+| Workspace | Visible terminal text | Optional paste into a linked terminal |
 
 ### Activity
 
-[![Activity showing an approval request and build progress](../components/activity.png)](../components/activity.png)
+Open with <kbd>Super</kbd>+<kbd>A</kbd>. Review [requests](api.md#ask-for-approval) with <kbd>Enter</kbd>, then approve with <kbd>y</kbd> or deny with <kbd>n</kbd>.
 
-Press <kbd>Super</kbd>+<kbd>A</kbd> to see which tasks need your attention. Activity shows
-[status reports](api.md#program-status) with blocked tasks first. For an explicit
-[approval request](api.md#ask-for-approval), press <kbd>Enter</kbd> to review,
-then <kbd>y</kbd> to approve or <kbd>n</kbd> to deny. Other reports only take you to the source pane.
+<div class="component-demo" data-example="activity"></div>
 
-</section>
-<section>
+| Type | Input | Output |
+| --- | --- | --- |
+| Workspace | [Program status](api.md#program-status) | Progress and attention requests |
+| API | `approval.request` | `approval.respond` · one decision |
 
-### Costs
+### Diff
 
-[![Costs showing a session breakdown and token counts](../components/costs.png)](../components/costs.png)
+Review staged, unstaged and untracked files. Switch files with <kbd>[</kbd> and <kbd>]</kbd>.
 
-Track Codex and Claude Code sessions from local logs. **≈** marks an estimate.
-For other tools, [report session totals](api.md#session-costs).
+<div class="component-demo" data-example="diff"></div>
 
-</section>
-<section>
+| Type | Input | Output |
+| --- | --- | --- |
+| Git | Working tree and HEAD | Live patch |
+| State | `file` · path | `file` · selected path |
+| Signal | `refresh` | Recheck changes |
+
+## Explore a project
+
+### Explorer
+
+Open with <kbd>Super</kbd>+<kbd>E</kbd>. Follow the shell's directory and press <kbd>p</kbd> on a file to open Preview.
+
+<div class="component-demo" data-example="explorer"></div>
+
+| Type | Input | Output |
+| --- | --- | --- |
+| State | File selection | `file` · selected path |
+| Signal | <kbd>r</kbd> | `refresh` |
+
+### Preview
+
+Follow a linked file as it changes. Preview supports Markdown, JSON and plain text.
+
+<div class="component-demo" data-example="preview"></div>
+
+| Type | Input | Output |
+| --- | --- | --- |
+| State | `file` · path | Rendered file |
+| Signal | `refresh` | Reload from disk |
+
+### Artifacts
+
+Find recent edits, newest first. Press <kbd>Enter</kbd> to inspect a file.
+
+<div class="component-demo" data-example="artifacts"></div>
+
+| Type | Input | Output |
+| --- | --- | --- |
+| Git | Modified and untracked files | Open selection in Preview |
+
+### Worktrees
+
+Press <kbd>Enter</kbd> to open a shell in another checkout without switching branches.
+
+<div class="component-demo" data-example="worktrees"></div>
+
+| Type | Input | Output |
+| --- | --- | --- |
+| Git | Worktree paths | Terminal in the selected directory |
+
+## Monitor your workspace
+
+Press <kbd>Tab</kbd> in Activity, Processes or Costs to switch between connected panes and the whole workspace.
 
 ### Processes and ports
 
-[![Processes showing process IDs, state and memory use](../components/processes.png)](../components/processes.png)
+Press <kbd>p</kbd> to switch views or <kbd>Super</kbd>+<kbd>P</kbd> to open Ports directly.
 
-See the processes a command started and their memory use. Press <kbd>p</kbd>
-to switch between processes and sockets. Press <kbd>r</kbd> to refresh.
+<div class="component-demo" data-example="processes-and-ports"></div>
 
-</section>
-<section>
+| Type | Input | Output |
+| --- | --- | --- |
+| System | Pane or app processes | Memory usage and sockets |
+| Workspace | Selected row | Focus its pane or app |
 
-### Open directly in Ports
+### Costs
 
-[![Ports showing Python services listening on localhost](../components/ports.png)](../components/ports.png)
+Track Codex and Claude Code sessions. **≈** marks an estimate.
 
-Press <kbd>Super</kbd>+<kbd>P</kbd> to start in the ports view. With Firefox in
-front, you'll see its connections. Switch to the terminal to see the shell's services.
+<div class="component-demo" data-example="costs"></div>
 
-</section>
-</div>
+| Type | Input | Output |
+| --- | --- | --- |
+| Workspace | Local logs and [cost reports](api.md#session-costs) | Spend and token counts |
 
 ## Sessions
 
-[![Sessions showing live and saved desktops](../components/sessions.png)](../components/sessions.png)
+[Switch desktops](sessions.md#switch-sessions) in the same window. Press <kbd>n</kbd> to create one.
 
-[Switch sessions](sessions.md#switch-sessions) without opening another window.
-Choose a detached desktop to reconnect or a saved one to restore its layout.
+<div class="component-demo" data-example="sessions"></div>
+
+| Type | Input | Output |
+| --- | --- | --- |
+| Workspace | Running or saved session | Attached or restored desktop |
 
 ## Create a component
-
-Run these commands in a Ratspace terminal to open a counter you can click.
 
 ```sh
 "$RATSPACE_BIN" component new my-panel
@@ -168,3 +159,4 @@ Run these commands in a Ratspace terminal to open a counter you can click.
 ```
 
 [Build your own component](component-sdk.md) with Ratatui and [ratcn](https://ratcn.com/).
+Learn how [state, signals and streams](component-sdk.md#connect-panes-and-share-data) work.

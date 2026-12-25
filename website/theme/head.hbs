@@ -17,6 +17,7 @@
 {{/if}}
 <script defer src="https://umami.orhun.dev/script.js" data-website-id="5d2e5489-caa7-475b-92a9-470005d75c2c"></script>
 <script type="module">
+    if (document.getElementById('component-picker')) import('{{path_to_root}}../demo/components.js')
     const guide = document.getElementById('walkthrough')
     if (guide) {
         const frame = document.createElement('iframe')
