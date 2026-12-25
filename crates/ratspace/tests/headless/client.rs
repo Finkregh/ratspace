@@ -21,6 +21,7 @@ struct Client {
     mode: Option<(i32, i32, i32)>,
     scale: Option<i32>,
     configured: bool,
+    maximized: bool,
     window_size: (i32, i32),
     frames: u32,
     closed: bool,
@@ -35,6 +36,51 @@ pub(super) fn output_scale(socket: UnixStream) -> i32 {
     let mut client = Client::default();
     queue.roundtrip(&mut client).unwrap();
     client.scale.expect("missing wl_output.scale")
+}
+
+/// Firefox restores the maximized state before committing its first surface.
+pub(super) fn check_initial_size(socket: UnixStream, expected: (i32, i32)) {
+    let connection = Connection::from_socket(socket).unwrap();
+    let (registry, mut queue) = registry_queue_init::<Client>(&connection).unwrap();
+    let q = queue.handle();
+    let compositor: wl_compositor::WlCompositor = registry.bind(&q, 1..=1, ()).unwrap();
+    let wm: xdg_wm_base::XdgWmBase = registry.bind(&q, 1..=1, ()).unwrap();
+    for fullscreen in [false, true] {
+        let surface = compositor.create_surface(&q, ());
+        let xdg = wm.get_xdg_surface(&surface, &q, ());
+        let window = xdg.get_toplevel(&q, ());
+        let request = || {
+            if fullscreen {
+                window.set_fullscreen(None)
+            } else {
+                window.set_maximized()
+            }
+        };
+        let mut client = Client::default();
+        request();
+        queue.roundtrip(&mut client).unwrap();
+        assert!(!client.configured, "sent a size before assigning a pane");
+        surface.commit();
+        queue.roundtrip(&mut client).unwrap();
+        assert_eq!(client.window_size, expected);
+        assert_eq!(client.maximized, !fullscreen);
+        // The client still expects a reply, even for an unchanged size.
+        client.configured = false;
+        request();
+        queue.roundtrip(&mut client).unwrap();
+        assert!(client.configured);
+        assert_eq!(client.window_size, expected);
+        if !fullscreen {
+            window.unset_maximized();
+            queue.roundtrip(&mut client).unwrap();
+            assert!(!client.maximized);
+            assert_eq!(client.window_size, expected);
+        }
+        window.destroy();
+        xdg.destroy();
+        surface.destroy();
+        queue.roundtrip(&mut client).unwrap();
+    }
 }
 
 pub(super) fn exercise(socket: UnixStream, inspect: impl FnOnce()) {
@@ -260,8 +306,15 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Client {
     ) {
         match event {
             xdg_toplevel::Event::Close => state.closed = true,
-            xdg_toplevel::Event::Configure { width, height, .. } => {
-                state.window_size = (width, height)
+            xdg_toplevel::Event::Configure {
+                width,
+                height,
+                states,
+            } => {
+                state.window_size = (width, height);
+                state.maximized = states.as_chunks::<4>().0.iter().any(|bytes| {
+                    u32::from_ne_bytes(*bytes) == xdg_toplevel::State::Maximized as u32
+                });
             }
             _ => {}
         }

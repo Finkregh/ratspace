@@ -970,6 +970,10 @@ fn tty_reattach_updates_wayland_scale_without_changing_physical_size() {
         assert_eq!(file.unwrap().metadata().unwrap().len(), 800 * 480 * 4);
         let socket = UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap();
         assert_eq!(client::output_scale(socket), advertised);
+        client::check_initial_size(
+            UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+            if scale == 1.5 { (534, 320) } else { (800, 480) },
+        );
         drop(peer);
         until(|| home.run(&["session", "inspect", "work"])["attached"] == false);
     }

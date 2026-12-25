@@ -5,9 +5,25 @@ use smithay::{
     utils::{Logical, Size},
     wayland::{
         compositor::with_states,
-        shell::xdg::{XdgToplevelSurfaceData, XdgToplevelSurfaceRoleAttributes},
+        shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData, XdgToplevelSurfaceRoleAttributes},
     },
 };
+
+/// Firefox restores maximized windows before the initial commit. Keep the
+/// request pending so commit_window sends both the state and the pane size
+/// together. Otherwise GTK may restore its smaller, unmaximized geometry.
+pub(super) fn set_maximized(surface: &ToplevelSurface, maximized: bool) {
+    surface.with_pending_state(|state| {
+        if maximized {
+            state.states.set(XdgState::Maximized);
+        } else {
+            state.states.unset(XdgState::Maximized);
+        }
+    });
+    if surface.is_initial_configure_sent() {
+        surface.send_configure();
+    }
+}
 
 fn window_for_surface<'a>(space: &'a Space<Window>, surface: &WlSurface) -> Option<&'a Window> {
     space.elements().find(|window| {

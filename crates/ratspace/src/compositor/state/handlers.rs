@@ -186,6 +186,20 @@ impl XdgShellHandler for State {
         self.pending_toplevels.push(surface);
     }
 
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        super::xdg_shell::set_maximized(&surface, true);
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        super::xdg_shell::set_maximized(&surface, false);
+    }
+
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
+        if surface.is_initial_configure_sent() {
+            surface.send_configure();
+        }
+    }
+
     fn app_id_changed(&mut self, _surface: ToplevelSurface) {
         self.api.app_names_dirty = true;
     }

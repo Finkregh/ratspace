@@ -281,6 +281,13 @@ fn app_rules_respect_explicit_tabs_and_background_focus() {
 }
 
 #[test]
+fn restored_windows_receive_the_pane_size_on_first_configure() {
+    let host = Workspace::start();
+    let socket = || UnixStream::connect(host.ready["wayland_display"].as_str().unwrap()).unwrap();
+    client::check_initial_size(socket(), (1280, 720));
+}
+
+#[test]
 fn virtual_output_drives_a_native_wayland_window() {
     let mut host = Workspace::start();
     let socket = || UnixStream::connect(host.ready["wayland_display"].as_str().unwrap()).unwrap();
