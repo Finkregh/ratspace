@@ -227,6 +227,28 @@ fn continuous_pty_output_yields_to_keyboard_input_in_another_pane() {
 }
 
 #[test]
+fn same_pixel_count_resize_draws_the_bottom_border_at_the_new_height() {
+    let home = Home::new();
+    home.config("compositor.style.active_border_color = '#ff0000'\nbar.command = []");
+    let viewer = Viewer::attach(&home.run(&["open", "work"]));
+    // Swap dimensions while the 800x480 frame is still in flight.
+    viewer.send(json!({"Resize":{"width":480,"height":800,"scale":1.0}}));
+    viewer.send(json!("Ready"));
+    let (frame, file) = viewer.receive();
+    assert_eq!(frame["Frame"]["damage"], json!([0, 0, 480, 800]));
+    let mut pixels = Vec::new();
+    file.unwrap().read_to_end(&mut pixels).unwrap();
+    let rows = pixels.as_chunks::<4>().0.as_chunks::<480>().0;
+    let red = |pixel: &&[u8; 4]| pixel[0] > 100 && pixel[1] < 60 && pixel[2] < 60;
+    assert!(
+        rows[720..]
+            .iter()
+            .any(|row| row.iter().filter(red).count() > 240),
+        "missing bottom border after rotating the window"
+    );
+}
+
+#[test]
 fn single_viewer_backpressure_resize_and_detach() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);

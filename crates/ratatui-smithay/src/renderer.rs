@@ -101,11 +101,19 @@ impl RatatuiSmithay {
 
     /// Resizes the pixel buffer and resets cell history for a full repaint.
     pub fn resize(&mut self, width: i32, height: i32) {
-        self.width = width.max(1);
-        self.height = height.max(1);
-        if let Some(pixels) = self.pixels.get_mut() {
-            pixels.render().resize((self.width, self.height));
+        let (width, height) = (width.max(1), height.max(1));
+        // Smithay 0.7 only invalidates imported textures when the byte count
+        // changes. A different stride at the same pixel count needs a fresh buffer.
+        if width != self.width
+            && i64::from(width) * i64::from(height)
+                == i64::from(self.width) * i64::from(self.height)
+        {
+            self.pixels.take();
+        } else if let Some(pixels) = self.pixels.get_mut() {
+            pixels.render().resize((width, height));
         }
+        self.width = width;
+        self.height = height;
         self.edges.reset();
         self.previous_edges.reset();
         self.cursor = None;
