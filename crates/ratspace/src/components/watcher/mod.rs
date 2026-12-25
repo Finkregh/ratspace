@@ -1,7 +1,7 @@
 //! An editor save can involve several renames. Emit a single batch per burst.
 mod watch;
 use super::{
-    automation::{CHANGED, ROOT, directory},
+    automation::{CHANGED, ROOT, directory, status},
     monitor::{BLUE, GREEN, MUTED, PANEL, TEXT},
 };
 use ratspace_component::{EventSender, prelude::*};
@@ -9,6 +9,7 @@ use std::{collections::VecDeque, path::PathBuf};
 
 enum Wake {
     Ready,
+    CheckDirectory,
     Saved(Vec<PathBuf>),
     Failed(String),
 }
@@ -38,6 +39,19 @@ pub(super) fn run() -> anyhow::Result<()> {
     Ok(())
 }
 impl Watcher {
+    fn follow_directory(&mut self) -> bool {
+        if let Some(root) = directory()
+            && root != self.root
+        {
+            self.root = root;
+            self.history.clear();
+            if self.watch.is_some() {
+                self.start()
+            }
+            return true;
+        }
+        false
+    }
     fn start(&mut self) {
         self.generation += 1;
         self.watch = None;
@@ -58,10 +72,17 @@ impl Watcher {
         if generation != self.generation || self.watch.is_none() {
             return false;
         }
+        if matches!(event, Wake::CheckDirectory | Wake::Saved(_)) && self.follow_directory() {
+            return true;
+        }
         match event {
+            Wake::CheckDirectory => return false,
             Wake::Ready => {
                 self.message = match ROOT.send(&self.root.to_string_lossy().into_owned()) {
-                    Ok(_) => "Watching".into(),
+                    Ok(_) => {
+                        status("Watcher", "clear", "");
+                        "Watching".into()
+                    }
                     Err(e) => e.to_string(),
                 }
             }
@@ -82,14 +103,25 @@ impl Watcher {
                     }
                 }
                 self.message = match CHANGED.send(&serde_json::json!(changed)) {
+                    Ok(receipt) if receipt.dropped > 0 => {
+                        "Watching · a subscriber missed this save".into()
+                    }
                     Ok(_) if paths.len() != changed.len() || paths.len() == 128 => {
                         "Watching · large batch truncated".into()
                     }
                     Ok(_) => format!("Watching · {} changed", paths.len()),
                     Err(e) => e.to_string(),
+                };
+                if let Some(file) = self.history.front() {
+                    status(
+                        "Watcher",
+                        "done",
+                        &format!("{file} · {} changed", paths.len()),
+                    );
                 }
             }
             Wake::Failed(e) => {
+                status("Watcher", "error", &e);
                 self.watch = None;
                 self.message = e
             }
@@ -102,17 +134,7 @@ impl Component for Watcher {
         Ports::new().output(ROOT).output(CHANGED)
     }
     fn tick(&mut self) -> bool {
-        if let Some(root) = directory()
-            && root != self.root
-        {
-            self.root = root;
-            self.history.clear();
-            if self.watch.is_some() {
-                self.start()
-            }
-            return true;
-        }
-        false
+        self.watch.is_none() && self.follow_directory()
     }
     fn event(&mut self, event: Event) -> bool {
         let Event::Key(key) = event else { return false };
@@ -122,6 +144,7 @@ impl Component for Watcher {
         match key.code {
             KeyCode::Esc | KeyCode::Enter if self.watch.is_some() => {
                 self.watch = None;
+                status("Watcher", "clear", "");
                 self.message = "Paused · edit the pattern".into();
             }
             KeyCode::Enter => {

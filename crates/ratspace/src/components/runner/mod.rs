@@ -47,6 +47,7 @@ struct Runner {
     stderr: String,
     history: VecDeque<String>,
     result: String,
+    failed: bool,
     show_history: bool,
     last_draw: Instant,
 }
@@ -70,6 +71,7 @@ pub(super) fn run() -> anyhow::Result<()> {
             stdout: String::new(),
             stderr: String::new(),
             history: VecDeque::new(),
+            failed: false,
             result: "Type a command or press Tab for presets".into(),
             show_history: false,
             last_draw: Instant::now(),
@@ -120,10 +122,12 @@ impl Runner {
                 self.started = Instant::now();
                 self.stdout.clear();
                 self.stderr.clear();
+                self.failed = false;
                 self.result = "Running".into();
                 status("Runner", "working", &self.command);
             }
             Err(err) => {
+                self.failed = true;
                 self.result = err.to_string();
                 self.disarm();
                 status("Runner", "error", &self.result);
@@ -137,6 +141,7 @@ impl Runner {
                     Output::Stdout => (&mut self.stdout, STDOUT),
                     Output::Stderr => (&mut self.stderr, STDERR),
                 };
+                let first = buffer.is_empty();
                 buffer.push_str(chunk);
                 if buffer.len() > 32768 {
                     buffer.drain(..buffer.ceil_char_boundary(buffer.len() - 16384));
@@ -149,7 +154,7 @@ impl Runner {
                     rest = next;
                 }
                 let _ = port.send_batch(&batch);
-                if self.last_draw.elapsed() < Duration::from_millis(50) {
+                if !first && self.last_draw.elapsed() < Duration::from_millis(50) {
                     return false;
                 }
                 self.last_draw = Instant::now();
@@ -174,6 +179,7 @@ impl Runner {
                 } else {
                     format!("Exit {code}")
                 };
+                self.failed = !cancelled && code != 0;
                 self.result = format!("{label} · {:.2}s", self.started.elapsed().as_secs_f32());
                 self.history
                     .push_front(format!("{}  {}", self.result, self.command));
@@ -207,6 +213,10 @@ impl Runner {
     fn arm(&mut self) {
         if self.command.trim().is_empty() {
             return;
+        }
+        if self.editing {
+            self.result = "Waiting".into();
+            self.failed = false;
         }
         self.editing = false;
         self.armed = !self.armed;
@@ -255,15 +265,18 @@ impl Component for Runner {
         if let Event::Paste(ref text) = event
             && self.editing
         {
-            for c in text.chars().filter(|c| !c.is_control()) {
-                if self.command.len() < 2048 {
-                    self.command.push(c)
-                }
+            let text = text.trim_end_matches(['\r', '\n']);
+            if text.chars().any(char::is_control) || self.command.len() + text.len() > 2048 {
+                self.result = "Paste one command, up to 2 KiB".into();
+            } else {
+                self.command.push_str(text);
             }
             return true;
         }
         let Event::Key(key) = event else { return false };
-        if key.kind == crossterm::event::KeyEventKind::Release {
+        if key.kind == crossterm::event::KeyEventKind::Release
+            || (!self.editing && key.kind == crossterm::event::KeyEventKind::Repeat)
+        {
             return false;
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
@@ -291,6 +304,8 @@ impl Component for Runner {
             KeyCode::Char('h') if !self.editing => self.show_history = !self.show_history,
             KeyCode::Char('e') if self.job.is_none() && !self.editing => {
                 self.disarm();
+                self.failed = false;
+                self.result = "Edit command".into();
                 self.editing = true
             }
             KeyCode::Tab if self.editing => {
@@ -322,25 +337,31 @@ impl Component for Runner {
         Line::from(format!(" {}", self.root.display()))
             .fg(MUTED)
             .render(title, buf);
-        Line::from(format!(
+        let line = Line::from(format!(
             " $ {}{}",
             self.command,
             if self.editing { "▏" } else { "" }
         ))
         .fg(BLUE)
-        .bold()
-        .render(cmd, buf);
-        let mut info = self.result.clone();
+        .bold();
+        let scroll = if self.editing {
+            line.width().saturating_sub(cmd.width.into()) as u16
+        } else {
+            0
+        };
+        Paragraph::new(line).scroll((0, scroll)).render(cmd, buf);
+        let mut info = Vec::new();
         if self.armed {
-            info.push_str(" · Armed")
+            info.push(" Armed".fg(GREEN))
         }
         if self.pending {
-            info.push_str(" · Queued")
+            info.push(" Queued".fg(BLUE))
         }
         if self.period != 0 {
-            info.push_str(&format!(" · every {}s", PERIODS[self.period]))
+            info.push(format!(" every {}s", PERIODS[self.period]).fg(BLUE))
         }
-        Line::from(format!(" {info}")).fg(GREEN).render(state, buf);
+        info.push(format!(" {}", self.result).fg(if self.failed { Color::LightRed } else { TEXT }));
+        Line::from(info).render(state, buf);
         let mut lines = Vec::new();
         if self.show_history {
             lines.extend(self.history.iter().map(|s| Line::from(s.as_str())));

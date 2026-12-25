@@ -582,3 +582,92 @@ fn diff_pins_text_and_tracks_second_file_across_live_edits() {
     fs::write(&other, "third\n").unwrap();
     until(|| patch().contains("+third"));
 }
+
+#[test]
+fn watcher_follows_shell_and_runner_requires_confirmation_in_new_directory() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let root = home.0.path();
+    let next = root.join("project");
+    fs::create_dir(&next).unwrap();
+    let watch = home.run(&["component", "run", "watcher", "--pane", "pane-1"])["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let key = |id: &str, key: &str| home.run(&["send", "-b", id, "--key", key]);
+    let shows = |id: &str, needle: &str| {
+        home.run(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap()
+            .contains(needle)
+    };
+    key(&watch, "Tab");
+    key(&watch, "Enter");
+    until(|| shows(&watch, "Watching"));
+    let runner = home.run(&["component", "run", "runner", "--pane", &watch])["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for c in ["p", "w", "d", "ctrl+a"] {
+        key(&runner, c);
+    }
+    until(|| shows(&runner, "Armed"));
+    home.run(&["send", "-b", "pane-1", "--submit", "cd project"]);
+    until(|| home.run(&["component", "ports", &watch])["state"]["root"] == json!(next));
+    until(|| shows(&runner, "Directory changed") && !shows(&runner, "Armed"));
+    fs::create_dir(next.join("src")).unwrap();
+    fs::write(next.join("src/main.rs"), "").unwrap();
+    until(|| shows(&watch, "src/main.rs"));
+    assert!(home.run(&["component", "ports", &runner])["state"]["latest"].is_null());
+    key(&runner, "Enter");
+    until(|| {
+        home.run(&["component", "ports", &runner])["state"]["latest"]
+            == format!("{}\n", next.display())
+    });
+}
+
+#[test]
+fn runner_coalesces_signals_and_streams_each_pipe_before_exit() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let root = home.0.path();
+    fs::write(
+        root.join("test"),
+        "echo ran >> runs\necho out\necho err >&2\nwhile [ ! -f done ]; do sleep 0.05; done\n",
+    )
+    .unwrap();
+    let runner = home.run(&["component", "run", "runner", "--pane", "pane-1"]);
+    let id = runner["id"].as_str().unwrap();
+    let send = || home.run(&["component", "signal", "pane-1", "run"]);
+    let shows = |needle: &str| {
+        home.run(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap()
+            .contains(needle)
+    };
+    let (_, mut output) = watch(&info, id, "stdout");
+    let (_, mut error) = watch(&info, id, "stderr");
+    for reader in [&output, &error] {
+        reader
+            .get_ref()
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+    }
+    for c in ["s", "h", "Space", "t", "e", "s", "t"] {
+        home.run(&["send", "-b", id, "--key", c]);
+    }
+    send();
+    home.run(&["send", "-b", id, "--key", "ctrl+a"]);
+    until(|| shows("Armed"));
+    assert!(!root.join("runs").exists());
+    send();
+    assert_eq!(next(&mut output)["params"]["data"], "out\n");
+    assert_eq!(next(&mut error)["params"]["data"], "err\n");
+    for _ in 0..5 {
+        send();
+    }
+    until(|| shows("Queued"));
+    fs::write(root.join("done"), "").unwrap();
+    until(|| shows("Exit 0"));
+    assert_eq!(fs::read_to_string(root.join("runs")).unwrap(), "ran\nran\n");
+}

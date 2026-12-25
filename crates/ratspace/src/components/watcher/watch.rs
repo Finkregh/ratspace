@@ -141,12 +141,11 @@ impl Tree {
         if path
             .file_name()
             .is_some_and(|n| n == ".gitignore" || n == ".ignore")
+            && let Some(parent) = path.parent()
         {
-            if let Some(parent) = path.parent() {
-                self.remove(parent);
-                if parent.is_dir() {
-                    self.add(parent, true)?;
-                }
+            self.remove(parent);
+            if parent.is_dir() {
+                self.add(parent, true)?;
             }
         }
         if path.symlink_metadata().is_ok_and(|m| m.is_dir()) {
@@ -204,8 +203,15 @@ pub(super) fn start(
                 };
                 tree.add(&root, true)?;
                 send(Wake::Ready);
-
+                // Hidden panes receive no normal UI ticks. Continue following the shell.
+                let mut check = Instant::now() + ratspace_component::protocol::TICK_INTERVAL;
                 while !tree.stopped.load(Ordering::Relaxed) {
+                    if Instant::now() >= check {
+                        if !send(Wake::CheckDirectory) {
+                            break;
+                        }
+                        check = Instant::now() + ratspace_component::protocol::TICK_INTERVAL;
+                    }
                     if overflow.swap(false, Ordering::Relaxed) {
                         anyhow::bail!("File queue full. Press Enter to restart")
                     }

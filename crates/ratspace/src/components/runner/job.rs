@@ -14,6 +14,7 @@ pub(super) struct Job {
     child: Child,
     pub cancelled: bool,
     closed: usize,
+    reaped: bool,
 }
 
 impl Job {
@@ -33,6 +34,7 @@ impl Job {
             child,
             cancelled: false,
             closed: 0,
+            reaped: false,
         };
         reader(
             job.child.stdout.take().unwrap(),
@@ -63,12 +65,15 @@ impl Job {
             return None;
         }
         let status = self.child.try_wait().ok()??;
+        self.reaped = true;
         Some(status.code().map(i64::from).unwrap_or(-1))
     }
 }
 impl Drop for Job {
     fn drop(&mut self) {
-        if matches!(self.child.try_wait(), Ok(None)) {
+        // The shell can exit before a grandchild that still owns one of the pipes.
+        // Keep the leader unreaped until after the group signal to avoid PID reuse.
+        if !self.reaped {
             self.cancel();
             let _ = self.child.wait();
         }
