@@ -75,6 +75,8 @@ impl Compositor {
             state.viewer = Some(state::view::Viewer::connect(&event_loop, &info)?);
         }
         state.set_output_size(width, height, scale)?;
+        #[cfg(feature = "tty")]
+        state.activate_tty_portals();
         while !state.stopped {
             event_loop
                 .dispatch(None, &mut state)

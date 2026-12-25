@@ -411,6 +411,7 @@ impl TtyOutput {
                     backend.session_active = true;
                     drop(backend);
                     state.host_focus(true);
+                    state.activate_tty_portals();
                     Self::request_redraw(&redraw_handle, &redraw_backend);
                 }
             })

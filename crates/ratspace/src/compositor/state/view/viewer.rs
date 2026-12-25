@@ -1,5 +1,7 @@
 //! Present a session through the current winit window or DRM output.
 mod input;
+#[cfg(feature = "tty")]
+mod portals;
 mod switch;
 use super::State;
 use crate::{

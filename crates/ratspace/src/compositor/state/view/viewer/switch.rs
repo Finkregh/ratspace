@@ -36,6 +36,8 @@ impl State {
         }
         let next = next.watch()?;
         self.viewer = Some(next);
+        #[cfg(feature = "tty")]
+        self.activate_tty_portals();
         if let Some(focused) = focus {
             self.clipboard_focus(focused);
         }
