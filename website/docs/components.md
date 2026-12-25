@@ -29,6 +29,32 @@ the workspace view stay open.
 </section>
 </div>
 
+## Work with an agent
+
+### Window Capture
+
+Open Window Capture from a graphical app. Use <kbd>←</kbd> and <kbd>→</kbd>
+to pick a linked window, then press <kbd>Enter</kbd> to save a PNG. Captures
+stay in `$XDG_CACHE_HOME/ratspace/captures` (usually `~/.cache/ratspace/captures`).
+
+### Prompt Builder
+
+Open Prompt Builder from the agent's terminal. Connect Explorer for the selected
+file, Window Capture for a screenshot or another terminal for its visible output.
+
+1. Type your request. Press <kbd>Tab</kbd> to choose a linked terminal or publish only.
+2. Press <kbd>Enter</kbd> to review the file and terminal excerpts and local PNG paths.
+3. Press <kbd>Esc</kbd> to edit or <kbd>Enter</kbd> to publish and paste. Submit in the agent terminal yourself.
+
+The agent needs access to the image path. Check for private text before sharing.
+The reviewed prompt is available to connected components on the `prompt` port.
+
+### Diff
+
+Review local Git changes against HEAD, including staged edits and untracked files.
+Press <kbd>[</kbd> or <kbd>]</kbd> to switch files and <kbd>Esc</kbd> to open the list.
+Connect Explorer to follow a changed file as you select it.
+
 ## Explore a project
 
 <div class="component-grid">
@@ -88,7 +114,9 @@ and the whole workspace. Press <kbd>Enter</kbd> on a row to focus its pane.
 [![Activity showing an approval request and build progress](../components/activity.png)](../components/activity.png)
 
 Press <kbd>Super</kbd>+<kbd>A</kbd> to see which tasks need your attention. Activity shows
-[status reports](api.md#program-status) from programs, with blocked tasks first.
+[status reports](api.md#program-status) with blocked tasks first. For an explicit
+[approval request](api.md#ask-for-approval), press <kbd>Enter</kbd> to review,
+then <kbd>y</kbd> to approve or <kbd>n</kbd> to deny. Other reports only take you to the source pane.
 
 </section>
 <section>
@@ -103,22 +131,22 @@ For other tools, [report session totals](api.md#session-costs).
 </section>
 <section>
 
-### Ports
+### Processes and ports
 
-[![Ports showing Python services listening on localhost](../components/ports.png)](../components/ports.png)
+[![Processes showing process IDs, state and memory use](../components/processes.png)](../components/processes.png)
 
-Press <kbd>Super</kbd>+<kbd>P</kbd> to see which ports a program uses. With Firefox in front,
-you'll see its connections. Switch to the terminal to see the shell's services.
+See the processes a command started and their memory use. Press <kbd>p</kbd>
+to switch between processes and sockets. Press <kbd>r</kbd> to refresh.
 
 </section>
 <section>
 
-### Processes
+### Open directly in Ports
 
-[![Processes showing process IDs, state and memory use](../components/processes.png)](../components/processes.png)
+[![Ports showing Python services listening on localhost](../components/ports.png)](../components/ports.png)
 
-See which processes a command started and how much memory each one uses.
-Press <kbd>r</kbd> to refresh the list.
+Press <kbd>Super</kbd>+<kbd>P</kbd> to start in the ports view. With Firefox in
+front, you'll see its connections. Switch to the terminal to see the shell's services.
 
 </section>
 </div>

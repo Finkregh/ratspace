@@ -29,7 +29,7 @@ ID. The limit is 64 KiB including the newline, with a five-second deadline.
 ```
 
 The reply echoes the ID and includes either `result` or `error` with `code`
-and `message`. Only `events.subscribe` and `component.watch` keep the connection open.
+and `message`. `events.subscribe`, `component.watch` and `approval.request` keep the connection open.
 Ratspace doesn't accept batches or client notifications.
 
 For a temporary [headless desktop](sessions.md#run-without-a-display), run
@@ -80,6 +80,7 @@ or Resize mode or wait for the drag or view transition to finish, then retry.
 | `pane.run` | `argv`, absolute `cwd`, optional `label`, `resume` and `tab` | New pane ID and label |
 | `pane.dismiss` | Pane `id` | Clear the stored command when declining a restart |
 | `pane.send` | `id`, either `key` or `text` with optional `submit` | Queue input |
+| `app.capture` | App `id` | PNG `path`, `width` and `height` for one window |
 | `pane.capture` | `id` | Screen text and cursor when available |
 | `pane.wait` | `id` | Poll `done` and read `exit_code` on completion |
 | `pane.close` | `id` | Request closure |
@@ -93,7 +94,9 @@ Set `resume` to `true` in a named session to save the arguments in plain text an
 prompt before restarting the command. The default is `false`.
 
 A successful send means the input is queued. Components accept keys only.
-Capture reads text from terminals and components, never graphical pixels.
+Use `paste: true` with `text` alone for a draft. Terminals with bracketed paste
+keep newlines. Other terminals receive spaces in their place.
+`pane.capture` reads terminal or component text. `app.capture` saves graphical pixels.
 
 ## Components
 
@@ -190,6 +193,17 @@ The first matching state above wins in the tab bar and Space. Omit
   and 128 bytes total. Each segment and app name matches `[A-Za-z0-9_.+-]{1,32}`.
 - Titles and messages allow 192 and 2,048 bytes of single-line UTF-8 respectively.
   Other API clients can see them, so keep secrets out of reports.
+
+### Approvals
+
+Call `approval.request` with the pane `id` and a single-line `question` (up to 512 bytes).
+The reply includes `id` and a numeric `request`. Keep the connection open.
+Each pane can have one pending request, visible in its `approval` field.
+
+Call `approval.respond` with the same `id`, `request` and an `approved` boolean.
+The waiting client receives one `approval.decision` notification with those fields.
+A closed connection cancels the request. Any local API client can respond.
+Use this for coordination, never as an authorization boundary.
 
 ### Report over SSH
 

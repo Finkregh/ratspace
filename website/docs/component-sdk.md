@@ -88,8 +88,11 @@ printf 'hello\n'
 ratspace component signal "$RATSPACE_PANE" reset
 ```
 
-To follow Explorer, declare a string input and handle it in your component.
-An empty path means no file is selected.
+Explorer and Diff publish the selected path on `file`. An empty path clears
+the selection. Window Capture publishes a local PNG path on `screenshot`.
+Prompt Builder publishes confirmed text on `prompt`. All three use string state.
+
+To follow a file selection, declare a string input and handle it in your component.
 
 ```rust
 use ratspace_component::prelude::*;

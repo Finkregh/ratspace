@@ -21,6 +21,7 @@ Ratspace exits. You can also focus a tab by its number.
 | --- | --- |
 | Switch to the second tab | `ratspace tab focus 2` |
 | Reveal a terminal | `ratspace pane focus pane-1` |
+| Save a window as a PNG | `ratspace screenshot app-1` |
 | Bring a window forward | `ratspace app focus app-1` |
 | Fit the current tab in Space | `ratspace mode space --fit` |
 | Tile the panes again | `ratspace mode multiplexer` |
@@ -114,6 +115,19 @@ Select a file in Explorer. Preview now follows your selection. Run
 Use `ratspace component list` for all built-ins. To monitor every pane,
 try `ratspace component run activity --scope workspace`.
 
+### Build a prompt
+
+Open Prompt Builder from your agent terminal. Connect Window Capture from a browser
+pane to the builder. Replace the example pane IDs with the ones printed by the CLI.
+
+```sh
+ratspace component run prompt-builder --pane pane-1
+ratspace component run window-capture --pane pane-2
+ratspace component connect pane-4 pane-3
+```
+
+Press <kbd>Enter</kbd> in Window Capture, then [review the prompt](components.md#prompt-builder).
+
 ### Component ports
 
 In a project with a README, send its path to Preview. Run these commands from
@@ -162,6 +176,19 @@ ratspace status clear --id deploy
 ```
 
 Outside Ratspace, pass `--pane pane-1` to choose a terminal.
+
+### Ask for approval
+
+A script can wait for a decision in [Activity](components.md#activity).
+
+```sh
+ratspace ask "Run the UI tests?" && npm test
+```
+
+Only approval returns success. Denying the request or losing the connection
+stops the example before the tests run. To answer from another terminal,
+get the request number from `ratspace pane inspect pane-1` and run
+`ratspace answer pane-1 1 approve` or `ratspace answer pane-1 1 deny`.
 
 ## Session costs
 
