@@ -226,10 +226,10 @@
         <p class="eyebrow"><span class="spark">✦</span> Components</p>
         <h2 id="workflow-title">Build your own workflow.</h2>
         <p>Connect components to terminals, graphical apps or each other.</p>
-        <p>Components are native <a href="https://ratatui.rs/">Ratatui</a> panes that let you browse files, preview changes and track running tasks.</p>
+        <p>Components are native <a href="https://ratatui.rs/">Ratatui</a> panes. Capture a bug in your browser, share it with an agent and review the fix without leaving your desktop.</p>
       </div>
       <figure>
-        <div class="workflow" role="group" aria-label="Coding agent fixing session expiry in Space">
+        <div class="workflow" role="group" aria-label="Fixing a clipped button with a screenshot and a coding agent">
           <svg class="deck-sky" viewBox="0 0 900 540" preserveAspectRatio="none" aria-hidden="true">
             <use href="architecture/desktop.svg#skyline"/>
           </svg>
@@ -239,75 +239,78 @@
                 <path fill="#94aec9" d="M0 0L6 3.5 0 7Z"/>
               </marker>
             </defs>
-            <g stroke="#94aec9" stroke-width="2" marker-end="url(#flow-tip)">
-              <path id="activity-wire" pathLength="1" d="M480 120H570"/>
-              <path id="costs-wire" pathLength="1" d="M480 340H570"/>
-              <path id="artifacts-wire" pathLength="1" d="M260 424V504"/>
-              <path id="preview-wire" pathLength="1" d="M480 612H570"/>
+            <g stroke="#94aec9" stroke-width="2.5" fill="none" marker-end="url(#flow-tip)">
+              <path id="capture-wire" pathLength="1" d="M455 130H545"/>
+              <path id="image-wire" pathLength="1" d="M750 228V292"/>
+              <path id="prompt-wire" pathLength="1" d="M455 390H545"/>
+              <path id="activity-wire" pathLength="1" d="M250 484V548"/>
+              <path id="diff-wire" pathLength="1" d="M400 484V504Q400 516 412 516H738Q750 516 750 528V548"/>
             </g>
             <g class="signals">
+              <use href="#capture-wire"/>
+              <use href="#image-wire"/>
+              <use href="#prompt-wire"/>
               <use href="#activity-wire"/>
-              <use href="#costs-wire"/>
-              <use href="#artifacts-wire"/>
-              <use href="#preview-wire"/>
+              <use href="#diff-wire"/>
             </g>
           </svg>
+          <div class="pane shop">
+            <div class="strip">● ● ● <span>localhost:3000</span></div>
+            <div class="ticket"><i></i><div>Moon tour<span>Book a seat</span></div></div>
+          </div>
+          <div class="pane shot">
+            <div class="strip">⠿<span>Window Capture</span></div>
+            <div class="body">
+              <div class="ticket"><i></i><div>Moon tour<span>Book a seat</span></div></div>
+              <b>tour.png</b>
+            </div>
+          </div>
           <div class="pane command">
             <div class="strip">⠿<span>Terminal · Codex</span></div>
             <div class="body">
-              <strong>~/auth</strong> <b>fix/expiry</b>
-              <div><b>❯</b> codex</div>
-              <div class="request">Fix session expiry</div>
-              <div class="log"><b>✓</b> Reproduced bug</div>
-              <div class="log"><b>✓</b> Fixed timeout check</div>
-              <div class="log"><b>✓</b> 42 tests passed</div>
-              <i class="caret"></i>
+              <div><strong>~/orbit</strong> <b>❯</b> codex</div>
+              <div class="task">Waiting for prompt</div>
+              <b class="outcome"></b>
+            </div>
+          </div>
+          <div class="pane builder">
+            <div class="strip">⠿<span>Prompt Builder</span></div>
+            <div class="body">
+              <strong>+ tour.png</strong>
+              <div>Fix the clipped<br>booking button.</div>
             </div>
           </div>
           <div class="pane activity">
             <div class="strip">⠿<span>Activity</span></div>
             <div class="body">
-              <strong>Tests passed</strong><span>100%</span>
-              <div class="progress"></div>
+              <strong>Watching Codex</strong>
+              <div class="decision" hidden>
+                <button type="button" class="approve">Approve</button>
+                <button type="button" class="deny">Deny</button>
+              </div>
+              <div class="result"></div>
             </div>
           </div>
-          <div class="pane spend">
-            <div class="strip">⠿<span>Costs · Codex</span></div>
+          <div class="pane patch">
+            <div class="strip">⠿<span>Diff · tour.css</span></div>
             <div class="body">
-              <div class="cost" style="--value: 23%">≈ $0.08</div>
-              <span>8,000 tokens</span>
-            </div>
-          </div>
-          <div class="pane artifacts">
-            <div class="strip">⠿<span>Artifacts</span></div>
-            <div class="body">
-              <button type="button" aria-pressed="true">report.md</button>
-              <button type="button" aria-pressed="false">src/session.js</button>
-              <button type="button" aria-pressed="false">tests/expiry.js</button>
-            </div>
-          </div>
-          <div class="pane inspect">
-            <div class="strip">⠿<span>Preview</span></div>
-            <div class="body" aria-label="File contents">
-              <div><strong>Test report</strong><br><b>✓ 42 passed</b><br>0 failed</div>
-              <div hidden><strong>const</strong> expired =<br>&nbsp; age =&gt; age <em>&gt;=</em> 60</div>
-              <div hidden><strong>expect</strong>(expired(60))<br>&nbsp; .toBe(<em>true</em>)</div>
+              <div class="waiting">No changes yet</div>
+              <div class="changes" hidden><strong>.book {</strong><br><del>- width: 60px;</del><br><b>+ width: auto;</b></div>
             </div>
           </div>
           <div class="pane picker" aria-hidden="true">
             <div class="strip">⠿<span>Components</span></div>
-            <div class="body">
-              <div>Activity</div>
-              <div>Artifacts</div>
-              <div>Preview</div>
-            </div>
+            <div class="body">Explorer<div>Window Capture</div>Prompt Builder</div>
           </div>
           <svg class="flow-pointer" viewBox="0 0 24 28" aria-hidden="true">
             <path d="M2 2v22l6-6 4 9 5-2-4-9 9-1z" fill="#edf3fa" stroke="#101727" stroke-width="1.5"/>
           </svg>
-          <div class="deck-bar"><b>1 fix/expiry</b> Space <span>87% &nbsp; 18:42</span></div>
+          <div class="deck-bar"><b>1 orbit</b> Space <span>87% &nbsp; 18:42</span></div>
         </div>
-        <figcaption><button type="button" hidden>Pause demo</button></figcaption>
+        <figcaption>
+          <span>Capture the broken button.</span>
+          <button type="button">Pause demo</button>
+        </figcaption>
       </figure>
       <a class="more" href="docs/components.html">Explore the components ↗</a>
     </section>
