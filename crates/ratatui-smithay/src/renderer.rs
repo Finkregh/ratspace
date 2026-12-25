@@ -14,7 +14,7 @@ use crate::{
     color::ColorResolver,
     edge::Edges,
     font::{FontRenderer, GlyphKey},
-    pixels::{self, PaintCell},
+    pixels::{self, Ink, PaintCell},
 };
 
 /// Rasterizes Ratatui cells into a damage-tracked Smithay memory buffer.
@@ -227,33 +227,35 @@ impl RatatuiSmithay {
                 let (foreground, background) = self.colors.cell_colors(cell);
                 let background = self.background(background);
                 let modifiers = cell.modifier;
-                let blank = cell.symbol() == " "
-                    && !modifiers.intersects(Modifier::UNDERLINED | Modifier::CROSSED_OUT);
-                let glyph = if modifiers.contains(Modifier::HIDDEN) || blank {
-                    None
-                } else {
-                    Some(GlyphKey {
-                        text: Self::decorated_text(
-                            cell.symbol(),
-                            modifiers.contains(Modifier::UNDERLINED),
-                            modifiers.contains(Modifier::CROSSED_OUT),
-                        ),
-                        bold: modifiers.contains(Modifier::BOLD),
-                        italic: modifiers.contains(Modifier::ITALIC),
-                        underline: modifiers.contains(Modifier::UNDERLINED),
-                        strikeout: modifiers.contains(Modifier::CROSSED_OUT),
-                        columns,
-                    })
+                let underline = modifiers.contains(Modifier::UNDERLINED);
+                let strikeout = modifiers.contains(Modifier::CROSSED_OUT);
+                let italic = modifiers.contains(Modifier::ITALIC);
+                let plain = edge.is_none() && !underline && !strikeout && !italic;
+                let ink = match cell.symbol() {
+                    _ if modifiers.contains(Modifier::HIDDEN) => Ink::Blank,
+                    " " if !underline && !strikeout => Ink::Blank,
+                    "▀" if plain => Ink::Upper,
+                    "▄" if plain => Ink::Lower,
+                    "█" if plain => Ink::Full,
+                    text => {
+                        let key = GlyphKey {
+                            text: Self::decorated_text(text, underline, strikeout),
+                            bold: modifiers.contains(Modifier::BOLD),
+                            italic,
+                            underline,
+                            strikeout,
+                            columns,
+                        };
+                        self.font.ensure_glyph(&key)?;
+                        Ink::Text(key)
+                    }
                 };
-                if let Some(glyph) = &glyph {
-                    self.font.ensure_glyph(glyph)?;
-                }
                 paint_cells.push(PaintCell {
                     x,
                     y,
                     columns,
                     edge,
-                    glyph,
+                    ink,
                     foreground,
                     background,
                 });
@@ -331,13 +333,12 @@ impl RatatuiSmithay {
             .render()
             .draw(|buffer| {
                 for paint in &paint_cells {
-                    let glyph = paint.glyph.as_ref().and_then(|key| font.glyph(key));
                     pixels::paint_cell(
                         buffer,
                         (pixel_width, pixel_height),
                         (cell_width, cell_height),
                         paint,
-                        glyph,
+                        font,
                         outside,
                     );
                 }
@@ -473,6 +474,41 @@ impl std::fmt::Debug for RatatuiSmithay {
 mod tests {
     use super::*;
     use ratatui::layout::Rect;
+
+    #[test]
+    fn blocks_cover_the_cell_and_preserve_transparent_backgrounds() {
+        let mut renderer =
+            RatatuiSmithay::new(160, 80, 16.0, "monospace", [255; 3], [0; 3]).unwrap();
+        renderer.set_background_alpha(0);
+        let (cols, rows) = renderer.cell_size();
+        let (w, h) = renderer.cell_pixel_size();
+        let mut cells = Buffer::empty(Rect::new(0, 0, cols, rows));
+        cells.set_string(0, 0, "▀▄█", ratatui::style::Color::Rgb(1, 2, 3));
+        renderer.draw(&cells, &[], None).unwrap();
+
+        let ink = [1, 2, 3, 255];
+        let clear = [0; 4];
+        renderer
+            .pixels()
+            .clone()
+            .render()
+            .draw(|bytes| {
+                let (pixels, _) = bytes.as_chunks::<4>();
+                for (y, row) in pixels.as_chunks::<160>().0.iter().take(h).enumerate() {
+                    let top = y < h.div_ceil(2);
+                    let expected = if top {
+                        [ink, clear, ink]
+                    } else {
+                        [clear, ink, ink]
+                    };
+                    for (cell, color) in row.chunks_exact(w).zip(expected) {
+                        assert!(cell.iter().all(|pixel| *pixel == color));
+                    }
+                }
+                Ok::<_, ()>(Vec::new())
+            })
+            .unwrap();
+    }
 
     #[test]
     fn layout_is_lazy_and_first_frame_uses_the_latest_size() {

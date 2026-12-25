@@ -1,6 +1,6 @@
 use smithay::utils::{Buffer as BufferCoords, Rectangle};
 
-use crate::font::GlyphMask;
+use crate::font::{FontRenderer, GlyphKey, GlyphMask};
 
 /// Smithay composites premultiplied RGBA pixels.
 pub(super) fn rgba([r, g, b]: [u8; 3], alpha: u8) -> [u8; 4] {
@@ -11,13 +11,23 @@ pub(super) fn rgba([r, g, b]: [u8; 3], alpha: u8) -> [u8; 4] {
     [scale(r), scale(g), scale(b), alpha]
 }
 
+/// Solid blocks are cell geometry. Painting them directly avoids allocating a
+/// glyph key, looking up a mask and alpha blending every pixel of a TUI image.
+pub(super) enum Ink {
+    Blank,
+    Full,
+    Upper,
+    Lower,
+    Text(GlyphKey),
+}
+
 /// Holds one changed terminal cell ready for pixel painting.
 pub(super) struct PaintCell {
     pub(super) x: u16,
     pub(super) y: u16,
     pub(super) columns: u16,
     pub(super) edge: Option<crate::edge::Edge>,
-    pub(super) glyph: Option<crate::font::GlyphKey>,
+    pub(super) ink: Ink,
     pub(super) foreground: [u8; 3],
     pub(super) background: [u8; 4],
 }
@@ -28,21 +38,31 @@ pub(super) fn paint_cell(
     (pixel_width, pixel_height): (usize, usize),
     (cell_width, cell_height): (usize, usize),
     paint: &PaintCell,
-    glyph: Option<&GlyphMask>,
+    font: &FontRenderer,
     outside: [u8; 4],
 ) {
     let x = usize::from(paint.x) * cell_width;
     let y = usize::from(paint.y) * cell_height;
     let width = cell_width * usize::from(paint.columns);
-    fill_rect(
-        buffer,
-        (pixel_width, pixel_height),
-        x,
-        y,
-        width,
-        cell_height,
-        paint.background,
-    );
+    let size = (pixel_width, pixel_height);
+    let fill = |pixels: &mut [u8], top, height, color| {
+        fill_rect(pixels, size, x, top, width, height, color);
+    };
+    match paint.ink {
+        Ink::Full => return fill(buffer, y, cell_height, rgba(paint.foreground, 255)),
+        Ink::Upper | Ink::Lower => {
+            let foreground = rgba(paint.foreground, 255);
+            let (top, bottom) = if matches!(paint.ink, Ink::Upper) {
+                (foreground, paint.background)
+            } else {
+                (paint.background, foreground)
+            };
+            let half = cell_height.div_ceil(2);
+            fill(buffer, y, half, top);
+            return fill(buffer, y + half, cell_height - half, bottom);
+        }
+        Ink::Blank | Ink::Text(_) => fill(buffer, y, cell_height, paint.background),
+    }
     if let Some(edge) = paint.edge {
         let visible = width.min(pixel_width.saturating_sub(x));
         for dy in 0..cell_height.min(pixel_height.saturating_sub(y)) {
@@ -55,11 +75,12 @@ pub(super) fn paint_cell(
             );
         }
     }
-    if let Some(glyph) = glyph {
+    if let Ink::Text(key) = &paint.ink
+        && let Some(glyph) = font.glyph(key)
+    {
         // Six-dot Braille occupies the upper three rows of a four-row
         // character. Center the grip below the stroke without moving text.
-        let offset = if paint.edge.is_some() && paint.glyph.as_ref().is_some_and(|k| k.text == "⠿")
-        {
+        let offset = if paint.edge.is_some() && key.text == "⠿" {
             (cell_height / 2).saturating_sub(glyph.ink_center().1 as usize)
         } else {
             0
@@ -88,11 +109,11 @@ pub(super) fn fill_rect(
 ) {
     let right = x.saturating_add(width).min(pixel_width);
     let bottom = y.saturating_add(height).min(pixel_height);
+    let left = x.min(pixel_width);
+    let (pixels, _) = buffer.as_chunks_mut::<4>();
     for row in y.min(pixel_height)..bottom {
-        for col in x.min(pixel_width)..right {
-            let index = (row * pixel_width + col) * 4;
-            buffer[index..index + 4].copy_from_slice(&color);
-        }
+        let start = row * pixel_width;
+        pixels[start + left..start + right].fill(color);
     }
 }
 
