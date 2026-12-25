@@ -39,7 +39,7 @@ struct Runner {
     editing: bool,
     job: Option<Job>,
     started: Instant,
-    armed: bool,
+    auto_run: bool,
     pending: bool,
     period: usize,
     due: Option<Instant>,
@@ -64,7 +64,7 @@ pub(super) fn run() -> anyhow::Result<()> {
             editing: true,
             job: None,
             started: Instant::now(),
-            armed: false,
+            auto_run: false,
             pending: false,
             period: 0,
             due: None,
@@ -82,8 +82,8 @@ pub(super) fn run() -> anyhow::Result<()> {
 }
 
 impl Runner {
-    fn disarm(&mut self) {
-        self.armed = false;
+    fn stop_automation(&mut self) {
+        self.auto_run = false;
         self.pending = false;
         self.period = 0;
         self.due = None;
@@ -108,7 +108,7 @@ impl Runner {
         if let Some(root) = directory()
             && root != self.root
         {
-            self.disarm();
+            self.stop_automation();
             self.root = root;
             self.result = "Directory changed · confirm with Enter".into();
             return;
@@ -129,7 +129,7 @@ impl Runner {
             Err(err) => {
                 self.failed = true;
                 self.result = err.to_string();
-                self.disarm();
+                self.stop_automation();
                 status("Runner", "error", &self.result);
             }
         }
@@ -210,7 +210,7 @@ impl Runner {
         }
         true
     }
-    fn arm(&mut self) {
+    fn toggle_auto_run(&mut self) {
         if self.command.trim().is_empty() {
             return;
         }
@@ -219,8 +219,8 @@ impl Runner {
             self.failed = false;
         }
         self.editing = false;
-        self.armed = !self.armed;
-        if !self.armed {
+        self.auto_run = !self.auto_run;
+        if !self.auto_run {
             self.pending = false;
         }
     }
@@ -266,12 +266,12 @@ impl Component for Runner {
             && let Some(root) = directory()
             && self.root != root
         {
-            self.disarm();
+            self.stop_automation();
             self.root = root;
             self.result = "Directory changed · confirm with Enter".into();
             return true;
         }
-        if self.armed
+        if self.auto_run
             && (CHANGED.read(msg).ok().flatten().is_some()
                 || RUN.read(msg).ok().flatten().is_some())
         {
@@ -281,7 +281,7 @@ impl Component for Runner {
         false
     }
     fn disconnected(&mut self, _: &str) -> bool {
-        self.disarm();
+        self.stop_automation();
         true
     }
     fn event(&mut self, event: Event) -> bool {
@@ -305,7 +305,7 @@ impl Component for Runner {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Esc | KeyCode::Char('c') if key.code == KeyCode::Esc || ctrl => {
-                self.disarm();
+                self.stop_automation();
                 if let Some(job) = &mut self.job {
                     job.cancel();
                 } else if !self.command.is_empty() {
@@ -317,7 +317,7 @@ impl Component for Runner {
             {
                 self.start()
             }
-            KeyCode::Char('a') if !self.editing || ctrl => self.arm(),
+            KeyCode::Char('a') if !self.editing || ctrl => self.toggle_auto_run(),
             KeyCode::Char('t') if !self.editing => {
                 self.period = (self.period + 1) % PERIODS.len();
                 if self.job.is_none() {
@@ -326,7 +326,7 @@ impl Component for Runner {
             }
             KeyCode::Char('h') if !self.editing => self.show_history = !self.show_history,
             KeyCode::Char('e') if self.job.is_none() && !self.editing => {
-                self.disarm();
+                self.stop_automation();
                 self.failed = false;
                 self.result = "Edit command".into();
                 self.editing = true
@@ -374,8 +374,8 @@ impl Component for Runner {
         };
         Paragraph::new(line).scroll((0, scroll)).render(cmd, buf);
         let mut info = Vec::new();
-        if self.armed {
-            info.push(" Armed".fg(GREEN))
+        if self.auto_run {
+            info.push(" Auto-run ·".fg(GREEN))
         }
         if self.pending {
             info.push(" Queued".fg(BLUE))
@@ -422,9 +422,9 @@ impl Component for Runner {
             buf,
         );
         Line::from(if self.editing {
-            " ↵ run   ctrl+a arm   tab presets   ctrl+u clear"
+            " ↵ run   ctrl+a auto-run   tab presets   ctrl+u clear"
         } else {
-            " ↵ run   a arm   t timer   h history   e edit   esc stop"
+            " ↵ run  a auto-run  t timer  h history  e edit  esc stop"
         })
         .fg(MUTED)
         .render(keys, buf);

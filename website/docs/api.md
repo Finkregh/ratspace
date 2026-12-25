@@ -126,7 +126,7 @@ ratspace component run activity --pane pane-3
 ratspace component watch pane-3 stderr
 ```
 
-In [Watcher](components.md#watcher), press <kbd>Tab</kbd> then <kbd>Enter</kbd> for Rust files. In Runner, type `cargo test` and press <kbd>Ctrl</kbd>+<kbd>A</kbd>. Saving a matching file triggers one run.
+In [Watcher](components.md#watcher), press <kbd>Tab</kbd> then <kbd>Enter</kbd> for Rust files. In Runner, type `cargo test` and press <kbd>Ctrl</kbd>+<kbd>A</kbd> to enable Auto-run. Save a Rust file to run the tests.
 
 ### Build a prompt
 

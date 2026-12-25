@@ -427,7 +427,7 @@ fn rust_saves_run_once_and_publish_output_and_activity() {
         key(&runner, c);
     }
     key(&runner, "ctrl+a");
-    until(|| shows(&runner, "Armed"));
+    until(|| shows(&runner, "Auto-run ·"));
     fs::write(root.join("ignored.rs"), "ignored").unwrap();
     std::thread::sleep(std::time::Duration::from_millis(450));
     assert!(!root.join("runs").exists());
@@ -612,10 +612,10 @@ fn watcher_follows_shell_and_runner_requires_confirmation_in_new_directory() {
     for c in ["p", "w", "d", "ctrl+a"] {
         key(&runner, c);
     }
-    until(|| shows(&runner, "Armed"));
+    until(|| shows(&runner, "Auto-run ·"));
     home.run(&["send", "-b", "pane-1", "--submit", "cd project"]);
     until(|| home.run(&["component", "ports", &watch])["state"]["root"] == json!(next));
-    until(|| shows(&runner, "Directory changed") && !shows(&runner, "Armed"));
+    until(|| shows(&runner, "Directory changed") && !shows(&runner, "Auto-run ·"));
     fs::create_dir(next.join("src")).unwrap();
     fs::write(next.join("src/main.rs"), "").unwrap();
     until(|| shows(&watch, "src/main.rs"));
@@ -659,7 +659,7 @@ fn runner_coalesces_signals_and_streams_each_pipe_before_exit() {
     }
     send();
     home.run(&["send", "-b", id, "--key", "ctrl+a"]);
-    until(|| shows("Armed"));
+    until(|| shows("Auto-run ·"));
     assert!(!root.join("runs").exists());
     send();
     assert_eq!(next(&mut output)["params"]["data"], "out\n");

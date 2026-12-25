@@ -217,7 +217,7 @@ const watcher = pair('watcher', 'Editor · orbit', 'Watcher · **/*.rs', `
   <button class="sample-row" type="button">Save README.md</button>
   <button class="sample-row" type="button">Save target/build.rs</button>`)
 const runner = pair('runner', 'Runner · cargo test', 'Activity', `
-  <label><input type="checkbox" checked> Run on save</label>
+  <label><input type="checkbox" checked> Auto-run on save</label>
   <button class="primary" type="button">Run tests</button>
   <span>Last run · exit 1</span>`)
 let runCount = 0

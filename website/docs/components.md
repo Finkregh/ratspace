@@ -44,18 +44,18 @@ Enter a glob, then press <kbd>Enter</kbd> to start or pause. Try `**/*.rs !**/ge
 
 ### Runner
 
-Open Runner from Watcher. Type `cargo test` and press <kbd>Ctrl</kbd>+<kbd>A</kbd> to arm it. Save a Rust file to run the tests.
+Open Runner from Watcher. Type `cargo test` and press <kbd>Ctrl</kbd>+<kbd>A</kbd> to enable Auto-run. Save a Rust file to run the tests.
 
 <div class="component-demo" data-example="runner"></div>
 
 | Type | Input | Output |
 | --- | --- | --- |
-| Signal | `changed` or `run` while armed | `exit` · exit code |
+| Signal | `changed` or `run` with Auto-run on | `exit` · exit code |
 | Stream | Command output | `stdout`, `stderr` · text chunks |
 | State | `root` · directory | `latest` · stdout tail, `errors` · failure summary |
 | Workspace | Run status | [Activity](#activity) |
 
-<kbd>Enter</kbd> runs once. After a run, use <kbd>a</kbd> to arm, <kbd>t</kbd> for a timer, <kbd>h</kbd> for history or <kbd>e</kbd> to edit. <kbd>Esc</kbd> stops the command and disarms it.
+<kbd>Enter</kbd> runs once. After a run, use <kbd>a</kbd> to toggle Auto-run, <kbd>t</kbd> for a timer, <kbd>h</kbd> for history or <kbd>e</kbd> to edit. <kbd>Esc</kbd> stops the command and turns off Auto-run and the timer.
 
 ## Work with an agent
 
