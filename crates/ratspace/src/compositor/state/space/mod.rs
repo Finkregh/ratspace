@@ -124,6 +124,7 @@ pub(in crate::compositor) struct Space {
     pub(super) last_entrance_frame: Option<Instant>,
     pub(in crate::compositor) star_tick: u8,
     pub(super) last_star_update: Option<Instant>,
+    resize_anchor: Option<camera::ResizeAnchor>,
     saved_camera: Option<((f64, f64), f32)>,
     before_fullscreen: Option<((f64, f64), f32)>,
     pub(in crate::compositor) mux_font_size: f32,
@@ -384,6 +385,7 @@ impl State {
                 .context("terminal renderer not initialized")?
                 .adjust_space_font_size(amount)?;
             if changed {
+                self.space.resize_anchor = None;
                 let after = self.space_point(anchor);
                 self.space.x += before.0 - after.0;
                 self.space.y += before.1 - after.1;

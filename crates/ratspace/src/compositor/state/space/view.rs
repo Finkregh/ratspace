@@ -21,6 +21,7 @@ impl State {
         self.space.last_entrance_frame = None;
         let entering = !self.space.visible;
         if entering {
+            self.space.resize_anchor = None;
             let (mux_cols, mux_rows) = self.terminal_size();
             self.space.layout_size = (mux_cols, mux_rows);
             let mux = self

@@ -4,7 +4,62 @@ use anyhow::{Context, Result};
 use std::time::{Duration, Instant};
 
 use super::super::{Animation, State};
-use super::{CameraAnimation, Target};
+use super::{CameraAnimation, Space, Target};
+use crate::compositor::renderer::TerminalRenderer;
+
+/// Keep a single reference across a resize drag. Repeatedly fitting an
+/// already rounded grid would zoom out further on every event.
+pub(super) struct ResizeAnchor {
+    pixels: (i32, i32),
+    cells: (u16, u16),
+    font: f32,
+}
+
+impl Space {
+    pub(in crate::compositor::state) fn resize_viewport(
+        &mut self,
+        renderer: &mut TerminalRenderer,
+        old_size: (i32, i32),
+        size: (i32, i32),
+    ) -> Result<()> {
+        let old_grid = renderer.cell_size();
+        let anchor = self.resize_anchor.get_or_insert_with(|| ResizeAnchor {
+            pixels: old_size,
+            cells: old_grid,
+            font: renderer.font_size(),
+        });
+        renderer.resize(size.0, size.1);
+        let ratio =
+            (size.0 as f32 / anchor.pixels.0 as f32).min(size.1 as f32 / anchor.pixels.1 as f32);
+        let font = if ratio == 1.0 {
+            anchor.font
+        } else {
+            (anchor.font * ratio * 2.).round() / 2.
+        };
+        fit_grid(
+            renderer,
+            font,
+            f64::from(anchor.cells.0),
+            f64::from(anchor.cells.1),
+        )?;
+        let grid = renderer.cell_size();
+        self.x += (f64::from(old_grid.0) - f64::from(grid.0)) / 2.;
+        self.y += (f64::from(old_grid.1) - f64::from(grid.1)) / 2.;
+        Ok(())
+    }
+}
+
+fn fit_grid(renderer: &mut TerminalRenderer, font: f32, width: f64, height: f64) -> Result<f32> {
+    renderer.set_space_font_size(font)?;
+    loop {
+        let (cols, rows) = renderer.cell_size();
+        let size = renderer.font_size();
+        if (f64::from(cols) >= width && f64::from(rows) >= height) || size <= 3.0 {
+            return Ok(size);
+        }
+        renderer.set_space_font_size(size - 0.5)?;
+    }
+}
 
 impl State {
     pub(in crate::compositor::state) fn control_space_camera(
@@ -156,21 +211,12 @@ impl State {
         let scale = (f64::from(cols) / width)
             .min(f64::from(rows) / height)
             .min(1.0);
-        let mut target = if scale < 1.0 {
+        let target = if scale < 1.0 {
             (size * scale as f32 - 0.5).max(3.0)
         } else {
             size
         };
-        renderer.set_space_font_size(target)?;
-        loop {
-            let (cols, rows) = renderer.cell_size();
-            if (f64::from(cols) >= width && f64::from(rows) >= height) || target <= 3.0 {
-                break;
-            }
-            target = (target - 0.5).max(3.0);
-            renderer.set_space_font_size(target)?;
-        }
-        Ok(target)
+        fit_grid(renderer, target, width, height)
     }
 
     pub(in crate::compositor::state) fn cancel_space_camera(&mut self) {
@@ -212,6 +258,9 @@ impl State {
         );
         let to_center = ((bounds.0 + bounds.2) / 2.0, (bounds.1 + bounds.3) / 2.0);
         let from_font = self.terminal_renderer.as_ref().unwrap().font_size();
+        if from_font != font {
+            self.space.resize_anchor = None;
+        }
         self.space.camera_animation = Some(CameraAnimation {
             clock: Animation::new(Instant::now(), duration),
             from_center,
@@ -258,5 +307,49 @@ impl State {
             let font = self.terminal_renderer.as_ref().unwrap().font_size();
             self.animate_space_camera(bounds, font, self.animations.tab);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Config, compositor::pane_style::PaneStyle};
+
+    #[test]
+    fn resize_keeps_the_view_in_frame_and_restores_the_original_zoom() {
+        let config: Config =
+            toml::from_str(include_str!("../../../../config/ratspace.toml")).unwrap();
+        let style = PaneStyle::new(&config.compositor.style).unwrap();
+        let mut renderer = TerminalRenderer::new(1024, 768, &config, style).unwrap();
+        let mut space = Space {
+            x: 41.5,
+            y: -7.25,
+            ..Default::default()
+        };
+        let grid = renderer.cell_size();
+        let font = renderer.font_size();
+        let mut old = (1024, 768);
+        for size in [
+            (1003, 765),
+            (700, 460),
+            (480, 750),
+            (1280, 960),
+            (1024, 768),
+        ] {
+            space.resize_viewport(&mut renderer, old, size).unwrap();
+            let (cols, rows) = renderer.cell_size();
+            assert!(cols >= grid.0 && rows >= grid.1);
+            assert_eq!(
+                space.x + f64::from(cols) / 2.,
+                41.5 + f64::from(grid.0) / 2.
+            );
+            assert_eq!(
+                space.y + f64::from(rows) / 2.,
+                -7.25 + f64::from(grid.1) / 2.
+            );
+            old = size;
+        }
+        assert_eq!(renderer.font_size(), font);
+        assert_eq!(renderer.cell_size(), grid);
     }
 }

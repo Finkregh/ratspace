@@ -499,6 +499,12 @@ impl State {
         height: i32,
         scale_factor: f64,
     ) -> Result<()> {
+        let old_size = self.output_size;
+        if self.space.visible
+            && (self.space.transition.is_some() || self.space.camera_animation.is_some())
+        {
+            self.finish_space_animations()?;
+        }
         self.output_size = (width.max(1), height.max(1));
         if let Some(viewer) = &mut self.viewer {
             viewer.resize(
@@ -542,7 +548,12 @@ impl State {
         }
         self.arrange_layers();
         if let Some(renderer) = &mut self.terminal_renderer {
-            renderer.resize(self.output_size.0, self.output_size.1);
+            if self.space.visible && old_size != self.output_size {
+                self.space
+                    .resize_viewport(renderer, old_size, self.output_size)?;
+            } else {
+                renderer.resize(self.output_size.0, self.output_size.1);
+            }
             if let Some(splash) = &self.splash {
                 renderer.start_splash(
                     self.output_size.0,
