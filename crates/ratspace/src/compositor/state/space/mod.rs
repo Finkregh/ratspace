@@ -9,7 +9,7 @@ use std::time::Instant;
 
 mod camera;
 mod layout;
-mod links;
+pub(in crate::compositor) mod links;
 mod snapshot;
 mod view;
 
@@ -109,7 +109,7 @@ pub(super) struct CameraAnimation {
 
 #[derive(Default)]
 pub(in crate::compositor) struct Space {
-    pub(in crate::compositor) handle: Option<links::Handle>,
+    pub(in crate::compositor) handle: Option<links::Hover>,
     pub(in crate::compositor) wire: Option<links::Wire>,
     pub(in crate::compositor) items: Vec<SpaceItem>,
     saved: FxHashMap<PaneId, (f64, f64, u16, u16)>,

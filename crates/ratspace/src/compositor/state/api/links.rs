@@ -1,6 +1,5 @@
 //! Component inputs form a directed acyclic graph. Mutations run on the compositor loop.
 use super::{PaneId, Request, RpcError, State, Value, json};
-use ratspace_component::workspace::Scope;
 use rustc_hash::FxHashSet;
 
 impl State {
@@ -40,14 +39,13 @@ impl State {
                     stack.extend_from_slice(&p.sources);
                 }
             }
-        } else if dest.sources.len() == 1 && dest.scope() == Some(Scope::Pane) {
-            return Err(RpcError::invalid(
-                "connect another pane or switch to workspace scope first",
-            ));
         }
         let dest = mux.pane_mut(target).unwrap();
         if connect {
-            dest.sources.push(source)
+            dest.sources.push(source);
+            if let Some(renderer) = &mut self.terminal_renderer {
+                renderer.transfers.delivery(source, target);
+            }
         } else {
             dest.sources.retain(|id| *id != source);
             if let Some(renderer) = &mut self.terminal_renderer {
@@ -60,8 +58,8 @@ impl State {
         } else {
             self.api.ports.disconnect(source, target, mux);
         }
-        self.redraw_terminal()?;
-        self.request_redraw();
+        self.schedule_save();
+        self.queue_terminal_redraw();
         Ok(())
     }
 

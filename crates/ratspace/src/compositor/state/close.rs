@@ -119,11 +119,11 @@ impl State {
             renderer.transfers.forget(id);
         }
         self.space.handle = None;
-        if self
-            .space
-            .wire
-            .is_some_and(|wire| wire.from.pane == id || wire.target == Some(id))
-        {
+        if self.space.wire.is_some_and(|wire| {
+            wire.from.pane == id
+                || wire.target == Some(id)
+                || wire.original.is_some_and(|(a, b)| a == id || b == id)
+        }) {
             self.space.wire = None;
         }
         use ratspace_component::workspace::Scope;

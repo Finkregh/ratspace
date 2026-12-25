@@ -1,5 +1,5 @@
 //! Check the on-disk graph before allocating panes or starting processes.
-use super::{Builtin, Layout, Scope};
+use super::{Builtin, Layout};
 use anyhow::{Context, Result, ensure};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -87,7 +87,6 @@ impl Layout {
                         && c.file.as_ref().is_none_or(|file| c.name == "preview"
                             && std::path::Path::new(file).is_absolute()
                             && !file.contains('\0'))
-                        && (c.scope == Scope::Workspace || !c.sources.is_empty())
                         && c.sources.iter().collect::<FxHashSet<_>>().len() == c.sources.len()
                         && c.sources
                             .iter()

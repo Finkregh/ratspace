@@ -672,3 +672,40 @@ fn runner_coalesces_signals_and_streams_each_pipe_before_exit() {
     until(|| shows("Exit 0"));
     assert_eq!(fs::read_to_string(root.join("runs")).unwrap(), "ran\nran\n");
 }
+
+#[test]
+fn disconnected_costs_waits_for_a_source_after_restore() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["component", "run", "costs", "--pane", "pane-1"]);
+    home.run(&["component", "disconnect", "pane-1", "pane-2"]);
+    home.run(&["session", "stop", "work"]);
+    home.run(&["open", "work"]);
+    let inspect = || home.run(&["component", "inspect", "pane-2"]);
+    until(|| {
+        inspect()["text"]
+            .as_str()
+            .is_some_and(|s| s.contains("Connect a pane"))
+    });
+    assert_eq!(inspect()["scope"], "pane");
+    assert_eq!(inspect()["source_panes"], json!([]));
+    home.run(&[
+        "-s",
+        "work",
+        "cost",
+        "report",
+        "--agent-session",
+        "review",
+        "--usd",
+        "1.25",
+        "--pane",
+        "pane-1",
+    ]);
+    assert_eq!(home.run(&["component", "inputs", "pane-2"]), json!([]));
+    home.run(&["component", "connect", "pane-1", "pane-2"]);
+    until(|| {
+        inspect()["text"]
+            .as_str()
+            .is_some_and(|s| s.contains("$1.25"))
+    });
+}

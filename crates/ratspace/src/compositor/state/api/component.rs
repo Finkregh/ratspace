@@ -153,9 +153,6 @@ impl State {
             }
             let pane = mux.pane(id).context("component unavailable")?;
             let source = pane.source();
-            if source.is_none() && scope != ratspace_component::workspace::Scope::Workspace {
-                return Err(RpcError::invalid("source closed, use workspace scope"));
-            }
             let cwd = launch.directory(
                 source
                     .and_then(|id| mux.pane(id))

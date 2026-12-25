@@ -128,9 +128,9 @@ source in the same tab replaces its process. The API returns at launch.
 The CLI also waits for `component.get` to report the new PID and `ready: true`.
 
 `source_panes` lists live inputs in order. `source_pane` is the first or
-`null`. Links can't form cycles. In `pane` scope, the last input can't be
-disconnected manually. Closing it closes the component. In `workspace`
-scope the component can stay open without inputs.
+`null`. Links can't form cycles. Disconnecting the last input keeps the
+component open with its current scope. Closing the last connected source
+also closes a `pane`-scoped component. A `workspace` component stays open.
 
 ### Component ports
 

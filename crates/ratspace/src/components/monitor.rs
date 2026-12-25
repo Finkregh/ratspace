@@ -174,7 +174,7 @@ impl Monitor {
             Scope::Pane if snapshot.panes.len() > 1 => format!("{} panes", snapshot.panes.len()),
             Scope::Pane => {
                 let Some(pane) = snapshot.panes.first() else {
-                    anyhow::bail!("Source pane closed");
+                    anyhow::bail!("Connect a pane in Space to see updates.");
                 };
                 snapshot
                     .app(pane)

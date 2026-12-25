@@ -237,6 +237,7 @@ impl BarPalette {
 pub(super) struct TerminalRenderer {
     renderer: RatatuiSmithay,
     pub(super) transfers: super::transfers::Transfers,
+    pub(super) connections: Vec<super::state::space::links::Connection>,
     pane_fonts: pane_fonts::PaneFonts,
     tab_renderer: RatatuiSmithay,
     splash_renderer: Option<RatatuiSmithay>,
@@ -563,6 +564,7 @@ impl TerminalRenderer {
 
         Ok(Self {
             renderer,
+            connections: Vec::new(),
             transfers: super::transfers::Transfers::new(config.compositor.animations.transfer),
             pane_fonts: Default::default(),
             tab_renderer,

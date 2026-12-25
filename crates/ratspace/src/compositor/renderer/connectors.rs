@@ -9,7 +9,7 @@ use ratatui::{
 use std::{num::NonZeroU16, time::Instant};
 
 use super::{Multiplexer, Pane, PaneId, Space, TerminalRenderer};
-use crate::compositor::state::space::{SpaceItem, Target};
+use crate::compositor::state::space::{SpaceItem, Target, links::Connection};
 
 /// Inclusive cell bounds. Keep off-screen endpoints signed until rasterization.
 #[derive(Clone, Copy)]
@@ -296,6 +296,7 @@ pub(super) fn draw_space(
             h,
         )
     };
+    renderer.connections.clear();
     let mut ports = Ports::default();
     let mut dots = Vec::new();
     for item in &space.items {
@@ -304,6 +305,12 @@ pub(super) fn draw_space(
         };
         let Some(pane) = mux.pane(id) else { continue };
         for &source in &pane.sources {
+            if space
+                .wire
+                .is_some_and(|wire| wire.original == Some((source, id)))
+            {
+                continue;
+            }
             if (hidden.contains(&id) && !pane.is_dialog()) || mux.pane(source).is_none() {
                 continue;
             }
@@ -320,6 +327,15 @@ pub(super) fn draw_space(
             if let Some(mut ends) =
                 route(bounds(parent), bounds(item), Some((cells, color, framed)))
             {
+                let [a, b] = &ends;
+                let offset = (space.x.floor() as i64, space.y.floor() as i64);
+                if !pane.is_dialog() {
+                    renderer.connections.push(Connection::new(
+                        (source, (a.x + offset.0, a.y + offset.1)),
+                        (id, (b.x + offset.0, b.y + offset.1)),
+                        a.vertical,
+                    ));
+                }
                 let length = ends[0].distance(&ends[1]);
                 if let Some(step) = renderer.transfers.step(source, id, now, length) {
                     // The title strip covers the destination port. Keep the final
@@ -376,8 +392,16 @@ pub(super) fn draw_wire(cells: &mut Buffer, space: &Space, color: Color) {
         draw_step(cells, color, vertical, a, b);
         dot(cells, start, "●");
         dot(cells, end, if wire.target.is_some() { "⊕" } else { "○" });
-    } else if let Some(handle) = space.handle {
-        dot(cells, local(handle.point), "⊕");
+    } else if let Some(hover) = space.handle {
+        dot(
+            cells,
+            local(hover.handle.point),
+            if hover.connection.is_some() {
+                "⊖"
+            } else {
+                "⊕"
+            },
+        );
     }
 }
 

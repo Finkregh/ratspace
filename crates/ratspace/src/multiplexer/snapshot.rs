@@ -99,9 +99,6 @@ impl Multiplexer {
         for pane in &mut panes {
             if let Some(component) = &mut pane.component {
                 component.sources.retain(|id| ids.contains(id));
-                if component.sources.is_empty() && component.scope == Scope::Pane {
-                    pane.component = None;
-                }
             }
         }
         Some(Layout {

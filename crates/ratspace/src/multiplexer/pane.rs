@@ -180,10 +180,6 @@ impl Pane {
         let Content::Component(c) = &mut self.content else {
             anyhow::bail!("not a component")
         };
-        anyhow::ensure!(
-            !self.sources.is_empty() || scope == ratspace_component::workspace::Scope::Workspace,
-            "Source pane closed"
-        );
         c.scope = scope;
         Ok(())
     }

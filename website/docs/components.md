@@ -14,7 +14,10 @@ Press <kbd>Super</kbd>+<kbd>C</kbd>, search with <kbd>/</kbd> and press <kbd>Ent
 
 ## Connect panes
 
-In Space, drag **⊕** from a pane's edge to a component. Repeat to disconnect.
+In Space, drag **⊕** from a pane's edge to a component. A yellow dot follows each update.
+
+Click **⊖** at either end to disconnect. Drag an end to another pane to rewire it.
+Press <kbd>Esc</kbd> to cancel. A disconnected component stays open.
 
 </section>
 </div>
