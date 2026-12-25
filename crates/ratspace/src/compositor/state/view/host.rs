@@ -191,8 +191,12 @@ impl State {
             Request::Ready => {
                 ensure!(attachment.pending, "unexpected frame acknowledgement");
                 attachment.pending = false;
-                if std::mem::take(&mut attachment.dirty) {
-                    self.request_redraw();
+                // The frame timer already fired while the viewer was reading.
+                // Reuse that tick instead of waiting a second refresh period.
+                if std::mem::take(&mut attachment.dirty)
+                    && let Some(output) = self.output.clone()
+                {
+                    self.render_view(&output)?;
                 }
             }
             Request::Clipboard => {
