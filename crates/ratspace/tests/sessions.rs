@@ -1,6 +1,8 @@
 //! Exercise independent CLI invocations against real named compositors.
 #[path = "headless/client.rs"]
 mod client;
+#[path = "sessions/ports.rs"]
+mod ports;
 #[path = "sessions/recovery.rs"]
 mod recovery;
 #[path = "sessions/viewer.rs"]

@@ -1,0 +1,285 @@
+//! Exercise the real component processes, pane graph, CLI and subscription transport.
+use super::{Home, request, until};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{BufRead, BufReader},
+    os::unix::net::UnixStream,
+};
+
+fn watch(info: &Value, id: &str, name: &str) -> (Value, BufReader<UnixStream>) {
+    request(
+        UnixStream::connect(info["socket"].as_str().unwrap()).unwrap(),
+        "component.watch",
+        &json!({"id":id, "name":name}),
+    )
+    .unwrap()
+}
+
+fn next(reader: &mut BufReader<UnixStream>) -> Value {
+    let mut line = String::new();
+    assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+    let value: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(value["method"], "component.message");
+    value
+}
+
+#[test]
+fn state_replays_on_connect_and_reload_and_clears_on_disconnect() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let path = home.0.path().join("notes.md");
+    fs::write(&path, "Selection from a port").unwrap();
+    let file = json!(path).to_string();
+    let state = || {
+        home.run(&[
+            "component",
+            "state",
+            "pane-1",
+            "file",
+            "--text",
+            path.to_str().unwrap(),
+        ])
+    };
+    assert_eq!(state()["sequence"], 1);
+    let (initial, mut watch) = watch(&info, "pane-1", "file");
+    assert_eq!(initial["latest"]["data"], json!(path));
+    let launch = || {
+        home.run(&[
+            "component",
+            "run",
+            "preview",
+            "--pane",
+            "pane-1",
+            "--scope",
+            "workspace",
+        ])
+    };
+    let preview = launch();
+    let id = preview["id"].as_str().unwrap();
+    let shows = |text: &str| {
+        home.run(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap()
+            .contains(text)
+    };
+    until(|| shows("Selection from a port"));
+    assert_eq!(state(), json!({"sequence":1,"delivered":0,"dropped":0}));
+    assert_eq!(
+        home.run(&["component", "inputs", id])[0]["state"]["file"],
+        json!(path)
+    );
+    assert_eq!(launch()["reloaded"], true);
+    until(|| shows("Selection from a port"));
+    home.run(&["component", "disconnect", "pane-1", id]);
+    until(|| !shows("Selection from a port"));
+    home.run(&["component", "connect", "pane-1", id]);
+    until(|| shows("Selection from a port"));
+    home.fails(&["component", "state", "pane-1", "file", "false"]);
+    home.fails(&["component", "signal", "pane-1", "file", &file]);
+    home.fails(&["component", "stream", id, "undeclared", "1"]);
+    home.run(&["component", "state", "pane-1", "file", r#""""#]);
+    let update = next(&mut watch);
+    assert_eq!(update["params"]["sequence"], 2);
+    assert_eq!(update["params"]["data"], "");
+    until(|| shows("Select a file"));
+}
+
+#[test]
+fn repeated_signals_and_ordered_streams_are_never_replayed() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let refresh = || home.run(&["component", "signal", "pane-1", "refresh"]);
+    assert_eq!(refresh()["delivered"], 0);
+    let preview = home.run(&["component", "run", "preview"]);
+    let id = preview["id"].as_str().unwrap();
+    let ports = home.run(&["component", "ports", id]);
+    assert!(
+        ports["inputs"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"kind":"signal","name":"refresh","type":"unit"}))
+    );
+    let (initial, mut signals) = watch(&info, "pane-1", "refresh");
+    assert_eq!(initial["latest"], Value::Null);
+    for sequence in 2..=3 {
+        assert_eq!(refresh()["delivered"], 1);
+        assert_eq!(next(&mut signals)["params"]["sequence"], sequence);
+    }
+    home.run(&[
+        "component",
+        "stream",
+        "pane-1",
+        "sample",
+        "0",
+        "--type",
+        "u64",
+    ]);
+    let (initial, mut samples) = watch(&info, "pane-1", "sample");
+    assert_eq!(initial["latest"], Value::Null);
+    home.fails(&[
+        "component",
+        "stream",
+        "pane-1",
+        "sample",
+        "[1,-1]",
+        "--batch",
+    ]);
+    let batch = json!((1..=64).collect::<Vec<_>>()).to_string();
+    let receipt = home.run(&["component", "stream", "pane-1", "sample", &batch, "--batch"]);
+    assert_eq!(receipt["sequence"], 65);
+    for n in 1..=64 {
+        let event = next(&mut samples);
+        assert_eq!(event["params"]["data"], n);
+        assert_eq!(event["params"]["sequence"], n + 1);
+    }
+    assert_eq!(
+        home.run(&["component", "ports", "pane-1"])["state"],
+        json!({})
+    );
+    home.run(&["close", "pane-1"]);
+    assert!(samples.fill_buf().unwrap().is_empty());
+}
+
+#[test]
+fn terminal_output_is_opt_in_and_preserves_binary_bytes() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let (initial, mut reader) = watch(&info, "pane-1", "terminal.output");
+    assert_eq!(initial["port"]["type"], "bytes");
+    home.fails(&["component", "stream", "pane-1", "terminal.output", "1"]);
+    home.run(&[
+        "send",
+        "-b",
+        "pane-1",
+        "--submit",
+        r"printf 'HELLO\377WORLD'",
+    ]);
+    let mut bytes = vec![];
+    while !bytes.windows(11).any(|s| s == b"HELLO\xffWORLD") {
+        let sample = next(&mut reader);
+        bytes.extend(
+            STANDARD
+                .decode(sample["params"]["data"].as_str().unwrap())
+                .unwrap(),
+        );
+        assert!(bytes.len() < 64 * 1024);
+    }
+    assert_eq!(
+        home.run(&["component", "ports", "pane-1"])["state"],
+        json!({})
+    );
+}
+
+#[test]
+fn explorer_and_preview_exchange_selections_and_refresh_signals() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let explorer = home.run(&["component", "run", "explorer"]);
+    let source = explorer["id"].as_str().unwrap();
+    let preview = home.run(&["component", "run", "preview", "--pane", source]);
+    let target = preview["id"].as_str().unwrap();
+    let path = home.0.path().join("notes.md");
+    fs::write(&path, "Live selection").unwrap();
+    let (initial, mut signals) = watch(&info, source, "refresh");
+    assert!(initial["latest"].is_null());
+    home.run(&[
+        "component",
+        "state",
+        source,
+        "file",
+        &json!(path).to_string(),
+    ]);
+    until(|| {
+        home.run(&["component", "inspect", target])["text"]
+            .as_str()
+            .unwrap()
+            .contains("Live selection")
+    });
+    assert_eq!(
+        home.run(&["component", "inputs", target])[0]["data"]["file"],
+        json!(path)
+    );
+    home.run(&["send", "-b", source, "--key", "r"]);
+    assert_eq!(next(&mut signals)["params"]["port"]["kind"], "signal");
+}
+
+#[test]
+fn a_new_component_process_cannot_inherit_the_previous_channel() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let original = home.run(&["component", "run", "explorer"]);
+    let id = original["id"].as_str().unwrap();
+    let (_, mut reader) = watch(&info, id, "file");
+    let new = home.run(&["component", "run", "explorer", "--pane", id]);
+    assert_ne!(original["pid"], new["pid"]);
+    assert!(reader.fill_buf().unwrap().is_empty());
+    let old = json!({"id":id,"pid":original["pid"],"name":"file","kind":"state","data":"stale"});
+    let err = request(
+        UnixStream::connect(info["socket"].as_str().unwrap()).unwrap(),
+        "component.emit",
+        &old,
+    )
+    .err()
+    .unwrap();
+    assert!(err.to_string().contains("replaced"));
+}
+
+#[test]
+fn only_matching_links_receive_state_and_events_stay_private() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let preview = home.run(&["component", "run", "preview", "--pane", "pane-1"]);
+    let id = preview["id"].as_str().unwrap();
+    let other = home.run(&["run", "--label", "worker", "--", "sh"]);
+    let path = home.0.path().join("unshared.md");
+    fs::write(&path, "Other pane").unwrap();
+    let publish = || {
+        home.run(&[
+            "component",
+            "state",
+            "worker",
+            "file",
+            "--text",
+            path.to_str().unwrap(),
+        ])
+    };
+    assert_eq!(publish()["delivered"], 0);
+    let inspect = || {
+        home.run(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert!(!inspect().contains("Other pane"));
+    // The name matches Preview, but this port has an incompatible wire type.
+    let wrong = home.run(&[
+        "component",
+        "state",
+        "pane-1",
+        "file",
+        "--type",
+        "json",
+        "--text",
+        "/private",
+    ]);
+    assert_eq!(wrong["delivered"], 0);
+    assert!(
+        !home
+            .run(&["workspace", "snapshot"])
+            .to_string()
+            .contains("/private")
+    );
+    home.run(&["component", "connect", "worker", id]);
+    until(|| inspect().contains("Other pane"));
+    home.run(&["close", other["id"].as_str().unwrap()]);
+    until(|| !inspect().contains("Other pane"));
+    assert_eq!(
+        home.run(&["component", "inputs", id])
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
