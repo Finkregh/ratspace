@@ -12,7 +12,11 @@ mod sessions;
 mod worktrees;
 
 use clap::ValueEnum;
-use ratspace_component::workspace::Scope;
+use ratspace_component::{ports::Port, workspace::Scope};
+
+/// An absolute path, or the empty string when the selection is a directory.
+const FILE: Port<String> = Port::state("file");
+const REFRESH: Port<()> = Port::signal("refresh");
 
 #[derive(Clone, Copy)]
 pub(crate) struct Launch<'a> {

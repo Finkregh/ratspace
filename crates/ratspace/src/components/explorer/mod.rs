@@ -256,6 +256,10 @@ impl Explorer {
 }
 
 impl Component for Explorer {
+    fn ports(&self) -> Ports {
+        Ports::new().output(super::FILE).output(super::REFRESH)
+    }
+
     fn render(&mut self, buffer: &mut Buffer) {
         self.draw(buffer);
         let selected = self
@@ -266,7 +270,10 @@ impl Component for Explorer {
             .map(|e| self.project.root.join(&e.path));
         if self.published.as_ref() != Some(&selected) {
             let path = selected.as_deref().and_then(Path::to_str);
-            if workspace::publish(&serde_json::json!({"file":path})).is_ok() {
+            if super::FILE
+                .send(&path.unwrap_or_default().to_owned())
+                .is_ok()
+            {
                 self.published = Some(selected);
             }
         }
@@ -305,7 +312,10 @@ impl Component for Explorer {
                     self.filter();
                     return true;
                 }
-                KeyCode::Char('r') => return self.refresh(true),
+                KeyCode::Char('r') => {
+                    let _ = super::REFRESH.send(&());
+                    return self.refresh(true);
+                }
                 KeyCode::Char('d') => {
                     self.open(self.tree.cursor, true);
                     return true;

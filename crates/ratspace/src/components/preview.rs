@@ -134,25 +134,24 @@ impl Preview {
 
     fn refresh(&mut self) -> bool {
         if let Ok(inputs) = workspace::inputs() {
-            self.follow(
-                inputs
-                    .into_iter()
-                    .filter(|input| {
-                        input.component.as_deref() == Some("explorer")
-                            || input.data["file"].is_string()
-                    })
-                    .map(|input| {
-                        (
-                            input.id,
-                            input.data["file"]
-                                .as_str()
-                                .map(PathBuf::from)
-                                .filter(|p| p.is_absolute()),
-                        )
-                    })
-                    .collect(),
-            );
+            // Keep legacy component.publish sources working. Typed selections
+            // arrive directly through message(), including on initial attachment.
+            let paths = inputs
+                .into_iter()
+                .filter_map(|input| {
+                    if input.state.contains_key("file") {
+                        return self.inputs.iter().find(|(id, _)| id == &input.id).cloned();
+                    }
+                    let path = input.data["file"].as_str().map(PathBuf::from)?;
+                    Some((input.id, path.is_absolute().then_some(path)))
+                })
+                .collect();
+            self.follow(paths);
         }
+        self.read_file()
+    }
+
+    fn read_file(&mut self) -> bool {
         // The current selection can change even when two files have identical text.
         if self.stamp.is_none() && self.lines.is_empty() {
             let name = self
@@ -196,6 +195,33 @@ impl Preview {
     }
 }
 impl Component for Preview {
+    fn ports(&self) -> Ports {
+        Ports::new().input(super::FILE).input(super::REFRESH)
+    }
+
+    fn message(&mut self, message: &PortMessage) -> bool {
+        if let Ok(Some(path)) = super::FILE.read(message) {
+            let path = PathBuf::from(path);
+            let mut paths = self.inputs.clone();
+            paths.retain(|(id, _)| id != &message.source);
+            paths.push((message.source.clone(), path.is_absolute().then_some(path)));
+            self.follow(paths);
+        } else if let Ok(Some(())) = super::REFRESH.read(message) {
+            self.stamp = None;
+            self.lines.clear();
+        } else {
+            return false;
+        }
+        self.read_file()
+    }
+
+    fn disconnected(&mut self, source: &str) -> bool {
+        let mut paths = self.inputs.clone();
+        paths.retain(|(id, _)| id != source);
+        self.follow(paths);
+        self.read_file()
+    }
+
     fn tick(&mut self) -> bool {
         self.refresh()
     }
