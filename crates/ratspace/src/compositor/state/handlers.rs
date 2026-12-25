@@ -47,6 +47,10 @@ impl CompositorHandler for State {
 
     fn commit(&mut self, surface: &WlSurface) {
         smithay::backend::renderer::utils::on_commit_buffer_handler::<Self>(surface);
+        // A synchronized subsurface becomes visible with its parent's commit.
+        if smithay::wayland::compositor::is_sync_subsurface(surface) {
+            return;
+        }
         self.commit_layer(surface);
         if let Some(i) = self
             .pending_toplevels
@@ -56,32 +60,8 @@ impl CompositorHandler for State {
             let toplevel = self.pending_toplevels.swap_remove(i);
             self.map_toplevel(toplevel);
         }
-        if !smithay::wayland::compositor::is_sync_subsurface(surface) {
-            let mut root = surface.clone();
-            while let Some(parent) = smithay::wayland::compositor::get_parent(&root) {
-                root = parent;
-            }
-            if let Some(window) = self.desktop.elements().find(|window| {
-                window
-                    .toplevel()
-                    .is_some_and(|toplevel| toplevel.wl_surface() == &root)
-            }) {
-                window.on_commit();
-            }
-        }
-        let pane_size = if self.space.visible {
-            self.space_app_bounds(surface).map(|(_, size)| size)
-        } else {
-            self.window_pane_id(surface)
-                .and_then(|pane_id| self.pane_bounds_target(pane_id).map(|(_, size)| size))
-        };
-        super::xdg_shell::handle_commit(
-            &self.desktop,
-            surface,
-            pane_size,
-            self.space.resizing_app() == Some(surface),
-        );
-        self.desktop.refresh();
+        self.commit_window(surface);
+        // send_frame_callbacks refreshes the desktop once per presented frame.
         self.request_redraw();
     }
 }
