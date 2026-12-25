@@ -3,7 +3,7 @@ use super::State;
 use crate::multiplexer::{Pane, PaneId, SplitAxis};
 use smithay::{
     desktop::Window,
-    reexports::wayland_server::Resource,
+    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     wayland::{
         compositor::with_states,
         shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData},
@@ -73,6 +73,48 @@ impl State {
         mux.split_beside(parent, Pane::dialog(parent), axis)
     }
 
+    // A portal can import the parent handle after its first surface commit.
+    // Keep the existing window and API identity when assigning its dialog pane.
+    pub(super) fn adopt_dialog(&mut self, surface: &ToplevelSurface) {
+        let child = surface.wl_surface();
+        let Some(parent) = surface.parent().and_then(|p| self.window_pane_id(&p)) else {
+            return;
+        };
+        let Some(index) = self.window_panes.iter().position(|(s, _)| s == child) else {
+            return; // Still pending its first commit.
+        };
+        let old = self.window_panes[index].1;
+        if self
+            .multiplexer
+            .as_ref()
+            .and_then(|mux| mux.pane(old))
+            .is_none_or(Pane::is_dialog)
+        {
+            return;
+        }
+        if self.space.transition.is_some()
+            && let Err(error) = self.finish_space_animations()
+        {
+            self.stop_with_error(error);
+            return;
+        }
+        let Some(dialog) = self.create_dialog_pane(parent) else {
+            return;
+        };
+        self.window_panes[index].1 = dialog;
+        let focused = self
+            .multiplexer
+            .as_ref()
+            .is_some_and(|mux| mux.active_pane_id() == dialog);
+        if !focused && self.app_focus.as_ref() == Some(child) {
+            self.set_app_focus(self.focused_window_for_active_pane());
+            if self.space.visible {
+                self.sync_space_focus();
+            }
+        }
+        self.finish_mapping(child.clone(), Some(dialog), focused, true);
+    }
+
     pub(super) fn map_toplevel(&mut self, surface: ToplevelSurface) {
         let wl_surface = surface.wl_surface().clone();
         let pid = wl_surface
@@ -139,25 +181,31 @@ impl State {
             );
             self.terminal_visible_panes.remove(&pane_id);
             self.window_panes.push((wl_surface.clone(), pane_id));
-            if self.space.visible {
-                if !layout_changed {
-                    self.space_register_app(wl_surface.clone(), pane_id);
-                } else if !focused {
-                    self.relocate_space_pane(pane_id);
-                }
-            }
         }
-        if focused {
-            if self.space.visible {
+        self.finish_mapping(wl_surface, pane_id, focused, layout_changed);
+    }
+
+    fn finish_mapping(
+        &mut self,
+        wl_surface: WlSurface,
+        pane_id: Option<PaneId>,
+        focused: bool,
+        layout_changed: bool,
+    ) {
+        if self.space.visible {
+            if !layout_changed && let Some(id) = pane_id {
+                self.space_register_app(wl_surface.clone(), id);
+            }
+            if focused {
                 let target = super::space::Target::App(wl_surface);
                 self.space.selected = Some(target.clone());
                 self.space_focus(Some(target));
-                if layout_changed && let Some(id) = pane_id {
-                    self.relocate_space_pane(id);
-                }
-            } else {
-                self.set_app_focus(Some(wl_surface));
             }
+            if layout_changed && let Some(id) = pane_id {
+                self.relocate_space_pane(id);
+            }
+        } else if focused {
+            self.set_app_focus(Some(wl_surface));
         }
         self.desktop.refresh();
         let result = if layout_changed {

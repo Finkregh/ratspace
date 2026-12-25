@@ -12,12 +12,16 @@ use wayland_client::{
         wl_shm, wl_shm_pool, wl_surface,
     },
 };
+use wayland_protocols::xdg::foreign::zv2::client::{
+    zxdg_exported_v2, zxdg_exporter_v2, zxdg_imported_v2, zxdg_importer_v2,
+};
 use wayland_protocols::xdg::shell::client::{
     xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
 };
 
 #[derive(Default)]
 struct Client {
+    exported: Option<String>,
     mode: Option<(i32, i32, i32)>,
     scale: Option<i32>,
     configured: bool,
@@ -178,8 +182,28 @@ fn wait_for(
     }
 }
 
+delegate_noop!(Client: ignore zxdg_exporter_v2::ZxdgExporterV2);
+delegate_noop!(Client: ignore zxdg_importer_v2::ZxdgImporterV2);
+delegate_noop!(Client: ignore zxdg_imported_v2::ZxdgImportedV2);
+
+impl Dispatch<zxdg_exported_v2::ZxdgExportedV2, ()> for Client {
+    fn event(
+        state: &mut Self,
+        _: &zxdg_exported_v2::ZxdgExportedV2,
+        event: zxdg_exported_v2::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zxdg_exported_v2::Event::Handle { handle } = event {
+            state.exported = Some(handle);
+        }
+    }
+}
+
 pub(super) fn exercise_children(
     socket: UnixStream,
+    portal: bool,
     inspect_popup: impl FnOnce(),
     inspect_dialog: impl FnOnce(),
 ) {
@@ -238,8 +262,19 @@ pub(super) fn exercise_children(
     let xdg_dialog = wm.get_xdg_surface(&dialog, &q, ());
     let chooser = xdg_dialog.get_toplevel(&q, ());
     chooser.set_title("Choose file".into());
-    chooser.set_parent(Some(&window));
-    dialog.commit();
+    if portal {
+        // GTK commits once before importing the browser's parent handle.
+        dialog.commit();
+        let exporter: zxdg_exporter_v2::ZxdgExporterV2 = registry.bind(&q, 1..=1, ()).unwrap();
+        let importer: zxdg_importer_v2::ZxdgImporterV2 = registry.bind(&q, 1..=1, ()).unwrap();
+        let _exported = exporter.export_toplevel(&surface, &q, ());
+        queue.roundtrip(&mut client).unwrap();
+        let imported = importer.import_toplevel(client.exported.take().unwrap(), &q, ());
+        imported.set_parent_of(&dialog);
+    } else {
+        chooser.set_parent(Some(&window));
+        dialog.commit();
+    }
     queue.roundtrip(&mut client).unwrap();
     dialog.attach(Some(&image), 0, 0);
     dialog.frame(&q, ());

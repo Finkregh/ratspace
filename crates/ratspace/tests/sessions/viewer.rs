@@ -206,6 +206,7 @@ fn popups_stay_in_the_app_and_dialog_panes_restore_keyboard_focus() {
         home.run(&["mode", mode]);
         client::exercise_children(
             UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+            true,
             || {
                 let snapshot = home.run(&["workspace", "snapshot"]);
                 assert_eq!(snapshot["panes"].as_array().unwrap().len(), 1);

@@ -33,6 +33,7 @@ use smithay::{
         },
         shm::ShmState,
         viewporter::ViewporterState,
+        xdg_foreign::XdgForeignState,
     },
 };
 
@@ -123,6 +124,7 @@ pub(crate) struct State {
     keyboards: Vec<smithay::reexports::input::Device>,
     /// XDG shell global used by native Wayland application windows.
     xdg_shell_state: XdgShellState,
+    xdg_foreign_state: XdgForeignState,
     pending_toplevels: Vec<ToplevelSurface>,
     layer_shell_state: WlrLayerShellState,
     popups: PopupManager,
@@ -317,6 +319,7 @@ impl State {
         let data_device_state = DataDeviceState::new::<Self>(&display_handle);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&display_handle);
         let xdg_shell_state = XdgShellState::new::<Self>(&display_handle);
+        let xdg_foreign_state = XdgForeignState::new::<Self>(&display_handle);
         let layer_shell_state = WlrLayerShellState::new::<Self>(&display_handle);
         let viewporter_state = ViewporterState::new::<Self>(&display_handle);
         let cursor_shape_state = CursorShapeManagerState::new::<Self>(&display_handle);
@@ -397,6 +400,7 @@ impl State {
             #[cfg(feature = "tty")]
             keyboards: Vec::new(),
             xdg_shell_state,
+            xdg_foreign_state,
             pending_toplevels: Vec::new(),
             layer_shell_state,
             popups: PopupManager::default(),

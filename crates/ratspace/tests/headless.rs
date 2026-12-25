@@ -218,6 +218,7 @@ fn popup_receives_frames_without_an_attached_viewer() {
     let host = Workspace::start();
     client::exercise_children(
         UnixStream::connect(host.ready["wayland_display"].as_str().unwrap()).unwrap(),
+        false,
         || assert_eq!(host.cli(&["app", "list"]).as_array().unwrap().len(), 1),
         || assert_eq!(host.cli(&["app", "list"]).as_array().unwrap().len(), 2),
     );
