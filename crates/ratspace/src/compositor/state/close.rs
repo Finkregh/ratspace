@@ -82,7 +82,7 @@ impl State {
                 window.send_close();
             }
             // An idle client may never commit another frame to flush this request.
-            self.display_handle.flush_clients()?;
+            self.flush_clients()?;
             Ok(())
         }
     }

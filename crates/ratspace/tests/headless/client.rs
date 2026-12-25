@@ -147,7 +147,8 @@ pub(super) fn exercise_with_buffer(
     window.destroy();
     xdg.destroy();
     surface.destroy();
-    queue.roundtrip(&mut client).unwrap();
+    // Apps can disconnect immediately after sending their destroy requests.
+    connection.flush().unwrap();
     client.keys
 }
 

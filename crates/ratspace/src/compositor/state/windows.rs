@@ -413,9 +413,7 @@ impl State {
             self.queue_terminal_redraw();
         }
         if resize_apps {
-            self.display_handle
-                .flush_clients()
-                .context("flush space clients")?;
+            self.flush_clients().context("flush space clients")?;
         }
         Ok(())
     }

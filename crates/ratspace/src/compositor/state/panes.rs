@@ -217,8 +217,7 @@ impl State {
         if self.multiplexer.is_some() && self.terminal_renderer.is_some() {
             self.redraw_terminal()?;
         }
-        self.display_handle
-            .flush_clients()
+        self.flush_clients()
             .context("flush Wayland clients after pane resize")?;
         Ok(())
     }

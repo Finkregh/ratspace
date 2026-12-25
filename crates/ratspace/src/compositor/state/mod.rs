@@ -95,6 +95,7 @@ pub(crate) struct State {
     bar_command: Vec<String>,
     /// Handle for publishing globals and managing connected clients.
     display_handle: DisplayHandle,
+    dispatching_clients: bool,
     pub(super) stopped: bool,
     /// Time origin used for Wayland frame callbacks.
     start_time: Instant,
@@ -361,7 +362,10 @@ impl State {
                 Generic::new(display, Interest::READ, Mode::Level),
                 |_, display, state| {
                     // This event source owns the display for the compositor lifetime.
-                    unsafe { display.get_mut().dispatch_clients(state)? };
+                    state.dispatching_clients = true;
+                    let result = unsafe { display.get_mut().dispatch_clients(state) };
+                    state.dispatching_clients = false;
+                    result?;
                     state.display_handle.flush_clients()?;
                     Ok(PostAction::Continue)
                 },
@@ -383,6 +387,7 @@ impl State {
                 environment: config.env.clone(),
             },
             display_handle,
+            dispatching_clients: false,
             stopped: false,
             start_time: Instant::now(),
             output_size: (1, 1),
@@ -597,6 +602,16 @@ impl State {
             self.failure = Some(error);
         }
         self.stop();
+    }
+
+    /// Flushing a disconnected client can destroy its resources. Never do that
+    /// recursively from a Wayland callback, especially during window teardown.
+    /// The display event source flushes once after dispatch returns.
+    fn flush_clients(&mut self) -> std::io::Result<()> {
+        if self.dispatching_clients {
+            return Ok(());
+        }
+        self.display_handle.flush_clients()
     }
 
     /// Returns the Wayland display handle used to publish backend globals.
