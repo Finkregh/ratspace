@@ -2,6 +2,7 @@
 mod activity;
 mod artifacts;
 mod automation;
+mod compare;
 mod costs;
 mod explorer;
 mod images;
@@ -60,7 +61,7 @@ impl Launch<'_> {
 pub(crate) enum Builtin {
     /// Browse files and Git changes
     Explorer,
-    /// Review live Git changes file by file
+    /// Compare Git changes, files, text and screenshots
     Diff,
     /// Run commands manually, on a timer or on file changes
     Runner,
@@ -122,7 +123,7 @@ impl Builtin {
             Self::Sessions => sessions::run(),
             Self::Picker => picker::run(),
             Self::Explorer => explorer::run(),
-            Self::Diff => explorer::diff::run(),
+            Self::Diff => compare::run(),
             Self::Activity => monitor::activity(),
             Self::Ports => monitor::system(true),
         }

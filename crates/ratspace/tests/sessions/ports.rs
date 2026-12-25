@@ -540,3 +540,45 @@ fn capture_signals_require_arming_and_region_is_shared_only_after_confirmation()
             .contains('▀')
     });
 }
+
+#[test]
+fn diff_pins_text_and_tracks_second_file_across_live_edits() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let state =
+        |id: &str, port: &str, s: &str| home.run(&["component", "state", id, port, "--text", s]);
+    state("pane-1", "text", "before");
+    let diff = home.run(&["component", "run", "diff", "--pane", "pane-1"]);
+    let id = diff["id"].as_str().unwrap();
+    let patch = || {
+        home.run(&["component", "ports", id])["state"]["diff"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let pin = || home.run(&["send", "-b", id, "--key", "b"]);
+    pin();
+    until(|| patch() == "No changes");
+    state("pane-1", "text", "after");
+    until(|| patch().contains("-before") && patch().contains("+after"));
+    let preview = home.run(&["component", "run", "preview", "--pane", id]);
+    until(|| {
+        home.run(&["component", "inspect", preview["id"].as_str().unwrap()])["text"]
+            .as_str()
+            .unwrap()
+            .contains("+after")
+    });
+    pin();
+    let file = home.0.path().join("first");
+    let other = home.0.path().join("second");
+    fs::write(&file, "first\n").unwrap();
+    fs::write(&other, "second\n").unwrap();
+    state("pane-1", "file", file.to_str().unwrap());
+    let source = home.run(&["run", "--", "sleep", "30"]);
+    let source = source["id"].as_str().unwrap();
+    state(source, "file", other.to_str().unwrap());
+    home.run(&["component", "connect", source, id]);
+    until(|| patch().contains("-first") && patch().contains("+second"));
+    fs::write(&other, "third\n").unwrap();
+    until(|| patch().contains("+third"));
+}

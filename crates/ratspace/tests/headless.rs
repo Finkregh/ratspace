@@ -374,6 +374,27 @@ fn window_capture_shares_only_a_path_with_prompt_builder() {
                 .as_str()
                 .is_some_and(|text| text.contains(&file))
         });
+        let diff = host.cli(&["component", "run", "diff", "--pane", &capture])["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        key(&diff, "b");
+        until(|| {
+            state(&diff)["diff"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("0 changed pixels"))
+        });
+        let previous = state(&diff)["screenshot"].clone();
+        key(&capture, "Enter");
+        until(|| state(&capture)["screenshot"] != file && state(&diff)["screenshot"] != previous);
+        let comparison = state(&diff);
+        assert!(
+            comparison["diff"]
+                .as_str()
+                .unwrap()
+                .starts_with("0 changed pixels")
+        );
+        assert!(image::open(comparison["screenshot"].as_str().unwrap()).is_ok());
         host.cli(&["close", "pane-1"]);
     });
     host.shutdown();

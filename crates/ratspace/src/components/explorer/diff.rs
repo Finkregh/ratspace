@@ -4,20 +4,35 @@ use crate::components::{FILE, REFRESH};
 use ratspace_component::prelude::*;
 use std::path::{Path, PathBuf};
 
-struct Diff {
+pub(in crate::components) struct Diff {
     browser: Explorer,
     list: bool,
     stamp: Option<(std::time::SystemTime, u64)>,
     counts: (usize, usize),
 }
 
-pub(in crate::components) fn run() -> anyhow::Result<()> {
-    ratspace_component::run(Diff::new(&std::env::current_dir()?))?;
-    Ok(())
-}
-
 impl Diff {
-    fn new(cwd: &Path) -> Self {
+    pub(in crate::components) fn patch(&self) -> String {
+        let mut patch = String::new();
+        if let Some(view) = &self.browser.preview {
+            for line in &view.lines {
+                if !patch.is_empty() {
+                    patch.push('\n');
+                }
+                patch.push_str(&line[..line.floor_char_boundary(4100 - patch.len())]);
+                if patch.len() >= 4096 {
+                    break;
+                }
+            }
+        }
+        patch
+    }
+
+    pub(in crate::components) fn clear_selection(&mut self) {
+        self.browser.published = None;
+    }
+
+    pub(in crate::components) fn new(cwd: &Path) -> Self {
         let mut project = Project::new(cwd);
         project.changed_only = true;
         let mut diff = Self {
