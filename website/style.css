@@ -163,6 +163,7 @@ h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
 .workflow :is(.shot, .picker, .builder, .patch) { left: 54.5% }
 .workflow .body { padding: .62em .7em }
 .workflow strong { color: #a4cfff }
+.workflow .strip a:hover, .workflow .strip a:focus-visible { color: var(--gold); text-decoration: underline }
 .workflow .command { background: #0e1624 }
 .workflow .ticket {
   display: flex; align-items: center; justify-content: center; gap: 1em;
