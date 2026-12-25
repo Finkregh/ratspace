@@ -756,14 +756,6 @@ impl Multiplexer {
         self.panes.values().all(|pane| !pane.is_open())
     }
 
-    /// Waits for every shell and joins its PTY reader thread.
-    pub(crate) fn wait(&mut self) -> anyhow::Result<()> {
-        for pane in self.panes.values_mut() {
-            pane.wait()?;
-        }
-        Ok(())
-    }
-
     fn active_tab(&self) -> &Tab {
         &self.tabs[self.active_tab]
     }

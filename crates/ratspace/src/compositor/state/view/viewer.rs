@@ -3,7 +3,7 @@ mod input;
 mod switch;
 use super::State;
 use crate::{
-    output::shared::Frame,
+    output::{headless::VirtualSize, shared::Frame},
     session::{
         Info,
         wire::{self, Pointer, Reply, Request},
@@ -107,14 +107,7 @@ impl Viewer {
         scale: f64,
         tty: bool,
     ) -> Result<()> {
-        // Keep a very large or minimized viewer usable by fitting the session
-        // inside the virtual output budget. Pointer coordinates are normalized.
-        let factor = (f64::from(4096 * 2160) / (f64::from(width) * f64::from(height)))
-            .sqrt()
-            .min(8192. / f64::from(width.max(height)))
-            .min(1.);
-        let width = (f64::from(width) * factor).floor().max(320.) as i32;
-        let height = (f64::from(height) * factor).floor().max(200.) as i32;
+        let VirtualSize { width, height } = VirtualSize::fit(width, height);
         self.send(Request::Resize {
             width,
             height,

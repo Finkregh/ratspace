@@ -2,7 +2,10 @@
 use std::{
     fs::{self, DirBuilder, File, TryLockError},
     io::ErrorKind,
-    os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{DirBuilderExt, FileTypeExt, MetadataExt},
+    },
     path::{Path, PathBuf},
 };
 
@@ -11,6 +14,20 @@ use smithay::reexports::rustix::process::geteuid;
 
 use super::{Info, Name};
 use crate::output::headless::VirtualSize;
+
+// Keep the same cutoff as previous releases so running desktops stay
+// discoverable after an upgrade. Check each socket's full length in reserve.
+fn runtime_root() -> PathBuf {
+    const MAX_ROOT_BYTES: usize = 45;
+    dirs::runtime_dir()
+        .filter(|path| {
+            path.is_absolute()
+                && path.is_dir()
+                && path.to_str().is_some()
+                && path.as_os_str().as_bytes().len() <= MAX_ROOT_BYTES
+        })
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+}
 
 /// A short registry lock serializes lookup, stale cleanup and reservation.
 /// The compositor keeps only the individual directory locked while running.
@@ -21,7 +38,7 @@ struct Registry {
 
 impl Registry {
     fn open() -> Result<Self> {
-        Self::at(crate::runtime::root().join(format!("ratspace.{}", geteuid().as_raw())))
+        Self::at(runtime_root().join(format!("ratspace.{}", geteuid().as_raw())))
     }
 
     fn at(path: PathBuf) -> Result<Self> {
@@ -140,8 +157,21 @@ pub(crate) struct Lease {
 }
 
 impl Lease {
-    pub fn acquire(name: Name, size: VirtualSize) -> Result<Self> {
-        Registry::open()?.reserve(name, size)
+    pub fn acquire(name: Option<Name>, size: VirtualSize) -> Result<Self> {
+        let registry = Registry::open()?;
+        let name = match name {
+            Some(name) => name,
+            None => {
+                let saved = super::store::directory()?;
+                // Keep the registry locked through reservation. An unpublished
+                // host already owns its directory, even before it has a socket.
+                super::names::generate(|name| {
+                    Ok(!registry.path.join(name.as_str()).try_exists()?
+                        && !saved.join(format!("{name}.json")).try_exists()?)
+                })?
+            }
+        };
+        registry.reserve(name, size)
     }
 
     // A login manager can remove and recreate the runtime directory

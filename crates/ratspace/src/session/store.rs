@@ -97,7 +97,7 @@ impl Desktop {
     }
 }
 
-fn directory() -> Result<PathBuf> {
+pub(super) fn directory() -> Result<PathBuf> {
     let root = dirs::state_dir()
         .context("missing user state directory")?
         .join("ratspace");

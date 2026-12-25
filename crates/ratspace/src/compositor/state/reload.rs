@@ -55,7 +55,7 @@ impl State {
         };
 
         let bar_changed = config.bar.command != self.bar_command;
-        let provider = if bar_changed && (!self.host.headless || self.attachment.is_some()) {
+        let provider = if bar_changed && self.attachment.is_some() {
             bar::StatusSource::start(handle, &config.bar.command)?
         } else {
             None

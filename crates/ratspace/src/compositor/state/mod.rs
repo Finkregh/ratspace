@@ -86,7 +86,7 @@ const SPLASH_FADE_DURATION: Duration = Duration::from_millis(300);
 pub(crate) struct State {
     pub(super) host: PaneHost,
     window_groups: std::collections::HashMap<String, std::num::NonZeroUsize>,
-    viewer: Option<view::Viewer>,
+    pub(in crate::compositor) viewer: Option<view::Viewer>,
     attachment: Option<view::Attachment>,
     pixman: Option<std::cell::RefCell<smithay::backend::renderer::pixman::PixmanRenderer>>,
     bar_command: Vec<String>,
@@ -176,6 +176,7 @@ pub(crate) struct State {
     /// Current pane geometry captured before a layout mutation.
     pending_pane_geometry: Option<FxHashMap<PaneId, ratatui::layout::Rect>>,
     tab_transition: Option<TabTransition>,
+    pub(in crate::compositor) startup_splash: bool,
     splash: Option<Splash>,
     /// Keys forwarded to the Wayland seat, awaiting their matching releases.
     forwarded_keys: HashSet<smithay::backend::input::Keycode>,
@@ -301,18 +302,12 @@ impl State {
         role: view::Role,
     ) -> Result<Self> {
         let (private_socket, viewer) = match role {
-            view::Role::Desktop => (None, None),
             view::Role::Session(path) => (Some(path), None),
-            view::Role::Viewer(viewer) => (None, Some(viewer)),
+            view::Role::Viewer(viewer) => (None, viewer),
         };
         let headless = private_socket.is_some();
         let bindings = compositor_input::Bindings::resolve(&config.bindings)?;
         let pane_style = PaneStyle::new(&config.compositor.style)?;
-        let status_provider = if headless || viewer.is_some() {
-            None
-        } else {
-            Self::start_status(&event_loop.handle(), &config.bar.command)
-        };
         let display_handle = display.handle();
         let compositor_state = CompositorState::new::<Self>(&display_handle);
         let shm_state = ShmState::new::<Self>(&display_handle, vec![]);
@@ -334,21 +329,9 @@ impl State {
         .context("create Wayland keyboard")?;
         seat.add_pointer();
 
-        let socket_name = if viewer.is_some() {
-            Default::default()
-        } else {
-            let listener = match &private_socket {
-                Some(path) => ListeningSocket::bind_absolute(path.clone()),
-                None => ListeningSocket::bind_auto("wayland", 1..33),
-            }
-            .context("create Wayland listening socket")?;
-            let socket_name = match private_socket {
-                Some(path) => path.into_os_string(),
-                None => listener
-                    .socket_name()
-                    .context("missing Wayland display name")?
-                    .to_owned(),
-            };
+        let socket_name = if let Some(path) = private_socket {
+            let listener = ListeningSocket::bind_absolute(path.clone())
+                .context("create Wayland listening socket")?;
             event_loop
                 .handle()
                 .insert_source(
@@ -363,7 +346,9 @@ impl State {
                     },
                 )
                 .context("register Wayland listener")?;
-            socket_name
+            path.into_os_string()
+        } else {
+            Default::default()
         };
         event_loop
             .handle()
@@ -449,6 +434,7 @@ impl State {
             last_pane_animation_frame: None,
             pending_pane_geometry: None,
             tab_transition: None,
+            startup_splash: false,
             splash: None,
             forwarded_keys: HashSet::new(),
             shell_key_repeat: None,
@@ -464,7 +450,7 @@ impl State {
             tab_notice: None,
             notice: None,
             bar_position: config.bar.position,
-            status_provider,
+            status_provider: None,
             bar_command: config.bar.command.clone(),
             attachment: None,
             viewer,
@@ -500,14 +486,7 @@ impl State {
     ) -> Result<()> {
         self.output_size = (width.max(1), height.max(1));
         if let Some(viewer) = &mut self.viewer {
-            if let Err(error) =
-                viewer.resize(self.output_size, scale_factor, self.tty_pointer.is_some())
-            {
-                if self.terminal_renderer.is_none() {
-                    return Err(error);
-                }
-                self.close_output();
-            }
+            viewer.resize(self.output_size, scale_factor, self.tty_pointer.is_some())?;
             if self.tty_pointer.is_some() && self.pointer_location.is_none() {
                 // A previous viewer may have left a different keyboard lock state.
                 let caps = self

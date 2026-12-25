@@ -151,9 +151,6 @@ impl State {
         if req.method == "pane.run" {
             let spec: CommandSpec = serde_json::from_value(req.params.clone())
                 .map_err(|_| RpcError::invalid("expected argv, absolute cwd and optional label"))?;
-            if spec.resume && self.checkpoints.is_none() {
-                return Err(RpcError::invalid("use --resume in a named session"));
-            }
             if !spec.cwd.is_absolute()
                 || spec.argv.first().is_none_or(|s| s.is_empty())
                 || spec.argv.iter().any(|a| a.contains('\0'))

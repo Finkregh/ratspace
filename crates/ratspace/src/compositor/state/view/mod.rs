@@ -7,9 +7,8 @@ pub(super) use host::Attachment;
 pub(in crate::compositor) use viewer::Viewer;
 
 pub(in crate::compositor) enum Role {
-    Desktop,
     Session(std::path::PathBuf),
-    Viewer(Viewer),
+    Viewer(Option<Viewer>),
 }
 
 impl State {

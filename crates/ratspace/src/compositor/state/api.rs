@@ -73,14 +73,15 @@ impl State {
     pub(in crate::compositor) fn start_api(
         &mut self,
         event_loop: &mut EventLoop<'static, State>,
-        runtime: &crate::runtime::RuntimeDir,
+        info: &crate::session::Info,
     ) -> Result<()> {
-        let path = runtime.api_socket();
+        let path = &info.socket;
         let (sender, receiver) = channel::channel();
-        server::start(event_loop, &path, sender)?;
-        if let crate::runtime::RuntimeDir::Named(lease) = runtime {
-            self.api.session = Some(lease.info.clone());
-        }
+        server::start(event_loop, path, sender)?;
+        self.api.session = Some(info.clone());
+        self.host
+            .environment
+            .insert("RATSPACE_SESSION".into(), info.name.to_string());
         if let Some(binary) = std::env::current_exe()?.to_str() {
             self.host
                 .environment
@@ -123,15 +124,10 @@ impl State {
                                 .map(|()| json!({"reloaded": true}))
                                 .map_err(|error| RpcError::new(-32000, format!("{error:#}")))
                         }
-                        server::Transport::Switch(socket) => {
-                            let Some(handle) = handle.upgrade() else {
-                                return;
-                            };
-                            state
-                                .switch_session(&handle, socket)
-                                .map(|()| json!({"switching": request.params["name"]}))
-                                .map_err(RpcError::from)
-                        }
+                        server::Transport::Switch(socket) => state
+                            .switch_session(socket)
+                            .map(|()| json!({"switching": request.params["name"]}))
+                            .map_err(RpcError::from),
                         server::Transport::Checkpoint(reply) => {
                             state.api_request(&mut request).and_then(|value| {
                                 if request.method == "session.delete" {
@@ -238,12 +234,7 @@ impl State {
         match request.method.as_str() {
             "session.save" => Ok(json!({"saved":self.api.session.as_ref().map(|info| &info.name)})),
             "session.get" => Ok(json!(self.api.session)),
-            "session.detach" => {
-                if self.api.session.is_none() {
-                    return Err(RpcError::not_found("session"));
-                }
-                Ok(json!({"detached":self.detach_viewer()}))
-            }
+            "session.detach" => Ok(json!({"detached":self.detach_viewer()})),
             "session.stop" | "session.delete" => {
                 let name = request.params["name"]
                     .as_str()
@@ -280,7 +271,7 @@ impl State {
                 {"method":"session.detach", "description":"Disconnect the current local viewer"},
                 {"method":"session.stop", "description":"Stop this session by name"},
                 {"method":"session.delete", "description":"Stop this session and discard its checkpoint"},
-                {"method":"session.get", "description":"Inspect this named session, if any"},
+                {"method":"session.get", "description":"Inspect this session"},
                 {"method":"workspace.snapshot", "description":"Read the workspace"},
                 {"method":"tab.list", "description":"List tabs"},
                 {"method":"tab.get", "description":"Inspect a tab"},

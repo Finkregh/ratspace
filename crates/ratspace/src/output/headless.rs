@@ -34,6 +34,20 @@ pub(crate) struct VirtualSize {
     pub height: i32,
 }
 
+impl VirtualSize {
+    pub fn fit(width: i32, height: i32) -> Self {
+        // Keep a very large or minimized viewer usable by fitting the session
+        // inside the virtual output budget. Pointer coordinates are normalized.
+        let factor = (f64::from(4096 * 2160) / (f64::from(width) * f64::from(height)))
+            .sqrt()
+            .min(8192. / f64::from(width.max(height)))
+            .min(1.);
+        let width = (f64::from(width) * factor).floor().max(320.) as i32;
+        let height = (f64::from(height) * factor).floor().max(200.) as i32;
+        Self { width, height }
+    }
+}
+
 impl Default for VirtualSize {
     fn default() -> Self {
         Self {
@@ -156,27 +170,15 @@ fn stop_on_signal(event_loop: &EventLoop<'static, State>) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn ready(
-    runtime: &crate::runtime::RuntimeDir,
-    size: VirtualSize,
-    json: bool,
-) -> Result<()> {
-    let socket = runtime.api_socket();
-    let display = runtime.wayland_socket();
+pub(crate) fn ready(info: &crate::session::Info, json: bool) -> Result<()> {
     let mut out = std::io::stdout().lock();
     if json {
-        let info = match runtime {
-            crate::runtime::RuntimeDir::Named(lease) => serde_json::to_value(&lease.info)?,
-            crate::runtime::RuntimeDir::Temporary(_) => serde_json::json!({
-                "pid":std::process::id(), "socket":socket, "wayland_display":display,
-                "width":size.width, "height":size.height
-            }),
-        };
-        writeln!(out, "{info}")?;
+        writeln!(out, "{}", serde_json::to_string(info)?)?;
     } else {
-        writeln!(out, "Ratspace headless ({}x{})", size.width, size.height)?;
-        writeln!(out, "RATSPACE_SOCKET={}", socket.display())?;
-        writeln!(out, "WAYLAND_DISPLAY={}", display.display())?;
+        writeln!(out, "Ratspace headless ({}x{})", info.width, info.height)?;
+        writeln!(out, "RATSPACE_SESSION={}", info.name)?;
+        writeln!(out, "RATSPACE_SOCKET={}", info.socket.display())?;
+        writeln!(out, "WAYLAND_DISPLAY={}", info.wayland_display.display())?;
     }
     out.flush().context("report headless workspace")
 }

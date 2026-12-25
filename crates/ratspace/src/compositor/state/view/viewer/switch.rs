@@ -1,15 +1,10 @@
-//! Hand the same output between live sessions and restore a borrowed desktop.
+//! Hand the same output between live sessions.
 use super::{State, Viewer};
 use crate::session::wire::Request;
 use anyhow::{Context, Result};
-use smithay::{
-    backend::input::KeyState,
-    input::keyboard::FilterResult,
-    reexports::calloop::{
-        LoopHandle,
-        timer::{TimeoutAction, Timer},
-    },
-    utils::SERIAL_COUNTER,
+use smithay::reexports::calloop::{
+    LoopHandle,
+    timer::{TimeoutAction, Timer},
 };
 use std::{io, os::unix::net::UnixStream};
 
@@ -39,11 +34,6 @@ impl State {
             next.send(Request::CapsLock(keyboard.modifier_state().caps_lock))?;
         }
         let next = next.watch()?;
-        if self.viewer.is_none() {
-            // A plain desktop can lend its output to a session. Release its
-            // shortcuts before routing input to the guest.
-            self.host_focus(false);
-        }
         self.viewer = Some(next);
         if let Some(focused) = focus {
             self.clipboard_focus(focused);
@@ -106,40 +96,14 @@ impl State {
     }
 
     pub(crate) fn close_output(&mut self) {
-        if self.viewing_session() {
-            self.leave_viewer(None);
-        } else {
-            self.stop();
-        }
+        self.leave_viewer(None);
     }
 
     pub(super) fn leave_viewer(&mut self, error: Option<anyhow::Error>) {
         self.viewer = None;
-        if self.terminal_renderer.is_none() {
-            return match error {
-                Some(e) => self.stop_with_error(e),
-                None => self.stop(),
-            };
+        match error {
+            Some(e) => self.stop_with_error(e),
+            None => self.stop(),
         }
-        if let Some(error) = error {
-            eprintln!("ratspace: viewer disconnected: {error:#}");
-        }
-        // Do not leak a held leader or type a release into the local pane.
-        if let Some(keyboard) = self.seat.get_keyboard() {
-            for code in keyboard.pressed_keys() {
-                keyboard.input::<(), _>(
-                    self,
-                    code,
-                    KeyState::Released,
-                    SERIAL_COUNTER.next_serial(),
-                    0,
-                    |_, _, _| FilterResult::Intercept(()),
-                );
-            }
-        }
-        if let Err(error) = self.redraw_terminal() {
-            self.stop_with_error(error);
-        }
-        self.request_redraw();
     }
 }

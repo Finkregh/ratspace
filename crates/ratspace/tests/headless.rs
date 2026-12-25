@@ -37,6 +37,7 @@ impl Workspace {
             .env("HOME", home.path())
             .env("XDG_CONFIG_HOME", home.path())
             .env("XDG_CACHE_HOME", home.path())
+            .env("XDG_STATE_HOME", home.path())
             .env("XDG_CONFIG_DIRS", home.path())
             .env("SHELL", "/bin/sh")
             .env("XDG_SESSION_TYPE", "tty")
@@ -139,8 +140,12 @@ fn isolated_workspaces_manage_shells_components_and_the_empty_desktop() {
     let initial = host.cli(&["workspace", "snapshot"]);
     assert_eq!(
         initial["output"],
-        json!({"headless":true,"width":1280,"height":720})
+        json!({"headless":true,"attached":false,"width":1280,"height":720})
     );
+    assert!(host.ready["name"].is_string());
+    // The test workspaces share a runtime registry even with separate homes.
+    assert_ne!(host.ready["name"], other.ready["name"]);
+    assert_eq!(initial["session"], host.ready["name"]);
     assert_eq!(initial["panes"][0]["id"], "pane-1");
     let component = host.cli(&["component", "run", "explorer", "--pane", "pane-1"]);
     assert_eq!(component["ready"], true);

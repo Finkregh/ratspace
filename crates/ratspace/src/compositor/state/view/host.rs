@@ -136,16 +136,8 @@ impl State {
 
     pub(in crate::compositor::state) fn switch_session(
         &mut self,
-        handle: &LoopHandle<'static, State>,
         socket: UnixStream,
     ) -> Result<()> {
-        if !self.host.headless {
-            ensure!(
-                self.viewer.is_none(),
-                "this desktop is already viewing another session"
-            );
-            return self.adopt_viewer(handle, socket);
-        }
         ensure!(!self.detached(), "this session has no viewer");
         let peer = self.attachment.as_mut().unwrap();
         ensure!(!peer.switching, "a session switch is already in progress");
@@ -365,10 +357,11 @@ impl State {
                 }
                 self.set_output_size(width, height, scale)?;
                 if first
-                    && self
-                        .multiplexer
-                        .as_ref()
-                        .is_some_and(crate::multiplexer::Multiplexer::all_panes_closed)
+                    && (std::mem::take(&mut self.startup_splash)
+                        || self
+                            .multiplexer
+                            .as_ref()
+                            .is_some_and(crate::multiplexer::Multiplexer::all_panes_closed))
                 {
                     self.start_splash()?;
                 }

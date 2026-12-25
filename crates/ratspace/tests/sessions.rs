@@ -68,8 +68,19 @@ impl Home {
 
 impl Drop for Home {
     fn drop(&mut self) {
-        for name in ["work", "other"] {
-            let _ = self.command(&["session", "stop", name]).output();
+        // Each test has its own registry, including any generated names.
+        if let Ok(output) = self.command(&["session", "list"]).output()
+            && let Ok(sessions) = serde_json::from_slice::<Vec<Value>>(&output.stdout)
+        {
+            for info in sessions {
+                if let Some(name) = info["name"].as_str()
+                    && info["socket"]
+                        .as_str()
+                        .is_some_and(|s| Path::new(s).starts_with(self.0.path()))
+                {
+                    let _ = self.command(&["session", "stop", name]).output();
+                }
+            }
         }
     }
 }
@@ -79,6 +90,27 @@ fn until(mut ready: impl FnMut() -> bool) {
     while !ready() {
         assert!(Instant::now() < deadline, "timed out waiting for session");
         thread::sleep(Duration::from_millis(15));
+    }
+}
+
+#[test]
+fn simultaneous_automatic_launches_create_independent_sessions() {
+    let home = Home::new();
+    let sessions = thread::scope(|scope| {
+        let calls: Vec<_> = (0..4)
+            .map(|_| scope.spawn(|| home.run(&["open", "--headless", "--size", "800x480"])))
+            .collect();
+        calls
+            .into_iter()
+            .map(|t| t.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    let list = home.run(&["session", "list"]);
+    assert_eq!(list.as_array().unwrap().len(), sessions.len());
+    for info in sessions {
+        assert!(info["name"].as_str().unwrap().contains('-'));
+        assert_eq!(info["width"], 800);
+        assert!(list.as_array().unwrap().contains(&info));
     }
 }
 

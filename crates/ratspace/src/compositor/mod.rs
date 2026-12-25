@@ -15,7 +15,7 @@ use smithay::reexports::calloop::EventLoop;
 use crate::{
     config::Config,
     multiplexer::{Multiplexer, Pane, PaneId},
-    runtime::RuntimeDir,
+    session::{Host, Info, Lease},
 };
 
 use crate::output::{WinitOutput, headless};
@@ -31,31 +31,16 @@ pub struct Compositor {
     state: State,
     event_loop: EventLoop<'static, State>,
     // Remove the socket directory after the event loop drops its listeners.
-    runtime: RuntimeDir,
+    lease: Lease,
 }
 
 impl Compositor {
-    /// Creates the nested output and a Wayland socket for the shell.
-    pub(crate) fn new(config: &Config) -> Result<Self> {
-        let mut compositor = Self::initialize(config, false, RuntimeDir::create()?)?;
-        let output = WinitOutput::init(&mut compositor.event_loop, &mut compositor.state)?;
-        let (width, height) = output.size();
-        compositor.finish(width, height, output.scale_factor(), config)
-    }
-
-    /// Creates a DRM output and Wayland socket for running directly on a TTY.
-    #[cfg(feature = "tty")]
-    pub(crate) fn new_tty(config: &Config) -> Result<Self> {
-        let mut compositor = Self::initialize(config, false, RuntimeDir::create()?)?;
-        let (width, height) =
-            TtyOutput::init(&mut compositor.event_loop, &mut compositor.state, config)?;
-        compositor.finish(width, height, config.output.scale, config)
-    }
-
     /// Only the presentation and input loop belong to the attached client.
-    pub(crate) fn attach(config: &Config, info: &crate::session::Info, tty: bool) -> Result<()> {
+    pub(crate) fn attach(config: &Config, info: Option<&Info>, tty: bool) -> Result<()> {
         let mut event_loop = EventLoop::try_new()?;
-        let viewer = state::view::Viewer::connect(&event_loop, info)?;
+        let viewer = info
+            .map(|info| state::view::Viewer::connect(&event_loop, info))
+            .transpose()?;
         let display = smithay::reexports::wayland_server::Display::new()?;
         let mut state = State::new(
             &mut event_loop,
@@ -77,6 +62,18 @@ impl Compositor {
             let window = WinitOutput::init(&mut event_loop, &mut state)?;
             (window.size(), window.scale_factor())
         };
+        // Open the window or acquire the seat before starting an independent
+        // desktop. A failed display initialization must not leave a host behind.
+        if info.is_none() {
+            let info = Host {
+                size: Some(headless::VirtualSize::fit(width, height)),
+                splash: true,
+                ..Default::default()
+            }
+            .launch()?;
+            println!("🐀🌌  {}   ·   ratspace attach {}", info.name, info.name);
+            state.viewer = Some(state::view::Viewer::connect(&event_loop, &info)?);
+        }
         state.set_output_size(width, height, scale)?;
         while !state.stopped {
             event_loop
@@ -87,93 +84,63 @@ impl Compositor {
     }
 
     /// Start a foreground workspace with no physical display or parent compositor.
-    pub(crate) fn run_headless(
-        config: &Config,
-        size: Option<headless::VirtualSize>,
-        name: Option<crate::session::Name>,
-        json: bool,
-        create: bool,
-    ) -> Result<()> {
-        let (runtime, writer, saved) = if let Some(name) = name {
-            let mut lease = crate::session::Lease::acquire(name, size.unwrap_or_default())?;
-            let (writer, saved) = crate::session::store::Writer::open(&lease.info.name, create)?;
-            if size.is_none()
-                && let Some(desktop) = &saved
-            {
-                (lease.info.width, lease.info.height) = desktop.size;
-            }
-            (RuntimeDir::Named(lease), Some(writer), saved)
-        } else {
-            (RuntimeDir::create()?, None, None)
-        };
+    pub(crate) fn run_headless(config: &Config, host: Host, json: bool) -> Result<()> {
+        let Host {
+            name,
+            size,
+            create,
+            splash,
+        } = host;
+        let fresh = create || name.is_none();
+        let mut lease = Lease::acquire(name, size.unwrap_or_default())?;
+        let (writer, saved) = crate::session::store::Writer::open(&lease.info.name, fresh)?;
         let size = size
             .or_else(|| saved.as_ref().map(|s| s.size()))
             .unwrap_or_default();
-        let mut compositor = Self::initialize(config, true, runtime)?;
-        compositor.state.checkpoints = writer;
-        headless::init(&compositor.event_loop, &mut compositor.state, size)?;
-        let mut compositor = compositor.finish(size.width, size.height, 1.0, config)?;
+        (lease.info.width, lease.info.height) = (size.width, size.height);
+        let mut compositor = Self::initialize(config, lease, writer, size)?;
         let restored = match saved {
             Some(desktop) => compositor.state.restore_desktop(desktop)?,
             None => false,
         };
         if !restored {
             compositor.start_workspace()?;
+            compositor.state.startup_splash = splash;
         }
-        if let RuntimeDir::Named(lease) = &compositor.runtime {
-            State::listen_for_viewer(&compositor.event_loop, &lease.info)?;
-            lease.publish()?;
-        }
-        headless::ready(&compositor.runtime, size, json)?;
+        State::listen_for_viewer(&compositor.event_loop, &compositor.lease.info)?;
+        compositor.lease.publish()?;
+        headless::ready(&compositor.lease.info, json)?;
         compositor.run_loop()
     }
 
     /// Creates the shared Wayland protocol state and compositor event loop.
-    fn initialize(config: &Config, headless: bool, runtime: RuntimeDir) -> Result<Self> {
+    fn initialize(
+        config: &Config,
+        lease: Lease,
+        writer: crate::session::store::Writer,
+        size: headless::VirtualSize,
+    ) -> Result<Self> {
         let mut event_loop = EventLoop::try_new().context("create compositor event loop")?;
         let display =
             smithay::reexports::wayland_server::Display::new().context("create Wayland display")?;
-        let role = if headless {
-            state::view::Role::Session(runtime.wayland_socket())
-        } else {
-            state::view::Role::Desktop
-        };
-        let state = State::new(&mut event_loop, display, config, role)?;
-        Ok(Self {
-            state,
-            event_loop,
-            runtime,
-        })
-    }
-
-    /// Initializes terminal rendering and the shared shell polling loop.
-    fn finish(
-        mut self,
-        width: i32,
-        height: i32,
-        scale_factor: f64,
-        config: &Config,
-    ) -> Result<Self> {
-        let state = &mut self.state;
-        if !state.detached() {
-            state.wallpaper.load_or_warn();
-        }
-        state.start_api(&mut self.event_loop, &self.runtime)?;
-        state.set_output_size(width, height, scale_factor)?;
+        let role = state::view::Role::Session(lease.info.wayland_display.clone());
+        let mut state = State::new(&mut event_loop, display, config, role)?;
+        state.checkpoints = Some(writer);
+        headless::init(&event_loop, &mut state, size)?;
+        state.start_api(&mut event_loop, &lease.info)?;
+        state.set_output_size(size.width, size.height, 1.0)?;
         state.terminal_renderer = Some(TerminalRenderer::new(
-            width,
-            height,
+            size.width,
+            size.height,
             config,
             state.pane_style,
         )?);
         state.request_redraw();
-
-        Ok(self)
-    }
-
-    pub(crate) fn run(mut self) -> Result<()> {
-        self.start_workspace()?;
-        self.run_loop()
+        Ok(Self {
+            state,
+            event_loop,
+            lease,
+        })
     }
 
     /// Start the first shell once the workspace endpoints and output are ready.
@@ -182,7 +149,6 @@ impl Compositor {
         let pane = Pane::new(cols, rows, &self.state.host, PaneId::first())?;
         self.state.multiplexer = Some(Multiplexer::new(pane));
         self.state.resize_terminal()?;
-        self.state.start_splash()?;
         self.state.request_redraw();
 
         Ok(())
@@ -202,9 +168,7 @@ impl Compositor {
             if self.state.stopped {
                 break;
             }
-            if let RuntimeDir::Named(lease) = &mut self.runtime {
-                self.state.sync_session(lease);
-            }
+            self.state.sync_session(&mut self.lease);
             let was_detached = detached;
             detached = self.state.detached();
             if was_detached != detached {
@@ -239,7 +203,7 @@ impl Compositor {
 
     fn run_loop(mut self) -> Result<()> {
         let result = self.dispatch().and_then(|()| {
-            if matches!(self.runtime, RuntimeDir::Named(_)) && self.state.failure.is_none() {
+            if self.state.failure.is_none() {
                 self.state
                     .save_desktop(crate::session::store::Save::Shutdown)?;
             }
@@ -248,9 +212,7 @@ impl Compositor {
 
         // Deliver every hangup before waiting for any child. Serial PTY
         // destructors otherwise add a separate grace period for each pane.
-        if self.state.host.headless
-            && let Some(mux) = self.state.multiplexer.take()
-        {
+        if let Some(mux) = self.state.multiplexer.take() {
             self.state
                 .pty_reapers
                 .extend(mux.into_panes().filter_map(Pane::close));
@@ -261,14 +223,6 @@ impl Compositor {
         }
         result?;
 
-        if let Some(error) = self.state.failure.take() {
-            return Err(error);
-        }
-        if self.state.shell_closed
-            && let Some(multiplexer) = &mut self.state.multiplexer
-        {
-            multiplexer.wait()?;
-        }
-        Ok(())
+        self.state.failure.take().map_or(Ok(()), Err)
     }
 }

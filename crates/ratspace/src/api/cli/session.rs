@@ -12,7 +12,8 @@ use crate::{
 
 #[derive(Args)]
 pub(crate) struct Start {
-    name: Name,
+    /// Leave blank to generate a fresh session name.
+    name: Option<Name>,
     /// Virtual output resolution for a new session (default 1920x1080).
     #[arg(long, value_name = "WIDTHxHEIGHT")]
     size: Option<VirtualSize>,
@@ -59,17 +60,19 @@ pub(super) fn existing(name: &Name) -> Result<Info> {
 
 pub(super) fn open(options: Open, json: bool) -> Result<()> {
     ensure!(!(json && options.tty), "choose either --json or --tty");
-    let name = match options.name {
-        Some(name) => name,
-        None => {
-            ensure!(!json && !options.headless, "specify a session name");
-            let Some(name) = super::picker::pick(Mode::Open)? else {
-                return Ok(());
-            };
-            name
+    let info = if options.name.is_none() && !json && !options.headless {
+        let Some(info) = super::picker::pick(Mode::Open, options.size)? else {
+            return Ok(());
+        };
+        info
+    } else {
+        session::Host {
+            name: options.name,
+            size: options.size,
+            ..Default::default()
         }
+        .launch()?
     };
-    let info = session::launch(&name, options.size, true)?;
     let tty = options.tty || crate::output::detect_tty();
     if options.headless || json || (!tty && !crate::output::has_display()) {
         return describe(&info, json);
@@ -78,16 +81,16 @@ pub(super) fn open(options: Open, json: bool) -> Result<()> {
 }
 
 pub(super) fn attach(name: Option<Name>, tty: bool) -> Result<()> {
-    let name = match name {
-        Some(name) => name,
+    let info = match name {
+        Some(name) => existing(&name)?,
         None => {
-            let Some(name) = super::picker::pick(Mode::Attach)? else {
+            let Some(info) = super::picker::pick(Mode::Attach, None)? else {
                 return Ok(());
             };
-            name
+            info
         }
     };
-    view(existing(&name)?, tty || crate::output::detect_tty())
+    view(info, tty || crate::output::detect_tty())
 }
 
 fn view(info: Info, tty: bool) -> Result<()> {
@@ -99,7 +102,7 @@ fn view(info: Info, tty: bool) -> Result<()> {
         std::env::var_os("WAYLAND_DISPLAY").as_deref() != Some(info.wayland_display.as_os_str()),
         "cannot display a session inside itself"
     );
-    crate::Compositor::attach(&crate::Config::load()?, &info, tty)
+    crate::Compositor::attach(&crate::Config::load()?, Some(&info), tty)
 }
 
 fn summary(info: &Info) {
@@ -152,7 +155,14 @@ fn stop(name: Name, json: bool) -> Result<()> {
 pub(super) fn run(command: SessionCommand, json: bool) -> Result<()> {
     match command {
         SessionCommand::Create(options) => {
-            describe(&session::launch(&options.name, options.size, false)?, json)
+            let info = session::Host {
+                name: options.name,
+                size: options.size,
+                create: true,
+                ..Default::default()
+            }
+            .launch()?;
+            describe(&info, json)
         }
         SessionCommand::Save { name } => {
             let info = existing(&name)?;

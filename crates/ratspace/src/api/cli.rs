@@ -12,7 +12,7 @@ use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, IsTerminal, Write},
-    os::unix::{fs::MetadataExt, net::UnixStream},
+    os::unix::net::UnixStream,
     path::PathBuf,
 };
 
@@ -63,13 +63,8 @@ pub(crate) enum Command {
         argv: Vec<String>,
     },
     #[command(hide = true)]
-    Host {
-        name: crate::session::Name,
-        size: Option<crate::output::headless::VirtualSize>,
-        #[arg(long)]
-        create: bool,
-    },
-    /// Create or resume a local desktop. Omit NAME to pick a session.
+    Host(crate::session::Host),
+    /// Create or resume a desktop. Omit NAME for the picker or an automatic name with --headless or --json.
     Open(session::Open),
     /// View a running session without creating one.
     Attach {
@@ -279,7 +274,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     let (method, target) = match command {
         Command::ResumeComponent { name } => return crate::session::resume::component(name),
         Command::ResumePane { argv } => return crate::session::resume::confirm(argv),
-        Command::Host { name, size, create } => return crate::session::host(name, size, create),
+        Command::Host(host) => return host.run(),
         Command::Open(start) => {
             if explicit_target {
                 bail!("pass the session name directly to open");
@@ -696,30 +691,9 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
 }
 
 fn discover_socket() -> Result<UnixStream> {
-    let root = crate::runtime::root();
-    let mut paths = crate::session::list()?
-        .into_iter()
-        .map(|s| s.socket)
-        .collect::<Vec<_>>();
-    for entry in std::fs::read_dir(&root).with_context(|| format!("read {}", root.display()))? {
-        let Ok(entry) = entry else { continue };
-        if !entry.file_name().to_string_lossy().starts_with("ratspace-") {
-            continue;
-        }
-        let Ok(metadata) = std::fs::symlink_metadata(entry.path()) else {
-            continue;
-        };
-        if !metadata.is_dir()
-            || metadata.uid() != smithay::reexports::rustix::process::geteuid().as_raw()
-            || metadata.mode() & 0o777 != 0o700
-        {
-            continue;
-        }
-        paths.push(entry.path().join("api.sock"));
-    }
     let mut socket = None;
-    for path in paths {
-        if let Ok(stream) = UnixStream::connect(&path) {
+    for info in crate::session::list()? {
+        if let Ok(stream) = UnixStream::connect(info.socket) {
             if socket.is_some() {
                 bail!("multiple Ratspace instances found; use --session NAME or --socket PATH");
             }

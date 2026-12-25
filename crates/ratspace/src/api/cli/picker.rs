@@ -1,6 +1,6 @@
 //! Pick a session before opening a window or taking control of a VT.
 use crate::session::{
-    self, Name,
+    self, Info,
     picker::{Action, Entry, Mode, Picker, entries},
 };
 use anyhow::{Result, ensure};
@@ -30,7 +30,10 @@ fn sessions(mode: Mode) -> Result<Vec<Entry>> {
     Ok(entries(session::list()?, saved))
 }
 
-pub(super) fn pick(mode: Mode) -> Result<Option<Name>> {
+pub(super) fn pick(
+    mode: Mode,
+    size: Option<crate::output::headless::VirtualSize>,
+) -> Result<Option<Info>> {
     ensure!(
         io::stdin().is_terminal() && io::stdout().is_terminal(),
         "specify a session name outside an interactive terminal"
@@ -58,8 +61,25 @@ pub(super) fn pick(mode: Mode) -> Result<Option<Name>> {
         let deadline = next_star.map_or(next_list, |time| time.min(next_list));
         if event::poll(deadline.saturating_duration_since(Instant::now()))? {
             match picker.event(event::read()?) {
-                Action::Open(name) | Action::Create(name) | Action::Restore(name) => {
-                    return Ok(Some(name));
+                Action::Open(name) => return super::session::existing(&name).map(Some),
+                Action::Create(name) => {
+                    return session::Host {
+                        name: Some(name),
+                        size,
+                        create: true,
+                        ..Default::default()
+                    }
+                    .launch()
+                    .map(Some);
+                }
+                Action::Restore(name) => {
+                    return session::Host {
+                        name: Some(name),
+                        size,
+                        ..Default::default()
+                    }
+                    .launch()
+                    .map(Some);
                 }
                 Action::Cancel => return Ok(None),
                 Action::Redraw => redraw = true,

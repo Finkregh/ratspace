@@ -1,5 +1,6 @@
 //! A live desktop belongs to one local compositor, independent of its callers.
 mod launch;
+mod names;
 pub(crate) mod picker;
 mod registry;
 pub(crate) mod resume;
@@ -10,7 +11,7 @@ use std::{fmt, path::PathBuf, str::FromStr};
 
 use serde::{Deserialize, Serialize};
 
-pub(crate) use launch::{host, launch};
+pub(crate) use launch::Host;
 pub(crate) use registry::{Lease, list, lookup};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
