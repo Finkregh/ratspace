@@ -1291,3 +1291,58 @@ fn tty_space_transition_keeps_other_tabs_windows_and_viewer_alive() {
         },
     );
 }
+
+#[test]
+fn unavailable_render_node_falls_back_to_shared_memory() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let peer = Viewer::connect(&info);
+    assert_eq!(peer.receive().0, json!({"Hello":1}));
+    peer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0,"render_node":0}}));
+    let (msg, file) = peer.receive();
+    assert_eq!(msg["Frame"]["damage"], json!([0, 0, 800, 480]));
+    assert_eq!(file.unwrap().metadata().unwrap().len(), 800 * 480 * 4);
+}
+
+#[test]
+#[ignore = "requires a DRM render node with EGL and linear DMA-BUF support"]
+fn gpu_session_resizes_and_survives_import_rejection_and_reattach() {
+    use std::os::unix::fs::MetadataExt;
+    let node = std::fs::metadata("/dev/dri/renderD128").unwrap().rdev();
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let peer = Viewer::connect(&info);
+    assert_eq!(peer.receive().0, json!({"Hello":1}));
+    let resize = |width| {
+        peer.send(json!({"Resize":{"width":width,"height":480,"scale":1.0,"render_node":node}}))
+    };
+    resize(800);
+    for (index, slot) in [0, 1, 0].into_iter().enumerate() {
+        let (msg, file) = peer.receive();
+        assert_eq!(msg["GpuFrame"]["slot"], slot);
+        assert_eq!(file.is_some(), index < 2);
+        assert_eq!(file.is_some(), msg["GpuFrame"]["stride"].is_number());
+        peer.key(38, true);
+        peer.key(38, false);
+        peer.send(json!("Ready"));
+    }
+    resize(960);
+    loop {
+        let (msg, file) = peer.receive();
+        assert!(msg["GpuFrame"].is_object());
+        if msg["GpuFrame"]["width"] == 960 {
+            assert!(file.is_some());
+            break;
+        }
+        peer.send(json!("Ready"));
+    }
+    peer.send(json!("RejectGpu"));
+    let (msg, file) = peer.receive();
+    assert_eq!(msg["Frame"]["damage"], json!([0, 0, 960, 480]));
+    let mut bytes = Vec::new();
+    file.unwrap().read_to_end(&mut bytes).unwrap();
+    assert!(bytes.as_chunks::<4>().0.iter().any(|p| p != &bytes[..4]));
+    drop(peer);
+    until(|| home.run(&["session", "inspect", "work"])["attached"] == false);
+    let _legacy = Viewer::attach(&info);
+}

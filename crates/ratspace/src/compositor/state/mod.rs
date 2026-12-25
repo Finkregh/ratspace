@@ -88,6 +88,8 @@ pub(crate) struct State {
     window_groups: std::collections::HashMap<String, std::num::NonZeroUsize>,
     pub(in crate::compositor) viewer: Option<view::Viewer>,
     attachment: Option<view::Attachment>,
+    render_node: Option<u64>,
+    session_gpu: Option<crate::output::shared::gpu::Gpu>,
     pixman: Option<std::cell::RefCell<smithay::backend::renderer::pixman::PixmanRenderer>>,
     bar_command: Vec<String>,
     /// Handle for publishing globals and managing connected clients.
@@ -454,6 +456,8 @@ impl State {
             bar_command: config.bar.command.clone(),
             attachment: None,
             viewer,
+            render_node: None,
+            session_gpu: None,
             pixman: None,
             status_blocks: Vec::new(),
             status_ready_at: None,
@@ -486,7 +490,12 @@ impl State {
     ) -> Result<()> {
         self.output_size = (width.max(1), height.max(1));
         if let Some(viewer) = &mut self.viewer {
-            viewer.resize(self.output_size, scale_factor, self.tty_pointer.is_some())?;
+            viewer.resize(
+                self.output_size,
+                scale_factor,
+                self.tty_pointer.is_some(),
+                self.render_node,
+            )?;
             if self.tty_pointer.is_some() && self.pointer_location.is_none() {
                 // A previous viewer may have left a different keyboard lock state.
                 let caps = self
@@ -547,9 +556,13 @@ impl State {
     /// Installs DMA-BUF protocol state and the renderer used to validate imports.
     pub(crate) fn install_dmabuf_support(
         &mut self,
+        node: Option<smithay::backend::drm::DrmNode>,
         dmabuf_state: DmabufState,
         importer: DmabufImporter,
     ) {
+        self.render_node = node
+            .filter(|_| std::env::var_os("RATSPACE_DISABLE_GPU").is_none())
+            .map(|n| n.dev_id());
         self.dmabuf_state = Some(dmabuf_state);
         self.dmabuf_importer = Some(importer);
     }
@@ -661,7 +674,10 @@ impl State {
     /// Returns the terminal's Smithay memory buffer when terminal rendering is ready.
     pub(crate) fn terminal_pixels(&self) -> Option<&MemoryRenderBuffer> {
         if let Some(viewer) = &self.viewer {
-            return viewer.frame.as_ref().map(|frame| &frame.pixels);
+            return match viewer.frame.as_ref()? {
+                crate::output::shared::ViewFrame::Memory(frame) => Some(&frame.pixels),
+                _ => None,
+            };
         }
         self.terminal_renderer
             .as_ref()
@@ -793,10 +809,21 @@ impl State {
         ))
     }
 
+    pub(crate) fn gpu_frame(&self) -> Option<&crate::output::shared::gpu::GpuFrame> {
+        match self.viewer.as_ref()?.frame.as_ref()? {
+            crate::output::shared::ViewFrame::Gpu(frame) => Some(frame),
+            _ => None,
+        }
+    }
+
     /// Pixel area occupied by the terminal grid before mapping it to the output.
     pub(crate) fn terminal_source_size(&self) -> (f64, f64) {
         if let Some(frame) = self.viewer.as_ref().and_then(|v| v.frame.as_ref()) {
-            return (f64::from(frame.size.0), f64::from(frame.size.1));
+            let size = match frame {
+                crate::output::shared::ViewFrame::Memory(frame) => frame.size,
+                crate::output::shared::ViewFrame::Gpu(frame) => frame.size,
+            };
+            return (f64::from(size.0), f64::from(size.1));
         }
         if self.space.visible {
             return (f64::from(self.output_size.0), f64::from(self.output_size.1));

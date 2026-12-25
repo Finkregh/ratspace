@@ -1,5 +1,6 @@
-//! Software presentation for a local session. The host retains one output image.
-//! The viewer copies damage before acknowledging it, so the two never race.
+//! Local session frames. GPU viewers exchange DMA-BUFs. Software viewers
+//! copy damage from one sealed shared image before acknowledging it.
+pub(crate) mod gpu;
 mod thumbnail;
 
 use crate::{
@@ -41,6 +42,17 @@ pub(crate) fn check_size(width: i32, height: i32) -> Result<()> {
             && (1..=8192).contains(&height)
             && width * height <= 4096 * 2160,
         "viewer resolution exceeds the virtual output limit"
+    );
+    Ok(())
+}
+
+fn check_damage((width, height): (i32, i32), [x, y, w, h]: [i32; 4]) -> Result<()> {
+    ensure!(
+        (1..=width).contains(&w)
+            && (1..=height).contains(&h)
+            && (0..=width - w).contains(&x)
+            && (0..=height - h).contains(&y),
+        "invalid viewer frame damage"
     );
     Ok(())
 }
@@ -117,7 +129,11 @@ impl Surface {
         else {
             return Ok(false);
         };
-        let damage = [area.loc.x, area.loc.y, area.size.w, area.size.h];
+        self.publish(socket, [area.loc.x, area.loc.y, area.size.w, area.size.h])
+    }
+
+    fn publish(&mut self, socket: &UnixStream, damage: [i32; 4]) -> Result<bool> {
+        let (width, height) = self.size;
         wire::send(
             socket,
             &Reply::Frame {
@@ -130,6 +146,11 @@ impl Surface {
         self.first = false;
         Ok(true)
     }
+}
+
+pub(crate) enum ViewFrame {
+    Memory(Box<Frame>),
+    Gpu(Box<gpu::GpuFrame>),
 }
 
 /// Keep a read-only mapping for the attachment. Only the local texture
@@ -163,15 +184,9 @@ impl Frame {
     }
 
     pub fn update(&mut self, size: (i32, i32), [x, y, w, h]: [i32; 4]) -> Result<()> {
-        let (width, height) = size;
-        ensure!(
-            self.size == size
-                && (1..=width).contains(&w)
-                && (1..=height).contains(&h)
-                && (0..=width - w).contains(&x)
-                && (0..=height - h).contains(&y),
-            "invalid viewer frame damage"
-        );
+        let (width, _) = size;
+        ensure!(self.size == size, "viewer frame size changed");
+        check_damage(size, [x, y, w, h])?;
         self.pixels.render().draw(|bytes| -> io::Result<_> {
             assert_eq!(bytes.len(), self.source.len());
             let stride = width as usize * 4;

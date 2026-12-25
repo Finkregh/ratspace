@@ -3,7 +3,10 @@ mod input;
 mod switch;
 use super::State;
 use crate::{
-    output::{headless::VirtualSize, shared::Frame},
+    output::{
+        headless::VirtualSize,
+        shared::{Frame, ViewFrame, gpu::GpuFrame},
+    },
     session::{
         Info,
         wire::{self, Pointer, Reply, Request},
@@ -29,7 +32,7 @@ pub(in crate::compositor) struct Viewer {
     pending: VecDeque<Request>,
     collapse: Option<crate::compositor::animation::Animation>,
     pub(in crate::compositor::state) cursor: CursorImageStatus,
-    pub(in crate::compositor::state) frame: Option<Frame>,
+    pub(in crate::compositor::state) frame: Option<ViewFrame>,
 }
 
 impl Drop for Viewer {
@@ -106,6 +109,7 @@ impl Viewer {
         (width, height): (i32, i32),
         scale: f64,
         tty: bool,
+        render_node: Option<u64>,
     ) -> Result<()> {
         let VirtualSize { width, height } = VirtualSize::fit(width, height);
         self.send(Request::Resize {
@@ -113,12 +117,33 @@ impl Viewer {
             height,
             scale,
             tty,
+            render_node,
         })?;
         Ok(())
     }
 }
 
 impl State {
+    fn accept_view_frame(&mut self, resized: bool) -> Result<()> {
+        self.viewer.as_mut().unwrap().send(Request::Ready)?;
+        // A stationary pointer sends no motion when a viewer opens
+        // or resizes. Seed hit testing before the next button press.
+        if resized
+            && let Some((x, y)) = self.pointer_location
+            && let Some(size) = self
+                .output
+                .as_ref()
+                .and_then(|output| self.output_geometry_size(output))
+        {
+            self.forward(Request::Pointer(Pointer::position(
+                x / f64::from(size.w.max(1)),
+                y / f64::from(size.h.max(1)),
+            )));
+        }
+        self.request_redraw();
+        Ok(())
+    }
+
     fn receive_view(&mut self, reply: Reply, fd: Option<OwnedFd>) -> Result<()> {
         let viewer = self.viewer.as_mut().unwrap();
         match reply {
@@ -129,29 +154,40 @@ impl State {
             } => {
                 let resized = fd.is_some();
                 if let Some(fd) = fd {
-                    viewer.frame = Some(Frame::new(fd, width, height)?);
+                    viewer.frame =
+                        Some(ViewFrame::Memory(Box::new(Frame::new(fd, width, height)?)));
                 }
-                viewer
-                    .frame
-                    .as_mut()
-                    .context("missing initial shared frame")?
-                    .update((width, height), damage)?;
-                viewer.send(Request::Ready)?;
-                // A stationary pointer sends no motion when a viewer opens
-                // or resizes. Seed hit testing before the next button press.
-                if resized
-                    && let Some((x, y)) = self.pointer_location
-                    && let Some(size) = self
-                        .output
+                let Some(ViewFrame::Memory(frame)) = &mut viewer.frame else {
+                    bail!("missing initial shared frame")
+                };
+                frame.update((width, height), damage)?;
+                self.accept_view_frame(resized)?;
+            }
+            Reply::GpuFrame {
+                width,
+                height,
+                damage,
+                slot,
+                stride,
+            } => {
+                let size = (width, height);
+                let resized = slot == 0 && fd.is_some();
+                let mut fresh = resized.then(|| ViewFrame::Gpu(Box::new(GpuFrame::new(size))));
+                let Some(ViewFrame::Gpu(frame)) = fresh.as_mut().or(viewer.frame.as_mut()) else {
+                    bail!("missing initial GPU frame")
+                };
+                if !frame.update(size, damage, slot, stride, fd, |buffer| {
+                    self.dmabuf_importer
                         .as_ref()
-                        .and_then(|output| self.output_geometry_size(output))
-                {
-                    self.forward(Request::Pointer(Pointer::position(
-                        x / f64::from(size.w.max(1)),
-                        y / f64::from(size.h.max(1)),
-                    )));
+                        .is_some_and(|import| import(buffer))
+                })? {
+                    viewer.send(Request::RejectGpu)?;
+                    return Ok(());
                 }
-                self.request_redraw();
+                if fresh.is_some() {
+                    viewer.frame = fresh;
+                }
+                self.accept_view_frame(resized)?;
             }
             Reply::ReloadPointer => {
                 if let Some(reload) = &self.tty_pointer {

@@ -129,7 +129,7 @@ pub(crate) fn init(
         match handle.insert_source(Timer::from_deadline(due), move |_, _, state| {
             armed.set(None);
             presented.set(Some(Instant::now()));
-            state.capture_software();
+            state.capture_session();
             state.present_view(&output);
             state.send_frame_callbacks(&output);
             TimeoutAction::Drop

@@ -171,6 +171,7 @@ impl TtyOutput {
 
         let dmabuf_backend = Rc::clone(&backend);
         state.install_dmabuf_support(
+            render_node,
             dmabuf_state,
             Rc::new(move |buffer| {
                 dmabuf_backend

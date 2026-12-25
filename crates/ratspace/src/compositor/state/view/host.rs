@@ -1,17 +1,17 @@
 //! Accept one interactive viewer. Malformed packets, a crashed window or a
 //! stalled consumer must never block PTYs or terminate the session.
-use super::State;
+use super::{State, surface::ViewSurface};
 use crate::{
-    output::shared::{self, Surface},
+    output::shared::{self, gpu::Readback},
     session::{
         Info,
         wire::{self, Pointer, Reply, Request},
     },
 };
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use rustix::net::{SocketFlags, accept_with};
 use smithay::{
-    backend::{input::KeyState, renderer::pixman::PixmanRenderer},
+    backend::{input::KeyState, renderer::Renderer},
     input::pointer::{CursorIcon, CursorImageStatus},
     output::Output,
     reexports::calloop::{
@@ -34,8 +34,9 @@ pub(in crate::compositor::state) struct Attachment {
     socket: Arc<UnixStream>,
     buttons: HashSet<u32>,
     cursor: Option<CursorIcon>,
-    pub(super) surface: Option<RefCell<Surface>>,
+    pub(super) surface: Option<RefCell<ViewSurface>>,
     resize: Option<(i32, i32, f64)>,
+    render_node: Option<u64>,
     tty: bool,
     switching: bool,
     pending: bool,
@@ -126,6 +127,7 @@ impl State {
             cursor: Some(CursorIcon::Default),
             surface: None,
             resize: None,
+            render_node: None,
             tty: false,
             switching: false,
             pending: false,
@@ -179,15 +181,37 @@ impl State {
                 height,
                 scale,
                 tty,
+                render_node,
             } => {
                 shared::check_size(width, height)?;
                 ensure!(width >= 320 && height >= 200, "viewer resolution too small");
                 ensure!((0.5..=8.).contains(&scale), "invalid display scale");
+                if attachment.surface.is_none() {
+                    attachment.render_node = render_node;
+                }
                 attachment.tty = tty;
                 attachment.resize = Some((width, height, scale));
                 self.request_redraw();
             }
             Request::SwitchFailed => attachment.switching = false,
+            Request::RejectGpu => {
+                ensure!(
+                    attachment.pending
+                        && attachment
+                            .surface
+                            .as_ref()
+                            .is_some_and(|s| matches!(*s.borrow(), ViewSurface::Direct(_))),
+                    "unexpected GPU rejection"
+                );
+                let gpu = self.session_gpu.as_ref().context("no session GPU")?;
+                let output = self.output.as_ref().context("missing output")?;
+                let surface = Readback::new(gpu, output, self.output_size)?;
+                attachment.surface = Some(RefCell::new(ViewSurface::Readback(surface)));
+                attachment.render_node = None;
+                attachment.pending = false;
+                attachment.dirty = false;
+                self.request_redraw();
+            }
             Request::Ready => {
                 ensure!(attachment.pending, "unexpected frame acknowledgement");
                 attachment.pending = false;
@@ -266,6 +290,7 @@ impl State {
         }
         let attachment = self.attachment.take().unwrap();
         let _ = attachment.socket.shutdown(Shutdown::Both);
+        drop(attachment);
         self.status_provider = None;
         self.status_blocks.clear();
         self.status_ready_at = None;
@@ -273,6 +298,10 @@ impl State {
         self.wallpaper.image = None;
         if let Some(renderer) = &mut self.terminal_renderer {
             renderer.release_frames();
+        }
+        if let Some(gpu) = &self.session_gpu {
+            // There may be no next frame to retire these two large targets.
+            let _ = gpu.renderer.borrow_mut().cleanup_texture_cache();
         }
         // The next viewer may have a different keyboard and pointer. A modal
         // grab left behind would also block control through the workspace API.
@@ -352,10 +381,13 @@ impl State {
                 || self.output_size != (width, height)
                 || output.current_scale().fractional_scale() != scale
             {
-                if self.pixman.is_none() {
-                    self.pixman = Some(RefCell::new(PixmanRenderer::new()?));
+                let node = peer.render_node;
+                let surface = self.new_view_surface(output, (width, height), node)?;
+                let peer = self.attachment.as_mut().unwrap();
+                if !matches!(surface, ViewSurface::Direct(_)) {
+                    peer.render_node = None;
                 }
-                peer.surface = Some(RefCell::new(Surface::new(output, width, height)?));
+                peer.surface = Some(RefCell::new(surface));
                 if first {
                     self.wallpaper.load_or_warn();
                 }
@@ -377,12 +409,7 @@ impl State {
             return Ok(());
         };
         if let Some(surface) = &peer.surface {
-            let pending = surface.borrow_mut().present(
-                &mut self.pixman.as_ref().unwrap().borrow_mut(),
-                self,
-                output,
-                &peer.socket,
-            )?;
+            let pending = surface.borrow_mut().present(self, output, &peer.socket)?;
             self.attachment.as_mut().unwrap().pending = pending;
         }
         Ok(())

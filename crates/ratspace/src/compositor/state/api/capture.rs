@@ -63,7 +63,15 @@ impl State {
         }
     }
 
-    pub(crate) fn capture_software(&mut self) {
+    pub(crate) fn capture_session(&mut self) {
+        if self.api.capture.is_none() {
+            return;
+        }
+        if let Some(gpu) = &self.session_gpu {
+            let renderer = gpu.renderer.clone();
+            self.capture_gpu(&mut renderer.borrow_mut());
+            return;
+        }
         if let Some(job) = self.api.capture.take() {
             let result = (|| {
                 if self.pixman.is_none() {

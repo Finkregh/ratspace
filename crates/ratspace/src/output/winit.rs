@@ -52,6 +52,7 @@ impl WinitOutput {
         state.install_host_clipboard(Rc::clone(&backend));
         let dmabuf_backend = Rc::clone(&backend);
         state.install_dmabuf_support(
+            node,
             dmabuf_state,
             Rc::new(move |dmabuf: &Dmabuf| {
                 dmabuf_backend

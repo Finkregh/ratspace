@@ -1,9 +1,9 @@
-//! One front-to-back scene for hardware outputs and shared software frames.
+//! One front-to-back scene for physical outputs and session frames.
 use crate::compositor::state::State;
 use anyhow::{Context, Result};
 use smithay::{
     backend::renderer::{
-        ImportAll, ImportMem, Renderer, RendererSuper,
+        ImportAll, ImportDma, ImportMem, Renderer, RendererSuper,
         element::{
             Kind,
             memory::MemoryRenderBufferRenderElement,
@@ -26,6 +26,7 @@ smithay::backend::renderer::element::render_elements! {
     Terminal=MemoryRenderBufferRenderElement<R>,
     Window=RelocateRenderElement<crate::compositor::state::PaneWindowRenderElement<R>>,
     Thumbnail=Thumbnail<R>,
+    Session=TextureRenderElement<<R as RendererSuper>::TextureId>,
     Layer=smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement<R>,
 }
 
@@ -35,7 +36,7 @@ pub(super) fn elements<R>(
     output: &Output,
 ) -> Result<Vec<OutputElement<R>>>
 where
-    R: Renderer + ImportAll + ImportMem,
+    R: Renderer + ImportAll + ImportMem + ImportDma,
     R::TextureId: Clone + Send + 'static,
     R::Error: std::error::Error + Send + Sync + 'static,
 {
@@ -46,7 +47,9 @@ where
         state.tab_transition()
     };
     let incoming_offset = transition.map_or(0, |(_, _, _, incoming)| incoming);
-    let terminal_element = if let Some(terminal_pixels) = state.terminal_pixels() {
+    let memory = state.terminal_pixels();
+    let gpu = state.gpu_frame();
+    let terminal_element = if memory.is_some() || gpu.is_some() {
         let source_size = state.terminal_source_size();
         let logical_size = state
             .output_geometry_size(output)
@@ -85,18 +88,41 @@ where
                 )));
             }
         }
-        Some(OutputElement::Terminal(
-            MemoryRenderBufferRenderElement::from_buffer(
-                renderer,
-                position,
-                terminal_pixels,
-                opacity,
-                Some(Rectangle::from_size(source_size.into())),
-                Some(size),
-                Kind::Unspecified,
-            )
-            .context("upload terminal buffer")?,
-        ))
+        if let Some(frame) = gpu {
+            let texture = renderer
+                .import_dmabuf(frame.buffer(), None)
+                .context("import session GPU frame")?;
+            Some(OutputElement::Session(
+                TextureRenderElement::from_texture_with_damage(
+                    frame.id.clone(),
+                    renderer.context_id(),
+                    position,
+                    texture,
+                    1,
+                    smithay::utils::Transform::Normal,
+                    opacity,
+                    None,
+                    Some(size),
+                    None,
+                    frame.damage.snapshot(),
+                    Kind::Unspecified,
+                ),
+            ))
+        } else {
+            let terminal_pixels = memory.context("missing terminal pixels")?;
+            Some(OutputElement::Terminal(
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    position,
+                    terminal_pixels,
+                    opacity,
+                    Some(Rectangle::from_size(source_size.into())),
+                    Some(size),
+                    Kind::Unspecified,
+                )
+                .context("upload terminal buffer")?,
+            ))
+        }
     } else {
         None
     };
