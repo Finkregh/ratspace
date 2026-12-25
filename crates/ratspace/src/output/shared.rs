@@ -7,8 +7,8 @@ use crate::{
     session::wire::{self, Reply},
 };
 use anyhow::{Context, Result, ensure};
-use memmap2::MmapMut;
-use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
+use memmap2::{MmapMut, MmapOptions, MmapRaw};
+use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, fcntl_get_seals, memfd_create};
 use smithay::{
     backend::{
         allocator::Fourcc,
@@ -26,11 +26,14 @@ use std::{
     io,
     os::{
         fd::{AsFd, OwnedFd},
-        unix::{fs::FileExt, net::UnixStream},
+        unix::net::UnixStream,
     },
 };
 
 const FORMAT: Fourcc = Fourcc::Abgr8888;
+const FRAME_SEALS: SealFlags = SealFlags::SHRINK
+    .union(SealFlags::GROW)
+    .union(SealFlags::FUTURE_WRITE);
 
 pub(crate) fn check_size(width: i32, height: i32) -> Result<()> {
     ensure!(
@@ -61,10 +64,7 @@ impl Surface {
         // SAFETY: this is a fresh, private memfd. Seal its size and forbid
         // additional writers before passing a descriptor to the viewer.
         let mapping = unsafe { MmapMut::map_mut(&file)? };
-        fcntl_add_seals(
-            &file,
-            SealFlags::SHRINK | SealFlags::GROW | SealFlags::FUTURE_WRITE | SealFlags::SEAL,
-        )?;
+        fcntl_add_seals(&file, FRAME_SEALS | SealFlags::SEAL)?;
         Ok(Self {
             file,
             mapping,
@@ -132,10 +132,10 @@ impl Surface {
     }
 }
 
-/// A viewer never maps writable memory supplied by another process. Read only
-/// the changed rows into the texture backing store, with no staging allocation.
+/// Keep a read-only mapping for the attachment. Only the local texture
+/// backing store is read after the viewer acknowledges a frame.
 pub(crate) struct Frame {
-    file: File,
+    source: MmapRaw,
     pub size: (i32, i32),
     pub pixels: MemoryRenderBuffer,
 }
@@ -144,8 +144,19 @@ impl Frame {
     pub fn new(fd: OwnedFd, width: i32, height: i32) -> Result<Self> {
         check_size(width, height)?;
         let size = (width, height);
+        let file = File::from(fd);
+        let len = width as usize * height as usize * 4;
+        // Check seals before length so a peer cannot truncate the mapping.
+        ensure!(
+            fcntl_get_seals(&file)?.contains(FRAME_SEALS),
+            "unsealed viewer frame"
+        );
+        ensure!(
+            file.metadata()?.len() == len as u64,
+            "invalid viewer frame length"
+        );
         Ok(Self {
-            file: File::from(fd),
+            source: MmapOptions::new().len(len).map_raw_read_only(&file)?,
             size,
             pixels: MemoryRenderBuffer::new(FORMAT, size, 1, Transform::Normal, None),
         })
@@ -162,18 +173,31 @@ impl Frame {
             "invalid viewer frame damage"
         );
         self.pixels.render().draw(|bytes| -> io::Result<_> {
+            assert_eq!(bytes.len(), self.source.len());
             let stride = width as usize * 4;
             let start = y as usize * stride;
             let rows = &mut bytes[start..start + h as usize * stride];
-            if w * 2 >= width {
-                self.file.read_exact_at(rows, start as u64)?;
+            let copy = |dst: &mut [u8], offset: usize| {
+                // SAFETY: the sealed mapping spans the validated frame, and the
+                // damage check bounds each copy. The host waits for Ready before
+                // writing again. Never borrow shared bytes as a Rust slice.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(
+                        self.source.as_ptr().add(offset),
+                        dst.as_mut_ptr(),
+                        dst.len(),
+                    );
+                }
+            };
+            if w == width {
+                copy(rows, start);
             } else {
                 let left = x as usize * 4;
                 for (n, row) in rows.chunks_exact_mut(stride).enumerate() {
-                    self.file.read_exact_at(
+                    copy(
                         &mut row[left..left + w as usize * 4],
-                        (start + stride * n + left) as u64,
-                    )?;
+                        start + stride * n + left,
+                    );
                 }
             }
             Ok(vec![Rectangle::new((x, y).into(), (w, h).into())])
@@ -185,11 +209,41 @@ impl Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn half_screen_damage_does_not_copy_the_other_pane() {
+        let file = File::from(memfd_create(c"test", MemfdFlags::ALLOW_SEALING).unwrap());
+        file.set_len(4 * 3 * 4).unwrap();
+        // SAFETY: this test owns the fresh memfd and serializes all reads and writes.
+        let mut host = unsafe { MmapMut::map_mut(&file).unwrap() };
+        fcntl_add_seals(&file, FRAME_SEALS).unwrap();
+        let mut frame = Frame::new(file.into(), 4, 3).unwrap();
+        host.fill(1);
+        frame.update((4, 3), [0, 0, 4, 3]).unwrap();
+        host.fill(2);
+        frame.update((4, 3), [2, 1, 2, 2]).unwrap();
+        frame
+            .pixels
+            .render()
+            .draw(|bytes| -> io::Result<_> {
+                assert_eq!(&bytes[..16], &[1; 16]);
+                for row in bytes[16..].as_chunks::<16>().0 {
+                    assert_eq!(&row[..8], &[1; 8]);
+                    assert_eq!(&row[8..], &[2; 8]);
+                }
+                Ok(Vec::new())
+            })
+            .unwrap();
+    }
+
     #[test]
     fn validate_before_reading_shared_frames() {
         assert!(check_size(8192, 8192).is_err());
-        let file = tempfile::tempfile().unwrap();
+        let file = File::from(memfd_create(c"test", MemfdFlags::ALLOW_SEALING).unwrap());
         file.set_len(8 * 8 * 4).unwrap();
+        assert!(Frame::new(file.try_clone().unwrap().into(), 8, 8).is_err());
+        fcntl_add_seals(&file, FRAME_SEALS).unwrap();
+        assert!(Frame::new(file.try_clone().unwrap().into(), 8, 9).is_err());
         let mut frame = Frame::new(file.into(), 8, 8).unwrap();
         frame.update((8, 8), [2, 2, 1, 1]).unwrap();
         frame.update((8, 8), [0, 0, 8, 8]).unwrap();
