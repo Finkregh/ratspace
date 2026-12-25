@@ -9,7 +9,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, anyhow};
@@ -78,6 +78,7 @@ pub(crate) fn init(
 
     // Coalesce surface commits. No vblank timer runs when clients are idle.
     let pending = Rc::new(Cell::new(None::<(_, bool)>));
+    let last_frame = Rc::new(Cell::new(None::<Instant>));
     let handle = event_loop.handle().downgrade();
     state.set_redraw_requester(Rc::new(move |background| {
         let Some(handle) = handle.upgrade() else {
@@ -100,8 +101,20 @@ pub(crate) fn init(
         };
         let output = output.clone();
         let armed = pending.clone();
-        match handle.insert_source(Timer::from_duration(period), move |_, _, state| {
+        // Pace from frame start, so client work and rendering don't add a
+        // second delay. After idle, the next interactive frame is due now.
+        let now = Instant::now();
+        let due = if background {
+            now + period
+        } else {
+            last_frame
+                .get()
+                .map_or(now, |last| (last + period).max(now))
+        };
+        let presented = last_frame.clone();
+        match handle.insert_source(Timer::from_deadline(due), move |_, _, state| {
             armed.set(None);
+            presented.set(Some(Instant::now()));
             state.present_view(&output);
             state.send_frame_callbacks(&output);
             TimeoutAction::Drop
