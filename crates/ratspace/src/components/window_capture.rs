@@ -42,10 +42,10 @@ impl Capture {
         if windows == self.windows {
             return false;
         }
-        let current = self.windows.get(self.index);
+        let current = self.windows.get(self.index).map(|w| &w.0);
         self.index = windows
             .iter()
-            .position(|a| Some(a) == current)
+            .position(|a| Some(&a.0) == current)
             .unwrap_or_default();
         self.windows = windows;
         true
@@ -55,6 +55,11 @@ impl Capture {
         let Some((id, _)) = self.windows.get(self.index) else {
             return Ok(());
         };
+        // The user may have disconnected a pane since the last tick.
+        let id = id.clone();
+        if self.refresh() && self.windows.get(self.index).is_none_or(|w| w.0 != id) {
+            anyhow::bail!("Window changed. Select a window again");
+        }
         let result = workspace::call("app.capture", &json!({"id":id}))?;
         let path = serde_json::from_value::<String>(result["path"].clone())?;
         let image = image::open(&path)?;
@@ -78,7 +83,9 @@ impl Component for Capture {
         match key.code {
             KeyCode::Left | KeyCode::Char('h') => self.index = (self.index + n - 1) % n,
             KeyCode::Right | KeyCode::Char('l') => self.index = (self.index + 1) % n,
-            KeyCode::Enter | KeyCode::Char(' ') => {
+            KeyCode::Enter | KeyCode::Char(' ')
+                if key.kind == crossterm::event::KeyEventKind::Press =>
+            {
                 if let Err(e) = self.grab() {
                     self.status = e.to_string()
                 }

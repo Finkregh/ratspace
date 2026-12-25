@@ -334,3 +334,42 @@ fn bundled_components_survive_replacing_the_executable_and_removing_the_pane_dir
     assert_eq!(activity["ready"], true);
     host.shutdown();
 }
+
+#[test]
+fn window_capture_shares_only_a_path_with_prompt_builder() {
+    let mut host = Workspace::start();
+    let socket = UnixStream::connect(host.ready["wayland_display"].as_str().unwrap()).unwrap();
+    client::exercise(socket, || {
+        let open = |name| {
+            host.cli(&["component", "run", name, "--pane", "pane-1"])["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let capture = open("window-capture");
+        let prompt = open("prompt-builder");
+        host.cli(&["component", "connect", &capture, &prompt]);
+        let key = |id: &str, key: &str| host.cli(&["send", "-b", id, "--key", key]);
+        key(&capture, "Enter");
+        let state = |id: &str| host.cli(&["component", "ports", id])["state"].clone();
+        until(|| state(&capture)["screenshot"].is_string());
+        let file = state(&capture)["screenshot"].as_str().unwrap().to_owned();
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o077, 0);
+        until(|| {
+            host.cli(&["component", "inspect", &prompt])["text"]
+                .as_str()
+                .unwrap()
+                .contains("PNG")
+        });
+        key(&prompt, "x");
+        key(&prompt, "Enter");
+        key(&prompt, "Enter");
+        until(|| {
+            state(&prompt)["prompt"]
+                .as_str()
+                .is_some_and(|text| text.contains(&file))
+        });
+        host.cli(&["close", "pane-1"]);
+    });
+    host.shutdown();
+}

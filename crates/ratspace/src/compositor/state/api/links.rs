@@ -96,6 +96,7 @@ impl State {
                     let mut input = json!({
                         "id": source.external(),
                         "component": p.component_name(),
+                        "dialog": p.is_dialog(),
                         "cwd": cwd.as_deref().and_then(std::path::Path::to_str),
                         "data": p.output,
                     });

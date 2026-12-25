@@ -53,6 +53,9 @@ pub(crate) fn component_id() -> io::Result<String> {
 pub struct Input {
     pub id: String,
     pub component: Option<String>,
+    /// A graphical child window has no underlying terminal to accept input.
+    #[serde(default)]
+    pub dialog: bool,
     pub cwd: Option<std::path::PathBuf>,
     pub data: Value,
     /// Latest values by state port name. Signals and samples are never retained.

@@ -43,7 +43,7 @@ impl Builder {
         let mut sources = vec![];
         let mut destinations = vec![];
         for input in inputs {
-            if input.component.is_none() {
+            if input.component.is_none() && !input.dialog {
                 destinations.push(input.id.clone());
                 sources.push(Source::Terminal(input.id));
             }
@@ -57,7 +57,10 @@ impl Builder {
                 else {
                     continue;
                 };
-                let item = if key == "file" {
+                let png = std::path::Path::new(path)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("png"));
+                let item = if key == "file" && !png {
                     Source::File(path.into())
                 } else {
                     Source::Image(path.into())
@@ -70,10 +73,11 @@ impl Builder {
         if sources == self.sources && destinations == self.destinations {
             return false;
         }
-        if self
-            .target
-            .as_ref()
-            .is_none_or(|id| !destinations.contains(id))
+        if self.destinations.is_empty()
+            || self
+                .target
+                .as_ref()
+                .is_some_and(|id| !destinations.contains(id))
         {
             self.target = destinations.first().cloned();
         }
@@ -92,7 +96,9 @@ impl Builder {
             let inputs = workspace::inputs()?;
             if let Some(id) = &self.target {
                 anyhow::ensure!(
-                    inputs.iter().any(|i| i.component.is_none() && i.id == *id),
+                    inputs
+                        .iter()
+                        .any(|i| i.component.is_none() && !i.dialog && i.id == *id),
                     "Destination disconnected"
                 );
             }
@@ -199,7 +205,10 @@ impl Component for Builder {
             {
                 self.insert(&c.to_string())
             }
-            KeyCode::Home => self.cursor = 0,
+            KeyCode::Home => {
+                self.cursor = 0;
+                self.scroll = 0
+            }
             KeyCode::End => self.cursor = self.draft.len(),
             KeyCode::Left => {
                 self.cursor = self
@@ -260,12 +269,13 @@ impl Component for Builder {
         Line::from(format!(" {summary}"))
             .fg(MUTED)
             .render(context, buf);
+        let mut draft;
         let text = if let Some(review) = &self.review {
-            review.clone()
+            review.as_str()
         } else {
-            let mut draft = self.draft.clone();
+            draft = self.draft.clone();
             draft.insert(self.cursor, '▏');
-            draft
+            &draft
         };
         let paragraph = Paragraph::new(text).wrap(widgets::Wrap { trim: false });
         if !body.is_empty() {
