@@ -1,17 +1,14 @@
 # Sessions
 
-Start a named desktop from a terminal or Linux console.
-
-```sh
-ratspace open work
-```
+Run `ratspace` to start a fresh desktop. Ratspace picks an unused name like
+`cheese-orbit`. Run `echo "$RATSPACE_SESSION"` in a pane to see yours.
 
 Press <kbd>Super</kbd>+<kbd>D</kbd> or close the window to detach. Your terminals,
-graphical apps and components keep running. Run `ratspace open work` again to
-return. Only one window or console can show a session at a time.
+graphical apps and components keep running. Run `ratspace attach` and pick
+your session to return.
 
-`ratspace attach work` connects only to a running session.
-Plain `ratspace` starts a temporary desktop that ends when you close the window.
+To choose your own name, run `ratspace open work`. Run it again to return to
+`work`. Only one window or console can show a session at a time.
 
 ## Switch sessions
 
@@ -21,7 +18,8 @@ without a name. Select a session and press <kbd>Enter</kbd> to switch.
 [![Sessions with running and saved desktops](../components/sessions.png)](../components/sessions.png)
 
 Press <kbd>r</kbd> to reload a running session's [configuration](./#configuration).
-In the Sessions component, press <kbd>n</kbd> to create a session.
+In the Sessions component, press <kbd>n</kbd> to create a session. Type a name
+or press <kbd>Enter</kbd> for a random one.
 
 To delete the selected session, press <kbd>d</kbd> and confirm with <kbd>y</kbd>.
 This stops its programs and removes the saved layout. Your project files stay on disk.
@@ -57,7 +55,8 @@ alone for a shell. Ratspace saves arguments in plain text, so keep secrets out o
 | Detach and leave programs running | `ratspace detach work` |
 | Stop programs and save the layout | `ratspace session stop work` |
 
-Run `ratspace session --help` for more commands.
+Inside a pane, `ratspace detach` disconnects the current desktop. Outside
+Ratspace, you can omit the name if only one session is attached.
 
 ## Run without a display
 

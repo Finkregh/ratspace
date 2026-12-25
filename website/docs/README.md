@@ -29,7 +29,7 @@ cargo install --git https://github.com/orhun/ratspace --features tty ratspace
 ## Run Ratspace
 
 Run `ratspace` on your desktop or from a Linux console (TTY).
-Use [`ratspace open work`](sessions.md) to keep your programs running when you close the window.
+Closing the window leaves your [session](sessions.md) running. Run `ratspace attach` to return.
 
 ## Try it out
 
@@ -74,7 +74,7 @@ under `[bindings.multiplexer]` and in any other modes you use.
 | <kbd>W</kbd> | Close the app window |
 | <kbd>C</kbd> | Open the [component picker](components.md#open-a-component) |
 | <kbd>Space</kbd> | Enter or leave Space |
-| <kbd>D</kbd> | Detach from a [named session](sessions.md) |
+| <kbd>D</kbd> | Detach from your [session](sessions.md) |
 
 New panes and tabs open in the focused pane's working directory. Add <kbd>Shift</kbd>
 to <kbd>Super</kbd>+<kbd>N</kbd> or <kbd>Super</kbd>+<kbd>T</kbd> to start in your home directory.

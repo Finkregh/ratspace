@@ -5,11 +5,12 @@ scripts, start with the [CLI examples](api.md).
 
 ## Connect
 
-Each Ratspace terminal has three environment variables.
+Each Ratspace terminal inherits these variables.
 
 | Variable | Value |
 | --- | --- |
 | `RATSPACE_BIN` | Path to the running Ratspace executable |
+| `RATSPACE_SESSION` | Name of this session |
 | `RATSPACE_SOCKET` | Socket for this desktop |
 | `RATSPACE_PANE` | ID of the calling pane |
 
@@ -32,8 +33,8 @@ The reply echoes the ID and includes either `result` or `error` with `code`
 and `message`. `events.subscribe`, `component.watch` and `approval.request` keep the connection open.
 Ratspace doesn't accept batches or client notifications.
 
-For a temporary [headless desktop](sessions.md#run-without-a-display), run
-`ratspace --headless --json`. The first line contains `pid`, `socket`,
+For a foreground [headless desktop](sessions.md#run-without-a-display), run
+`ratspace --headless --json`. The first line contains `name`, `pid`, `socket`, `attached`,
 `wayland_display`, `width` and `height`. Use `wayland_display` as `WAYLAND_DISPLAY` for apps.
 
 ## Workspace
@@ -56,9 +57,9 @@ works for `tab.focus`. Raw API calls don't read the caller's environment.
 | `timeline.list` | Optional pane `id` | Recent events, newest first |
 | `events.subscribe` | None | Snapshot and live updates |
 
-Snapshots include `output.width` and `output.height` in pixels. Named sessions
-also include the name in `session`. Check `output.attached` for a connected
-viewer, since `output.headless` stays true in named sessions.
+Snapshots include `output.width` and `output.height` in pixels. The `session`
+field gives the desktop name. Check `output.attached` for a connected viewer.
+The session host always runs headless.
 
 A filtered snapshot contains only the requested pane, its tab and its apps.
 A closed pane returns empty lists. If focus fails with `-32000`, exit Move
@@ -90,7 +91,7 @@ integer to [group panes](api.md#group-windows-by-tab) in an existing or new tab.
 Omit it to create a new tab. Labels must be unique
 among running commands, at most 96 bytes and can't start with `pane-`.
 Ratspace keeps up to 64 KiB of text for each of the last 32 completed commands in memory.
-Set `resume` to `true` in a named session to save the arguments in plain text and
+Set `resume` to `true` to save the arguments in plain text and
 prompt before restarting the command. The default is `false`.
 
 A successful send means the input is queued. Components accept keys only.
@@ -253,9 +254,9 @@ Run [`ratspace open work --json`](sessions.md) and connect to the returned `sock
 | Method | Parameters | Result |
 | --- | --- | --- |
 | `session.list` | None | Running named sessions |
-| `session.get` | None | Connected session or `null` for an unnamed desktop |
-| `session.create` | `name`, optional `size` | New session, or an error if the name is taken |
-| `session.open` | `name`, optional `size` | Running session, restored desktop or new session |
+| `session.get` | None | Connected session |
+| `session.create` | Optional `name` and `size` | New session, or an error if the name is taken |
+| `session.open` | Optional `name` and `size` | Running session, restored desktop or new session |
 | `session.save` | None | Save the layout and return `{"saved":"work"}` |
 | `session.saved` | None | Array of names with checkpoints, including live sessions |
 | `session.forget` | `name` | Remove a stopped session's checkpoint and return `{"forgotten":"work"}` |
@@ -265,7 +266,8 @@ Run [`ratspace open work --json`](sessions.md) and connect to the returned `sock
 | `session.delete` | `name` and expected `attached` boolean of the connected session | Stop the session, delete its layout and return `{"deleted":"work"}` |
 
 Session records include `name`, `pid`, `socket`, `wayland_display`, `width`, `height`
-and `attached`. Names are case-sensitive. Use 1 to 32 ASCII letters, digits,
+and `attached`. Omit `name` on create or open to get a new, automatically named
+session. Names are case-sensitive. Use 1 to 32 ASCII letters, digits,
 dots, underscores or hyphens, starting with a letter or digit. Pass `size`
 as a string such as `"1280x720"` when creating or restoring a session.
 

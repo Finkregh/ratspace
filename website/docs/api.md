@@ -1,7 +1,7 @@
 # Workspace API and CLI
 
 Ratspace starts its API when you open the desktop. You can use the CLI from
-any shell on the same machine. For a [named session](sessions.md),
+any shell on the same machine. To target a specific [session](sessions.md),
 add `-s NAME` before the command.
 
 If you use `cargo run`, substitute `"$RATSPACE_BIN"` for `ratspace` inside a pane.
@@ -47,7 +47,7 @@ after it exits. Use the pane ID if you plan to reuse the label.
 - `capture` reads visible text. If a graphical app covers the terminal,
   `send` and `capture` still target the terminal underneath.
 
-In a named session, [use `run --resume`](sessions.md#resume-a-command) to
+[Use `run --resume`](sessions.md#resume-a-command) to
 save the command and ask before running it again after a restart.
 
 ## Group windows by tab
