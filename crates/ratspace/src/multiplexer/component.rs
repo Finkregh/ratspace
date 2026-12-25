@@ -68,13 +68,8 @@ impl Component {
         } else {
             Command::new(name)
         };
-        command
-            .envs(&host.environment)
-            .env_remove("RATSPACE_PREVIEW_FILE");
-        command.env_remove("WAYLAND_SOCKET");
-        if host.headless {
-            command.env_remove("DISPLAY");
-        }
+        host.set_pane_env(&mut command, id);
+        command.env_remove("RATSPACE_PREVIEW_FILE");
         if let Some(file) = file {
             command.env("RATSPACE_PREVIEW_FILE", file);
         }
@@ -84,9 +79,7 @@ impl Component {
         }
         let mut child = command
             .current_dir(cwd)
-            .env("WAYLAND_DISPLAY", &host.display)
             .env("RATSPACE_COMPONENT_PROTOCOL", protocol::VERSION)
-            .env("RATSPACE_PANE", id.external())
             .env(
                 "RATSPACE_COMPONENT_SCOPE",
                 match scope {

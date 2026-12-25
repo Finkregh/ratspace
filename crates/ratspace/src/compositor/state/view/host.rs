@@ -248,6 +248,11 @@ impl State {
         let Some(attachment) = self.attachment.as_mut() else {
             return;
         };
+        // A synthetic release on focus loss must never activate a hyperlink.
+        if self.selecting.take().is_some() {
+            attachment.buttons.remove(&0x110);
+            self.space.pointer_to_app.remove(&0x110);
+        }
         for code in std::mem::take(&mut attachment.buttons) {
             self.process_input_event(Pointer::button(0, code, false).event());
         }

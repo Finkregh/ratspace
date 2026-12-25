@@ -3,6 +3,7 @@ use smithay::reexports::calloop::LoopSignal;
 use std::{
     collections::HashMap,
     ffi::OsString,
+    process::{Command, Stdio},
     sync::mpsc::{self, Receiver, SyncSender},
 };
 
@@ -14,6 +15,37 @@ pub(crate) struct PaneHost {
 }
 
 impl PaneHost {
+    pub(super) fn set_pane_env(&self, command: &mut Command, id: super::PaneId) {
+        command
+            .envs(&self.environment)
+            .env_remove("WAYLAND_SOCKET")
+            .env("WAYLAND_DISPLAY", &self.display)
+            .env("RATSPACE_PANE", id.external());
+        if self.headless {
+            command.env_remove("DISPLAY");
+        }
+    }
+
+    /// Open with the desktop's handler, outside the shell and the compositor loop.
+    pub fn open_web_link(&self, id: super::PaneId, link: &fux_vt::Hyperlink) {
+        let mut command = Command::new("xdg-open");
+        self.set_pane_env(&mut command, id);
+        command
+            .arg(link.uri())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null());
+        if let Err(error) = std::thread::Builder::new()
+            .name("ratspace-open".into())
+            .spawn(move || match command.status() {
+                Ok(status) if status.success() => {}
+                Ok(status) => eprintln!("ratspace: xdg-open exited with {status}"),
+                Err(error) => eprintln!("ratspace: run xdg-open: {error}"),
+            })
+        {
+            eprintln!("ratspace: open link: {error}");
+        }
+    }
+
     pub fn output_channel<T>(&self, capacity: usize) -> (OutputSender<T>, Receiver<T>) {
         // Interactive outputs already drain their queues on the animation clock.
         OutputSender::channel(capacity, self.headless.then(|| self.signal.clone()))

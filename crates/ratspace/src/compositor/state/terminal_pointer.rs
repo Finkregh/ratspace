@@ -38,11 +38,37 @@ impl Scroll {
 pub(super) struct Drag {
     pub(super) id: PaneId,
     anchor: (u16, u16),
+    link: Option<u64>,
 }
 
 impl State {
     pub(super) fn terminal_grabbed(&self) -> bool {
         self.terminal_mouse_button.is_some() || self.selecting.is_some()
+    }
+
+    pub(super) fn finish_selection(&mut self) -> bool {
+        let Some(drag) = self.selecting.take() else {
+            return false;
+        };
+        self.space.pointer_to_app.remove(&0x110);
+        // Only a release on the original cell and link can activate it. Output
+        // may have scrolled or replaced the target since the button went down.
+        if let Some(key) = drag.link
+            && let Some(location) = self.pointer_location
+            && let Some((id, row, col)) = self.terminal_pointer_position(location)
+            && id == drag.id
+            && (row, col) == drag.anchor
+            && let Some(terminal) = self
+                .multiplexer
+                .as_ref()
+                .and_then(|mux| mux.pane(id))
+                .and_then(|pane| pane.terminal())
+            && let Some(link) = terminal.web_link(row, col)
+            && link.key() == key
+        {
+            self.host.open_web_link(id, link);
+        }
+        true
     }
 
     fn set_selection(&mut self, id: PaneId, selection: Option<Selection>) {
@@ -228,17 +254,23 @@ impl State {
         else {
             return false;
         };
-        let force_select = button == MouseButton::Left
-            && self
-                .seat
-                .get_keyboard()
-                .is_some_and(|kb| kb.modifier_state().shift);
-        let component = self
-            .multiplexer
-            .as_ref()
-            .and_then(|mux| mux.pane(id))
-            .is_some_and(|p| p.component_name().is_some());
-        if (component || !force_select)
+        let modifiers = self
+            .seat
+            .get_keyboard()
+            .expect("keyboard was created")
+            .modifier_state();
+        let pane = self.multiplexer.as_ref().and_then(|mux| mux.pane(id));
+        let link = if button == MouseButton::Left && modifiers.ctrl && !modifiers.shift {
+            pane.and_then(|p| p.terminal())
+                .and_then(|terminal| terminal.web_link(row, col))
+                .map(fux_vt::Hyperlink::key)
+        } else {
+            None
+        };
+        let force_select = button == MouseButton::Left && modifiers.shift;
+        let component = pane.is_some_and(|p| p.component_name().is_some());
+        if link.is_none()
+            && (component || !force_select)
             && self.terminal_mouse_event(id, row, col, MouseAction::Press(button))
         {
             self.terminal_mouse_button = Some((id, button, row, col));
@@ -248,6 +280,7 @@ impl State {
             self.selecting = Some(Drag {
                 id,
                 anchor: (row, col),
+                link,
             });
             self.set_selection(id, None);
             return true;
@@ -257,9 +290,14 @@ impl State {
 
     pub(super) fn terminal_pointer_motion(&mut self, location: (f64, f64)) {
         let position = self.terminal_pointer_position(location);
-        if let Some(drag) = self.selecting {
+        if let Some(drag) = &mut self.selecting {
             if let Some((id, row, col)) = position {
-                self.set_selection(id, Some(Selection::new(drag.anchor, (row, col))));
+                if drag.link.is_some() && drag.anchor == (row, col) {
+                    return;
+                }
+                drag.link = None;
+                let anchor = drag.anchor;
+                self.set_selection(id, Some(Selection::new(anchor, (row, col))));
             }
             return;
         }

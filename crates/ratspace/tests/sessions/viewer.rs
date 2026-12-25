@@ -901,6 +901,71 @@ fn tty_viewer_gets_pointer_reload_only_after_valid_settings() {
 }
 
 #[test]
+fn ctrl_click_opens_one_osc8_url_in_the_source_desktop() {
+    use std::fs;
+    const CTRL_L: u32 = 37;
+    let home = Home::new();
+    let dir = home.0.path();
+    let opener = dir.join("xdg-open");
+    fs::write(
+        &opener,
+        r#"#!/bin/sh
+printf '%s %s %s %s\n' "$#" "$1" "$RATSPACE_PANE" "$WAYLAND_DISPLAY" >> "$HOME/opened"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&opener, fs::Permissions::from_mode(0o700)).unwrap();
+    home.config(&format!(
+        "compositor.animations.enabled = false\nenv.PATH = '{0}:/usr/bin:/bin'",
+        dir.display()
+    ));
+    let info = home.run(&["open", "work"]);
+    let peer = Viewer::attach(&info);
+    // Fill the viewport so the center hits a link at any terminal font size.
+    let output = concat!(
+        r"printf '\033]8;;https://example.invalid/?a=1&b=2\007'; ",
+        r#"i=0; while [ "$i" -lt 800 ]; do printf link; i=$((i+1)); done; "#,
+        r"printf '\033]8;;\007\nDONE\n'",
+    );
+    home.run(&["send", "-b", "pane-1", "--submit", output]);
+    until(|| {
+        home.run(&["capture", "-b", "pane-1"])["text"]
+            .as_str()
+            .unwrap()
+            .contains("\nDONE")
+    });
+    let motion = |x: f64| peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x,0.5]}}}));
+    let button = |pressed: bool| {
+        peer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}))
+    };
+    motion(0.5);
+    button(true);
+    button(false);
+    peer.key(CTRL_L, true);
+    button(true);
+    motion(0.6);
+    motion(0.5);
+    button(false);
+    let mut expected = String::new();
+    for mode in ["multiplexer", "space"] {
+        home.run(&["mode", mode]);
+        motion(0.5);
+        button(true);
+        button(false);
+        expected.push_str(&format!(
+            "1 https://example.invalid/?a=1&b=2 pane-1 {}\n",
+            info["wayland_display"].as_str().unwrap()
+        ));
+        until(|| {
+            fs::read_to_string(dir.join("opened"))
+                .is_ok_and(|s| s.lines().count() >= expected.lines().count())
+        });
+        assert_eq!(fs::read_to_string(dir.join("opened")).unwrap(), expected);
+    }
+    peer.key(CTRL_L, false);
+}
+
+#[test]
 fn touchpad_scroll_moves_individual_rows_and_reloads_without_changing_wheel_steps() {
     let home = Home::new();
     let peer = Viewer::attach(&home.run(&["open", "work"]));

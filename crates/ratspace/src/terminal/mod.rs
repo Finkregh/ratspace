@@ -1,6 +1,7 @@
 pub(crate) mod buffer;
 
 pub mod input;
+mod links;
 pub mod pty;
 pub(crate) mod selection;
 pub(crate) mod status;
@@ -24,6 +25,7 @@ impl Terminal {
         // Full-screen applications redraw their own alternate screen.
         let options = fux_vt::Options::default()
             .with(fux_vt::Feature::Reflow)
+            .with(fux_vt::Feature::Hyperlinks)
             // Let applications negotiate modified keys with the per-pane encoder.
             .with(fux_vt::Feature::KittyKeyboard);
         let emulator = Parser::with_options(size, 8 * 1024 * 1024, options)

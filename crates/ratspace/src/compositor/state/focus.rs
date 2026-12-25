@@ -215,9 +215,8 @@ impl State {
 
         if matches!(&event, InputEvent::PointerButton { event }
             if event.button_code() == 0x110 && event.state() == ButtonState::Released)
-            && self.selecting.take().is_some()
+            && self.finish_selection()
         {
-            self.space.pointer_to_app.remove(&0x110);
             return None;
         }
         let event = self.process_overlay_pointer(event)?;
