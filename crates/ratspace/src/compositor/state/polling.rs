@@ -144,6 +144,7 @@ impl State {
                             self.schedule_save();
                         }
                         chunks += 1;
+                        self.stream_terminal(pane_id, &bytes);
                         let pane = self
                             .multiplexer
                             .as_mut()

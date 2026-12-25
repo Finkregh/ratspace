@@ -19,6 +19,7 @@ mod component;
 mod control;
 mod events;
 mod links;
+mod ports;
 mod snapshot;
 mod timeline;
 
@@ -31,6 +32,7 @@ struct App {
 pub(super) struct WorkspaceApi {
     session: Option<crate::session::Info>,
     costs: crate::api::cost::Ledger,
+    ports: ports::Router,
     timeline: timeline::Timeline,
     completed: std::collections::VecDeque<control::Completed>,
     apps: FxHashMap<WlSurface, App>,
@@ -292,6 +294,10 @@ impl State {
                 {"method":"cost.report","description":"Replace the running totals for a pane session"},
                 {"method":"cost.list","description":"Read reported session costs, optionally filtered by pane"},
                 {"method":"timeline.list","description":"Read recent events, optionally filtered by pane"},
+                {"method":"component.ports","description":"Inspect typed inputs, outputs and retained state"},
+                {"method":"component.register","description":"Declare component ports on startup"},
+                {"method":"component.emit","description":"Publish state, a signal or a stream batch"},
+                {"method":"component.watch","description":"Subscribe to one output and its latest state"},
                 {"method":"component.connect","description":"Connect a source pane to a component"},
                 {"method":"component.disconnect","description":"Remove a component input"},
                 {"method":"component.inputs","description":"Read connected pane directories and published data"},
@@ -367,6 +373,7 @@ impl State {
             }
             "pane.move" | "app.move" | "pane.run" | "pane.dismiss" | "pane.capture"
             | "pane.send" | "pane.wait" | "pane.close" | "workspace.mode" => self.control(request),
+            "component.ports" | "component.register" | "component.emit" => self.api_ports(request),
             "component.connect"
             | "component.disconnect"
             | "component.inputs"

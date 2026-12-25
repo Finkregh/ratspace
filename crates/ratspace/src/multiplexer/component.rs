@@ -1,7 +1,9 @@
 //! Component processes exchange pane-local input and Ratatui cells over pipes.
 //! Both pipes are serviced off the compositor thread with bounded queues.
+mod inbox;
 use anyhow::{Context, Result};
 use crossterm::event::Event;
+use inbox::Inbox;
 use ratatui::buffer::Buffer;
 use ratspace_component::protocol::{self, Request};
 use std::{
@@ -26,6 +28,7 @@ pub(super) struct Component {
     focused: bool,
     child: Child,
     input: SyncSender<Request>,
+    inbox: Inbox,
     output: Receiver<protocol::Update>,
     pub frame: Option<Buffer>,
     pub statuses: Statuses,
@@ -99,6 +102,7 @@ impl Component {
         let mut stdout = BufReader::new(child.stdout.take().unwrap());
         let (input, requests) = mpsc::sync_channel(128);
         let (frames, output) = host.output_channel(FRAME_QUEUE);
+        let inbox = Inbox::default();
         let component = Self {
             name: name.to_owned(),
             file: file.map(str::to_owned),
@@ -106,6 +110,7 @@ impl Component {
             focused: false,
             child,
             input,
+            inbox: inbox.clone(),
             output,
             frame: None,
             statuses: Statuses::default(),
@@ -117,11 +122,19 @@ impl Component {
         thread::Builder::new()
             .name("component-input".into())
             .spawn(move || {
+                let mut write = |request: &Request| -> std::io::Result<()> {
+                    serde_json::to_writer(&mut stdin, request)?;
+                    stdin.write_all(b"\n")?;
+                    stdin.flush()
+                };
                 for request in requests {
-                    if serde_json::to_writer(&mut stdin, &request).is_err()
-                        || stdin.write_all(b"\n").is_err()
-                        || stdin.flush().is_err()
-                    {
+                    // An empty Updates request is a wakeup. Also drain after real
+                    // input, so a full input queue cannot lose a wakeup.
+                    if !matches!(request, Request::Updates(_)) && write(&request).is_err() {
+                        break;
+                    }
+                    let batch = inbox.take();
+                    if !batch.is_empty() && write(&Request::Updates(batch)).is_err() {
                         break;
                     }
                 }
@@ -150,6 +163,17 @@ impl Component {
                 }
             })?;
         Ok(component)
+    }
+
+    pub fn deliver(&self, update: ratspace_component::ports::Update) -> bool {
+        match self.inbox.push(update) {
+            None => false,
+            Some(false) => true,
+            Some(true) => !matches!(
+                self.input.try_send(Request::Updates(Vec::new())),
+                Err(mpsc::TrySendError::Disconnected(_))
+            ),
+        }
     }
 
     pub fn invalidate(&mut self) {

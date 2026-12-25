@@ -91,6 +91,7 @@ impl State {
         // A shell may exit on its own while a drag or selection is in progress.
         self.schedule_save();
         self.closing_panes.remove(&id);
+        self.forget_ports(id);
         self.terminal_visible_panes.remove(&id);
         if self.dragged_pane == Some(id) || self.drag_target_pane == Some(id) {
             self.dragged_pane = None;

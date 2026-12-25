@@ -166,6 +166,7 @@ impl State {
             next.font_scale = pane.font_scale;
             let (cols, rows) = pane.size();
             next.resize(cols, rows)?;
+            self.forget_ports(id);
             let current = self
                 .multiplexer
                 .as_mut()

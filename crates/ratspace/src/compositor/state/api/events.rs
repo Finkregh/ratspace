@@ -9,8 +9,14 @@ use std::{
 impl State {
     pub(super) fn api_subscribe(&mut self, request: Request, subscriber: Subscriber) -> Response {
         self.api.prune();
-        if self.api.subscribers.len() >= 8 {
+        if self.api.subscribers.len() + self.api.ports.prune_watchers() >= 8 {
             return Response::error(request.id, -32000, "too many event subscribers");
+        }
+        if request.method == "component.watch" {
+            return match self.watch_port(&request, subscriber) {
+                Ok(value) => Response::success(request.id, value),
+                Err(error) => Response::error(request.id, error.code, error.message),
+            };
         }
         let snapshot = match self.api_snapshot(None) {
             Ok(snapshot) => snapshot,

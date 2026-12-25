@@ -194,6 +194,10 @@ impl Pane {
         }
     }
 
+    pub(crate) fn deliver(&self, update: ratspace_component::ports::Update) -> bool {
+        matches!(&self.content, Content::Component(c) if c.deliver(update))
+    }
+
     pub(crate) fn component_name(&self) -> Option<&str> {
         match &self.content {
             Content::Component(c) => Some(&c.name),

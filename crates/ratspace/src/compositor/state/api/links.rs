@@ -55,6 +55,11 @@ impl State {
             }
         }
         dest.invalidate();
+        if connect {
+            self.api.ports.connect(source, target, mux);
+        } else {
+            self.api.ports.disconnect(source, target, mux);
+        }
         self.redraw_terminal()?;
         self.request_redraw();
         Ok(())
@@ -86,12 +91,19 @@ impl State {
                 let inputs = pane.sources.iter().filter_map(|&source| {
                     let p = mux.pane(source)?;
                     let cwd = p.working_directory();
-                    let input = json!({
+                    let state = self.api.ports.state(source);
+                    // The original Explorer contract exposed the selection under data.file.
+                    let mut input = json!({
                         "id": source.external(),
                         "component": p.component_name(),
                         "cwd": cwd.as_deref().and_then(std::path::Path::to_str),
                         "data": p.output,
                     });
+                    if p.component_name() == Some("explorer") && p.output.is_null() {
+                        input["data"] =
+                            json!({"file":state["file"].as_str().filter(|s| !s.is_empty())});
+                    }
+                    input["state"] = state;
                     if !detached && let Some(renderer) = &mut self.terminal_renderer {
                         renderer.transfers.inputs(source, id, &input);
                     }
