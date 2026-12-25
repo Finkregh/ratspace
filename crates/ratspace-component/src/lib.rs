@@ -94,30 +94,96 @@ pub fn run(mut component: impl Component) -> io::Result<()> {
         }
         None => return Err(io::Error::other("run in a terminal or a Ratspace pane")),
     }
+    let input = io::stdin();
+    let requests = input
+        .lock()
+        .lines()
+        .map(|line| Ok(Incoming::<()>::Request(serde_json::from_str(&line?)?)));
+    drive(&mut component, requests, |_, _| false)
+}
+
+enum Incoming<T> {
+    Request(protocol::Request),
+    Local(T),
+    Closed,
+}
+
+/// A bounded wakeup channel for a component's own workers. Sending applies
+/// backpressure. A false result means the pane is gone.
+pub struct EventSender<T>(std::sync::mpsc::SyncSender<io::Result<Incoming<T>>>);
+
+impl<T> Clone for EventSender<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<T> EventSender<T> {
+    pub fn send(&self, event: T) -> bool {
+        self.0.send(Ok(Incoming::Local(event))).is_ok()
+    }
+}
+
+/// Run a native component that also receives events from background workers.
+/// Only the component thread handles events and paints. Closing the pane ends
+/// the loop even when worker threads still hold senders.
+pub fn run_with_events<C: Component, T: Send + 'static>(
+    create: impl FnOnce(EventSender<T>) -> C,
+    on_event: impl FnMut(&mut C, T) -> bool,
+) -> io::Result<()> {
+    if !std::env::var_os("RATSPACE_COMPONENT_PROTOCOL").is_some_and(|v| v == protocol::VERSION) {
+        return Err(io::Error::other("run in a native Ratspace pane"));
+    }
+    let (tx, rx) = std::sync::mpsc::sync_channel(32);
+    let mut component = create(EventSender(tx.clone()));
+    std::thread::Builder::new()
+        .name("component-events".into())
+        .spawn(move || {
+            for line in io::stdin().lock().lines() {
+                let item =
+                    line.and_then(|line| Ok(Incoming::Request(serde_json::from_str(&line)?)));
+                if tx.send(item).is_err() {
+                    return;
+                }
+            }
+            let _ = tx.send(Ok(Incoming::Closed));
+        })?;
+    drive(&mut component, rx, on_event)
+}
+
+fn drive<C: Component, T>(
+    component: &mut C,
+    events: impl IntoIterator<Item = io::Result<Incoming<T>>>,
+    mut on_event: impl FnMut(&mut C, T) -> bool,
+) -> io::Result<()> {
     component.ports().register()?;
     let mut output = io::BufWriter::new(io::stdout().lock());
     let mut buffer = Buffer::empty(Rect::default());
     let mut encoder = protocol::Encoder::default();
     let mut size = Rect::default();
-    for line in io::stdin().lock().lines() {
-        let redraw = match serde_json::from_str(&line?)? {
-            protocol::Request::Input(Event::Resize(w, h)) => {
-                size = protocol::area(w, h)?;
-                component.event(Event::Resize(w, h));
-                true
-            }
-            protocol::Request::Input(event) => component.event(event),
-            protocol::Request::Tick => component.tick(),
-            protocol::Request::Updates(updates) => {
-                let mut changed = false;
-                for update in updates {
-                    changed |= match update {
-                        ports::Update::Data(message) => component.message(&message),
-                        ports::Update::Disconnected(id) => component.disconnected(&id),
-                    };
+    for event in events {
+        let redraw = match event? {
+            Incoming::Closed => break,
+            Incoming::Local(event) => on_event(component, event),
+            Incoming::Request(request) => match request {
+                protocol::Request::Input(Event::Resize(w, h)) => {
+                    size = protocol::area(w, h)?;
+                    component.event(Event::Resize(w, h));
+                    true
                 }
-                changed
-            }
+                protocol::Request::Input(event) => component.event(event),
+                protocol::Request::Tick => component.tick(),
+                protocol::Request::Updates(updates) => {
+                    let mut changed = false;
+                    for update in updates {
+                        changed |= match update {
+                            ports::Update::Data(message) => component.message(&message),
+                            ports::Update::Disconnected(id) => component.disconnected(&id),
+                        };
+                    }
+                    changed
+                }
+            },
         };
         if redraw && !size.is_empty() {
             buffer.resize(size);
