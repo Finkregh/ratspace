@@ -24,7 +24,7 @@ pub(crate) enum Mode {
 pub(crate) enum Action {
     Open(Name),
     Restore(Name),
-    Create(Name),
+    Create(Option<Name>),
     Cancel,
     Redraw,
     Ignore,
@@ -198,10 +198,13 @@ impl Picker {
         if self.mode == Mode::Attach {
             return Action::Ignore;
         }
-        if let Ok(name) = self.name.parse() {
-            return Action::Create(name);
+        if self.name.is_empty() {
+            return Action::Create(None);
         }
-        self.message = Some("Type a session name first".into());
+        if let Ok(name) = self.name.parse() {
+            return Action::Create(Some(name));
+        }
+        self.message = Some("Invalid session name".into());
         Action::Redraw
     }
 
@@ -340,6 +343,15 @@ mod tests {
     }
 
     #[test]
+    fn blank_new_session_requests_an_automatic_name() {
+        let mut open = picker(Mode::Open, vec![]);
+        assert!(matches!(open.choose(), Action::Create(None)));
+        let mut switch = picker(Mode::Switch, vec![]);
+        assert!(matches!(switch.choose(), Action::Redraw));
+        assert!(matches!(switch.choose(), Action::Create(None)));
+    }
+
+    #[test]
     fn refresh_tracks_names_and_preserves_a_draft() {
         let mut picker = picker(Mode::Open, vec![info("work", false)]);
         picker.refresh(vec![info("dev", false), info("work", false)]);
@@ -348,7 +360,7 @@ mod tests {
             picker.event(Event::Key(KeyCode::Char(c).into()));
         }
         picker.refresh(vec![info("work", false)]);
-        assert!(matches!(picker.choose(), Action::Create(name) if name.as_str() == "lab"));
+        assert!(matches!(picker.choose(), Action::Create(Some(name)) if name.as_str() == "lab"));
         picker.refresh(vec![info("lab", true)]);
         assert!(matches!(picker.choose(), Action::Redraw));
         assert!(picker.message.unwrap().contains("ratspace detach lab"));
@@ -366,7 +378,7 @@ mod tests {
         for c in "nhjkl".chars() {
             picker.event(Event::Key(KeyCode::Char(c).into()));
         }
-        assert!(matches!(picker.choose(), Action::Create(name) if name.as_str() == "hjkl"));
+        assert!(matches!(picker.choose(), Action::Create(Some(name)) if name.as_str() == "hjkl"));
         picker.event(Event::Key(KeyCode::Home.into()));
         assert!(matches!(picker.choose(), Action::Cancel));
     }
@@ -443,7 +455,9 @@ mod tests {
                 for c in name.chars() {
                     p.event(Event::Key(KeyCode::Char(c).into()));
                 }
-                assert!(matches!(p.choose(), Action::Create(draft) if draft.as_str() == name));
+                assert!(
+                    matches!(p.choose(), Action::Create(Some(draft)) if draft.as_str() == name)
+                );
             }
         }
     }

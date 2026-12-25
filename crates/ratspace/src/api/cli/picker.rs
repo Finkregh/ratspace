@@ -64,7 +64,7 @@ pub(super) fn pick(
                 Action::Open(name) => return super::session::existing(&name).map(Some),
                 Action::Create(name) => {
                     return session::Host {
-                        name: Some(name),
+                        name,
                         size,
                         create: true,
                         ..Default::default()

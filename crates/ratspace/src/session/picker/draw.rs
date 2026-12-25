@@ -294,7 +294,7 @@ impl Picker {
                         buf.set_stringn(
                             cursor + 1,
                             row.y,
-                            "Type a session name",
+                            "Name or Enter for random",
                             available - 1,
                             muted,
                         );

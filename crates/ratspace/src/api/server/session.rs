@@ -37,8 +37,8 @@ fn manage(request: &Request) -> Result<Value, RpcError> {
     if request.method == "session.saved" {
         return Ok(json!(session::store::saved()?));
     }
-    let name = name(request)?;
     if request.method == "session.forget" {
+        let name = name(request)?;
         session::store::forget(name.clone())?;
         return Ok(json!({"forgotten":name}));
     }
@@ -50,15 +50,21 @@ fn manage(request: &Request) -> Result<Value, RpcError> {
         }
         _ => return Err(RpcError::invalid("expected size as WIDTHxHEIGHT")),
     };
+    let name = request
+        .params
+        .get("name")
+        .map(|_| name(request))
+        .transpose()?;
     if request.method == "session.open"
-        && let Some(info) = session::lookup(&name)?
+        && let Some(name) = &name
+        && let Some(info) = session::lookup(name)?
     {
         return Ok(json!(info));
     }
-    start(&request.method, &name, size).map_err(Into::into)
+    start(&request.method, name.as_ref(), size).map_err(Into::into)
 }
 
-fn start(method: &str, name: &Name, size: Option<&str>) -> anyhow::Result<Value> {
+fn start(method: &str, name: Option<&Name>, size: Option<&str>) -> anyhow::Result<Value> {
     // Use the short-lived launcher as the parent. The new host outlives
     // either workspace and never becomes an unreaped child of this one.
     let mut command = Command::new(std::env::current_exe()?);
@@ -67,7 +73,10 @@ fn start(method: &str, name: &Name, size: Option<&str>) -> anyhow::Result<Value>
     } else {
         command.arg("open");
     }
-    command.arg(name.as_str()).arg("--json");
+    if let Some(name) = name {
+        command.arg(name.as_str());
+    }
+    command.arg("--json");
     if let Some(size) = size {
         command.arg("--size").arg(size);
     }

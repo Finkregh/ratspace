@@ -222,11 +222,17 @@ fn registry_api_isolates_sessions_and_validates_shutdown() {
     };
     assert_eq!(rpc("session.get", json!({})).unwrap(), work);
     for params in [
+        json!({"name":null}),
+        json!({"name":""}),
         json!({"name":"../escape"}),
         json!({"name":"other","size":"0x0"}),
     ] {
         assert!(rpc("session.create", params).is_err());
     }
+    let generated = rpc("session.create", json!({"size":"800x480"})).unwrap();
+    assert_eq!(generated["width"], 800);
+    home.run(&["session", "stop", generated["name"].as_str().unwrap()]);
+    home.run(&["session", "forget", generated["name"].as_str().unwrap()]);
     let other = rpc("session.create", json!({"name":"other","size":"1280x720"})).unwrap();
     assert_eq!(other["width"], 1280);
     assert_eq!(rpc("session.open", json!({"name":"other"})).unwrap(), other);

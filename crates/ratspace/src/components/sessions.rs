@@ -16,19 +16,19 @@ fn sessions() -> anyhow::Result<Vec<Entry>> {
 }
 
 pub(super) fn run() -> anyhow::Result<()> {
-    let current: Option<Info> =
-        serde_json::from_value(workspace::call("session.get", &json!({}))?)?;
-    let picker = Picker::load(Mode::Switch, current.map(|info| info.name), sessions()?)?;
+    let current: Info = serde_json::from_value(workspace::call("session.get", &json!({}))?)?;
+    let picker = Picker::load(Mode::Switch, Some(current.name), sessions()?)?;
     ratspace_component::run(picker)?;
     Ok(())
 }
 
-fn switch(name: Name, start: Option<&str>) -> std::io::Result<()> {
-    let params = json!({"name": name});
-    if let Some(method) = start {
-        workspace::call(method, &params)?;
-    }
-    workspace::call("session.switch", &params)?;
+fn switch(name: Option<Name>, start: Option<&str>) -> std::io::Result<()> {
+    let params = name.map_or_else(|| json!({}), |name| json!({"name": name}));
+    let target = match start {
+        Some(method) => workspace::call(method, &params)?,
+        None => params,
+    };
+    workspace::call("session.switch", &json!({"name":target["name"]}))?;
     Ok(())
 }
 
@@ -39,9 +39,9 @@ impl Component for Picker {
 
     fn event(&mut self, event: Event) -> bool {
         let result = match Picker::event(self, event) {
-            Action::Open(name) => switch(name, None),
+            Action::Open(name) => switch(Some(name), None),
             Action::Create(name) => switch(name, Some("session.create")),
-            Action::Restore(name) => switch(name, Some("session.open")),
+            Action::Restore(name) => switch(Some(name), Some("session.open")),
             Action::Cancel => std::process::exit(0),
             Action::Redraw => return true,
             Action::Ignore => return false,
