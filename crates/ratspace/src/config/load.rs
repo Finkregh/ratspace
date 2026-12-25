@@ -37,12 +37,23 @@ impl Config {
             let overrides =
                 toml::from_str(&contents).with_context(|| format!("parse {}", path.display()))?;
             apply_overrides(&mut settings, overrides);
-            let config: Self = settings
+            let mut config: Self = settings
                 .try_into()
                 .with_context(|| format!("parse {}", path.display()))?;
             config
                 .validate()
                 .with_context(|| format!("invalid config {}", path.display()))?;
+            if let Some(image) = &mut config.theme.background_image {
+                *image = if let Ok(rest) = image.strip_prefix("~") {
+                    dirs::home_dir()
+                        .context("resolve wallpaper home directory")?
+                        .join(rest)
+                } else {
+                    path.parent()
+                        .context("resolve config directory")?
+                        .join(&*image)
+                };
+            }
             return Ok(config);
         }
         Self::builtin()
@@ -54,6 +65,12 @@ impl Config {
 
     #[optimize(size)]
     fn validate(&self) -> Result<()> {
+        if let Some(opacity) = self.theme.pane_opacity {
+            anyhow::ensure!(
+                (0.0..=1.0).contains(&opacity),
+                "theme.pane_opacity must be between 0.0 and 1.0"
+            );
+        }
         // Keep font sizes representable in session checkpoints.
         for (key, size) in [
             ("font.size", self.font.size),

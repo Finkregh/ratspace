@@ -7,7 +7,7 @@ use serde_json::json;
 pub(super) const MUTED: Color = Color::Rgb(151, 168, 189);
 pub(super) const GREEN: Color = Color::Rgb(154, 204, 164);
 pub(super) const BLUE: Color = Color::Rgb(147, 193, 240);
-pub(super) const PANEL: Color = Color::Rgb(22, 31, 46);
+pub(crate) const PANEL: Color = Color::Rgb(22, 31, 46);
 pub(super) const SELECTED: Color = Color::Rgb(41, 58, 79);
 pub(super) const TEXT: Color = Color::Rgb(213, 223, 236);
 

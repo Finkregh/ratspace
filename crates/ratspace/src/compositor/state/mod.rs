@@ -61,6 +61,7 @@ mod pointer;
 mod polling;
 mod popups;
 mod reload;
+pub(crate) use reload::Reload;
 pub(super) mod space;
 mod space_input;
 mod terminal_pointer;
@@ -204,6 +205,7 @@ pub(crate) struct State {
     pub(super) multiplexer: Option<Multiplexer>,
     /// Pixel renderer for the shell's terminal cells.
     pub(super) terminal_renderer: Option<TerminalRenderer>,
+    pub(super) wallpaper: crate::output::wallpaper::Wallpaper,
     space: space::Space,
     animations: crate::config::Animations,
     star_interval: Option<Duration>,
@@ -461,6 +463,7 @@ impl State {
             pane_style,
             multiplexer: None,
             terminal_renderer: None,
+            wallpaper: crate::output::wallpaper::Wallpaper::new(&config.theme),
             space: space::Space::default(),
             animations: config.compositor.animations,
             star_interval: config.theme.space.interval(),
@@ -655,6 +658,14 @@ impl State {
             self.request_redraw();
         }
         location
+    }
+
+    pub(crate) fn wallpaper(&self) -> Option<&crate::output::wallpaper::WallpaperImage> {
+        if self.space.visible {
+            None
+        } else {
+            self.wallpaper.image.as_ref()
+        }
     }
 
     /// Returns the terminal's Smithay memory buffer when terminal rendering is ready.

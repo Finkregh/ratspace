@@ -269,6 +269,7 @@ impl State {
         self.status_blocks.clear();
         self.status_ready_at = None;
         self.dismiss_splash();
+        self.wallpaper.image = None;
         if let Some(renderer) = &mut self.terminal_renderer {
             renderer.release_frames();
         }
@@ -354,6 +355,9 @@ impl State {
                     self.pixman = Some(RefCell::new(PixmanRenderer::new()?));
                 }
                 peer.surface = Some(RefCell::new(Surface::new(output, width, height)?));
+                if first {
+                    self.wallpaper.load_or_warn();
+                }
                 self.set_output_size(width, height, scale)?;
                 if first
                     && self

@@ -1,14 +1,33 @@
 //! Apply a complete set of settings to the running desktop, keeping the PTYs,
 //! Wayland seat, component processes and viewer connection intact.
 use super::{Config, PaneStyle, State, TerminalRenderer, bar, compositor_input};
+use crate::output::wallpaper::Wallpaper;
 use anyhow::{Context, Result};
 use smithay::reexports::calloop::LoopHandle;
 use std::time::{Duration, Instant};
 
+/// Prepare fallible file I/O on the API worker before changing the live desktop.
+pub(crate) struct Reload {
+    config: Config,
+    wallpaper: Wallpaper,
+}
+
+impl Reload {
+    pub(crate) fn load() -> Result<Self> {
+        let config = Config::load()?;
+        let mut wallpaper = Wallpaper::new(&config.theme);
+        wallpaper.load()?;
+        Ok(Self { config, wallpaper })
+    }
+}
+
 impl State {
     pub(super) fn reload_config(
         &mut self,
-        mut config: Config,
+        Reload {
+            mut config,
+            mut wallpaper,
+        }: Reload,
         handle: &LoopHandle<'static, Self>,
     ) -> Result<()> {
         // Resolve every fallible setting before replacing any live state.
@@ -46,6 +65,10 @@ impl State {
         } else {
             self.reload_viewer_pointer()?;
         }
+        if self.detached() {
+            wallpaper.image = None;
+        }
+        self.wallpaper = wallpaper;
         if bar_changed {
             self.status_provider = provider;
             self.status_blocks.clear();
@@ -90,10 +113,11 @@ impl State {
                 self.space.mux_font_size = config.font.size;
             }
             self.terminal_renderer = Some(renderer);
-        } else if self.animations.transfer != animations.transfer
-            && let Some(current) = &mut self.terminal_renderer
-        {
-            current.transfers = super::super::transfers::Transfers::new(animations.transfer);
+        } else if let Some(current) = &mut self.terminal_renderer {
+            current.pane_alpha = config.theme.pane_alpha();
+            if self.animations.transfer != animations.transfer {
+                current.transfers = super::super::transfers::Transfers::new(animations.transfer);
+            }
         }
         if renderer_changed || self.animations != animations {
             self.animations = animations;

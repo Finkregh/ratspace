@@ -40,7 +40,7 @@ pub(crate) enum Transport {
     Request,
     Subscribe(Subscriber),
     Switch(UnixStream),
-    Reload(Box<crate::Config>),
+    Reload(Box<crate::compositor::state::Reload>),
     Checkpoint(mpsc::SyncSender<Result<()>>),
 }
 
@@ -237,7 +237,7 @@ fn dispatch(
         }
         // Read the host's XDG config off the compositor thread. The caller
         // can request a reload but cannot supply a path or remote settings.
-        "config.reload" => match crate::Config::load() {
+        "config.reload" => match crate::compositor::state::Reload::load() {
             Ok(config) => Transport::Reload(Box::new(config)),
             Err(error) => return Ok(Response::error(request.id, -32000, format!("{error:#}"))),
         },

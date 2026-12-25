@@ -255,6 +255,7 @@ pub(super) struct TerminalRenderer {
     ui: UiPalette,
     bar: BarPalette,
     pane_style: PaneStyle,
+    pub(super) pane_alpha: u8,
     font_size: f32,
     default_font_size: f32,
     bar_font_size: f32,
@@ -361,7 +362,8 @@ impl TerminalRenderer {
         hidden: &[PaneId],
     ) -> Result<()> {
         use super::state::space::Target;
-        self.pane_fonts.begin();
+        self.renderer.set_background_alpha(255);
+        self.pane_fonts.begin(false);
         let area = self.clear_cells();
         let [r, g, b] = self.ui.space_background;
         for y in 0..area.height {
@@ -580,6 +582,7 @@ impl TerminalRenderer {
             ui,
             bar: bar_palette,
             pane_style,
+            pane_alpha: theme.pane_alpha(),
             font_size: font.size,
             default_font_size: font.size,
             bar_font_size: bar.font_size.unwrap_or(font.size),
@@ -680,7 +683,8 @@ impl TerminalRenderer {
         self.renderer
             .set_bottom_margin_color(self.palette.background_rgb());
         let area = self.clear_cells();
-        self.pane_fonts.begin();
+        self.renderer.set_background_alpha(self.pane_alpha);
+        self.pane_fonts.begin(self.pane_alpha < 255);
         for floating in [false, true] {
             if floating {
                 connectors::join_tiled(self, panes, floating_panes, hidden_panes);

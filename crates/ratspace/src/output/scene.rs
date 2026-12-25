@@ -263,5 +263,22 @@ where
             .into_iter()
             .map(OutputElement::Layer),
     );
+    if let Some(image) = state.wallpaper() {
+        let size = state
+            .output_geometry_size(output)
+            .context("output is not mapped")?;
+        elements.push(OutputElement::Terminal(
+            MemoryRenderBufferRenderElement::from_buffer(
+                renderer,
+                (0.0, 0.0),
+                &image.pixels,
+                None,
+                Some(super::wallpaper::cover(image.size, size)),
+                Some(size),
+                Kind::Unspecified,
+            )
+            .context("upload wallpaper")?,
+        ));
+    }
     Ok(elements)
 }

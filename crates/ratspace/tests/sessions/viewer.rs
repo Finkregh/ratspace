@@ -622,6 +622,75 @@ fn disconnected_viewer_does_not_leave_the_desktop_in_resize_mode() {
 }
 
 #[test]
+fn wallpaper_blends_once_across_panes_and_stays_out_of_space() {
+    use std::os::unix::fs::FileExt;
+    let home = Home::new();
+    let config = "compositor.animations.enabled = false\nbar.command = []\n\
+                  [theme]\nbackground = '#000000'\nbackground_image = 'sky.png'";
+    home.config(config);
+    let path = home.0.path().join("ratspace/sky.png");
+    image::RgbImage::from_pixel(32, 24, image::Rgb([200, 150, 100]))
+        .save(&path)
+        .unwrap();
+    let peer = Viewer::connect(&home.run(&["open", "work"]));
+    assert_eq!(peer.receive().0, json!({"Hello":1}));
+    peer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0}}));
+    let (_, file) = peer.receive();
+    let file = file.unwrap();
+    let pixel = |x: u64| {
+        let mut rgba = [0; 4];
+        file.read_exact_at(&mut rgba, (800 * 240 + x) * 4).unwrap();
+        rgba
+    };
+    let next_frame = || {
+        peer.send(json!("Ready"));
+        assert!(peer.receive().0["Frame"].is_object());
+    };
+    assert_eq!(pixel(200), [40, 30, 20, 255]);
+    home.config(&format!("{config}\npane_opacity = 0.5"));
+    home.run(&["reload"]);
+    next_frame();
+    assert_eq!(pixel(200), [100, 75, 50, 255]);
+    peer.key(SUPER_L, true);
+    for key in [57, 21] {
+        // N, then = to enlarge the new pane's font.
+        peer.key(key, true);
+        peer.key(key, false);
+    }
+    peer.key(SUPER_L, false);
+    until(|| home.run(&["pane", "list"])[1]["focused"] == true);
+    next_frame();
+    assert_eq!(pixel(600), pixel(200));
+    home.run(&["mode", "space"]);
+    next_frame();
+    assert_ne!(pixel(200), [100, 75, 50, 255]);
+    home.run(&["mode", "multiplexer"]);
+    next_frame();
+    assert_eq!(pixel(600), [100, 75, 50, 255]);
+    home.config(&format!("{config}\npane_opacity = 1.1"));
+    home.fails(&["reload"]);
+    home.config(config);
+    std::fs::write(&path, "broken image").unwrap();
+    home.fails(&["reload"]);
+    assert_eq!(pixel(600), [100, 75, 50, 255]);
+
+    // Replacing an image at the same path must also invalidate the scene.
+    image::RgbImage::from_pixel(32, 24, image::Rgb([20, 40, 80]))
+        .save(&path)
+        .unwrap();
+    home.config(&format!("{config}\npane_opacity = 0.5"));
+    home.run(&["reload"]);
+    next_frame();
+    assert_eq!(pixel(600), [10, 20, 40, 255]);
+    home.config(
+        "compositor.animations.enabled = false\nbar.command = []\ntheme.background = '#000000'",
+    );
+    home.run(&["reload"]);
+    next_frame();
+    assert_eq!(pixel(600), [0, 0, 0, 255]);
+}
+
+#[test]
 fn restored_space_keeps_the_grid_after_a_global_font_change() {
     let home = Home::new();
     let info = home.run(&["open", "work", "--size", "800x480"]);

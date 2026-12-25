@@ -5,6 +5,7 @@ mod scene;
 pub(crate) mod shared;
 #[cfg(feature = "tty")]
 mod tty;
+pub(crate) mod wallpaper;
 mod winit;
 
 use std::{env, io, os::fd::AsFd};

@@ -1,6 +1,7 @@
 //! Git-aware project browser. This runs as an ordinary SDK component.
 pub(super) mod project;
 mod view;
+use super::PANEL;
 use project::{Entry, Project};
 use ratspace_component::prelude::*;
 use std::{path::Path, sync::Arc};
@@ -11,7 +12,6 @@ const BLUE: Color = Color::Rgb(147, 193, 240);
 const GOLD: Color = Color::Rgb(229, 190, 114);
 const GREEN: Color = Color::Rgb(154, 204, 164);
 const RED: Color = Color::Rgb(234, 148, 151);
-const PANEL: Color = Color::Rgb(22, 31, 46);
 const SELECTED: Color = Color::Rgb(41, 58, 79);
 
 struct Tree {

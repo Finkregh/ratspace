@@ -12,6 +12,7 @@ mod sessions;
 mod worktrees;
 
 use clap::ValueEnum;
+pub(crate) use monitor::PANEL;
 use ratspace_component::{ports::Port, workspace::Scope};
 
 /// An absolute path, or the empty string when the selection is a directory.

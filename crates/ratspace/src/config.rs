@@ -194,6 +194,9 @@ pub(crate) struct ThemeConfig {
     pub(crate) foreground: String,
     /// Default terminal background as a hex color.
     pub(crate) background: String,
+    /// Center-cropped wallpaper behind the multiplexer.
+    pub(crate) background_image: Option<std::path::PathBuf>,
+    pub(crate) pane_opacity: Option<f32>,
     /// Standard ANSI colors.
     pub(crate) normal: AnsiColors,
     /// Bright ANSI colors.
@@ -205,6 +208,17 @@ pub(crate) struct ThemeConfig {
     pub(crate) ui: UiThemeConfig,
     #[serde(default)]
     pub(crate) space: SpaceThemeConfig,
+}
+
+impl ThemeConfig {
+    pub(crate) fn pane_alpha(&self) -> u8 {
+        let default = if self.background_image.is_some() {
+            0.8
+        } else {
+            1.0
+        };
+        (self.pane_opacity.unwrap_or(default) * 255.0).round() as u8
+    }
 }
 
 #[derive(Debug, Deserialize)]

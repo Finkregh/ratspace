@@ -20,6 +20,7 @@ type Area = Rectangle<i32, Logical>;
 pub(super) struct PaneFonts {
     cache: FxHashMap<PaneId, Raster>,
     layers: Vec<FontLayer>,
+    translucent: bool,
 }
 
 struct Raster {
@@ -51,7 +52,8 @@ fn project(part: Area, full: Area, source: Rectangle<f64, Logical>) -> Rectangle
 }
 
 impl PaneFonts {
-    pub(super) fn begin(&mut self) {
+    pub(super) fn begin(&mut self, translucent: bool) {
+        self.translucent = translucent;
         self.layers.clear();
         // Keep renderers only for visible panes, with one frame of grace.
         self.cache
@@ -72,6 +74,18 @@ impl PaneFonts {
                     pixels: old.pixels.clone(),
                 });
             }
+        }
+    }
+}
+
+// Built-in components use a panel fill instead of the terminal default.
+// In translucent panes let that fill share the grid background, keeping
+// explicit selections and syntax highlights opaque.
+fn reset_panel(cells: &mut Cells, area: Rect) {
+    for pos in area.intersection(cells.area).positions() {
+        let cell = &mut cells[pos];
+        if cell.bg == crate::components::PANEL {
+            cell.bg = ratatui::style::Color::Reset;
         }
     }
 }
@@ -98,6 +112,9 @@ impl TerminalRenderer {
         let inner = self.pane_style.inner_area(frame);
         if pane.font_scale == 1.0 {
             super::draw_pane(pane, inner, &mut self.cells);
+            if self.pane_fonts.translucent && pane.component_frame().is_some() {
+                reset_panel(&mut self.cells, inner);
+            }
             Ok(())
         } else {
             self.draw_scaled_pane(id, pane, rect(inner), cursor == Some(id), pane.font_scale)
@@ -178,10 +195,17 @@ impl TerminalRenderer {
             }
         } else {
             draw_component(pane, origin, (cols, rows), &mut raster.cells);
+            if self.pane_fonts.translucent {
+                reset_panel(&mut raster.cells, grid);
+            }
             None
         };
         let dirty = (0..grid.height).collect::<Vec<_>>();
         self.palette.resolve_rows(&mut raster.cells, &dirty);
+        // The shared grid already supplies the pane tint beneath this font layer.
+        raster
+            .renderer
+            .set_background_alpha(if self.pane_fonts.translucent { 0 } else { 255 });
         raster.renderer.draw(&raster.cells, &dirty, cursor)?;
         source.loc.x = (source.loc.x - f64::from(left)) * cw as f64;
         source.loc.y = (source.loc.y - f64::from(top)) * ch as f64;

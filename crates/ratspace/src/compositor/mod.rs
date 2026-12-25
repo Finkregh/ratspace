@@ -155,6 +155,9 @@ impl Compositor {
         config: &Config,
     ) -> Result<Self> {
         let state = &mut self.state;
+        if !state.detached() {
+            state.wallpaper.load_or_warn();
+        }
         state.start_api(&mut self.event_loop, &self.runtime)?;
         state.set_output_size(width, height, scale_factor)?;
         state.terminal_renderer = Some(TerminalRenderer::new(
