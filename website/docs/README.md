@@ -64,7 +64,8 @@ under `[bindings.multiplexer]` and in any other modes you use.
 
 | Key | Action |
 | --- | --- |
-| <kbd>N</kbd> / <kbd>Q</kbd> | Open or close a pane |
+| <kbd>N</kbd> | Open a pane |
+| <kbd>Q</kbd> or <kbd>Shift</kbd> + <kbd>Q</kbd> | Close the focused pane |
 | <kbd>H</kbd> / <kbd>L</kbd> | Focus the previous or next pane. In Space, cycle through all tabs. |
 | <kbd>M</kbd> / <kbd>R</kbd> | Move or resize a pane |
 | <kbd>T</kbd> / <kbd>X</kbd> | Open or close a tab |
