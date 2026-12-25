@@ -21,33 +21,67 @@ In Space, drag **⊕** from a pane's edge to a component. Repeat to disconnect.
 
 <div id="component-picker">
 
-[State](component-sdk.md#connect-panes-and-share-data) holds the latest value. A signal fires once.
+[State](component-sdk.md#connect-panes-and-share-data) holds the latest value. A signal fires once. A stream delivers chunks as they arrive.
 
 </div>
+
+## Automate a project
+
+### Watcher
+
+Enter a glob, then press <kbd>Enter</kbd> to start or pause. Try `**/*.rs !**/generated/**`. Watcher follows the linked directory and respects `.gitignore` and `.ignore`.
+
+<div class="component-demo" data-example="watcher"></div>
+
+| Type | Input | Output |
+| --- | --- | --- |
+| State | Terminal directory | `root` · absolute path |
+| Signal | Matching saves, grouped for 300 ms | `changed` · JSON array of paths |
+| Workspace | Last change or watch error | [Activity](#activity) |
+
+### Runner
+
+Open Runner from Watcher. Type `cargo test` and press <kbd>Ctrl</kbd>+<kbd>A</kbd> to arm it. Save a Rust file to run the tests.
+
+<div class="component-demo" data-example="runner"></div>
+
+| Type | Input | Output |
+| --- | --- | --- |
+| Signal | `changed` or `run` while armed | `exit` · exit code |
+| Stream | Command output | `stdout`, `stderr` · text chunks |
+| State | `root` · directory | `latest` · stdout tail, `errors` · failure summary |
+| Workspace | Run status | [Activity](#activity) |
+
+<kbd>Enter</kbd> runs once. After a run, use <kbd>a</kbd> to arm, <kbd>t</kbd> for a timer, <kbd>h</kbd> for history or <kbd>e</kbd> to edit. <kbd>Esc</kbd> stops the command and disarms it.
 
 ## Work with an agent
 
 ### Window Capture
 
-Choose a window with <kbd>←</kbd> or <kbd>→</kbd>. Press <kbd>Enter</kbd> to share its PNG path with [Prompt Builder](#prompt-builder).
+Choose a terminal or window with <kbd>←</kbd> or <kbd>→</kbd>. Press <kbd>Enter</kbd> to share a PNG. Press <kbd>r</kbd> to crop, move with arrows and hold <kbd>Shift</kbd> to resize.
 
 <div class="component-demo" data-example="window-capture"></div>
 
 | Type | Input | Output |
 | --- | --- | --- |
-| Workspace | Linked app window | Local PNG file |
+| Workspace | Linked app or terminal | Local PNG file |
+| Signal | `capture` or `exit` after pressing <kbd>a</kbd> | At most one capture per second |
 | State | Saved image | `screenshot` · PNG path |
+
+Window Capture and Diff each keep the last eight automatic PNGs per pane. Manual captures stay in the Ratspace cache.
 
 ### Prompt Builder
 
-Press <kbd>Enter</kbd> to review and again to paste. Submit the draft in the agent terminal.
+Use <kbd>Ctrl</kbd>+<kbd>T</kbd> to cycle templates and <kbd>Ctrl</kbd>+<kbd>S</kbd> to save a draft. Use <kbd>Tab</kbd> to choose a terminal. Press <kbd>Enter</kbd> to review and again to paste. Submit the draft in the agent terminal.
 
 <div class="component-demo" data-example="prompt-builder"></div>
 
 | Type | Input | Output |
 | --- | --- | --- |
-| State | `file`, `screenshot` · paths | `prompt` · reviewed text |
+| State | `file`, `screenshot`, `errors`, `latest`, `diff`, `text` | `prompt` · reviewed text |
 | Workspace | Visible terminal text | Optional paste into a linked terminal |
+
+Use placeholders like `{{errors}}` and `{{diff}}` to include only those inputs. Use `{{terminal}}` for visible output.
 
 ### Activity
 
@@ -62,14 +96,15 @@ Open with <kbd>Super</kbd>+<kbd>A</kbd>. Review [requests](api.md#ask-for-approv
 
 ### Diff
 
-Review staged, unstaged and untracked files. Switch files with <kbd>[</kbd> and <kbd>]</kbd>.
+Connect two sources or press <kbd>b</kbd> to pin the current input before the next change. Press <kbd>g</kbd> for Git and <kbd>[</kbd> or <kbd>]</kbd> to switch files.
 
 <div class="component-demo" data-example="diff"></div>
 
 | Type | Input | Output |
 | --- | --- | --- |
 | Git | Working tree and HEAD | Live patch |
-| State | `file` · path | `file` · selected path |
+| State | `file`, `text`, `latest` | `diff` · patch excerpt, `file` · Git selection |
+| State | `screenshot` · PNG path | `screenshot` · highlighted changes, `diff` · pixel count |
 | Signal | `refresh` | Recheck changes |
 
 ## Explore a project
@@ -87,13 +122,13 @@ Open with <kbd>Super</kbd>+<kbd>E</kbd>. Follow the shell's directory and press 
 
 ### Preview
 
-Follow a linked file as it changes. Preview supports Markdown, JSON and plain text.
+Follow a linked file as it changes. Preview supports Markdown, JSON, text, patches and PNGs.
 
 <div class="component-demo" data-example="preview"></div>
 
 | Type | Input | Output |
 | --- | --- | --- |
-| State | `file` · path | Rendered file |
+| State | `file`, `screenshot`, `diff` | Rendered file, image or patch |
 | Signal | `refresh` | Reload from disk |
 
 ### Artifacts

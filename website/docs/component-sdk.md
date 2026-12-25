@@ -90,7 +90,13 @@ ratspace component signal "$RATSPACE_PANE" reset
 
 Explorer and Diff publish the selected path on `file`. An empty path clears
 the selection. Window Capture publishes a local PNG path on `screenshot`.
-Prompt Builder publishes confirmed text on `prompt`. All three use string state.
+Diff shares a patch excerpt on `diff`. Prompt Builder publishes confirmed text on `prompt`. These ports use string state.
+
+[Watcher](components.md#watcher) sends a JSON array on `changed`. [Runner](components.md#runner) streams text on `stdout` and `stderr` and signals `exit` with an `i64` code.
+
+For native worker events, use `ratspace_component::run_with_events(create, on_event)`.
+Pass the supplied `EventSender` to your worker. Its bounded queue blocks when full.
+Return `true` from `on_event` to redraw. Stop the worker when `send` returns `false`.
 
 To follow a file selection, declare a string input and handle it in your component.
 

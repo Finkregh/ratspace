@@ -21,7 +21,7 @@ Ratspace exits. You can also focus a tab by its number.
 | --- | --- |
 | Switch to the second tab | `ratspace tab focus 2` |
 | Reveal a terminal | `ratspace pane focus pane-1` |
-| Save a window as a PNG | `ratspace screenshot app-1` |
+| Save a window or terminal as a PNG | `ratspace screenshot app-1` or `ratspace screenshot pane-1` |
 | Bring a window forward | `ratspace app focus app-1` |
 | Fit the current tab in Space | `ratspace mode space --fit` |
 | Tile the panes again | `ratspace mode multiplexer` |
@@ -114,6 +114,19 @@ Select a file in Explorer. Preview now follows your selection. Run
 
 Use `ratspace component list` for all built-ins. To monitor every pane,
 try `ratspace component run activity --scope workspace`.
+
+### Test on save
+
+Open these from a project terminal. Replace the example pane IDs with the IDs printed by each command.
+
+```sh
+ratspace component run watcher --pane "$RATSPACE_PANE"
+ratspace component run runner --pane pane-2
+ratspace component run activity --pane pane-3
+ratspace component watch pane-3 stderr
+```
+
+In [Watcher](components.md#watcher), press <kbd>Tab</kbd> then <kbd>Enter</kbd> for Rust files. In Runner, type `cargo test` and press <kbd>Ctrl</kbd>+<kbd>A</kbd>. Saving a matching file triggers one run.
 
 ### Build a prompt
 

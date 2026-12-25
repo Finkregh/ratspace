@@ -211,3 +211,41 @@ choices('sessions', 'Sessions', 'Desktop', [
   ['cheese-orbit <small>detached</small>', '<strong>cheese-orbit · attached</strong>~/orbit $ npm run dev<br><span class="plus">Ready on :5173</span>'],
   ['rat-nova <small>saved</small>', '<strong>rat-nova · restored</strong>~/docs $<br>Explorer · Preview']
 ])
+
+const watcher = pair('watcher', 'Editor · orbit', 'Watcher · **/*.rs', `
+  <button class="sample-row" type="button">Save src/lib.rs</button>
+  <button class="sample-row" type="button">Save README.md</button>
+  <button class="sample-row" type="button">Save target/build.rs</button>`)
+const runner = pair('runner', 'Runner · cargo test', 'Activity', `
+  <label><input type="checkbox" checked> Run on save</label>
+  <button class="primary" type="button">Run tests</button>
+  <span>Last run · exit 1</span>`)
+let runCount = 0
+function runTests() {
+  const success = runCount++ % 2 === 1
+  runner.find('.sample-body span').textContent = success ? 'Exit 0 · 0.28s' : 'Exit 1 · 0.31s'
+  runner.output.innerHTML = success
+    ? '<strong>Runner · cargo test</strong><span class="plus">✓ 12 tests passed</span>'
+    : '<strong>Runner · cargo test</strong><span class="minus">✗ Session did not expire</span>'
+  runner.pulse()
+}
+runner.find('button').onclick = runTests
+runTests()
+watcher.output.innerHTML = '<strong>Watching /orbit</strong>Save a file to test the filter.'
+watcher.demo.querySelectorAll('button').forEach((button, index) => {
+  button.onclick = () => {
+    if (index) {
+      watcher.output.textContent = index === 1 ? 'Skipped · file does not match **/*.rs' : 'Skipped · target/ is in .gitignore'
+      return
+    }
+    watcher.output.innerHTML = '<strong>changed</strong>["/orbit/src/lib.rs"]'
+    if (runner.find('input').checked) {
+      runTests()
+      const link = document.createElement('a')
+      link.href = '#runner'
+      link.textContent = 'View test result ↓'
+      watcher.output.append(link)
+    }
+    watcher.pulse()
+  }
+})
