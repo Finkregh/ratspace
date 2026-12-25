@@ -2,6 +2,15 @@ use smithay::utils::{Buffer as BufferCoords, Rectangle};
 
 use crate::font::GlyphMask;
 
+/// Smithay composites premultiplied RGBA pixels.
+pub(super) fn rgba([r, g, b]: [u8; 3], alpha: u8) -> [u8; 4] {
+    if alpha == 255 {
+        return [r, g, b, 255];
+    }
+    let scale = |v: u8| ((u16::from(v) * u16::from(alpha) + 127) / 255) as u8;
+    [scale(r), scale(g), scale(b), alpha]
+}
+
 /// Holds one changed terminal cell ready for pixel painting.
 pub(super) struct PaintCell {
     pub(super) x: u16,
@@ -10,7 +19,7 @@ pub(super) struct PaintCell {
     pub(super) edge: Option<crate::edge::Edge>,
     pub(super) glyph: Option<crate::font::GlyphKey>,
     pub(super) foreground: [u8; 3],
-    pub(super) background: [u8; 3],
+    pub(super) background: [u8; 4],
 }
 
 /// Paints a cell background and blends its cached glyph mask.
@@ -20,15 +29,14 @@ pub(super) fn paint_cell(
     (cell_width, cell_height): (usize, usize),
     paint: &PaintCell,
     glyph: Option<&GlyphMask>,
-    outside: [u8; 3],
+    outside: [u8; 4],
 ) {
     let x = usize::from(paint.x) * cell_width;
     let y = usize::from(paint.y) * cell_height;
     let width = cell_width * usize::from(paint.columns);
     fill_rect(
         buffer,
-        pixel_width,
-        pixel_height,
+        (pixel_width, pixel_height),
         x,
         y,
         width,
@@ -71,20 +79,19 @@ pub(super) fn paint_cell(
 /// Fills a clipped rectangle in the retained RGBA buffer.
 pub(super) fn fill_rect(
     buffer: &mut [u8],
-    pixel_width: usize,
-    pixel_height: usize,
+    (pixel_width, pixel_height): (usize, usize),
     x: usize,
     y: usize,
     width: usize,
     height: usize,
-    color: [u8; 3],
+    color: [u8; 4],
 ) {
     let right = x.saturating_add(width).min(pixel_width);
     let bottom = y.saturating_add(height).min(pixel_height);
     for row in y.min(pixel_height)..bottom {
         for col in x.min(pixel_width)..right {
             let index = (row * pixel_width + col) * 4;
-            buffer[index..index + 4].copy_from_slice(&[color[0], color[1], color[2], 255]);
+            buffer[index..index + 4].copy_from_slice(&color);
         }
     }
 }
@@ -115,19 +122,20 @@ pub(super) fn blend_mask(
             }
             let index = (target_y * pixel_width + target_x) * 4;
             if coverage != 0 {
-                for channel in 0..3 {
+                for (channel, ink) in [foreground[0], foreground[1], foreground[2], 255]
+                    .into_iter()
+                    .enumerate()
+                {
                     let background = buffer[index + channel] as u32;
-                    buffer[index + channel] = ((foreground[channel] as u32 * coverage
-                        + background * (255 - coverage)
-                        + 127)
-                        / 255) as u8;
+                    buffer[index + channel] =
+                        ((ink as u32 * coverage + background * (255 - coverage) + 127) / 255) as u8;
                 }
             }
             if let Some(color) = &glyph.color {
                 let offset = (mask_y * glyph.width + mask_x) * 4;
                 let opacity = u32::from(color[offset + 3]);
                 if opacity != 0 {
-                    for channel in 0..3 {
+                    for channel in 0..4 {
                         let background = u32::from(buffer[index + channel]);
                         buffer[index + channel] = (u32::from(color[offset + channel])
                             + (background * (255 - opacity) + 127) / 255)
@@ -135,7 +143,6 @@ pub(super) fn blend_mask(
                     }
                 }
             }
-            buffer[index + 3] = 255;
         }
     }
 }
@@ -143,21 +150,25 @@ pub(super) fn blend_mask(
 /// Inverts the cell under a block cursor.
 pub(super) fn invert_cell(
     buffer: &mut [u8],
-    pixel_width: usize,
-    pixel_height: usize,
-    cell_width: usize,
-    cell_height: usize,
-    x: u16,
-    y: u16,
+    (pixel_width, pixel_height): (usize, usize),
+    (cell_width, cell_height): (usize, usize),
+    (x, y): (u16, u16),
+    background: [u8; 3],
 ) {
     let x = usize::from(x) * cell_width;
     let y = usize::from(y) * cell_height;
     for row in y..y.saturating_add(cell_height).min(pixel_height) {
         for col in x..x.saturating_add(cell_width).min(pixel_width) {
             let index = (row * pixel_width + col) * 4;
-            buffer[index] = 255 - buffer[index];
-            buffer[index + 1] = 255 - buffer[index + 1];
-            buffer[index + 2] = 255 - buffer[index + 2];
+            // Restore the missing background before inversion, including when
+            // the cursor is on the second half of a wide glyph.
+            let missing = 255 - buffer[index + 3];
+            let fill = rgba(background, missing);
+            for channel in 0..3 {
+                buffer[index + channel] =
+                    255 - buffer[index + channel].saturating_add(fill[channel]);
+            }
+            buffer[index + 3] = 255;
         }
     }
 }
@@ -189,7 +200,42 @@ pub(super) fn add_row(rows: &mut Vec<u16>, row: u16, row_count: u16) {
 
 #[cfg(test)]
 mod tests {
-    use super::{GlyphMask, blend_mask};
+    use super::{GlyphMask, blend_mask, rgba};
+
+    #[test]
+    fn cursor_is_opaque_on_a_transparent_cell() {
+        let mut pixels = [0; 8];
+        super::invert_cell(&mut pixels, (2, 1), (1, 1), (1, 0), [20, 40, 60]);
+        assert_eq!(pixels, [0, 0, 0, 0, 235, 215, 195, 255]);
+    }
+
+    #[test]
+    fn glyphs_composite_over_premultiplied_backgrounds() {
+        let glyph = GlyphMask {
+            width: 3,
+            height: 1,
+            alpha: vec![0, 128, 255],
+            color: None,
+        };
+        let mut pixels = [rgba([20, 40, 60], 128); 3];
+        blend_mask(
+            pixels.as_flattened_mut(),
+            3,
+            1,
+            0,
+            0,
+            &glyph,
+            [210, 220, 230],
+        );
+        assert_eq!(
+            pixels,
+            [
+                [10, 20, 30, 128],
+                [110, 120, 130, 192],
+                [210, 220, 230, 255]
+            ]
+        );
+    }
 
     #[test]
     fn blends_color_glyphs_without_tinting_them() {
