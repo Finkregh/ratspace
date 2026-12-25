@@ -151,23 +151,25 @@ h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
   filter: drop-shadow(0 0 5px #ffbd52);
 }
 .workflow .pane {
-  width: 42%; height: 24%; left: 3.5%; overflow: hidden;
-  font-size: 2.45cqw; line-height: 1.45; white-space: nowrap;
+  width: 42%; height: 37%; left: 3.5%; overflow: hidden;
+  font-size: 2.62cqw; line-height: 1.45; white-space: nowrap;
   transition: opacity .25s, transform .32s ease-out, border-color .25s;
 }
 .workflow .pane.active { border-color: var(--gold) }
 .workflow .pane.pending { opacity: 0; transform: scale(.93); pointer-events: none }
-.workflow .shop, .workflow .shot, .workflow .picker { top: 4.5% }
-.workflow .command, .workflow .builder { top: 36.5% }
-.workflow .activity, .workflow .patch { top: 68.5% }
-.workflow :is(.shot, .picker, .builder, .patch) { left: 54.5% }
-.workflow .body { padding: .62em .7em }
+.workflow :is(.shop, .shot, .picker) { top: 5.5% }
+.workflow :is(.command, .builder) { top: 52.5% }
+.workflow :is(.shot, .picker, .builder) { left: 54.5% }
+.workflow .body { padding: .8em .85em }
 .workflow strong { color: #a4cfff }
+.workflow .task, .workflow .builder .body div { margin-block: .58em; white-space: normal }
+.workflow .task { color: var(--dim) }
+.workflow .outcome, .workflow .builder b { font-size: .94em }
 .workflow .strip a:hover, .workflow .strip a:focus-visible { color: var(--gold); text-decoration: underline }
 .workflow .command { background: #0e1624 }
 .workflow .ticket {
   display: flex; align-items: center; justify-content: center; gap: 1em;
-  font: bold 1.12em/1.2 "Space Grotesk", sans-serif; color: #201935;
+  font: bold 1.28em/1.2 "Space Grotesk", sans-serif; color: #201935;
   background: linear-gradient(115deg, #c0b9ff, #f8d7ce); height: 100%;
 }
 .workflow .shop { display: grid; grid-template-rows: auto 1fr }
@@ -181,28 +183,21 @@ h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
   width: 140%; height: 21%; border-radius: 50%; border-bottom: .15em solid white;
 }
 .ticket span {
-  display: block; width: 6ch; overflow: hidden; margin-top: .38em; padding: .31em .65em;
+  display: block; width: 6.4ch; white-space: nowrap; overflow: hidden; margin-top: .38em; padding: .31em .65em;
   border-radius: .35em; color: white; font-size: .82em; background: #33265c;
   transition: width .45s ease-out;
 }
 .workflow.fixed .shop .ticket span { width: 13ch }
-.workflow .shot .body { display: flex; gap: .75em; align-items: center }
-.workflow .shot .ticket { width: 54%; height: 4.25em; font-size: .9em; border-radius: .18em }
-.workflow .shot .ticket > * { font-size: .61em }
-.workflow .shot .body b { font-size: .87em }
-.workflow .picker .body { padding-block: .4em }
-.workflow .picker .body div { color: var(--gold); background: #334860; padding-inline: .4em }
+.workflow .shot .body { display: grid; gap: .55em; padding: .65em .8em }
+.workflow .shot .ticket { height: 5.4em; font-size: .97em; border-radius: .24em }
+.workflow .shot .body b { font-size: .9em }
+.workflow .picker .body { padding: .42em .72em; line-height: 1.55 }
+.workflow .picker .body span { color: var(--dim) }
+.workflow .picker .choice { color: #a4cfff; background: #334860 }
 .flow-pointer { position: absolute; width: 3.4%; opacity: 0; pointer-events: none }
 .workflow .cables path[id] { transition: stroke-dashoffset .44s ease-out }
 .workflow .cables path.pending { stroke-dasharray: 1 1; stroke-dashoffset: 1; marker-end: none }
 .workflow .signals use { marker-end: none; fill: none }
-.workflow .decision { margin-top: .45em }
-.workflow .decision button { border-radius: .22em; padding: .2em .6em; background: #34445a }
-.workflow .decision .approve { background: var(--gold); color: var(--bg) }
-.workflow .decision button:hover { filter: brightness(1.13) }
-.workflow .changes del { color: #ffa8ad; text-decoration: none }
-.workflow .result { margin-top: .35em; color: #9fdbb1 }
-.workflow .waiting { color: var(--dim) }
 .workflows figcaption { display: flex; gap: 1em; justify-content: space-between; align-items: baseline }
 .workflows figcaption span { text-align: left; color: var(--dim) }
 .workflows figcaption button { white-space: nowrap }
@@ -260,7 +255,7 @@ footer { border-top: 1px solid var(--line); font: 14px var(--mono); color: var(-
   .workflow { aspect-ratio: 1 }
   .workflow .pane { font-size: 2.75cqw }
   .workflow .body { padding: .7em .55em }
-  .workflows figcaption { font-size: 13px }
+  .workflows figcaption { font-size: 13px; min-height: 3.2em }
 }
 @media (max-width: 380px) {
   nav { gap: 10px }

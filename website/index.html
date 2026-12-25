@@ -226,7 +226,7 @@
         <p class="eyebrow"><span class="spark">✦</span> Components</p>
         <h2 id="workflow-title">Build your own workflow.</h2>
         <p>Connect components to terminals, graphical apps or each other.</p>
-        <p>Components are native <a href="https://ratatui.rs/">Ratatui</a> panes. Capture a bug in your browser, share it with an agent and review the fix without leaving your desktop.</p>
+        <p>Components are native <a href="https://ratatui.rs/">Ratatui</a> panes. Capture a bug in your browser and send the screenshot to a coding agent. Watch the fix appear in the same window.</p>
       </div>
       <figure>
         <div class="workflow" role="group" aria-label="Fixing a clipped button with a screenshot and a coding agent">
@@ -240,37 +240,43 @@
               </marker>
             </defs>
             <g stroke="#94aec9" stroke-width="2.5" fill="none" marker-end="url(#flow-tip)">
-              <path id="capture-wire" pathLength="1" d="M455 130H545"/>
-              <path id="image-wire" pathLength="1" d="M750 228V292"/>
-              <path id="prompt-wire" pathLength="1" d="M455 390H545"/>
-              <path id="activity-wire" pathLength="1" d="M250 484V548"/>
-              <path id="diff-wire" pathLength="1" d="M400 484V504Q400 516 412 516H738Q750 516 750 528V548"/>
+              <path id="capture-wire" pathLength="1" d="M455 192H545"/>
+              <path id="image-wire" pathLength="1" d="M755 340V420"/>
+              <path id="prompt-wire" pathLength="1" d="M545 568H455"/>
             </g>
             <g class="signals">
               <use href="#capture-wire"/>
               <use href="#image-wire"/>
               <use href="#prompt-wire"/>
-              <use href="#activity-wire"/>
-              <use href="#diff-wire"/>
             </g>
           </svg>
           <div class="pane shop">
             <div class="strip">● ● ● <span>localhost:3000</span></div>
             <div class="ticket"><i></i><div>Moon tour<span>Book a seat</span></div></div>
           </div>
-          <div class="pane shot">
-            <div class="strip">⠿<span><a href="docs/components.html#window-capture">Window Capture</a></span></div>
-            <div class="body">
-              <div class="ticket"><i></i><div>Moon tour<span>Book a seat</span></div></div>
-              <b>tour.png</b>
-            </div>
-          </div>
           <div class="pane command">
             <div class="strip">⠿<span>Terminal · Codex</span></div>
             <div class="body">
               <div><strong>~/orbit</strong> <b>❯</b> codex</div>
-              <div class="task">Waiting for prompt</div>
+              <div class="task">Waiting for a prompt</div>
               <b class="outcome"></b>
+            </div>
+          </div>
+          <div class="pane picker" aria-hidden="true">
+            <div class="strip">⠿<span>Components</span></div>
+            <div class="body">
+              <span>/ Search</span>
+              <div>Activity</div>
+              <div>Prompt Builder</div>
+              <div class="choice">Window Capture</div>
+              <div>Processes</div>
+            </div>
+          </div>
+          <div class="pane shot">
+            <div class="strip">⠿<span><a href="docs/components.html#window-capture">Window Capture</a></span></div>
+            <div class="body">
+              <div class="ticket"><i></i><div>Moon tour<span>Book a seat</span></div></div>
+              <b>✓ tour.png</b>
             </div>
           </div>
           <div class="pane builder">
@@ -278,29 +284,8 @@
             <div class="body">
               <strong>+ tour.png</strong>
               <div>Fix the clipped<br>booking button.</div>
+              <b>Paste into Codex</b>
             </div>
-          </div>
-          <div class="pane activity">
-            <div class="strip">⠿<span><a href="docs/components.html#activity">Activity</a></span></div>
-            <div class="body">
-              <strong>Watching Codex</strong>
-              <div class="decision" hidden>
-                <button type="button" class="approve">Approve</button>
-                <button type="button" class="deny">Deny</button>
-              </div>
-              <div class="result"></div>
-            </div>
-          </div>
-          <div class="pane patch">
-            <div class="strip">⠿<span><a href="docs/components.html#diff">Diff · tour.css</a></span></div>
-            <div class="body">
-              <div class="waiting">No changes yet</div>
-              <div class="changes" hidden><strong>.book {</strong><br><del>- width: 60px;</del><br><b>+ width: auto;</b></div>
-            </div>
-          </div>
-          <div class="pane picker" aria-hidden="true">
-            <div class="strip">⠿<span>Components</span></div>
-            <div class="body">Explorer<div>Window Capture</div>Prompt Builder</div>
           </div>
           <svg class="flow-pointer" viewBox="0 0 24 28" aria-hidden="true">
             <path d="M2 2v22l6-6 4 9 5-2-4-9 9-1z" fill="#edf3fa" stroke="#101727" stroke-width="1.5"/>
@@ -308,7 +293,7 @@
           <div class="deck-bar"><b>1 orbit</b> Space <span>87% &nbsp; 18:42</span></div>
         </div>
         <figcaption>
-          <span>Capture the broken button.</span>
+          <span>The booking button cuts off its label.</span>
           <button type="button">Pause demo</button>
         </figcaption>
       </figure>
