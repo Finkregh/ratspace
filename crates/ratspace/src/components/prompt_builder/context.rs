@@ -43,9 +43,43 @@ fn file_text(path: &Path) -> Result<String> {
 
 pub(super) fn compose(draft: &str, sources: &[Source]) -> Result<String> {
     ensure!(!draft.trim().is_empty(), "Describe your task first");
-    let mut text = draft.trim().to_owned();
+    let names = [
+        "file",
+        "screenshot",
+        "terminal",
+        "errors",
+        "latest",
+        "text",
+        "diff",
+    ];
+    let draft = draft.trim();
+    let explicit = names
+        .iter()
+        .any(|n| draft.contains(&format!("{{{{{n}}}}}")));
+    let mut groups = std::collections::BTreeMap::<&str, String>::new();
+    let mut output = String::new();
     for source in sources {
+        let key = match source {
+            Source::File(_) => "file",
+            Source::Image(_) => "screenshot",
+            Source::Terminal(_) => "terminal",
+            Source::Text(name, _) => name,
+        };
+        if explicit && !draft.contains(&format!("{{{{{key}}}}}")) {
+            continue;
+        }
+        let text = if explicit {
+            groups.entry(key).or_default()
+        } else {
+            &mut output
+        };
         match source {
+            Source::Text(name, value) => {
+                text.push_str(&format!(
+                    "\n\n{name}:\n{}",
+                    excerpt(value, *name == "errors" || *name == "latest")
+                ));
+            }
             Source::File(path) => text.push_str(&format!(
                 "\n\nFile: {path}\n{}",
                 file_text(Path::new(path))?
@@ -68,6 +102,26 @@ pub(super) fn compose(draft: &str, sources: &[Source]) -> Result<String> {
         }
         ensure!(text.len() <= 8192, "Too much context. Disconnect a source");
     }
+    // Expand once so placeholders embedded in untrusted tool output remain literal.
+    let mut text = String::new();
+    let mut rest = draft;
+    while let Some((before, after)) = rest.split_once("{{") {
+        text.push_str(before);
+        if let Some((name, suffix)) = after.split_once("}}")
+            && names.contains(&name)
+        {
+            let value = groups.get(name).map(|s| s.trim()).unwrap_or_default();
+            ensure!(!value.is_empty(), "Missing input: {name}");
+            text.push_str(value);
+            rest = suffix;
+        } else {
+            text.push_str("{{");
+            rest = after;
+        }
+        ensure!(text.len() <= 8192, "Prompt exceeds 8 KiB");
+    }
+    text.push_str(rest);
+    text.push_str(&output);
     ensure!(
         !text.chars().any(|c| c.is_control() && c != '\n'),
         "Unsupported control character"
@@ -91,4 +145,17 @@ fn context_is_bounded_and_does_not_follow_links() {
     std::os::unix::fs::symlink(&file, &link).unwrap();
     assert!(file_text(&link).is_err());
     assert!(excerpt(&format!("{}end", "🐀".repeat(900)), true).ends_with("end"));
+}
+
+#[test]
+fn placeholders_only_expand_requested_inputs_once() {
+    let sources = [
+        Source::Text("errors", "unexpected {{diff}}".into()),
+        Source::File("/nonexistent".into()),
+    ];
+    assert_eq!(
+        compose("Fix {{errors}}", &sources).unwrap(),
+        "Fix errors:\nunexpected {{diff}}"
+    );
+    assert!(compose("Fix {{diff}}", &sources).is_err());
 }

@@ -20,6 +20,8 @@ use clap::ValueEnum;
 pub(crate) use monitor::PANEL;
 use ratspace_component::{ports::Port, workspace::Scope};
 
+const DIFF: Port<String> = Port::state("diff");
+const TEXT_INPUT: Port<String> = Port::state("text");
 const SCREENSHOT: Port<String> = Port::state("screenshot");
 
 /// An absolute path, or the empty string when the selection is a directory.

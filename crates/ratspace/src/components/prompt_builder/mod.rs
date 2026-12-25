@@ -1,5 +1,10 @@
 //! Assemble a draft, freeze it for inspection, then paste without submitting.
 mod context;
+mod templates;
+use super::{
+    DIFF, TEXT_INPUT,
+    automation::{ERRORS, LATEST},
+};
 use super::{
     FILE, SCREENSHOT,
     monitor::{BLUE, GREEN, MUTED, PANEL, TEXT},
@@ -14,11 +19,14 @@ enum Source {
     File(String),
     Image(String),
     Terminal(String),
+    Text(&'static str, String),
 }
 
 #[derive(Default)]
 struct Builder {
     draft: String,
+    original: Option<String>,
+    template: usize,
     cursor: usize,
     sources: Vec<Source>,
     destinations: Vec<String>,
@@ -47,7 +55,25 @@ impl Builder {
                 destinations.push(input.id.clone());
                 sources.push(Source::Terminal(input.id));
             }
+            for key in ["errors", "diff", "latest", "text"] {
+                if let Some(value) = input
+                    .state
+                    .get(key)
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                {
+                    sources.push(Source::Text(key, value.into()));
+                }
+            }
             for key in ["file", "screenshot"] {
+                if key == "file"
+                    && input
+                        .state
+                        .get("diff")
+                        .is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()))
+                {
+                    continue;
+                }
                 let Some(path) = input
                     .state
                     .get(key)
@@ -117,6 +143,16 @@ impl Builder {
         Ok(())
     }
 
+    fn cycle(&mut self) -> anyhow::Result<()> {
+        let choices = templates::choices()?;
+        let original = self.original.get_or_insert_with(|| self.draft.clone());
+        self.draft = choices.get(self.template).unwrap_or(original).clone();
+        self.cursor = self.draft.len();
+        self.scroll = 0;
+        self.template = (self.template + 1) % (choices.len() + 1);
+        Ok(())
+    }
+
     fn insert(&mut self, text: &str) {
         let clean: String = text
             .chars()
@@ -126,6 +162,8 @@ impl Builder {
             self.feedback = "Draft limit is 4 KiB".into();
             return;
         }
+        self.original = None;
+        self.template = 0;
         self.draft.insert_str(self.cursor, &clean);
         self.cursor += clean.len();
     }
@@ -133,7 +171,14 @@ impl Builder {
 
 impl Component for Builder {
     fn ports(&self) -> Ports {
-        Ports::new().input(FILE).input(SCREENSHOT).output(PROMPT)
+        Ports::new()
+            .input(FILE)
+            .input(SCREENSHOT)
+            .input(ERRORS)
+            .input(LATEST)
+            .input(DIFF)
+            .input(TEXT_INPUT)
+            .output(PROMPT)
     }
     fn message(&mut self, _: &PortMessage) -> bool {
         self.refresh()
@@ -198,6 +243,19 @@ impl Component for Builder {
             KeyCode::Down => self.scroll = self.scroll.saturating_add(1),
             KeyCode::Up => self.scroll = self.scroll.saturating_sub(1),
             _ if self.review.is_some() => return false,
+            KeyCode::Char('t') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                if let Err(e) = self.cycle() {
+                    self.feedback = e.to_string()
+                }
+            }
+            KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.feedback = match templates::save(&self.draft) {
+                    Ok(()) => "Template saved".into(),
+                    Err(e) => e.to_string(),
+                };
+                self.original = None;
+                self.template = 0;
+            }
             KeyCode::Char(c)
                 if !key
                     .modifiers
@@ -253,6 +311,7 @@ impl Component for Builder {
             .iter()
             .map(|s| match s {
                 Source::Terminal(id) => id.clone(),
+                Source::Text(name, _) => name.to_string(),
                 Source::Image(_) => "PNG".to_owned(),
                 Source::File(path) => std::path::Path::new(path)
                     .file_name()
@@ -294,7 +353,7 @@ impl Component for Builder {
         let hint_text = match (reviewing, self.target.is_some()) {
             (true, true) => " ↵ paste + publish   esc edit",
             (true, false) => " ↵ publish   esc edit",
-            _ => " ↵ review   tab destination",
+            _ => " ↵ review   tab target   ctrl+t templates   ctrl+s save",
         };
         Line::from(hint_text).fg(MUTED).render(hint, buf);
     }

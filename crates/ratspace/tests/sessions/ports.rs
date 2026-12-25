@@ -440,6 +440,18 @@ fn rust_saves_run_once_and_publish_output_and_activity() {
     assert_eq!(ports["state"]["latest"], "ok\n");
     let activity = launch("activity", &runner);
     until(|| shows(&activity, "Runner"));
+    let prompt = launch("prompt-builder", &runner);
+    key(&prompt, "ctrl+t");
+    key(&prompt, "ctrl+s");
+    until(|| shows(&prompt, "Template saved"));
+    key(&prompt, "Enter");
+    key(&prompt, "Down");
+    key(&prompt, "Down");
+    key(&prompt, "Down");
+    until(|| shows(&prompt, "mismatch"));
+    assert!(home.run(&["component", "ports", &prompt])["state"]["prompt"].is_null());
+    let saved = fs::read_to_string(root.join("state/ratspace/prompts.json")).unwrap();
+    assert!(saved.contains("{{errors}}") && !saved.contains("mismatch"));
     std::thread::sleep(std::time::Duration::from_millis(400));
     assert_eq!(fs::read_to_string(root.join("runs")).unwrap(), "ran\n");
 }
