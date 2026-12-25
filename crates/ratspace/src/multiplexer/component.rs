@@ -248,6 +248,17 @@ impl Component {
 
 impl Drop for Component {
     fn drop(&mut self) {
+        // Give Runner EOF so it can reap its command group. Pane cleanup runs off-thread.
+        if self.name == "runner" {
+            self.input = mpsc::sync_channel(0).0;
+            self.output = mpsc::channel().1;
+            for _ in 0..30 {
+                if matches!(self.child.try_wait(), Ok(Some(_))) {
+                    return;
+                }
+                thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

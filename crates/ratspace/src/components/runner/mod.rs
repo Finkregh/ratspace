@@ -1,0 +1,388 @@
+//! Run only a locally confirmed command. Input payloads never become shell code.
+mod job;
+use super::{
+    automation::*,
+    monitor::{BLUE, GREEN, MUTED, PANEL, TEXT},
+};
+use job::Job;
+use ratspace_component::{EventSender, prelude::*};
+use std::{
+    collections::VecDeque,
+    path::PathBuf,
+    sync::mpsc::Sender,
+    time::{Duration, Instant},
+};
+
+const RUN: Port<()> = Port::signal("run");
+const STDOUT: Port<String> = Port::stream("stdout");
+const STDERR: Port<String> = Port::stream("stderr");
+const PRESETS: [&str; 4] = ["cargo test", "npm test", "git status --short", ""];
+const PERIODS: [u64; 5] = [0, 5, 30, 60, 300];
+
+#[derive(Clone, Copy)]
+enum Output {
+    Stdout,
+    Stderr,
+}
+enum Wake {
+    Data(Output, String),
+    Closed,
+    Timer,
+}
+
+struct Runner {
+    events: EventSender<Wake>,
+    timer: Sender<Duration>,
+    command: String,
+    root: PathBuf,
+    preset: usize,
+    editing: bool,
+    job: Option<Job>,
+    started: Instant,
+    armed: bool,
+    pending: bool,
+    period: usize,
+    due: Option<Instant>,
+    stdout: String,
+    stderr: String,
+    history: VecDeque<String>,
+    result: String,
+    show_history: bool,
+    last_draw: Instant,
+}
+
+pub(super) fn run() -> anyhow::Result<()> {
+    let root = directory().unwrap_or(std::env::current_dir()?);
+    ratspace_component::run_with_events(
+        |events| Runner {
+            timer: job::clock(events.clone()),
+            events,
+            command: String::new(),
+            root,
+            preset: 0,
+            editing: true,
+            job: None,
+            started: Instant::now(),
+            armed: false,
+            pending: false,
+            period: 0,
+            due: None,
+            stdout: String::new(),
+            stderr: String::new(),
+            history: VecDeque::new(),
+            result: "Type a command or press Tab for presets".into(),
+            show_history: false,
+            last_draw: Instant::now(),
+        },
+        Runner::wake,
+    )?;
+    Ok(())
+}
+
+impl Runner {
+    fn disarm(&mut self) {
+        self.armed = false;
+        self.pending = false;
+        self.period = 0;
+        self.due = None;
+    }
+    fn schedule(&mut self) {
+        self.due =
+            (self.period != 0).then(|| Instant::now() + Duration::from_secs(PERIODS[self.period]));
+        if let Some(due) = self.due {
+            let _ = self
+                .timer
+                .send(due.saturating_duration_since(Instant::now()));
+        }
+    }
+    fn start(&mut self) {
+        if self.command.trim().is_empty() {
+            return;
+        }
+        if self.job.is_some() {
+            self.pending = true;
+            return;
+        }
+        if let Some(root) = directory()
+            && root != self.root
+        {
+            self.disarm();
+            self.root = root;
+            self.result = "Directory changed · confirm with Enter".into();
+            return;
+        }
+        self.due = None;
+        self.editing = false;
+        self.show_history = false;
+        match Job::spawn(&self.command, &self.root, &self.events) {
+            Ok(job) => {
+                self.job = Some(job);
+                self.started = Instant::now();
+                self.stdout.clear();
+                self.stderr.clear();
+                self.result = "Running".into();
+                status("Runner", "working", &self.command);
+            }
+            Err(err) => {
+                self.result = err.to_string();
+                self.disarm();
+                status("Runner", "error", &self.result);
+            }
+        }
+    }
+    fn wake(&mut self, event: Wake) -> bool {
+        match event {
+            Wake::Data(kind, ref chunk) => {
+                let (buffer, port) = match kind {
+                    Output::Stdout => (&mut self.stdout, STDOUT),
+                    Output::Stderr => (&mut self.stderr, STDERR),
+                };
+                buffer.push_str(chunk);
+                if buffer.len() > 32768 {
+                    buffer.drain(..buffer.ceil_char_boundary(buffer.len() - 16384));
+                }
+                let mut rest = chunk.as_str();
+                let mut batch = Vec::new();
+                while !rest.is_empty() {
+                    let (part, next) = rest.split_at(rest.floor_char_boundary(1300));
+                    batch.push(part.to_string());
+                    rest = next;
+                }
+                let _ = port.send_batch(&batch);
+                if self.last_draw.elapsed() < Duration::from_millis(50) {
+                    return false;
+                }
+                self.last_draw = Instant::now();
+            }
+            Wake::Closed => {
+                if let Some(job) = &mut self.job {
+                    job.close_pipe()
+                }
+            }
+            Wake::Timer => {
+                if self.due.is_some_and(|t| t <= Instant::now()) {
+                    self.start();
+                }
+            }
+        }
+        if let Some(job) = &mut self.job {
+            if let Some(code) = job.done() {
+                let cancelled = job.cancelled;
+                self.job = None;
+                let label = if cancelled {
+                    "Cancelled".to_owned()
+                } else {
+                    format!("Exit {code}")
+                };
+                self.result = format!("{label} · {:.2}s", self.started.elapsed().as_secs_f32());
+                self.history
+                    .push_front(format!("{}  {}", self.result, self.command));
+                self.history.truncate(20);
+                let state = if cancelled {
+                    "idle"
+                } else if code == 0 {
+                    "done"
+                } else {
+                    "error"
+                };
+                status(
+                    "Runner",
+                    state,
+                    &format!("{} · {}", self.command, self.result),
+                );
+                let _ = LATEST.send(&tail(&self.stdout));
+                let _ = ERRORS.send(&tail(&self.stderr));
+                let _ = EXIT.send(&code);
+                if std::mem::take(&mut self.pending) {
+                    self.start()
+                } else {
+                    self.schedule()
+                }
+            } else if job.pipes_closed() {
+                let _ = self.timer.send(Duration::from_millis(40));
+            }
+        }
+        true
+    }
+    fn arm(&mut self) {
+        if self.command.trim().is_empty() {
+            return;
+        }
+        self.editing = false;
+        self.armed = !self.armed;
+        if !self.armed {
+            self.pending = false;
+        }
+    }
+}
+
+impl Component for Runner {
+    fn ports(&self) -> Ports {
+        Ports::new()
+            .input(ROOT)
+            .input(CHANGED)
+            .input(RUN)
+            .output(STDOUT)
+            .output(STDERR)
+            .output(LATEST)
+            .output(ERRORS)
+            .output(EXIT)
+    }
+    fn message(&mut self, msg: &PortMessage) -> bool {
+        if ROOT.read(msg).ok().flatten().is_some()
+            && let Some(root) = directory()
+            && self.root != root
+        {
+            self.disarm();
+            self.root = root;
+            self.result = "Directory changed · confirm with Enter".into();
+            return true;
+        }
+        if self.armed
+            && (CHANGED.read(msg).ok().flatten().is_some()
+                || RUN.read(msg).ok().flatten().is_some())
+        {
+            self.start();
+            return true;
+        }
+        false
+    }
+    fn disconnected(&mut self, _: &str) -> bool {
+        self.disarm();
+        true
+    }
+    fn event(&mut self, event: Event) -> bool {
+        if let Event::Paste(ref text) = event
+            && self.editing
+        {
+            for c in text.chars().filter(|c| !c.is_control()) {
+                if self.command.len() < 2048 {
+                    self.command.push(c)
+                }
+            }
+            return true;
+        }
+        let Event::Key(key) = event else { return false };
+        if key.kind == crossterm::event::KeyEventKind::Release {
+            return false;
+        }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('c') if key.code == KeyCode::Esc || ctrl => {
+                self.disarm();
+                if let Some(job) = &mut self.job {
+                    job.cancel();
+                } else if !self.command.is_empty() {
+                    self.editing = false
+                }
+            }
+            KeyCode::Enter
+                if self.job.is_none() && key.kind == crossterm::event::KeyEventKind::Press =>
+            {
+                self.start()
+            }
+            KeyCode::Char('a') if !self.editing || ctrl => self.arm(),
+            KeyCode::Char('t') if !self.editing => {
+                self.period = (self.period + 1) % PERIODS.len();
+                if self.job.is_none() {
+                    self.schedule()
+                }
+            }
+            KeyCode::Char('h') if !self.editing => self.show_history = !self.show_history,
+            KeyCode::Char('e') if self.job.is_none() && !self.editing => {
+                self.disarm();
+                self.editing = true
+            }
+            KeyCode::Tab if self.editing => {
+                self.command = PRESETS[self.preset].into();
+                self.preset = (self.preset + 1) % PRESETS.len();
+            }
+            KeyCode::Backspace if self.editing => {
+                self.command.pop();
+            }
+            KeyCode::Char('u') if ctrl && self.editing => self.command.clear(),
+            KeyCode::Char(c) if self.editing && !ctrl && self.command.len() < 2048 => {
+                self.command.push(c)
+            }
+            _ => return false,
+        }
+        true
+    }
+    fn render(&mut self, buf: &mut Buffer) {
+        let area = buf.area;
+        buf.set_style(area, Style::default().bg(PANEL).fg(TEXT));
+        let [title, cmd, state, body, keys] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Fill(1),
+            Constraint::Length(1),
+        ])
+        .areas(area);
+        Line::from(format!(" {}", self.root.display()))
+            .fg(MUTED)
+            .render(title, buf);
+        Line::from(format!(
+            " $ {}{}",
+            self.command,
+            if self.editing { "▏" } else { "" }
+        ))
+        .fg(BLUE)
+        .bold()
+        .render(cmd, buf);
+        let mut info = self.result.clone();
+        if self.armed {
+            info.push_str(" · Armed")
+        }
+        if self.pending {
+            info.push_str(" · Queued")
+        }
+        if self.period != 0 {
+            info.push_str(&format!(" · every {}s", PERIODS[self.period]))
+        }
+        Line::from(format!(" {info}")).fg(GREEN).render(state, buf);
+        let mut lines = Vec::new();
+        if self.show_history {
+            lines.extend(self.history.iter().map(|s| Line::from(s.as_str())));
+        } else {
+            for (name, text, color) in [
+                ("stdout", &self.stdout, TEXT),
+                ("stderr", &self.stderr, Color::LightRed),
+            ] {
+                if text.is_empty() {
+                    continue;
+                }
+                lines.push(Line::from(name).fg(MUTED));
+                let n = body.height as usize
+                    / if !self.stdout.is_empty() && !self.stderr.is_empty() {
+                        2
+                    } else {
+                        1
+                    };
+                lines.extend(
+                    text.lines()
+                        .rev()
+                        .take(n.saturating_sub(1))
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .map(|l| Line::from(l.replace(char::is_control, " ")).fg(color)),
+                );
+            }
+        }
+        Paragraph::new(lines).render(
+            body.inner(Margin {
+                horizontal: 1,
+                vertical: 0,
+            }),
+            buf,
+        );
+        Line::from(if self.editing {
+            " ↵ run   ctrl+a arm   tab presets   ctrl+u clear"
+        } else {
+            " ↵ run   a arm   t timer   h history   e edit   esc stop"
+        })
+        .fg(MUTED)
+        .render(keys, buf);
+    }
+}

@@ -393,3 +393,72 @@ fn processes_and_ports_share_one_monitor_and_keep_scope() {
     home.run(&["send", "-b", id, "--key", "p"]);
     until(|| shows("Processes · Workspace"));
 }
+
+#[test]
+fn rust_saves_run_once_and_publish_output_and_activity() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let root = home.0.path();
+    fs::write(root.join(".gitignore"), "ignored.rs\n").unwrap();
+    fs::write(
+        root.join("test"),
+        "echo ran >> runs\necho ok\necho mismatch >&2\nexit 1\n",
+    )
+    .unwrap();
+    let launch = |name: &str, source: &str| {
+        home.run(&["component", "run", name, "--pane", source])["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let key = |id: &str, key: &str| home.run(&["send", "-b", id, "--key", key]);
+    let shows = |id: &str, needle: &str| {
+        home.run(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap()
+            .contains(needle)
+    };
+    let watch = launch("watcher", "pane-1");
+    key(&watch, "Tab");
+    key(&watch, "Enter");
+    until(|| shows(&watch, "Watching"));
+    let runner = launch("runner", &watch);
+    for c in ["s", "h", "Space", "t", "e", "s", "t"] {
+        key(&runner, c);
+    }
+    key(&runner, "ctrl+a");
+    until(|| shows(&runner, "Armed"));
+    fs::write(root.join("ignored.rs"), "ignored").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(450));
+    assert!(!root.join("runs").exists());
+    for i in 0..5 {
+        fs::write(root.join("lib.rs"), format!("{i}")).unwrap();
+    }
+    until(|| shows(&runner, "Exit 1"));
+    let ports = home.run(&["component", "ports", &runner]);
+    assert_eq!(ports["state"]["errors"], "mismatch\n");
+    assert_eq!(ports["state"]["latest"], "ok\n");
+    let activity = launch("activity", &runner);
+    until(|| shows(&activity, "Runner"));
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    assert_eq!(fs::read_to_string(root.join("runs")).unwrap(), "ran\n");
+}
+
+#[test]
+fn closing_runner_reaps_its_command() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let root = home.0.path();
+    fs::write(root.join("test"), "echo $$ > pid\nexec sleep 30\n").unwrap();
+    let runner = home.run(&["component", "run", "runner", "--pane", "pane-1"]);
+    let id = runner["id"].as_str().unwrap();
+    for c in ["s", "h", "Space", "t", "e", "s", "t", "Enter"] {
+        home.run(&["send", "-b", id, "--key", c]);
+    }
+    until(|| root.join("pid").exists());
+    let pid = fs::read_to_string(root.join("pid")).unwrap();
+    let process = std::path::PathBuf::from("/proc").join(pid.trim());
+    assert!(process.exists());
+    home.run(&["close", id]);
+    until(|| !process.exists());
+}

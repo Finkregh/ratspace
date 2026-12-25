@@ -1,6 +1,7 @@
 //! Native components bundled with Ratspace.
 mod activity;
 mod artifacts;
+mod automation;
 mod costs;
 mod explorer;
 mod monitor;
@@ -9,7 +10,9 @@ mod ports;
 mod preview;
 mod processes;
 mod prompt_builder;
+mod runner;
 mod sessions;
+mod watcher;
 mod window_capture;
 mod worktrees;
 
@@ -56,6 +59,10 @@ pub(crate) enum Builtin {
     Explorer,
     /// Review live Git changes file by file
     Diff,
+    /// Run commands manually, on a timer or on file changes
+    Runner,
+    /// Watch files and trigger connected tools on save
+    Watcher,
     /// Review approvals, attention requests and progress
     Activity,
     /// Compose a prompt from files, terminal output and screenshots
@@ -100,6 +107,8 @@ impl Builtin {
 
     pub fn run(self) -> anyhow::Result<()> {
         match self {
+            Self::Runner => runner::run(),
+            Self::Watcher => watcher::run(),
             Self::PromptBuilder => prompt_builder::run(),
             Self::WindowCapture => window_capture::run(),
             Self::Processes => monitor::system(false),
