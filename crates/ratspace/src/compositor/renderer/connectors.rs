@@ -80,9 +80,9 @@ impl Port {
                 Mark::Arrow(arrow) => {
                     cell.merge_symbol(
                         match arrow {
-                            "▸" => "╴",
-                            "◂" => "╶",
-                            "▾" => "╵",
+                            "▸" | "▶" => "╴",
+                            "◂" | "◀" => "╶",
+                            "▾" | "▼" => "╵",
                             _ => "╷",
                         },
                         MergeStrategy::Fuzzy,
@@ -138,11 +138,11 @@ fn route(
             highlight: None,
         }
     };
-    let arrow = match (vertical, reversed) {
-        (false, false) => "▸",
-        (false, true) => "◂",
-        (true, false) => "▾",
-        (true, true) => "▴",
+    let (arrow, tip) = match (vertical, reversed) {
+        (false, false) => ("▸", "▶"),
+        (false, true) => ("◂", "◀"),
+        (true, false) => ("▾", "▼"),
+        (true, true) => ("▴", "▲"),
     };
     let mut inline = false;
     let (y1, y2) = if end == start + 1 {
@@ -165,9 +165,9 @@ fn route(
         } else {
             (end - 1, y2)
         };
-        inline = (vertical && !reversed) || (!framed && (y1 == y2 || u != middle(start, end)));
+        inline = (vertical && !reversed) || !framed;
         if inline {
-            port(u, v, Mark::Arrow(arrow)).join(cells);
+            port(u, v, Mark::Arrow(tip)).join(cells);
         }
         (y1, y2)
     };
@@ -450,10 +450,10 @@ mod tests {
     fn arrow_points_into_the_component_on_every_side() {
         let center = Bounds::new(5, 5, 3, 3);
         for (x, y, tip, arrow) in [
-            (10, 5, (9, 6), "─▸"),
-            (0, 5, (3, 6), "─◂"),
-            (5, 10, (6, 9), "│▾"),
-            (5, 0, (6, 3), "│▴"),
+            (10, 5, (9, 6), "─▶"),
+            (0, 5, (3, 6), "─◀"),
+            (5, 10, (6, 9), "│▼"),
+            (5, 0, (6, 3), "│▲"),
         ] {
             let mut cells = Buffer::empty(Rect::new(0, 0, 13, 13));
             let ports = route(
@@ -507,10 +507,10 @@ mod tests {
         assert_eq!(cells[(4, 1)].symbol(), "╮");
         assert_eq!(cells[(4, 2)].symbol(), "│");
         assert_eq!(cells[(4, 3)].symbol(), "╰");
-        assert_eq!(cells[(5, 3)].symbol(), "─▸");
+        assert_eq!(cells[(5, 3)].symbol(), "─▶");
         cells.reset();
         route(b.transpose(), a, Some((&mut cells, Color::Reset, false))).unwrap();
-        assert_eq!(cells[(1, 3)].symbol(), "│▴");
+        assert_eq!(cells[(1, 3)].symbol(), "│▲");
         assert_eq!(cells[(1, 4)].symbol(), "╰");
         assert_eq!(cells[(2, 4)].symbol(), "─");
         assert_eq!(cells[(3, 4)].symbol(), "╮");
