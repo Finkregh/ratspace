@@ -173,22 +173,45 @@ pub(super) fn invert_cell(
     }
 }
 
-/// Builds damage rectangles for each terminal row that changed.
+/// Keep single-key updates local. Join identical spans on adjacent rows so a
+/// full repaint still needs just one upload, including any fractional margins.
 pub(super) fn damage_rectangles(
-    width: i32,
-    height: i32,
-    cell_height: usize,
-    rows: &[u16],
+    (width, height): (i32, i32),
+    (cell_width, cell_height): (usize, usize),
+    cols: u16,
+    spans: &[std::ops::Range<u16>],
 ) -> Vec<Rectangle<i32, BufferCoords>> {
-    rows.iter()
-        .map(|row| {
-            let y = i32::from(*row) * cell_height as i32;
-            Rectangle::new(
-                (0, y).into(),
-                (width, (height - y).min(cell_height as i32)).into(),
-            )
-        })
-        .collect()
+    let mut damage: Vec<Rectangle<i32, BufferCoords>> = Vec::new();
+    for (row, span) in spans.iter().enumerate() {
+        if span.is_empty() {
+            continue;
+        }
+        let x = i32::from(span.start) * cell_width as i32;
+        let y = (row * cell_height) as i32;
+        let right = if span.end == cols {
+            width
+        } else {
+            i32::from(span.end) * cell_width as i32
+        };
+        let bottom = if row + 1 == spans.len() {
+            height
+        } else {
+            y + cell_height as i32
+        };
+        if let Some(last) = damage.last_mut()
+            && last.loc.x == x
+            && last.size.w == right - x
+            && last.loc.y + last.size.h == y
+        {
+            last.size.h = bottom - last.loc.y;
+        } else {
+            damage.push(Rectangle::new(
+                (x, y).into(),
+                (right - x, bottom - y).into(),
+            ));
+        }
+    }
+    damage
 }
 
 /// Adds an in-bounds row to a damage list once.
@@ -201,6 +224,19 @@ pub(super) fn add_row(rows: &mut Vec<u16>, row: u16, row_count: u16) {
 #[cfg(test)]
 mod tests {
     use super::{GlyphMask, blend_mask, rgba};
+
+    #[test]
+    fn local_damage_joins_rows_and_includes_partial_margins() {
+        let damage =
+            super::damage_rectangles((83, 87), (8, 16), 10, &[1..3, 1..3, 0..0, 1..3, 9..10]);
+        let bounds: Vec<_> = damage
+            .iter()
+            .map(|r| (r.loc.x, r.loc.y, r.size.w, r.size.h))
+            .collect();
+        assert_eq!(bounds, [(8, 0, 16, 32), (8, 48, 16, 16), (72, 64, 11, 23)]);
+        let full = super::damage_rectangles((4, 6), (8, 16), 1, std::slice::from_ref(&(0..1)));
+        assert_eq!(full[0].size, (4, 6).into());
+    }
 
     #[test]
     fn cursor_is_opaque_on_a_transparent_cell() {
