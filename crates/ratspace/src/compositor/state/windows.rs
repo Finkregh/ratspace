@@ -407,8 +407,10 @@ impl State {
         if moved {
             self.desktop.refresh();
         }
-        if self.terminal_renderer.is_some() {
-            self.redraw_terminal()?;
+        if self.terminal_renderer.is_some() && !self.detached() {
+            // Pointer motion and camera ticks can both run before the next
+            // presentation. Rasterize the Space grid once at its final position.
+            self.queue_terminal_redraw();
         }
         if resize_apps {
             self.display_handle
