@@ -161,7 +161,12 @@ where
             .map(OutputElement::Layer),
         );
     }
+    let mut meteor = state
+        .render_meteor(renderer, output)
+        .context("upload shooting star")?
+        .map(OutputElement::Terminal);
     if let Some((pixels, source_size, opacity)) = state.splash_overlay() {
+        elements.extend(meteor.take());
         let logical_size = state
             .output_geometry_size(output)
             .context("output is not mapped in the desktop space")?;
@@ -280,6 +285,7 @@ where
             .into_iter()
             .map(OutputElement::Terminal),
     );
+    elements.extend(meteor);
     elements.extend(terminal_element);
     if let Some((pixels, source_size, offset, _)) = transition {
         let logical_size = state
