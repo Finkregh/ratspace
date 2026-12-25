@@ -1,4 +1,5 @@
 //! Launch and reload native components through the owner-only workspace socket.
+use super::super::panes::Split;
 use super::{PaneId, Request, RpcError, State};
 use crate::multiplexer::Pane;
 use anyhow::{Context, Result};
@@ -198,7 +199,7 @@ impl State {
                     .map(|(surface, _)| surface.clone());
                 self.api_focus_target(target, window)?;
             }
-            self.split_active_pane(Some(launch))?;
+            self.split_active_pane(Split::Component(launch))?;
             let id = self
                 .multiplexer
                 .as_ref()

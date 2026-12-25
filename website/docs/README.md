@@ -76,6 +76,9 @@ under `[bindings.multiplexer]` and in any other modes you use.
 | <kbd>Space</kbd> | Enter or leave Space |
 | <kbd>D</kbd> | Detach from a [named session](sessions.md) |
 
+New panes and tabs open in the focused pane's working directory. Add <kbd>Shift</kbd>
+to <kbd>Super</kbd>+<kbd>N</kbd> or <kbd>Super</kbd>+<kbd>T</kbd> to start in your home directory.
+
 When moving or resizing, use the arrow keys and press <kbd>Enter</kbd> to finish.
 You can also [group windows by tab](api.md#group-windows-by-tab) with scripts or app rules.
 

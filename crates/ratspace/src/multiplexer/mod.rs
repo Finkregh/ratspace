@@ -76,8 +76,10 @@ pub(crate) enum MultiplexerAction {
     MovePaneToTab7,
     MovePaneToTab8,
     MovePaneToTab9,
-    /// Open a new shell pane beside the active pane.
+    /// Split the active pane, inheriting its working directory.
     NewPane,
+    /// Split the active pane with a shell in the home directory.
+    NewPaneHome,
     /// Close the active pane and its applications.
     ClosePane,
     /// Close every pane in the active tab.
@@ -100,8 +102,10 @@ pub(crate) enum MultiplexerAction {
     IncreasePaneFontSize,
     DecreasePaneFontSize,
     ResetPaneFontSize,
-    /// Create another multiplexer tab.
+    /// Create a tab in the active pane's working directory.
     NewTab,
+    /// Create a tab in the home directory.
+    NewTabHome,
     /// Select the next multiplexer tab.
     NextTab,
     /// Select the previous multiplexer tab.

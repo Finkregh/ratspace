@@ -14,7 +14,7 @@ use crate::{
     terminal::input,
 };
 
-use super::{PaneMode, State};
+use super::{PaneMode, State, panes::Split};
 
 impl State {
     pub(super) fn focused_pane_id(&self) -> Option<PaneId> {
@@ -481,7 +481,7 @@ impl State {
         if self.splash.is_some() && binding_action.is_none() {
             match splash_key {
                 Some(KeyCode::Enter) if self.idle() => {
-                    if let Err(error) = self.create_tab() {
+                    if let Err(error) = self.spawn_tab(None, None) {
                         self.stop_with_error(error);
                     }
                 }
@@ -494,6 +494,15 @@ impl State {
             }
             return vt_switch;
         }
+        // Both directory choices use the same layout, focus and camera transitions.
+        let (binding_action, shell) = match binding_action {
+            Some(MultiplexerAction::NewPaneHome) => (Some(MultiplexerAction::NewPane), None),
+            Some(MultiplexerAction::NewTabHome) => (Some(MultiplexerAction::NewTab), None),
+            Some(MultiplexerAction::NewPane | MultiplexerAction::NewTab) => {
+                (binding_action, self.shell_in_active_directory())
+            }
+            _ => (binding_action, None),
+        };
         let mut numbered_tab_changed = false;
         let refresh_space = self.space.visible
             && matches!(
@@ -576,7 +585,7 @@ impl State {
                 }
             }
             Some(MultiplexerAction::NewPane) => {
-                if let Err(error) = self.split_active_pane(None) {
+                if let Err(error) = self.split_active_pane(Split::Shell(shell.as_ref())) {
                     self.stop_with_error(error.context("split terminal pane"));
                 }
             }
@@ -654,7 +663,7 @@ impl State {
                 }
             }
             Some(MultiplexerAction::NewTab) => {
-                if let Err(error) = self.create_tab() {
+                if let Err(error) = self.spawn_tab(None, shell.as_ref()) {
                     self.stop_with_error(error.context("create multiplexer tab"));
                 }
             }

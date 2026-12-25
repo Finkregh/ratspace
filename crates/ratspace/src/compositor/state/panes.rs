@@ -4,9 +4,18 @@ use anyhow::{Context, Result};
 use ratatui::layout::Rect;
 use smithay::utils::{Logical, Size};
 
-use crate::multiplexer::{Multiplexer, MultiplexerAction, Pane, PaneId, SplitAxis};
+use crate::{
+    components::Launch,
+    multiplexer::{Multiplexer, MultiplexerAction, Pane, PaneId, SplitAxis},
+    terminal::pty::CommandSpec,
+};
 
 use super::State;
+
+pub(super) enum Split<'a> {
+    Shell(Option<&'a CommandSpec>),
+    Component(Launch<'a>),
+}
 
 pub(super) struct PaneHit {
     pub id: PaneId,
@@ -305,7 +314,7 @@ impl State {
         {
             return self.request_close_pane(id);
         }
-        self.split_active_pane(Some(crate::components::Launch {
+        self.split_active_pane(Split::Component(Launch {
             name,
             scope: Default::default(),
             confirm: false,
@@ -313,11 +322,24 @@ impl State {
         }))
     }
 
+    /// Inherit only the directory, never the active command or its resume policy.
+    pub(super) fn shell_in_active_directory(&self) -> Option<CommandSpec> {
+        let mux = self.multiplexer.as_ref()?;
+        let mut pane = mux.active_pane()?;
+        if pane.is_dialog() {
+            pane = mux.pane(pane.source()?)?;
+        }
+        Some(CommandSpec {
+            cwd: pane.working_directory()?,
+            argv: Vec::new(),
+            label: None,
+            resume: false,
+            confirm: false,
+        })
+    }
+
     /// Splits the active pane along its longer pixel dimension.
-    pub(super) fn split_active_pane(
-        &mut self,
-        component: Option<crate::components::Launch<'_>>,
-    ) -> Result<()> {
+    pub(super) fn split_active_pane(&mut self, split: Split<'_>) -> Result<()> {
         let (cols, rows) = self.terminal_size();
         let area = Rect::new(0, 0, cols, rows);
         let Some(multiplexer) = &self.multiplexer else {
@@ -352,17 +374,19 @@ impl State {
             return Ok(());
         }
         let id = multiplexer.next_pane_id();
-        let pane = if let Some(launch) = component {
-            let cwd =
-                launch.directory(multiplexer.active_pane().and_then(Pane::working_directory))?;
-            Pane::component(launch, &cwd, &self.host, id, Some(active_id))?
-        } else {
-            Pane::new(
+        let pane = match split {
+            Split::Component(launch) => {
+                let cwd = launch
+                    .directory(multiplexer.active_pane().and_then(Pane::working_directory))?;
+                Pane::component(launch, &cwd, &self.host, id, Some(active_id))?
+            }
+            Split::Shell(spec) => Pane::spawn(
                 new_content_area.width.max(1),
                 new_content_area.height.max(1),
                 &self.host,
                 id,
-            )?
+                spec,
+            )?,
         };
         self.begin_pane_animation();
         self.multiplexer
@@ -376,7 +400,7 @@ impl State {
                 item.moved = true;
             }
         }
-        if let Some(launch) = component {
+        if let Split::Component(launch) = split {
             self.api.record(active_id, "Component opened", launch.name);
         } else {
             self.api.record(id, "Terminal opened", "Split pane");
@@ -389,18 +413,10 @@ impl State {
     }
 
     /// Starts a shell in a new tab and selects the tab.
-    pub(super) fn create_tab(&mut self) -> Result<()> {
-        self.create_named_tab(None)
-    }
-
-    fn create_named_tab(&mut self, number: Option<usize>) -> Result<()> {
-        self.spawn_tab(number, None)
-    }
-
     pub(super) fn spawn_tab(
         &mut self,
         number: Option<usize>,
-        spec: Option<&crate::terminal::pty::CommandSpec>,
+        spec: Option<&CommandSpec>,
     ) -> Result<()> {
         let previous_number = self
             .multiplexer
@@ -486,7 +502,7 @@ impl State {
             }
             self.select_tab(index)?;
         } else {
-            self.create_named_tab(Some(number))?;
+            self.spawn_tab(Some(number), None)?;
         }
         Ok(true)
     }

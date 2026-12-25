@@ -409,6 +409,64 @@ fn sessions_component_switches_and_closes_its_own_pane() {
 }
 
 #[test]
+fn pane_and_tab_shortcuts_inherit_the_live_directory_unless_shift_is_held() {
+    const N: u32 = 57;
+    const T: u32 = 28;
+    const SHIFT_L: u32 = 50;
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let project = home.0.path().join("my project");
+    std::fs::create_dir(&project).unwrap();
+    let peer = Viewer::attach(&home.run(&["open", "work"]));
+    let cwd = |pane: &Value| {
+        let pid = pane["pid"].as_u64().unwrap();
+        std::fs::read_link(format!("/proc/{pid}/cwd")).unwrap()
+    };
+    home.run(&["send", "-b", "pane-1", "--submit", "cd 'my project'"]);
+    until(|| cwd(&home.run(&["pane", "inspect", "pane-1"])) == project);
+
+    let snapshot = || home.run(&["workspace", "snapshot"]);
+    let open = |key, shift, expected: &Path| {
+        let before = snapshot();
+        let index = before["panes"].as_array().unwrap().len();
+        let tabs = before["tabs"].as_array().unwrap().len();
+        peer.key(SUPER_L, true);
+        if shift {
+            peer.key(SHIFT_L, true);
+        }
+        peer.key(key, true);
+        peer.key(key, false);
+        if shift {
+            peer.key(SHIFT_L, false);
+        }
+        peer.key(SUPER_L, false);
+        until(|| snapshot()["panes"][index]["focused"] == true);
+        let view = snapshot();
+        let pane = &view["panes"][index];
+        assert_eq!(cwd(pane), expected);
+        assert_eq!(
+            view["tabs"].as_array().unwrap().len(),
+            tabs + usize::from(key == T)
+        );
+        if view["mode"] == "space" {
+            assert_eq!(pane["space"]["selected"], true);
+        }
+    };
+    for mode in ["multiplexer", "space"] {
+        home.run(&["mode", mode]);
+        for key in [N, T] {
+            home.run(&["pane", "focus", "pane-1"]);
+            open(key, false, &project);
+            open(key, true, home.0.path());
+        }
+    }
+    // A shell can stay in a directory that has been removed.
+    home.run(&["pane", "focus", "pane-1"]);
+    std::fs::remove_dir(project).unwrap();
+    open(N, false, home.0.path());
+}
+
+#[test]
 fn pane_shortcuts_cross_tabs_only_in_space_and_follow_the_visible_app() {
     let home = Home::new();
     home.config("compositor.animations.enabled = false");
