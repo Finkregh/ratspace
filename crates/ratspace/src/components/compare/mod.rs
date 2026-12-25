@@ -18,6 +18,7 @@ pub(super) fn run() -> anyhow::Result<()> {
         base: None,
         view: None,
         published: String::new(),
+        recent: images::Recent::default(),
         scroll: 0,
     };
     ratspace_component::run(view)?;
@@ -31,6 +32,7 @@ struct Review {
     base: Option<(String, Content)>,
     view: Option<View>,
     published: String,
+    recent: images::Recent,
     scroll: usize,
 }
 struct View {
@@ -89,7 +91,7 @@ impl Review {
         }
         true
     }
-    fn compare(&self) -> anyhow::Result<View> {
+    fn compare(&mut self) -> anyhow::Result<View> {
         let (right_id, last) = self
             .inputs
             .last()
@@ -110,6 +112,7 @@ impl Review {
             let image = image::DynamicImage::ImageRgba8(image);
             let small = image.thumbnail(480, 360);
             path = images::save(image.into_rgba8())?;
+            self.recent.remember(&path);
             Some(small)
         } else {
             None

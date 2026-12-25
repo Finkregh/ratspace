@@ -518,6 +518,7 @@ fn capture_signals_require_arming_and_region_is_shared_only_after_confirmation()
     key("Enter");
     until(|| state().is_string());
     let crop = state();
+    home.run(&["mode", "space"]);
     key("a");
     until(|| {
         home.run(&["component", "inspect", &id])["text"]

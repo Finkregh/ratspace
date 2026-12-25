@@ -124,3 +124,18 @@ pub(super) fn patch_lines(patch: &str) -> Vec<Line<'static>> {
         })
         .collect()
 }
+
+/// Only rotate files this component generated automatically. User-requested PNGs
+/// and paths received from another pane are never registered here.
+#[derive(Default)]
+pub(super) struct Recent(std::collections::VecDeque<String>);
+impl Recent {
+    pub fn remember(&mut self, path: &str) {
+        self.0.push_back(path.into());
+        if self.0.len() > 8
+            && let Some(old) = self.0.pop_front()
+        {
+            let _ = std::fs::remove_file(old);
+        }
+    }
+}

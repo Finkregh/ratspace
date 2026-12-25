@@ -12,6 +12,12 @@ use super::{
 use ratspace_component::prelude::*;
 use serde_json::json;
 
+enum Trigger {
+    Manual,
+    Region,
+    Signal,
+}
+
 #[derive(Default)]
 struct Capture {
     windows: Vec<(String, String)>,
@@ -19,6 +25,7 @@ struct Capture {
     image: Option<image::DynamicImage>,
     status: String,
     armed: bool,
+    automatic: images::Recent,
     last: Option<Instant>,
     crop: Option<(image::DynamicImage, Region)>,
 }
@@ -33,7 +40,11 @@ pub(super) fn run() -> anyhow::Result<()> {
 impl Capture {
     fn refresh(&mut self) -> bool {
         let Ok(value) = Scope::current().snapshot() else {
-            return false;
+            let changed = !self.windows.is_empty();
+            self.windows.clear();
+            self.index = 0;
+            self.reset();
+            return changed;
         };
         let terminals = value["panes"]
             .as_array()
@@ -87,7 +98,7 @@ impl Capture {
         self.image = Some(image.thumbnail(480, 360));
         Ok(())
     }
-    fn grab(&mut self, region: bool) -> anyhow::Result<()> {
+    fn grab(&mut self, trigger: Trigger) -> anyhow::Result<()> {
         let Some((id, _)) = self.windows.get(self.index) else {
             return Ok(());
         };
@@ -110,8 +121,11 @@ impl Capture {
             &json!({"id":id}),
         )?;
         let path = serde_json::from_value::<String>(result["path"].clone())?;
+        if matches!(trigger, Trigger::Signal) {
+            self.automatic.remember(&path);
+        }
         let image = images::png(path.as_ref());
-        if region {
+        if matches!(trigger, Trigger::Region) {
             std::fs::remove_file(&path)?;
             let image = image?;
             self.armed = false;
@@ -140,7 +154,7 @@ impl Component for Capture {
             return false;
         }
         self.last = Some(Instant::now());
-        if let Err(e) = self.grab(false) {
+        if let Err(e) = self.grab(Trigger::Signal) {
             self.armed = false;
             self.status = e.to_string()
         }
@@ -173,11 +187,20 @@ impl Component for Capture {
         match key.code {
             KeyCode::Left | KeyCode::Char('h') => self.index = (self.index + n - 1) % n,
             KeyCode::Right | KeyCode::Char('l') => self.index = (self.index + 1) % n,
-            KeyCode::Char('a') if !self.windows.is_empty() => self.armed = !self.armed,
+            KeyCode::Char('a')
+                if !self.windows.is_empty()
+                    && key.kind == crossterm::event::KeyEventKind::Press =>
+            {
+                self.armed = !self.armed
+            }
             KeyCode::Enter | KeyCode::Char(' ' | 'r')
                 if key.kind == crossterm::event::KeyEventKind::Press =>
             {
-                if let Err(e) = self.grab(key.code == KeyCode::Char('r')) {
+                if let Err(e) = self.grab(if key.code == KeyCode::Char('r') {
+                    Trigger::Region
+                } else {
+                    Trigger::Manual
+                }) {
                     self.status = e.to_string()
                 }
             }

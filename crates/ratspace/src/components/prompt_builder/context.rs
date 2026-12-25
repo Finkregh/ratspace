@@ -1,9 +1,8 @@
 //! Read a bounded snapshot only when the user asks to review the prompt.
 use super::{Source, workspace};
 use anyhow::{Result, ensure};
-use rustix::fs::{Mode, OFlags, open};
 use serde_json::json;
-use std::{fs::File, io::Read, path::Path};
+use std::{io::Read, path::Path};
 
 fn excerpt(text: &str, tail: bool) -> String {
     const LIMIT: usize = 1500;
@@ -26,12 +25,7 @@ fn excerpt(text: &str, tail: bool) -> String {
 
 fn file_text(path: &Path) -> Result<String> {
     ensure!(path.is_absolute(), "Expected an absolute file path");
-    let file = File::from(open(
-        path,
-        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
-        Mode::empty(),
-    )?);
-    ensure!(file.metadata()?.is_file(), "Select a regular file");
+    let file = crate::components::images::regular(path)?;
     let mut bytes = Vec::new();
     file.take(1504).read_to_end(&mut bytes)?;
     ensure!(!bytes.contains(&0), "Select a text file");
