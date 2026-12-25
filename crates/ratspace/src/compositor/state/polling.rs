@@ -78,8 +78,6 @@ impl State {
                 .terminal_renderer
                 .as_mut()
                 .is_some_and(|renderer| renderer.transfers.frame_due(now));
-        // A single libinput dispatch can deliver a burst of fractional scroll events.
-        changed |= std::mem::take(&mut self.scroll_dirty);
         let mut layout_changed = false;
         let mut pane_ids: Vec<_> = self
             .multiplexer
@@ -98,21 +96,21 @@ impl State {
         if check_titles {
             self.next_title_check = now + Duration::from_millis(400);
         }
-        let tabs_visible = !headless && self.space.visible && self.tab_overlay().is_some();
+        let tabs_visible = !headless && self.bar_opacities_at(now).0 > 0.0;
         for (pane_id, component) in pane_ids {
             visited += 1;
             let mut chunks = 0;
-            let visible =
-                !headless && (!self.space.visible || self.space_terminal_visible(pane_id));
+            let visible = !headless
+                && if self.space.visible {
+                    self.space_terminal_visible(pane_id)
+                } else {
+                    self.multiplexer
+                        .as_ref()
+                        .is_some_and(|mux| mux.pane_is_visible(pane_id))
+                        && !self.app_covers_terminal(pane_id)
+                };
             let watch_tab = !visible && tabs_visible;
-            let pane_visible = (headless && component)
-                || (component || check_titles)
-                    && visible
-                    && (self.space.visible
-                        || self
-                            .multiplexer
-                            .as_ref()
-                            .is_some_and(|mux| mux.pane_is_visible(pane_id)));
+            let pane_visible = visible || (headless && component);
             loop {
                 let output = {
                     let Some(pane) = self
@@ -192,10 +190,10 @@ impl State {
                     self.sync_space_layout();
                 }
                 self.resize_terminal()?;
+                self.request_redraw();
             } else {
-                self.redraw_terminal()?;
+                self.queue_terminal_redraw();
             }
-            self.request_redraw();
         }
         if self
             .multiplexer

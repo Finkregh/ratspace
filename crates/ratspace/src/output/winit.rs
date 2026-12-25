@@ -163,6 +163,7 @@ impl WinitOutput {
         damage_tracker: &mut OutputDamageTracker,
         output: &Output,
     ) -> Result<()> {
+        state.prepare_frame()?;
         // Query the age before binding because binding borrows the backend's renderer.
         let age = backend.buffer_age().unwrap_or(0);
         let damage = {

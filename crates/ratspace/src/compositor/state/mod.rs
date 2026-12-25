@@ -153,7 +153,8 @@ pub(crate) struct State {
     cursor_image: smithay::input::pointer::CursorImageStatus,
     touchpad_scroll_speed: f64,
     terminal_scroll: terminal_pointer::Scroll,
-    scroll_dirty: bool,
+    pub(super) output_ready: bool,
+    terminal_dirty: bool,
     tab_swipe: touchpad::TabSwipe,
     shell_poll_cursor: usize,
     next_title_check: Instant,
@@ -374,11 +375,17 @@ impl State {
             )
             .context("register Wayland display")?;
 
+        let (signal, output) = smithay::reexports::calloop::ping::make_ping()?;
+        event_loop
+            .handle()
+            .insert_source(output, |(), _, state| state.output_ready = true)
+            .map_err(|error| anyhow::anyhow!("watch pane output: {error:?}"))?;
+
         Ok(Self {
             window_groups: config.window_groups.clone(),
             host: PaneHost {
                 headless,
-                signal: event_loop.get_signal(),
+                signal,
                 display: socket_name,
                 environment: config.env.clone(),
             },
@@ -423,7 +430,8 @@ impl State {
             cursor_image: smithay::input::pointer::CursorImageStatus::default_named(),
             touchpad_scroll_speed: config.pointer.touchpad_scroll_speed,
             terminal_scroll: Default::default(),
-            scroll_dirty: false,
+            output_ready: false,
+            terminal_dirty: false,
             tab_swipe: touchpad::TabSwipe::default(),
             shell_poll_cursor: 0,
             next_title_check: Instant::now(),

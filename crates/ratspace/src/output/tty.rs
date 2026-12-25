@@ -187,8 +187,13 @@ impl TtyOutput {
         });
         let redraw_backend = Rc::clone(&backend);
         let redraw_handle = loop_handle.clone();
+        let signal = event_loop.get_signal();
         state.set_redraw_requester(Rc::new(move |_| {
-            Self::request_redraw(&redraw_handle, &redraw_backend);
+            // Terminal polling runs after calloop's idle phase. Wake the next
+            // dispatch for a newly scheduled frame instead of waiting a tick.
+            if Self::request_redraw(&redraw_handle, &redraw_backend) {
+                signal.wakeup();
+            }
         }));
 
         Self::insert_drm_events(event_loop, &loop_handle, &backend, drm_notifier);
@@ -412,16 +417,19 @@ impl TtyOutput {
     }
 
     /// Marks output content dirty and schedules a render when the output is ready.
-    fn request_redraw(handle: &LoopHandle<'static, State>, backend: &Rc<RefCell<TtyBackend>>) {
+    fn request_redraw(
+        handle: &LoopHandle<'static, State>,
+        backend: &Rc<RefCell<TtyBackend>>,
+    ) -> bool {
         backend.borrow_mut().needs_redraw = true;
-        Self::schedule_pending_redraw(handle, backend);
+        Self::schedule_pending_redraw(handle, backend)
     }
 
     /// Schedules a marked repaint once the DRM output has no pageflip pending.
     fn schedule_pending_redraw(
         handle: &LoopHandle<'static, State>,
         backend: &Rc<RefCell<TtyBackend>>,
-    ) {
+    ) -> bool {
         let should_schedule = {
             let mut backend = backend.borrow_mut();
             if !backend.session_active
@@ -449,6 +457,7 @@ impl TtyOutput {
                 }
             });
         }
+        should_schedule
     }
 
     /// Paces clients after an empty frame, which has no pageflip to wait for.
@@ -508,6 +517,7 @@ impl TtyBackend {
             return Ok(false);
         }
         self.needs_redraw = false;
+        state.prepare_frame()?;
 
         let mut elements = Vec::new();
         if let Some(((x, y), image)) = state.pointer_cursor() {

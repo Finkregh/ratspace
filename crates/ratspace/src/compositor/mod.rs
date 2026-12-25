@@ -193,6 +193,7 @@ impl Compositor {
     fn dispatch(&mut self) -> Result<()> {
         let mut next = Some(Instant::now());
         let mut detached = self.state.detached();
+        let mut next_output = Instant::now();
         while !self.state.stopped {
             let timeout = next.map(|due: Instant| due.saturating_duration_since(Instant::now()));
             self.event_loop
@@ -209,16 +210,25 @@ impl Compositor {
             if was_detached != detached {
                 next = None;
             }
+            let now = Instant::now();
             if detached {
+                self.state.output_ready = false;
                 let panes = self.state.poll_shell()?;
                 let events = self.state.publish_api_events();
                 next = panes.into_iter().chain(events).min();
-            } else if next.is_none_or(|due| Instant::now() >= due) {
+            } else if next.is_none_or(|due| now >= due)
+                || (self.state.output_ready && now >= next_output)
+            {
+                // Wake immediately for isolated keystrokes, but batch a
+                // continuous producer instead of drawing once per PTY read.
+                if std::mem::take(&mut self.state.output_ready) {
+                    next_output = now + Duration::from_millis(8);
+                }
                 self.state.poll_shell()?;
                 self.state.animate_panes()?;
                 self.state.animate_splash()?;
                 self.state.publish_api_events();
-                next = Some(Instant::now() + Duration::from_millis(10));
+                next = Some(now + Duration::from_millis(8));
             }
             if let Some(due) = self.state.checkpoint_due()? {
                 next = Some(next.map_or(due, |n| n.min(due)));

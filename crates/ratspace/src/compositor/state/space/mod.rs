@@ -352,16 +352,7 @@ impl State {
         if self.space.transition.is_some() {
             return true;
         }
-        if !self.terminal_visible_panes.contains(&pane)
-            && self
-                .window_fade
-                .as_ref()
-                .is_none_or(|animation| animation.pane != pane)
-            && self.window_panes.iter().any(|(_, id)| *id == pane)
-        {
-            return false;
-        }
-        self.space_pane_in_view(pane)
+        !self.app_covers_terminal(pane) && self.space_pane_in_view(pane)
     }
 
     pub(super) fn space_pane_in_view(&self, pane: PaneId) -> bool {

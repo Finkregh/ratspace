@@ -377,7 +377,9 @@ impl State {
             let before = terminal.scroll_offset();
             let selected = terminal.selection.is_some();
             terminal.scroll(-(steps as isize) * if rows { 1 } else { 3 });
-            self.scroll_dirty |= before != terminal.scroll_offset() || selected;
+            if before != terminal.scroll_offset() || selected {
+                self.queue_terminal_redraw();
+            }
         }
         true
     }

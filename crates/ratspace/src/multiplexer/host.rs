@@ -1,5 +1,5 @@
 //! Resources shared by every process launched in a workspace.
-use smithay::reexports::calloop::LoopSignal;
+use smithay::reexports::calloop::ping::Ping;
 use std::{
     collections::HashMap,
     ffi::OsString,
@@ -11,7 +11,7 @@ pub(crate) struct PaneHost {
     pub headless: bool,
     pub display: OsString,
     pub environment: HashMap<String, String>,
-    pub signal: LoopSignal,
+    pub signal: Ping,
 }
 
 impl PaneHost {
@@ -47,8 +47,7 @@ impl PaneHost {
     }
 
     pub fn output_channel<T>(&self, capacity: usize) -> (OutputSender<T>, Receiver<T>) {
-        // Interactive outputs already drain their queues on the animation clock.
-        OutputSender::channel(capacity, self.headless.then(|| self.signal.clone()))
+        OutputSender::channel(capacity, Some(self.signal.clone()))
     }
 }
 
@@ -60,7 +59,7 @@ pub(crate) struct OutputSender<T> {
 }
 
 impl<T> OutputSender<T> {
-    pub fn channel(capacity: usize, signal: Option<LoopSignal>) -> (Self, Receiver<T>) {
+    pub fn channel(capacity: usize, signal: Option<Ping>) -> (Self, Receiver<T>) {
         let (queue, receiver) = mpsc::sync_channel(capacity);
         (
             Self {
@@ -78,12 +77,12 @@ impl<T> OutputSender<T> {
     }
 }
 
-struct WakeOnDrop(Option<LoopSignal>);
+struct WakeOnDrop(Option<Ping>);
 
 impl WakeOnDrop {
     fn notify(&self) {
         if let Some(signal) = &self.0 {
-            signal.wakeup();
+            signal.ping();
         }
     }
 }

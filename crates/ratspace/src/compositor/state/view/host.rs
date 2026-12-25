@@ -374,6 +374,7 @@ impl State {
                 }
             }
         }
+        self.prepare_frame()?;
         self.sync_viewer_cursor()?;
         let Some(peer) = &self.attachment else {
             return Ok(());

@@ -91,8 +91,31 @@ impl State {
         Ok(())
     }
 
+    pub(super) fn app_covers_terminal(&self, pane: PaneId) -> bool {
+        !self.terminal_visible_panes.contains(&pane)
+            && self
+                .window_fade
+                .as_ref()
+                .is_none_or(|fade| fade.pane != pane)
+            && self.window_panes.iter().any(|(_, id)| *id == pane)
+    }
+
+    /// Coalesce input and PTY updates until the backend can actually present.
+    pub(super) fn queue_terminal_redraw(&mut self) {
+        self.terminal_dirty = true;
+        self.request_redraw();
+    }
+
+    pub(crate) fn prepare_frame(&mut self) -> Result<()> {
+        if self.terminal_dirty {
+            self.redraw_terminal()?;
+        }
+        Ok(())
+    }
+
     /// Composes all pane screens into the output-sized terminal pixel buffer.
     pub(super) fn redraw_terminal(&mut self) -> Result<()> {
+        self.terminal_dirty = false;
         if self.detached() || self.viewing_session() {
             return Ok(());
         }
