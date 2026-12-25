@@ -1,4 +1,6 @@
 //! Local socket transport. Workspace calls run on the compositor loop.
+mod screenshot;
+pub(crate) use screenshot::{Frame, save_capture};
 mod session;
 mod subscription;
 pub(crate) use subscription::Subscriber;
@@ -226,7 +228,7 @@ fn dispatch(
     let mut capture = None;
     let delete = request.method == "session.delete";
     let transport = match request.method.as_str() {
-        "app.capture" => {
+        "pane.screenshot" | "app.capture" => {
             let (reply, result) = mpsc::sync_channel(1);
             capture = Some(result);
             Transport::Capture(reply)
@@ -273,7 +275,7 @@ fn dispatch(
         let image = wait_for_reply(result, timeout)
             .context("capture timed out")
             .and_then(|image| image);
-        return Ok(match image.and_then(save_capture) {
+        return Ok(match image.and_then(Frame::image).and_then(save_capture) {
             Ok(value) => Response::success(response.id, value),
             Err(error) => Response::error(response.id, -32000, format!("{error:#}")),
         });
@@ -298,19 +300,4 @@ fn dispatch(
     Ok(response)
 }
 
-pub(crate) type CaptureReply = mpsc::SyncSender<Result<image::RgbaImage>>;
-
-// Encoding and disk I/O run on the calling client's worker, never the display loop.
-fn save_capture(image: image::RgbaImage) -> Result<Value> {
-    let dir = dirs::cache_dir()
-        .context("no cache directory")?
-        .join("ratspace/captures");
-    std::fs::create_dir_all(&dir)?;
-    let mut file = tempfile::Builder::new()
-        .prefix("window-")
-        .suffix(".png")
-        .tempfile_in(dir)?;
-    image.write_to(&mut file, image::ImageFormat::Png)?;
-    let (_, path) = file.keep()?;
-    Ok(serde_json::json!({"path":path,"width":image.width(),"height":image.height()}))
-}
+pub(crate) type CaptureReply = mpsc::SyncSender<Result<Frame>>;

@@ -643,6 +643,21 @@ impl TerminalRenderer {
         self.default_font_size
     }
 
+    pub(super) fn terminal_frame(&self, pane: &Pane, size: f32) -> crate::api::server::Frame {
+        let (w, h) = pane.size();
+        let mut cells = RatatuiBuffer::empty(Rect::new(0, 0, w, h));
+        draw_pane(pane, cells.area, &mut cells);
+        self.palette
+            .resolve_rows(&mut cells, &(0..h).collect::<Vec<_>>());
+        crate::api::server::Frame::Terminal {
+            cells,
+            font: self.font_family.clone(),
+            size: (size * pane.font_scale).clamp(6.0, 96.0),
+            fg: self.palette.foreground_rgb(),
+            bg: self.palette.background_rgb(),
+        }
+    }
+
     pub(super) fn font_size(&self) -> f32 {
         self.font_size
     }

@@ -34,6 +34,7 @@ impl Home {
             .env("HOME", home)
             .env("XDG_RUNTIME_DIR", home)
             .env("XDG_STATE_HOME", home.join("state"))
+            .env("XDG_CACHE_HOME", home.join("cache"))
             .env("XDG_CONFIG_HOME", home)
             .env("XDG_CONFIG_DIRS", home)
             .env("SHELL", "/bin/sh")

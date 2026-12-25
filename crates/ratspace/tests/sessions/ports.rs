@@ -474,3 +474,23 @@ fn closing_runner_reaps_its_command() {
     home.run(&["close", id]);
     until(|| !process.exists());
 }
+
+#[test]
+fn terminal_screenshot_is_private_and_contains_the_rendered_grid() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["send", "-b", "pane-1", "--submit", "echo SCREENSHOT"]);
+    until(|| {
+        home.run(&["capture", "-b", "pane-1"])["text"]
+            .as_str()
+            .unwrap()
+            .contains("SCREENSHOT")
+    });
+    let result = home.run(&["screenshot", "pane-1"]);
+    let path = result["path"].as_str().unwrap();
+    let image = image::open(path).unwrap().to_rgba8();
+    assert!(image.width() > 200 && image.height() > 100);
+    assert!(image.pixels().any(|pixel| pixel != image.get_pixel(0, 0)));
+    assert_eq!(fs::metadata(path).unwrap().permissions().mode() & 0o077, 0);
+}

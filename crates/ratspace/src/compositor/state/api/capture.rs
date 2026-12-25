@@ -1,5 +1,6 @@
 //! Render just the requested window, independently of occlusion, zoom and pane chrome.
 use super::{Request, RpcError, State, WlSurface};
+use crate::api::server::Frame as Screenshot;
 use anyhow::{Context, Result, ensure};
 use smithay::{
     backend::{
@@ -28,6 +29,22 @@ impl State {
         req: &Request,
         reply: crate::api::server::CaptureReply,
     ) -> Result<serde_json::Value, RpcError> {
+        if req.method == "pane.screenshot" {
+            let pane = super::PaneId::from_external(req.numeric_id("pane")?)
+                .and_then(|id| self.multiplexer.as_ref()?.pane(id))
+                .filter(|p| p.is_open() && p.terminal().is_some())
+                .ok_or_else(|| RpcError::invalid("expected a live terminal pane"))?;
+            let (w, h) = pane.size();
+            if usize::from(w) * usize::from(h) > 131072 {
+                return Err(RpcError::invalid("terminal grid too large"));
+            }
+            let renderer = self
+                .terminal_renderer
+                .as_ref()
+                .ok_or_else(|| RpcError::invalid("display unavailable"))?;
+            let _ = reply.send(Ok(renderer.terminal_frame(pane, self.space.mux_font_size)));
+            return Ok(serde_json::Value::Null);
+        }
         let (_, surface) = self.app_target(req)?;
         if self.api.capture.is_some() {
             return Err(RpcError::new(-32000, "another window capture is pending"));
@@ -39,9 +56,10 @@ impl State {
 
     pub(crate) fn capture_gpu(&mut self, renderer: &mut GlesRenderer) {
         if let Some(job) = self.api.capture.take() {
-            let _ = job
-                .reply
-                .send(self.capture_window::<_, GlesRenderbuffer>(renderer, &job.surface));
+            let _ = job.reply.send(
+                self.capture_window::<_, GlesRenderbuffer>(renderer, &job.surface)
+                    .map(Screenshot::Window),
+            );
         }
     }
 
@@ -56,7 +74,7 @@ impl State {
                     &job.surface,
                 )
             })();
-            let _ = job.reply.send(result);
+            let _ = job.reply.send(result.map(Screenshot::Window));
         }
     }
 

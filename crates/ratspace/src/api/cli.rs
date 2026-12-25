@@ -97,8 +97,8 @@ pub(crate) enum Command {
         #[arg(last = true, required = true)]
         argv: Vec<String>,
     },
-    /// Save a graphical window as a PNG and print its path.
-    Screenshot { app: String },
+    /// Save a graphical window or terminal pane as a PNG and print its path.
+    Screenshot { target: String },
     /// Read the visible screen of a pane or labeled command.
     Capture {
         #[arg(short = 'b', long)]
@@ -336,7 +336,15 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             }
             ("pane.run".into(), None)
         }
-        Command::Screenshot { app } => ("app.capture".into(), Some(app)),
+        Command::Screenshot { target } => (
+            if target.starts_with("pane-") {
+                "pane.screenshot"
+            } else {
+                "app.capture"
+            }
+            .into(),
+            Some(target),
+        ),
         Command::Capture { pane } => ("pane.capture".into(), Some(pane)),
         Command::Send {
             pane,
@@ -582,7 +590,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                 println!("Config reloaded");
                 return Ok(());
             }
-            "app.capture" => {
+            "pane.screenshot" | "app.capture" => {
                 println!("{}", result["path"].as_str().unwrap_or_default());
                 return Ok(());
             }

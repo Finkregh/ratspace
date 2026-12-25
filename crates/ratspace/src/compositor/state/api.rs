@@ -280,6 +280,7 @@ impl State {
                 {"method":"pane.run","description":"Launch argv in a new pane, optionally in a numbered tab"},
                 {"method":"pane.move","description":"Move a pane to a numbered tab"},
                 {"method":"app.move","description":"Move an app and its pane to a numbered tab"},
+                {"method":"pane.screenshot","description":"Save one visible terminal grid as a PNG"},
                 {"method":"pane.capture","description":"Read the visible terminal screen"},
                 {"method":"pane.send","description":"Type text or press a named key in a pane"},
                 {"method":"pane.wait","description":"Check completion and exit status"},
