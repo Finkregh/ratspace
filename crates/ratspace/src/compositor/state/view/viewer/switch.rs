@@ -3,7 +3,12 @@ use super::{State, Viewer};
 use crate::session::wire::Request;
 use anyhow::{Context, Result};
 use smithay::{
-    backend::input::KeyState, input::keyboard::FilterResult, reexports::calloop::LoopHandle,
+    backend::input::KeyState,
+    input::keyboard::FilterResult,
+    reexports::calloop::{
+        LoopHandle,
+        timer::{TimeoutAction, Timer},
+    },
     utils::SERIAL_COUNTER,
 };
 use std::{io, os::unix::net::UnixStream};
@@ -66,8 +71,27 @@ impl State {
                 self.animations.close,
             ));
             viewer.cursor = smithay::input::pointer::CursorImageStatus::Hidden;
-            self.request_redraw();
-            return;
+            // Standalone viewers block indefinitely on Wayland or DRM events
+            // while idle. Wake only for the lifetime of this transition.
+            if viewer
+                .handle
+                .insert_source(Timer::immediate(), |_, _, state| {
+                    match state.detach_progress() {
+                        Some(t) if t < 1. => {
+                            state.request_redraw();
+                            TimeoutAction::ToDuration(std::time::Duration::from_millis(8))
+                        }
+                        Some(_) => {
+                            state.leave_viewer(None);
+                            TimeoutAction::Drop
+                        }
+                        None => TimeoutAction::Drop,
+                    }
+                })
+                .is_ok()
+            {
+                return;
+            }
         }
         self.leave_viewer((!closed).then(|| e.into()));
     }
@@ -79,16 +103,6 @@ impl State {
                 .collapse?
                 .progress(std::time::Instant::now()),
         )
-    }
-
-    pub(in crate::compositor) fn animate_detach(&mut self) {
-        if let Some(t) = self.detach_progress() {
-            if t >= 1.0 {
-                self.leave_viewer(None);
-            } else {
-                self.request_redraw();
-            }
-        }
     }
 
     pub(crate) fn close_output(&mut self) {
