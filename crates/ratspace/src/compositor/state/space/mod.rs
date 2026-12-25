@@ -143,9 +143,7 @@ pub(in crate::compositor) struct Space {
     pub(super) pinch_remainder: f64,
     pub(super) wheel_zoom_remainder: f64,
     pub(super) zoom_anchor: (f64, f64),
-    pub(super) last_zoom_input: Option<Instant>,
     pub(super) last_zoom_frame: Option<Instant>,
-    pub(super) app_resize_deferred: bool,
 }
 
 impl Space {
@@ -389,7 +387,6 @@ impl State {
                 let after = self.space_point(anchor);
                 self.space.x += before.0 - after.0;
                 self.space.y += before.1 - after.1;
-                self.space.app_resize_deferred = true;
                 self.update_space_placements(false)?;
                 self.request_redraw();
             } else {
@@ -398,18 +395,33 @@ impl State {
             }
             self.space.last_zoom_frame = Some(now);
         }
-        if self.space.app_resize_deferred
-            && self.space.pending_zoom == 0.0
-            && self.space.last_zoom_input.is_some_and(|last| {
-                now.duration_since(last) >= std::time::Duration::from_millis(120)
-            })
-        {
-            self.space.app_resize_deferred = false;
-            self.update_space_placements(true)?;
-            self.request_redraw();
-        }
         Ok(())
     }
+
+    /// Configure clients in the original workspace grid. Only pane and output
+    /// resizes affect the viewport an app sees, regardless of camera zoom.
+    pub(super) fn space_app_size(
+        &self,
+        surface: &WlSurface,
+    ) -> Option<smithay::utils::Size<i32, smithay::utils::Logical>> {
+        let item = self.space.item(&Target::App(surface.clone()))?;
+        let output = self.desktop.output_geometry(self.output.as_ref()?)?.size;
+        let (cols, rows) = self.space.layout_size;
+        let extent = |cells: u16, total: u16, pixels: i32| {
+            (f64::from(cells) * f64::from(pixels) / f64::from(total.max(1)))
+                .round()
+                .max(1.0) as i32
+        };
+        Some(
+            (
+                extent(item.width, cols, output.w),
+                extent(item.height, rows, output.h),
+            )
+                .into(),
+        )
+    }
+
+    /// Project the client surface into the current camera for drawing and hit testing.
     pub(super) fn space_app_bounds(
         &self,
         surface: &WlSurface,

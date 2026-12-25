@@ -249,7 +249,6 @@ impl State {
             );
             self.space.pending_zoom = 0.0;
             self.space.wheel_zoom_remainder = 0.0;
-            self.space.app_resize_deferred = false;
             self.space.exit_focus = self.space.focus.clone();
             let (cols, rows) = self.terminal_size();
             let target = self
@@ -376,7 +375,7 @@ impl State {
                 || font_changed
                 || old_position != (self.space.x.floor(), self.space.y.floor())
             {
-                self.update_space_placements(finished)?;
+                self.update_space_placements(false)?;
                 self.request_redraw();
             }
         }

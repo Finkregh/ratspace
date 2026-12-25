@@ -215,7 +215,6 @@ impl State {
                     self.space.pinch_remainder -= step;
                     self.space.pending_zoom += step as f32;
                     self.space.zoom_anchor = self.pointer_location.unwrap_or((0.0, 0.0));
-                    self.space.last_zoom_input = Some(std::time::Instant::now());
                 }
                 None
             }
@@ -280,7 +279,6 @@ impl State {
                     let step = (self.space.wheel_zoom_remainder / 0.5).trunc() * 0.5;
                     self.space.wheel_zoom_remainder -= step;
                     self.space.pending_zoom += step as f32;
-                    self.space.last_zoom_input = Some(std::time::Instant::now());
                     return None;
                 } else if matches!(self.space.focus, Some(super::space::Target::Terminal(_)))
                     && vertical != 0.0
@@ -379,7 +377,7 @@ impl State {
                 if let Some(surface) = self.space.resizing_app() {
                     // This drag only changes the app's extent. The terminal behind
                     // it stays hidden and the other windows haven't moved.
-                    if let Some((_, size)) = self.space_app_bounds(surface) {
+                    if let Some(size) = self.space_app_size(surface) {
                         super::xdg_shell::resize_interactive(&self.desktop, surface, size);
                     }
                 } else if let Err(error) = self.update_space_placements(false) {

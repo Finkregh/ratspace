@@ -30,22 +30,24 @@ pub(crate) type PaneWindowRenderElement<R> = CropRenderElement<
 enum WindowFit {
     Center,
     TopLeft,
-    Native,
+    Resizing(Size<i32, Logical>),
 }
 
 impl WindowFit {
     fn alignment(self) -> ConstrainAlign {
         match self {
             Self::Center => ConstrainAlign::CENTER,
-            Self::TopLeft | Self::Native => ConstrainAlign::TOP_LEFT,
+            Self::TopLeft | Self::Resizing(_) => ConstrainAlign::TOP_LEFT,
         }
     }
 
-    fn behavior(self) -> ConstrainScaleBehavior {
-        match self {
-            Self::Center | Self::TopLeft => ConstrainScaleBehavior::Fit,
-            Self::Native => ConstrainScaleBehavior::CutOff,
+    // While an interactive resize is in flight, project the old buffer at
+    // the camera scale and clip the excess instead of stretching its contents.
+    fn reference(self, mut geometry: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+        if let Self::Resizing(size) = self {
+            geometry.size = size;
         }
+        geometry
     }
 }
 
@@ -68,17 +70,15 @@ impl WindowMapping {
             return None;
         }
         // Match Smithay's physical-pixel rounding in constrain_render_elements.
-        let reference: Rectangle<i32, Physical> = geometry.to_physical_precise_round(output_scale);
+        let reference: Rectangle<i32, Physical> = fit
+            .reference(geometry)
+            .to_physical_precise_round(output_scale);
         let target_size: Size<i32, Physical> = size.to_physical_precise_round(output_scale);
         if reference.size.w <= 0 || reference.size.h <= 0 {
             return None;
         }
-        let scale = if fit == WindowFit::Native {
-            1.0
-        } else {
-            (f64::from(target_size.w) / f64::from(reference.size.w))
-                .min(f64::from(target_size.h) / f64::from(reference.size.h))
-        };
+        let scale = (f64::from(target_size.w) / f64::from(reference.size.w))
+            .min(f64::from(target_size.h) / f64::from(reference.size.h));
         if scale <= 0.0 {
             return None;
         }
@@ -126,19 +126,19 @@ impl State {
         surface: &WlSurface,
         previous_tab: bool,
         geometry: Size<i32, Logical>,
-        size: Size<i32, Logical>,
     ) -> WindowFit {
         if previous_tab || !self.space.visible {
             WindowFit::Center
-        } else if geometry != size
-            && self.space.transition.is_none()
+        } else if self.space.transition.is_none()
             && super::xdg_shell::clip_during_resize(
                 surface,
                 geometry,
                 self.pane_mode == Some(super::PaneMode::Resize),
             )
+            && let Some(size) = self.space_app_size(surface)
+            && geometry != size
         {
-            WindowFit::Native
+            WindowFit::Resizing(size)
         } else {
             WindowFit::TopLeft
         }
@@ -158,7 +158,7 @@ impl State {
             location,
             size,
             scale,
-            self.window_fit(surface, false, geometry.size, size),
+            self.window_fit(surface, false, geometry.size),
         )
     }
 
@@ -264,9 +264,9 @@ impl State {
             let constrain = Rectangle::new(pane_location_physical, pane_size_physical);
             // XDG geometry excludes client shadows and represents the size
             // configured for the window. Popups remain part of the surface tree.
-            let reference = bounds.to_physical_precise_round(scale);
+            let fit = self.window_fit(&surface, previous_tab, bounds.size);
+            let reference = fit.reference(bounds).to_physical_precise_round(scale);
             let render_location = (pane_location - bounds.loc).to_physical_precise_round(scale);
-            let fit = self.window_fit(&surface, previous_tab, bounds.size, pane_size);
 
             let mut visible = vec![constrain];
             if !previous_tab && self.space.visible {
@@ -332,7 +332,7 @@ impl State {
                     window_fade.unwrap_or(1.0),
                     constrain,
                     reference,
-                    fit.behavior(),
+                    ConstrainScaleBehavior::Fit,
                     fit.alignment(),
                     scale,
                 );
@@ -393,12 +393,12 @@ impl State {
             let Some(surface) = window.toplevel().map(|t| t.wl_surface().clone()) else {
                 continue;
             };
-            if let Some((location, size)) = self.space_app_bounds(&surface) {
+            if let Some((location, _)) = self.space_app_bounds(&surface) {
                 if self.desktop.element_location(&window) != Some(location.into()) {
                     self.desktop.map_element(window.clone(), location, false);
                     moved = true;
                 }
-                if resize_apps {
+                if resize_apps && let Some(size) = self.space_app_size(&surface) {
                     let resizing = self.space.resizing_app() == Some(&surface);
                     super::xdg_shell::resize_toplevel(&window, size, resizing);
                 }
@@ -416,5 +416,34 @@ impl State {
                 .context("flush space clients")?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zoom_and_pending_resize_map_the_same_visual_point_to_the_client() {
+        // The surface includes a client-side shadow outside its XDG geometry.
+        let geometry = Rectangle::new((8, 4).into(), (800, 600).into());
+        for zoom in [0.5, 1.0, 1.5] {
+            for (fit, width) in [
+                (WindowFit::TopLeft, 800),
+                (WindowFit::Resizing((640, 600).into()), 640),
+            ] {
+                let mapping = WindowMapping::new(
+                    geometry,
+                    (-100, 40),
+                    ((width as f64 * zoom) as i32, (600.0 * zoom) as i32).into(),
+                    1.5,
+                    fit,
+                )
+                .unwrap();
+                let point = (-100.0 + 300.0 * zoom, 40.0 + 200.0 * zoom).into();
+                assert!(mapping.contains(point));
+                assert_eq!(mapping.window_point(point), (308., 204.).into());
+            }
+        }
     }
 }

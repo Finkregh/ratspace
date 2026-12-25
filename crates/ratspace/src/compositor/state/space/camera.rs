@@ -32,7 +32,6 @@ impl State {
                     |size| (f64::from(size.w) / 2.0, f64::from(size.h) / 2.0),
                 );
                 self.space.pending_zoom += if action == ZoomIn { 1.5 } else { -1.5 };
-                self.space.last_zoom_input = Some(Instant::now());
                 return Ok(());
             }
             _ => return Ok(()),
@@ -100,7 +99,6 @@ impl State {
             .unwrap()
             .set_space_font_size(old_font)?;
         self.space.pending_zoom = 0.0;
-        self.space.app_resize_deferred = false;
         self.animate_space_camera(target, font, self.animations.camera);
         Ok(())
     }
@@ -110,7 +108,6 @@ impl State {
             return Ok(());
         }
         self.space.pending_zoom = 0.0;
-        self.space.app_resize_deferred = false;
         if let Some((center, font)) = self.space.before_fullscreen.take() {
             self.animate_space_camera(
                 (center.0, center.1, center.0, center.1),
@@ -177,10 +174,7 @@ impl State {
     }
 
     pub(in crate::compositor::state) fn cancel_space_camera(&mut self) {
-        if self.space.camera_animation.take().is_some() {
-            self.space.app_resize_deferred = true;
-            self.space.last_zoom_input = Some(Instant::now());
-        }
+        self.space.camera_animation = None;
     }
 
     fn space_bounds(&self, tab: Option<usize>) -> Option<(f64, f64, f64, f64)> {

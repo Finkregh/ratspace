@@ -21,6 +21,7 @@ struct Client {
     mode: Option<(i32, i32, i32)>,
     scale: Option<i32>,
     configured: bool,
+    window_size: (i32, i32),
     frames: u32,
     closed: bool,
     keyboard: Option<(wl_surface::WlSurface, u32)>,
@@ -37,6 +38,13 @@ pub(super) fn output_scale(socket: UnixStream) -> i32 {
 }
 
 pub(super) fn exercise(socket: UnixStream, inspect: impl FnOnce()) {
+    exercise_with_size(socket, |_| inspect())
+}
+
+pub(super) fn exercise_with_size(
+    socket: UnixStream,
+    inspect: impl FnOnce(&mut dyn FnMut() -> (i32, i32)),
+) {
     let connection = Connection::from_socket(socket).unwrap();
     let (registry, mut queue) = registry_queue_init::<Client>(&connection).unwrap();
     let handle = queue.handle();
@@ -68,7 +76,10 @@ pub(super) fn exercise(socket: UnixStream, inspect: impl FnOnce()) {
         surface.commit();
         wait_for(&mut queue, &mut client, |c| c.frames == expected);
     }
-    inspect();
+    inspect(&mut || {
+        queue.roundtrip(&mut client).unwrap();
+        client.window_size
+    });
     wait_for(&mut queue, &mut client, |c| c.closed);
     window.destroy();
     xdg.destroy();
@@ -237,8 +248,12 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Client {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let xdg_toplevel::Event::Close = event {
-            state.closed = true;
+        match event {
+            xdg_toplevel::Event::Close => state.closed = true,
+            xdg_toplevel::Event::Configure { width, height, .. } => {
+                state.window_size = (width, height)
+            }
+            _ => {}
         }
     }
 }

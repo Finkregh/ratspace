@@ -50,7 +50,7 @@ impl super::State {
             return;
         }
         let pane_size = if self.space.visible {
-            self.space_app_bounds(surface).map(|(_, size)| size)
+            self.space_app_size(surface)
         } else {
             self.window_pane_id(surface)
                 .and_then(|id| self.pane_bounds_target(id).map(|(_, size)| size))

@@ -1134,3 +1134,67 @@ fn reload_can_finish_a_space_transition_and_disable_motion() {
     peer.key(36, false);
     until(|| mode() == "multiplexer");
 }
+
+#[test]
+fn space_zoom_scales_the_frame_without_reflowing_the_client() {
+    use std::os::unix::fs::FileExt;
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nbar.command = []");
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let peer = Viewer::connect(&info);
+    assert_eq!(peer.receive().0, json!({"Hello":1}));
+    peer.send(json!({"Resize":{"width":1280,"height":720,"scale":1.0}}));
+    let frame = peer.receive().1.unwrap();
+    home.run(&["mode", "space"]);
+    client::exercise_with_size(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        |size| {
+            // The shared-memory client is a black square on a non-black starfield.
+            let width = || {
+                peer.send(json!("Ready"));
+                assert!(peer.receive().0["Frame"].is_object());
+                let mut row = [0; 1280 * 4];
+                frame.read_exact_at(&mut row, 1280 * 360 * 4).unwrap();
+                row.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|pixel| pixel[..3] == [0, 0, 0])
+                    .count()
+            };
+            let initial = width();
+            assert!(initial > 200, "client not visible: {initial}");
+            let original = size();
+            assert_eq!(original, (1280, 720));
+            let tap = |code| {
+                peer.key(code, true);
+                peer.key(code, false);
+            };
+            let mut zoom = |code| {
+                peer.key(SUPER_L, true);
+                peer.key(37, true); // Ctrl
+                for _ in 0..3 {
+                    tap(code)
+                }
+                peer.key(37, false);
+                peer.key(SUPER_L, false);
+                // Let the camera settle past the former deferred configure deadline.
+                std::thread::sleep(Duration::from_millis(250));
+                let projected = width();
+                assert_eq!(size(), original);
+                projected
+            };
+            let small = zoom(20); // minus
+            assert!(small < initial && small > 0, "{small} vs {initial}");
+            assert!(zoom(21) > small); // equals
+            peer.key(SUPER_L, true);
+            tap(27); // R
+            peer.key(SUPER_L, false);
+            tap(43); // H
+            until(|| size().0 < original.0);
+            assert_eq!(size().1, original.1);
+            tap(9); // Escape leaves resize mode
+            until(|| home.run(&["app", "list"])[0]["focused"] == true);
+            home.run(&["close", "pane-1"]);
+        },
+    );
+}
