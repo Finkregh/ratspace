@@ -680,6 +680,51 @@ fn disconnected_viewer_does_not_leave_the_desktop_in_resize_mode() {
 }
 
 #[test]
+fn floating_pane_tracks_motion_before_release_without_animations() {
+    use std::os::unix::fs::FileExt;
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nbar.command = []");
+    let peer = Viewer::connect(&home.run(&["open", "work"]));
+    assert_eq!(peer.receive().0, json!({"Hello":1}));
+    peer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0}}));
+    let (_, file) = peer.receive();
+    let file = file.unwrap();
+    let frame = || {
+        peer.send(json!("Ready"));
+        assert!(peer.receive().0["Frame"].is_object());
+        let mut bytes = vec![0; 800 * 480 * 4];
+        file.read_exact_at(&mut bytes, 0).unwrap();
+        bytes
+    };
+    let motion = |x: f64| peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x,0.5]}}}));
+    let button = |pressed: bool| {
+        peer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}))
+    };
+    peer.key(SUPER_L, true);
+    peer.key(41, true); // F
+    peer.key(41, false);
+    until(|| home.run(&["pane", "list"])[0]["floating"] == true);
+    let initial = home.run(&["pane", "list"])[0]["geometry"].clone();
+    motion(0.5);
+    button(true);
+    let before = frame();
+    motion(0.9);
+    let preview = frame();
+    // The old left edge must disappear while the button is still down.
+    assert!((160..260).any(|y| {
+        let start = (800 * y + 60) * 4;
+        before[start..start + 400] != preview[start..start + 400]
+    }));
+    button(false);
+    peer.key(SUPER_L, false);
+    until(|| home.run(&["pane", "list"])[0]["geometry"]["x"].as_u64() > initial["x"].as_u64());
+    let after = home.run(&["pane", "list"])[0]["geometry"].clone();
+    for field in ["y", "width", "height"] {
+        assert_eq!(after[field], initial[field]);
+    }
+}
+
+#[test]
 fn wallpaper_blends_once_across_panes_and_stays_out_of_space() {
     use std::os::unix::fs::FileExt;
     let home = Home::new();

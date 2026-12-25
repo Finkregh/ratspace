@@ -1,6 +1,7 @@
 //! Pointer routing for multiplexer panes and Wayland surfaces.
 
 use super::{State, panes::PanePart};
+use crate::multiplexer::PaneId;
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, ButtonState, Event, InputBackend, InputEvent, MouseButton,
@@ -159,8 +160,7 @@ impl State {
                                         .map(|surface| self.app_root_surface(surface))
                                         .or_else(|| self.focused_window_for_active_pane());
                                     self.set_app_focus(focused);
-                                    let _ = self.redraw_terminal();
-                                    self.request_redraw();
+                                    self.queue_terminal_redraw();
                                 }
                                 if !dragging && (!border || surface.is_some()) {
                                     let point = Point::<f64, Logical>::from(location);
@@ -174,54 +174,9 @@ impl State {
                             }
                         }
                         ButtonState::Released => {
-                            let was_dragging = self.dragged_pane.is_some();
-                            let had_target = self.drag_target_pane.is_some();
-                            let had_preview = self.drag_preview_area.is_some();
                             if let Some(source) = self.dragged_pane {
-                                let is_floating = self
-                                    .multiplexer
-                                    .as_ref()
-                                    .is_some_and(|mux| mux.pane_is_floating(source));
-                                let target = self
-                                    .pane_at_pointer(location)
-                                    .map(|hit| hit.id)
-                                    .filter(|pane| *pane != source);
-                                let cancel_preview =
-                                    !is_floating && target.is_none() && (had_target || had_preview);
-                                if cancel_preview {
-                                    // Capture the still-visible candidate layout before clearing
-                                    // the drag state so cancellation animates back to the source.
-                                    self.begin_pane_animation();
-                                }
-                                let changed = if is_floating {
-                                    self.drag_preview_area.is_some_and(|area| {
-                                        self.begin_pane_animation();
-                                        self.multiplexer.as_mut().is_some_and(|mux| {
-                                            mux.move_floating_pane(source, area.x, area.y)
-                                        })
-                                    })
-                                } else if let Some(target) = target {
-                                    self.begin_pane_animation();
-                                    self.multiplexer
-                                        .as_mut()
-                                        .is_some_and(|mux| mux.swap_panes(source, target))
-                                } else {
-                                    false
-                                };
-                                self.dragged_pane = None;
-                                self.drag_target_pane = None;
-                                self.drag_preview_area = None;
-                                if changed {
-                                    self.finish_pane_animation();
-                                    if let Err(error) = self.resize_terminal() {
-                                        self.stop_with_error(error.context("move pane"));
-                                    }
-                                    self.request_redraw();
-                                } else if cancel_preview {
-                                    self.finish_pane_animation();
-                                }
-                            }
-                            if !was_dragging {
+                                self.finish_drag(source, location);
+                            } else {
                                 let point = Point::<f64, Logical>::from(location);
                                 self.send_pointer_motion(point, Event::time(&event) as u32);
                                 self.send_pointer_button(
@@ -229,10 +184,6 @@ impl State {
                                     event.state(),
                                     Event::time(&event) as u32,
                                 );
-                            }
-                            if was_dragging || had_target || had_preview {
-                                let _ = self.redraw_terminal();
-                                self.request_redraw();
                             }
                         }
                     }
@@ -414,32 +365,89 @@ impl State {
         pointer.frame(self);
     }
 
+    fn finish_drag(&mut self, source: PaneId, location: (f64, f64)) {
+        let floating = self
+            .multiplexer
+            .as_ref()
+            .is_some_and(|mux| mux.pane_is_floating(source));
+        if floating {
+            self.dragged_pane = None;
+            if let Some(area) = self.drag_preview_area.take()
+                && let Some(mux) = self.multiplexer.as_mut()
+                && mux.move_floating_pane(source, area.x, area.y)
+            {
+                // A translation changes neither the terminal grid nor the app size.
+                self.update_window_placements();
+                self.schedule_save();
+            }
+        } else {
+            let target = self
+                .pane_at_pointer(location)
+                .map(|hit| hit.id)
+                .filter(|id| *id != source);
+            let animate = target.is_some() || self.drag_target_pane.is_some();
+            if animate {
+                self.begin_pane_animation();
+            }
+            self.dragged_pane = None;
+            self.drag_target_pane = None;
+            let swapped = target.is_some_and(|target| {
+                self.multiplexer
+                    .as_mut()
+                    .is_some_and(|mux| mux.swap_panes(source, target))
+            });
+            if animate {
+                self.finish_pane_animation();
+            }
+            if swapped {
+                if let Err(error) = self.resize_terminal() {
+                    self.stop_with_error(error.context("move pane"));
+                }
+                self.request_redraw();
+                return;
+            }
+        }
+        self.queue_terminal_redraw();
+    }
+
     fn update_drag_target(&mut self, location: (f64, f64)) {
-        let source = self.dragged_pane;
-        let floating = source.is_some_and(|source| {
-            self.multiplexer
-                .as_ref()
-                .is_some_and(|multiplexer| multiplexer.pane_is_floating(source))
-        });
-        let target = (!floating)
-            .then(|| self.pane_at_pointer(location).map(|hit| hit.id))
-            .flatten()
-            .filter(|pane| Some(*pane) != source);
-        let preview = floating.then(|| self.drag_preview_at(location)).flatten();
-        if self.drag_target_pane != target || self.drag_preview_area != preview {
+        let Some(source) = self.dragged_pane else {
+            return;
+        };
+        if self
+            .multiplexer
+            .as_ref()
+            .is_some_and(|mux| mux.pane_is_floating(source))
+        {
+            // Track the pointer directly. Restarting a transition on each
+            // motion makes the pane chase the pointer and lag behind it.
+            self.pane_animations.remove(&source);
+            let preview = self.drag_preview_at(location);
+            if self.drag_preview_area != preview {
+                self.drag_preview_area = preview;
+                self.queue_terminal_redraw();
+            }
+            return;
+        }
+        let target = self
+            .pane_at_pointer(location)
+            .map(|hit| hit.id)
+            .filter(|id| *id != source);
+        if self.drag_target_pane != target {
             self.begin_pane_animation();
             self.drag_target_pane = target;
-            self.drag_preview_area = preview;
             self.finish_pane_animation();
+            self.queue_terminal_redraw();
         }
     }
 
     fn drag_preview_at(&self, location: (f64, f64)) -> Option<ratatui::layout::Rect> {
         let source = self.dragged_pane?;
-        let (_, source_area) = self
-            .pane_arrangement()
-            .into_iter()
-            .find(|(pane, _)| *pane == source)?;
+        let source_area = self.drag_preview_area.or_else(|| {
+            self.pane_arrangement()
+                .into_iter()
+                .find_map(|(pane, area)| (pane == source).then_some(area))
+        })?;
         let (cols, rows) = self.terminal_size();
         let output = self.output.as_ref()?;
         let output_size = self.desktop.output_geometry(output)?.size;
