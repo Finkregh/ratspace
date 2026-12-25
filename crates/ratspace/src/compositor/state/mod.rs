@@ -142,6 +142,8 @@ pub(crate) struct State {
     window_panes: Vec<(WlSurface, PaneId)>,
     api: api::WorkspaceApi,
     pub(super) checkpoints: Option<crate::session::store::Writer>,
+    pub(super) lease: Option<crate::session::Lease>,
+    pub(super) automatic_session: bool,
     /// Panes waiting for their graphical applications to accept a close request.
     closing_panes: HashSet<PaneId>,
     /// Background cleanup for explicitly closed shells.
@@ -420,6 +422,8 @@ impl State {
             window_panes: Vec::new(),
             api: api::WorkspaceApi::default(),
             checkpoints: None,
+            lease: None,
+            automatic_session: false,
             closing_panes: HashSet::new(),
             pty_reapers: Vec::new(),
             app_focus: None,

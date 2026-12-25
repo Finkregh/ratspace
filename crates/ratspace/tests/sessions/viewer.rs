@@ -1454,3 +1454,38 @@ fn gpu_session_resizes_and_survives_import_rejection_and_reattach() {
     until(|| home.run(&["session", "inspect", "work"])["attached"] == false);
     let _legacy = Viewer::attach(&info);
 }
+
+#[test]
+fn sessions_picker_renames_the_attached_desktop_in_place() {
+    let home = Home::new();
+    let work = home.run(&["open", "work"]);
+    let viewer = Viewer::attach(&work);
+    let picker = home.run(&["component", "run", "sessions"]);
+    let text = || {
+        home.run(&["component", "inspect", picker["id"].as_str().unwrap()])["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let press = |code| {
+        viewer.key(code, true);
+        viewer.key(code, false);
+    };
+    press(45); // k selects the current session
+    until(|| text().contains("F2 Rename"));
+    press(68); // F2
+    until(|| text().contains("Rename session"));
+    press(9); // Escape cancels the edit
+    until(|| text().contains("Current"));
+    for key in [68, 27, 40, 36] {
+        // F2, r, d, Enter
+        press(key);
+    }
+    until(|| home.run(&["session", "list"])[0]["name"] == "rd");
+    let info = home.run(&["session", "inspect", "rd"]);
+    assert_eq!(info["attached"], true);
+    assert_eq!(info["socket"], work["socket"]);
+    until(|| text().contains("Current") && text().contains("rd"));
+    press(36);
+    until(|| home.run(&["pane", "list"]).as_array().unwrap().len() == 1);
+}

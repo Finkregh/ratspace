@@ -4,7 +4,10 @@ use std::{
     io::{ErrorKind, Read, Write},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
-    sync::mpsc::{self, SyncSender, TrySendError},
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, SyncSender, TrySendError},
+    },
     time::{Duration, Instant},
 };
 
@@ -164,6 +167,30 @@ pub(crate) fn saved() -> Result<Vec<Name>> {
     Ok(names)
 }
 
+fn destination(name: &Name) -> Result<(File, PathBuf)> {
+    let (guard, path) = lock(name)?;
+    ensure!(!path.try_exists()?, "session '{name}' already exists");
+    Ok((guard, path))
+}
+
+fn move_checkpoint(from: &Path, to: &Path) -> Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).context("rename saved session")
+}
+
+pub(super) fn rename_saved(name: &Name, new_name: &Name, expected: &fs::Metadata) -> Result<()> {
+    let (_old, from) = lock(name)?;
+    ensure!(
+        unchanged(&from, expected),
+        "saved session changed, try again"
+    );
+    if name != new_name {
+        let (_new, to) = destination(new_name)?;
+        move_checkpoint(&from, &to)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn forget(name: Name) -> Result<()> {
     remove(&name, None)
 }
@@ -172,7 +199,9 @@ pub(crate) fn forget(name: Name) -> Result<()> {
 /// that would prevent a different client from restoring the session.
 pub(super) fn identify(name: &Name) -> Result<fs::Metadata> {
     let (_lock, path) = lock(name)?;
-    Ok(fs::symlink_metadata(path)?)
+    let file = fs::symlink_metadata(path)?;
+    ensure!(file.is_file(), "expected a saved session file");
+    Ok(file)
 }
 
 pub(super) fn remove(name: &Name, expected: Option<&fs::Metadata>) -> Result<()> {
@@ -247,9 +276,15 @@ struct Job {
     reply: Option<SyncSender<Result<()>>>,
 }
 
+struct Target {
+    path: PathBuf,
+    deleted: bool,
+}
+
 /// One bounded queue serializes automatic saves and explicit flushes. No idle polling.
 pub(crate) struct Writer {
-    _lock: File,
+    lock: File,
+    target: Arc<Mutex<Target>>,
     tx: SyncSender<Job>,
     pub due: Option<Instant>,
 }
@@ -268,45 +303,73 @@ impl Writer {
             "session '{name}' has a checkpoint, use 'ratspace open {name}' or 'ratspace session forget {name}'"
         );
         let (tx, rx) = mpsc::sync_channel::<Job>(1);
+        let target = Arc::new(Mutex::new(Target {
+            path,
+            deleted: false,
+        }));
+        let worker = target.clone();
         std::thread::Builder::new()
             .name("session-save".into())
             .spawn(move || {
                 let mut previous = None;
                 // Keep the lock and drain any racing saves until the host exits.
                 // Nothing may recreate the checkpoint after a successful delete.
-                let mut deleted = false;
                 for job in rx {
+                    let mut target = worker.lock().unwrap();
+                    let Target { path, deleted } = &mut *target;
                     let result = match job.operation {
-                        Operation::Shutdown(_) if deleted => Ok(()),
-                        _ if deleted => Err(anyhow::anyhow!("session was deleted")),
+                        Operation::Shutdown(_) if *deleted => Ok(()),
+                        _ if *deleted => Err(anyhow::anyhow!("session was deleted")),
                         Operation::Save(desktop) | Operation::Shutdown(desktop) => {
-                            write(&path, desktop, &mut previous)
+                            write(path, desktop, &mut previous)
                         }
                         Operation::Delete => {
-                            let result = match fs::remove_file(&path) {
+                            let result = match fs::remove_file(&*path) {
                                 Ok(()) => Ok(()),
                                 Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
                                 Err(e) => Err(e).context("delete checkpoint"),
                             };
-                            deleted = result.is_ok();
+                            *deleted = result.is_ok();
                             result
                         }
                     };
+                    drop(target);
                     if let Some(reply) = job.reply {
                         let _ = reply.send(result);
                     } else if let Err(e) = result {
-                        eprintln!("ratspace: save {}: {e:#}", path.display());
+                        eprintln!("ratspace: save session: {e:#}");
                     }
                 }
             })?;
         Ok((
             Self {
-                _lock: lock,
+                lock,
+                target,
                 tx,
                 due: Some(Instant::now()),
             },
             saved,
         ))
+    }
+
+    pub fn rename(&mut self, lease: &mut super::Lease, name: Name) -> Result<()> {
+        // Never stall a frame on a checkpoint fsync. Queued saves pick up the
+        // new path when the worker takes this same lock.
+        let mut target = self
+            .target
+            .try_lock()
+            .map_err(|_| anyhow::anyhow!("session is saving, try again"))?;
+        ensure!(!target.deleted, "session was deleted");
+        let (guard, path) = destination(&name)?;
+        lease.rename(name, || {
+            if target.path.try_exists()? {
+                move_checkpoint(&target.path, &path)?;
+            }
+            Ok(())
+        })?;
+        target.path = path;
+        self.lock = guard;
+        Ok(())
     }
 
     pub fn schedule(&mut self) {

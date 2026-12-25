@@ -30,8 +30,6 @@ pub struct Compositor {
     // Drop the host keyboard and clipboard before winit disconnects its Wayland display.
     state: State,
     event_loop: EventLoop<'static, State>,
-    // Remove the socket directory after the event loop drops its listeners.
-    lease: Lease,
 }
 
 impl Compositor {
@@ -111,10 +109,12 @@ impl Compositor {
             compositor.start_workspace()?;
             compositor.state.startup_splash = splash;
         }
-        State::listen_for_viewer(&compositor.event_loop, &compositor.lease.info)?;
-        compositor.lease.publish()?;
-        headless::ready(&compositor.lease.info, json)?;
-        compositor.run_loop(automatic)
+        let lease = compositor.state.lease.as_ref().context("missing session")?;
+        State::listen_for_viewer(&compositor.event_loop, &lease.info)?;
+        lease.publish()?;
+        headless::ready(&lease.info, json)?;
+        compositor.state.automatic_session = automatic;
+        compositor.run_loop()
     }
 
     /// Creates the shared Wayland protocol state and compositor event loop.
@@ -132,6 +132,7 @@ impl Compositor {
         state.checkpoints = Some(writer);
         headless::init(&event_loop, &mut state, size)?;
         state.start_api(&mut event_loop, &lease.info)?;
+        state.lease = Some(lease);
         state.set_output_size(size.width, size.height, 1.0)?;
         state.terminal_renderer = Some(TerminalRenderer::new(
             size.width,
@@ -140,11 +141,7 @@ impl Compositor {
             state.pane_style,
         )?);
         state.request_redraw();
-        Ok(Self {
-            state,
-            event_loop,
-            lease,
-        })
+        Ok(Self { state, event_loop })
     }
 
     /// Start the first shell once the workspace endpoints and output are ready.
@@ -172,7 +169,7 @@ impl Compositor {
             if self.state.stopped {
                 break;
             }
-            self.state.sync_session(&mut self.lease);
+            self.state.sync_session();
             let was_detached = detached;
             detached = self.state.detached();
             if was_detached != detached {
@@ -205,12 +202,12 @@ impl Compositor {
         Ok(())
     }
 
-    fn run_loop(mut self, automatic: bool) -> Result<()> {
+    fn run_loop(mut self) -> Result<()> {
         let result = self.dispatch().and_then(|()| {
             if self.state.failure.is_none() {
                 self.state
                     .save_desktop(crate::session::store::Save::Shutdown {
-                        discard: automatic && self.state.discard_checkpoint,
+                        discard: self.state.automatic_session && self.state.discard_checkpoint,
                     })?;
             }
             Ok(())

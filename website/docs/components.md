@@ -178,7 +178,7 @@ Track Codex and Claude Code sessions. **≈** marks an estimate.
 
 ## Sessions
 
-[Switch desktops](sessions.md#switch-sessions) in the same window. Press <kbd>n</kbd> to create one.
+[Switch desktops](sessions.md#switch-sessions) in the same window. Press <kbd>n</kbd> to create one or <kbd>F2</kbd> to rename it.
 
 <div class="component-demo" data-example="sessions"></div>
 

@@ -32,7 +32,6 @@ struct App {
 
 #[derive(Default)]
 pub(super) struct WorkspaceApi {
-    session: Option<crate::session::Info>,
     costs: crate::api::cost::Ledger,
     ports: ports::Router,
     timeline: timeline::Timeline,
@@ -80,7 +79,6 @@ impl State {
         let path = &info.socket;
         let (sender, receiver) = channel::channel();
         server::start(event_loop, path, sender)?;
-        self.api.session = Some(info.clone());
         self.host
             .environment
             .insert("RATSPACE_SESSION".into(), info.name.to_string());
@@ -161,8 +159,9 @@ impl State {
 
     /// Keep discovery cheap. App changes update the live registry only,
     /// without scheduling a layout checkpoint or polling idle sessions.
-    pub(in crate::compositor) fn sync_session(&mut self, lease: &mut crate::session::Lease) {
+    pub(in crate::compositor) fn sync_session(&mut self) {
         let attached = !self.detached();
+        let Some(lease) = &mut self.lease else { return };
         let info = &mut lease.info;
         let output_changed =
             info.attached != attached || (info.width, info.height) != self.output_size;
@@ -176,13 +175,14 @@ impl State {
             info.app_names = names;
         }
         if output_changed {
-            self.schedule_save();
             info.attached = attached;
             (info.width, info.height) = self.output_size;
         }
-        self.api.session = Some(info.clone());
         if let Err(e) = lease.publish() {
             eprintln!("ratspace: update session record: {e:#}");
+        }
+        if output_changed {
+            self.schedule_save();
         }
     }
 
@@ -244,20 +244,34 @@ impl State {
             self.schedule_save();
         }
         match request.method.as_str() {
-            "session.save" => Ok(json!({"saved":self.api.session.as_ref().map(|info| &info.name)})),
-            "session.get" => Ok(json!(self.api.session)),
+            "session.save" => {
+                Ok(json!({"saved":self.lease.as_ref().map(|lease| &lease.info.name)}))
+            }
+            "session.get" => Ok(json!(self.lease.as_ref().map(|lease| &lease.info))),
             "session.detach" => Ok(json!({"detached":self.detach_viewer()})),
-            "session.stop" | "session.delete" => {
+            "session.stop" | "session.delete" | "session.rename" => {
                 let name = request.params["name"]
                     .as_str()
                     .ok_or_else(|| RpcError::invalid("session name required"))?;
-                if !self
-                    .api
-                    .session
-                    .as_ref()
-                    .is_some_and(|s| s.name.as_str() == name)
-                {
-                    return Err(RpcError::not_found("session"));
+                let lease = self
+                    .lease
+                    .as_mut()
+                    .filter(|lease| lease.info.name.as_str() == name)
+                    .ok_or_else(|| RpcError::not_found("session"))?;
+                if request.method == "session.rename" {
+                    let new_name = serde_json::from_value(request.params["new_name"].clone())
+                        .map_err(|_| RpcError::invalid("invalid new session name"))?;
+                    if lease.info.name != new_name {
+                        self.checkpoints
+                            .as_mut()
+                            .context("missing checkpoint writer")?
+                            .rename(lease, new_name)?;
+                        self.automatic_session = false;
+                        self.host
+                            .environment
+                            .insert("RATSPACE_SESSION".into(), lease.info.name.to_string());
+                    }
+                    return Ok(json!({"name": lease.info.name}));
                 }
                 if request.method == "session.delete" {
                     // A viewer may have arrived while the picker was prompting.
@@ -283,6 +297,7 @@ impl State {
                 {"method":"session.detach", "description":"Disconnect the current local viewer"},
                 {"method":"session.stop", "description":"Stop this session by name"},
                 {"method":"session.delete", "description":"Stop this session and discard its checkpoint"},
+                {"method":"session.rename", "description":"Rename this running session and its checkpoint (name, new_name)"},
                 {"method":"session.get", "description":"Inspect this session"},
                 {"method":"workspace.snapshot", "description":"Read the workspace"},
                 {"method":"tab.list", "description":"List tabs"},

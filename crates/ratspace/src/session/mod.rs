@@ -5,6 +5,7 @@ pub(crate) mod picker;
 mod registry;
 pub(crate) mod resume;
 pub(crate) mod store;
+mod target;
 pub(crate) mod wire;
 
 use std::{fmt, path::PathBuf, str::FromStr};
@@ -13,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) use launch::Host;
 pub(crate) use registry::{Lease, list, lookup};
+pub(crate) use target::Target;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "String")]

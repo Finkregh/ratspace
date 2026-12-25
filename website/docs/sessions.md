@@ -1,7 +1,7 @@
 # Sessions
 
 Run `ratspace` to start a fresh desktop. Ratspace picks an unused name like
-`cheese-orbit`. Run `echo "$RATSPACE_SESSION"` in a pane to see yours.
+`cheese-orbit`. Run `ratspace session list` to see running desktops.
 
 Press <kbd>Super</kbd>+<kbd>D</kbd> to detach and keep your programs running.
 Run `ratspace attach` and pick your session to return.
@@ -23,6 +23,10 @@ without a name. Select a session and press <kbd>Enter</kbd> to switch.
 Press <kbd>r</kbd> to reload a running session's [configuration](./#configuration).
 In the Sessions component, press <kbd>n</kbd> to create a session. Type a name
 or press <kbd>Enter</kbd> for a random one.
+
+To rename a running or saved session, select it and press <kbd>F2</kbd>.
+Type the new name and press <kbd>Enter</kbd> to save or <kbd>Esc</kbd> to cancel.
+Running programs keep their original `$RATSPACE_SESSION` value. New panes use the new name.
 
 To delete the selected session, press <kbd>d</kbd> and confirm with <kbd>y</kbd>.
 This stops its programs and removes the saved layout. Your project files stay on disk.
@@ -53,6 +57,7 @@ alone for a shell. Ratspace saves arguments in plain text, so keep secrets out o
 | --- | --- |
 | List running sessions | `ratspace session list` |
 | List saved layouts | `ratspace session saved` |
+| Rename work to orbit | `ratspace session rename work orbit` |
 | Reload a session's settings | `ratspace -s work reload` |
 | Switch from work to docs | `ratspace -s work switch docs` |
 | Detach and leave programs running | `ratspace detach work` |

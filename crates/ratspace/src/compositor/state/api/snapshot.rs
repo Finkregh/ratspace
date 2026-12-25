@@ -197,8 +197,8 @@ impl State {
         let mut snapshot = json!({"mode": mode,"output":{
             "width":self.output_size.0,"height":self.output_size.1,"headless":self.host.headless
         }});
-        if let Some(session) = &self.api.session {
-            snapshot["session"] = json!(session.name);
+        if let Some(lease) = &self.lease {
+            snapshot["session"] = json!(lease.info.name);
             snapshot["output"]["attached"] = json!(!self.detached());
         }
         snapshot["tabs"] = Value::Array(tabs);

@@ -477,3 +477,40 @@ fn restores_component_dimensions_before_visiting_an_inactive_tab() {
     assert_eq!(restored["cols"], before["cols"]);
     assert_eq!(restored["rows"], before["rows"]);
 }
+
+#[test]
+fn rename_preserves_live_endpoints_and_moves_the_saved_layout() {
+    let home = Home::new();
+    let work = home.run(&["open", "work"]);
+    home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
+    let panes = home.run(&["pane", "list"]);
+    home.run(&["session", "save", "work"]);
+    assert_eq!(
+        home.run(&["session", "rename", "work", "orbit"]),
+        json!({"name":"orbit"})
+    );
+    home.fails(&["session", "inspect", "work"]);
+    let orbit = home.run(&["open", "orbit"]);
+    for key in ["pid", "socket", "wayland_display"] {
+        assert_eq!(orbit[key], work[key]);
+    }
+    let snapshot = home.run(&[
+        "--socket",
+        work["socket"].as_str().unwrap(),
+        "workspace",
+        "snapshot",
+    ]);
+    assert_eq!(snapshot["session"], "orbit");
+    assert_eq!(snapshot["panes"][0]["pid"], panes[0]["pid"]);
+    assert_eq!(home.run(&["session", "saved"]), json!(["orbit"]));
+    home.run(&["session", "create", "work"]);
+    home.fails(&["session", "rename", "work", "orbit"]);
+    home.run(&["session", "stop", "work"]);
+    home.fails(&["session", "rename", "orbit", "work"]);
+    home.run(&["session", "stop", "orbit"]);
+    home.fails(&["session", "rename", "orbit", "work"]);
+    home.run(&["session", "rename", "orbit", "launch"]);
+    assert_eq!(home.run(&["session", "saved"]), json!(["launch", "work"]));
+    home.run(&["open", "launch"]);
+    assert_eq!(home.run(&["pane", "list"])[1]["component"], "explorer");
+}

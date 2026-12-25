@@ -1,10 +1,11 @@
 //! Shared selection, input and layout for the terminal and native Sessions pane.
 mod delete;
 mod draw;
+mod rename;
 
-use delete::Deletion;
+use rename::Rename;
 
-use super::{Info, Name};
+use super::{Info, Name, Target};
 use crate::{
     config::{Config, ThemeConfig},
     ui::{self, UiPalette},
@@ -49,6 +50,25 @@ impl Entry {
     }
 }
 
+impl Target {
+    fn prepare(entry: &Entry) -> anyhow::Result<Self> {
+        match entry {
+            Entry::Live(info) => Ok(Self::Live(info.clone())),
+            Entry::Saved(name) => Self::saved(name.clone()),
+        }
+    }
+
+    fn matches(&self, entry: Option<&Entry>) -> bool {
+        match (self, entry) {
+            (Self::Live(old), Some(Entry::Live(now))) => {
+                now.socket == old.socket && now.name == old.name && now.attached == old.attached
+            }
+            (Self::Saved(name, _), Some(Entry::Saved(now))) => name == now,
+            _ => false,
+        }
+    }
+}
+
 pub(crate) fn entries(live: Vec<Info>, saved: Vec<Name>) -> Vec<Entry> {
     let mut rows: Vec<_> = live.into_iter().map(Entry::Live).collect();
     // Prefer live hosts and keep the same session selected as its state changes.
@@ -70,7 +90,8 @@ pub(crate) struct Picker {
     rows: Rect,
     name: String,
     editing: bool,
-    deleting: Option<Deletion>,
+    deleting: Option<Target>,
+    renaming: Option<Rename>,
     confirmation_visible: bool,
     pub message: Option<String>,
     theme: PickerTheme,
@@ -123,6 +144,7 @@ impl Picker {
             name: String::new(),
             editing: mode == Mode::Open,
             deleting: None,
+            renaming: None,
             confirmation_visible: false,
             message: None,
             theme,
@@ -144,20 +166,39 @@ impl Picker {
         if self.sessions == sessions {
             return false;
         }
+        // A live session keeps its socket even when another picker renames it.
+        let find_live = |entry: &Entry| match entry {
+            Entry::Live(old) => sessions
+                .iter()
+                .position(|row| matches!(row, Entry::Live(now) if now.socket == old.socket)),
+            Entry::Saved(_) => None,
+        };
+        if let Some(current) = &self.current
+            && let Some(index) = self
+                .sessions
+                .iter()
+                .find(|row| row.name() == current)
+                .and_then(find_live)
+        {
+            self.current = Some(sessions[index].name().clone());
+        }
         // Keep the highlighted session (or the draft) when the list is re-sorted.
         self.selected = match self.sessions.get(self.selected) {
-            Some(old) => sessions
-                .iter()
-                .position(|s| s.name() == old.name())
+            Some(old) => find_live(old)
+                .or_else(|| sessions.iter().position(|s| s.name() == old.name()))
                 .unwrap_or_else(|| self.selected.min(sessions.len().saturating_sub(1))),
             None if self.mode == Mode::Attach => 0,
             None => sessions.len(),
         };
         self.sessions = sessions;
-        if let Some(delete) = &self.deleting
-            && !delete.matches(self.sessions.get(self.selected))
+        if let Some(target) = self
+            .deleting
+            .as_ref()
+            .or_else(|| self.renaming.as_ref().map(|r| &r.target))
+            && !target.matches(self.sessions.get(self.selected))
         {
             self.deleting = None;
+            self.renaming = None;
             self.message = Some("Session changed, select it again".into());
         }
         true
@@ -210,6 +251,9 @@ impl Picker {
 
     pub fn event(&mut self, event: Event) -> Action {
         use KeyCode::*;
+        if self.renaming.is_some() {
+            return self.edit_name(event);
+        }
         if self.deleting.is_some() {
             return self.confirm_delete(event);
         }
@@ -237,14 +281,15 @@ impl Picker {
                     });
                     return Action::Redraw;
                 }
-                if matches!(k.code, Char('d') | Delete)
+                if matches!(k.code, F(2) | Char('d') | Delete)
                     && k.modifiers.is_empty()
                     && k.kind == KeyEventKind::Press
                     && let Some(entry) = self.sessions.get(self.selected)
                 {
                     self.message = None;
                     self.confirmation_visible = false;
-                    match Deletion::prepare(entry) {
+                    match Target::prepare(entry) {
+                        Ok(target) if k.code == F(2) => self.renaming = Some(Rename::new(target)),
                         Ok(delete) => self.deleting = Some(delete),
                         Err(e) => self.message = Some(e.to_string()),
                     }
@@ -365,6 +410,22 @@ mod tests {
         picker.refresh(vec![info("lab", true)]);
         assert!(matches!(picker.choose(), Action::Redraw));
         assert!(picker.message.unwrap().contains("ratspace detach lab"));
+    }
+
+    #[test]
+    fn external_rename_follows_the_host_and_cancels_stale_edits() {
+        let mut p = picker(Mode::Attach, vec![info("work", true)]);
+        p.current = Some("work".parse().unwrap());
+        p.event(Event::Key(KeyCode::F(2).into()));
+        assert!(p.renaming.is_some());
+        let mut renamed = info("work", true);
+        if let Entry::Live(host) = &mut renamed {
+            host.name = "orbit".parse().unwrap();
+        }
+        p.refresh(vec![info("other", false), renamed]);
+        assert_eq!(p.selected, 1);
+        assert_eq!(p.current.unwrap().as_str(), "orbit");
+        assert!(p.renaming.is_none());
     }
 
     #[test]

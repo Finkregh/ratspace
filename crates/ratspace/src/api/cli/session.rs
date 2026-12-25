@@ -44,6 +44,8 @@ pub(crate) enum SessionCommand {
     Save { name: Name },
     /// List checkpoints, including desktops that are currently stopped.
     Saved,
+    /// Rename a running or saved desktop without restarting its programs.
+    Rename { name: Name, new_name: Name },
     /// Delete the checkpoint for a stopped desktop.
     Forget { name: Name },
     /// List running named desktops.
@@ -186,6 +188,15 @@ pub(super) fn run(command: SessionCommand, json: bool) -> Result<()> {
                 for name in saved {
                     println!("{name}");
                 }
+            }
+            Ok(())
+        }
+        SessionCommand::Rename { name, new_name } => {
+            session::Target::find(name.clone())?.rename(&new_name)?;
+            if json {
+                println!("{}", serde_json::json!({"name":new_name}));
+            } else {
+                println!("Renamed {name} to {new_name}");
             }
             Ok(())
         }

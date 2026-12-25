@@ -10,7 +10,7 @@ Each Ratspace terminal inherits these variables.
 | Variable | Value |
 | --- | --- |
 | `RATSPACE_BIN` | Path to the running Ratspace executable |
-| `RATSPACE_SESSION` | Name of this session |
+| `RATSPACE_SESSION` | Session name when this program started |
 | `RATSPACE_SOCKET` | Socket for this desktop |
 | `RATSPACE_PANE` | ID of the calling pane |
 
@@ -257,6 +257,7 @@ Run [`ratspace open work --json`](sessions.md) and connect to the returned `sock
 | `session.get` | None | Connected session |
 | `session.create` | Optional `name` and `size` | New session, or an error if the name is taken |
 | `session.open` | Optional `name` and `size` | Running session, restored desktop or new session |
+| `session.rename` | Current `name` and unused `new_name` | Rename the connected session and its checkpoint. Returns `{"name":"orbit"}` |
 | `session.save` | None | Save the layout and return `{"saved":"work"}` |
 | `session.saved` | None | Array of names with checkpoints, including live sessions |
 | `session.forget` | `name` | Remove a stopped session's checkpoint and return `{"forgotten":"work"}` |

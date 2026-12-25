@@ -1,4 +1,4 @@
-use super::{Deletion, Entry, Mode, Picker};
+use super::{Entry, Mode, Picker, Target};
 use crate::ui;
 use ratatui::{
     buffer::Buffer,
@@ -61,12 +61,14 @@ impl Picker {
         }
         if header > 0 {
             let y = table.y - 2;
-            let title = if self.sessions.is_empty() && self.mode != Mode::Attach {
+            let title = if self.renaming.is_some() {
+                "Rename session"
+            } else if self.sessions.is_empty() && self.mode != Mode::Attach {
                 "New session"
             } else {
                 "Sessions"
             };
-            let label = if !logo && width >= 25 {
+            let label = if !logo && usize::from(width) >= title.len() + 14 {
                 format!("ratspace / {title}")
             } else {
                 title.to_owned()
@@ -130,6 +132,9 @@ impl Picker {
             if self.count() > 0 {
                 add(if width < 27 { "↵" } else { "Enter" }, action);
             }
+            if self.selected < self.sessions.len() {
+                add("F2", "Rename");
+            }
             if matches!(self.sessions.get(self.selected), Some(Entry::Live(_))) {
                 add("r", "Reload");
             }
@@ -145,6 +150,17 @@ impl Picker {
             add("Esc", "Cancel");
             let line = match &self.message {
                 Some(message) => Line::from(message.as_str()).fg(self.theme.accent),
+                None if self.renaming.is_some() => {
+                    let mut line = Line::from(vec![
+                        "↵".fg(self.theme.accent),
+                        " Save".fg(self.theme.ui.muted),
+                    ]);
+                    if width >= 18 {
+                        line.push_span("  Esc".fg(self.theme.accent));
+                        line.push_span(" Cancel".fg(self.theme.ui.muted));
+                    }
+                    line
+                }
                 None => hints,
             };
             let line = if line.width() <= width as usize {
@@ -156,23 +172,23 @@ impl Picker {
         }
     }
 
-    fn draw_confirmation(&self, buf: &mut Buffer, delete: &Deletion) -> bool {
+    fn draw_confirmation(&self, buf: &mut Buffer, delete: &Target) -> bool {
         let width = buf.area.width.min(60);
         let (name, detail, compact) = match delete {
-            Deletion::Saved(name, _) => (
+            Target::Saved(name, _) => (
                 name,
                 "Only the saved layout will be removed.",
                 "Saved layout",
             ),
-            Deletion::Live(info) if self.current.as_ref() == Some(&info.name) => {
+            Target::Live(info) if self.current.as_ref() == Some(&info.name) => {
                 (&info.name, "Closes this desktop", "Closes apps")
             }
-            Deletion::Live(info) if info.attached => (
+            Target::Live(info) if info.attached => (
                 &info.name,
                 "The viewer and all programs will close.",
                 "Closes apps",
             ),
-            Deletion::Live(info) => (&info.name, "All programs will stop.", "Stops apps"),
+            Target::Live(info) => (&info.name, "All programs will stop.", "Stops apps"),
         };
         let warning = if detail.len() <= usize::from(width) {
             detail
@@ -238,6 +254,16 @@ impl Picker {
         let inset = if row.width >= 8 { 3 } else { 0 };
         let x = row.x + inset;
         let available = usize::from(row.width - inset);
+        if selected && let Some(rename) = &self.renaming {
+            let draft = &rename.draft[rename.draft.len().saturating_sub(available - 1)..];
+            let (cursor, _) = buf.set_stringn(x, row.y, draft, available, text.bold());
+            buf.set_string(cursor, row.y, "▌", accent);
+            if draft.is_empty() && available > 1 {
+                let name = self.sessions[index].name();
+                buf.set_stringn(cursor + 1, row.y, name.as_str(), available - 1, muted);
+            }
+            return;
+        }
         if let Some(s) = self.sessions.get(index) {
             let label = if self.current.as_ref() == Some(s.name()) {
                 "Current"
