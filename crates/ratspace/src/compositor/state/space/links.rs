@@ -10,6 +10,13 @@ pub(in crate::compositor) struct Handle {
     pub(in crate::compositor) point: Point,
 }
 
+impl Handle {
+    fn hit(self, x: f64, y: f64) -> bool {
+        (self.point.0 as f64 + 0.5 - x).abs() <= 1.5
+            && (self.point.1 as f64 + 0.5 - y).abs() <= 0.95
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::compositor) struct Connection {
     source: Handle,
@@ -81,9 +88,9 @@ pub(in crate::compositor) struct Wire {
     pub(in crate::compositor) from: Handle,
     pub(in crate::compositor) to: Point,
     pub(in crate::compositor) target: Option<PaneId>,
+    // Keep the original connected until the user commits a valid replacement or deletes it.
     pub(in crate::compositor) original: Option<Link>,
-    pressed_at: (f64, f64),
-    armed: bool,
+    pressed_at: Option<(f64, f64)>,
 }
 
 impl Wire {
@@ -94,18 +101,35 @@ impl Wire {
             None => hover.handle,
         };
         Self {
-            pressed_at,
+            pressed_at: Some(pressed_at),
             from,
             to: hover.handle.point,
             target: None,
             original: hover.connection.map(Connection::link),
-            armed: false,
         }
     }
 
     fn moving_source(self) -> bool {
         self.original
             .is_some_and(|(_, target)| self.from.pane == target)
+    }
+
+    fn pick_up(&mut self, location: (f64, f64), point: Point) -> bool {
+        let Some((x, y)) = self.pressed_at else {
+            return false;
+        };
+        // Use screen pixels so the click tolerance stays the same at every zoom.
+        if (x - location.0).hypot(y - location.1) > 5.0 {
+            return false;
+        }
+        self.pressed_at = None;
+        self.target = None;
+        self.to = point;
+        true
+    }
+
+    fn picked_link(self) -> Option<Link> {
+        self.original.filter(|_| self.pressed_at.is_none())
     }
 
     fn link(self, pane: PaneId) -> Link {
@@ -183,7 +207,7 @@ impl State {
             Some(Target::Terminal(id)) => id,
             Some(Target::App(surface)) if wire.moving_source() => self.window_pane_id(&surface)?,
             Some(Target::App(_)) => return None,
-            None => self.link_handle(x, y)?.pane,
+            None => self.link_handle(x, y).filter(|h| h.hit(x, y))?.pane,
         };
         if pane == from.pane {
             return None;
@@ -227,35 +251,14 @@ impl State {
     ) -> bool {
         let (x, y) = self.space_point(location);
         if let Some(mut wire) = self.space.wire.take() {
-            if left {
-                let destination = self.link_destination(wire, x, y);
+            if left && !pressed && wire.pick_up(location, (x.floor() as i64, y.floor() as i64)) {
+                self.space.wire = Some(wire);
+            } else if left && let Some(dest) = self.link_destination(wire, x, y) {
+                let (source, target) = wire.link(dest.pane);
                 if let Some(old) = wire.original {
-                    let click = (wire.pressed_at.0 - x).abs() <= 0.5
-                        && (wire.pressed_at.1 - y).abs() <= 0.3;
-                    if click
-                        || (destination.is_none()
-                            && self
-                                .space
-                                .at(x, y, &self.window_panes, &self.terminal_visible_panes)
-                                .is_none())
-                    {
-                        self.edit_connection(old, None);
-                    } else if let Some(dest) = destination {
-                        self.edit_connection(old, Some(wire.link(dest.pane)));
-                    }
-                } else if let Some(dest) = destination {
-                    let (source, target) = wire.link(dest.pane);
-                    let connected = self.connected(source, target);
-                    if self.set_link(source, target, !connected).is_err() {
-                        self.notice = Some((std::time::Instant::now(), "Invalid connection"));
-                    }
-                } else if !pressed
-                    && !wire.armed
-                    && wire.from.point.0.abs_diff(x.floor() as i64) <= 2
-                    && wire.from.point.1.abs_diff(y.floor() as i64) <= 1
-                {
-                    wire.armed = true;
-                    self.space.wire = Some(wire);
+                    self.edit_connection(old, Some((source, target)));
+                } else if self.set_link(source, target, true).is_err() {
+                    self.notice = Some((std::time::Instant::now(), "Invalid connection"));
                 }
             }
             self.queue_terminal_redraw();
@@ -268,15 +271,12 @@ impl State {
         let Some(hover) = self.link_hover(x, y) else {
             return false;
         };
-        let (u, v) = hover.handle.point;
-        if hover.connection.is_none()
-            && ((u as f64 + 0.5 - x).abs() > 1.5 || (v as f64 + 0.5 - y).abs() > 0.95)
-        {
+        if hover.connection.is_none() && !hover.handle.hit(x, y) {
             return false;
         }
         self.cancel_space_camera();
         self.space.last_blank_click = None;
-        self.space.wire = Some(Wire::start(hover, (x, y)));
+        self.space.wire = Some(Wire::start(hover, location));
         self.queue_terminal_redraw();
         true
     }
@@ -310,6 +310,20 @@ impl State {
         }
     }
 
+    pub(in crate::compositor::state) fn link_hint(&self) -> Option<&'static str> {
+        self.space.wire?.picked_link()?;
+        Some("Del disconnect · Esc cancel")
+    }
+
+    pub(in crate::compositor::state) fn delete_link(&mut self) -> bool {
+        let Some(link) = self.space.wire.and_then(Wire::picked_link) else {
+            return false;
+        };
+        self.cancel_link();
+        self.edit_connection(link, None);
+        true
+    }
+
     pub(in crate::compositor::state) fn cancel_link(&mut self) -> bool {
         self.space.handle = None;
         if self.space.wire.take().is_none() {
@@ -338,6 +352,25 @@ mod tests {
         let c = Connection::new((source, (2, 1)), (target, (4, 1)), false);
         assert_eq!(c.hit(3.1, 1.5, None).unwrap().1.handle.pane, source);
         assert_eq!(c.hit(3.9, 1.5, None).unwrap().1.handle.pane, target);
+    }
+
+    #[test]
+    fn clicking_an_endpoint_keeps_the_other_end_and_direction() {
+        let a = PaneId::first();
+        let b = PaneId::from_external(2).unwrap();
+        let c = PaneId::from_external(3).unwrap();
+        let link = Connection::new((a, (2, 1)), (b, (8, 1)), false);
+        for (x, fixed, expected) in [(3.1, b, (c, b)), (7.9, a, (a, c))] {
+            let hover = link.hit(x, 1.5, None).unwrap().1;
+            let mut wire = Wire::start(hover, (x, 1.5));
+            assert_eq!(wire.picked_link(), None);
+            assert!(wire.pick_up((x, 1.5), (x.floor() as i64, 1)));
+            assert_eq!(wire.picked_link(), Some((a, b)));
+            assert!(!wire.pick_up((x, 1.5), (0, 0)));
+            assert_eq!(wire.from.pane, fixed);
+            assert_eq!(wire.link(c), expected);
+            assert_eq!(wire.to, (x.floor() as i64, 1));
+        }
     }
 
     #[test]

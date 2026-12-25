@@ -898,8 +898,11 @@ impl State {
     pub(crate) fn notice_overlay(
         &self,
     ) -> Option<(&MemoryRenderBuffer, (usize, usize), usize, f32)> {
-        let (started, _) = self.notice?;
         let (buffer, size, offset) = self.terminal_renderer.as_ref()?.notice_pixels();
+        if self.link_hint().is_some() {
+            return (size.0 > 0).then_some((buffer, size, offset, 1.0));
+        }
+        let (started, _) = self.notice?;
         let now = Instant::now();
         let tabs = self.bar_opacities_at(now).0;
         let opacity = if self.animations.enabled {

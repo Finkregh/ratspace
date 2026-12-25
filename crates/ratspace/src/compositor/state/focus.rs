@@ -356,7 +356,11 @@ impl State {
                         FilterResult::Intercept(())
                     };
                 }
-                if symbol == smithay::input::keyboard::Keysym::Escape && state.cancel_link() {
+                if (symbol == smithay::input::keyboard::Keysym::Escape && state.cancel_link())
+                    || (held.is_empty()
+                        && symbol == smithay::input::keyboard::Keysym::Delete
+                        && state.delete_link())
+                {
                     return FilterResult::Intercept(());
                 }
                 if bar_key_pressed {

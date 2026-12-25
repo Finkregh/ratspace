@@ -122,7 +122,10 @@ impl State {
         let Some(multiplexer) = &self.multiplexer else {
             return Ok(());
         };
-        if self.leader_pressed_at.is_some() || self.notice.is_some() || self.tab_notice.is_some() {
+        let notice = self
+            .link_hint()
+            .or_else(|| self.notice.map(|(_, label)| label));
+        if self.leader_pressed_at.is_some() || notice.is_some() || self.tab_notice.is_some() {
             let show_status = self.bar_status_requested()
                 || self.bar_opacities_at(std::time::Instant::now()).1 > 0.0;
             self.terminal_renderer
@@ -131,7 +134,7 @@ impl State {
                 .draw_tabs(
                     multiplexer,
                     self.output_size.0,
-                    self.notice.map(|(_, label)| label),
+                    notice,
                     if show_status {
                         &self.status_blocks
                     } else {
