@@ -7,8 +7,15 @@ use crate::{
 use anyhow::{Context, Result};
 use std::time::{Duration, Instant};
 
+// A single full-color redraw can span dozens of PTY reads. Bound the time
+// before yielding to input, independently of how the kernel split the writes.
+const OUTPUT_BUDGET: Duration = Duration::from_millis(4);
+
 impl State {
-    fn tick_desktop(&mut self, now: Instant) -> Result<()> {
+    pub(in crate::compositor) fn tick_desktop(&mut self, now: Instant) -> Result<()> {
+        if self.idle() {
+            return Ok(());
+        }
         self.repeat_pane_key(now)?;
         self.animate_bar(now);
         if let Some((started, _)) = self.notice {
@@ -63,12 +70,8 @@ impl State {
         }
         let now = Instant::now();
         let headless = self.detached() || self.viewing_session();
-        if headless {
-            if self.space.camera_animation.is_some() {
-                self.animate_space()?;
-            }
-        } else {
-            self.tick_desktop(now)?;
+        if headless && self.space.camera_animation.is_some() {
+            self.animate_space()?;
         }
         let focused = self.focused_pane_id().filter(|_| self.pane_mode.is_none());
         let mut next = None;
@@ -99,7 +102,7 @@ impl State {
         let tabs_visible = !headless && self.bar_opacities_at(now).0 > 0.0;
         for (pane_id, component) in pane_ids {
             visited += 1;
-            let mut chunks = 0;
+            let mut received = false;
             let visible = !headless
                 && if self.space.visible {
                     self.space_terminal_visible(pane_id)
@@ -123,7 +126,7 @@ impl State {
                     if !pane.is_open() {
                         break;
                     }
-                    if check_titles && chunks == 0 && pane_visible {
+                    if check_titles && !received && pane_visible {
                         changed |= pane.refresh_title();
                     }
                     let focused = focused == Some(pane_id);
@@ -138,10 +141,10 @@ impl State {
                 };
                 match output {
                     OutputPoll::Data(bytes) => {
-                        if chunks == 0 {
+                        if !received {
                             self.schedule_save();
                         }
-                        chunks += 1;
+                        received = true;
                         self.stream_terminal(pane_id, &bytes);
                         let pane = self
                             .multiplexer
@@ -155,8 +158,7 @@ impl State {
                             self.api.record(pane_id, &format!("{state:?}"), detail);
                         }
                         changed |= visible || (watch_tab && before != marker(pane));
-                        // Yield to input even if a PTY continuously produces output.
-                        if chunks >= 4 || poll_start.elapsed() >= Duration::from_millis(4) {
+                        if poll_start.elapsed() >= OUTPUT_BUDGET {
                             more = true;
                             break;
                         }
@@ -179,7 +181,7 @@ impl State {
                     }
                 }
             }
-            if (chunks > 0 || layout_changed) && poll_start.elapsed() >= Duration::from_millis(4) {
+            if more || (layout_changed && poll_start.elapsed() >= OUTPUT_BUDGET) {
                 break;
             }
         }

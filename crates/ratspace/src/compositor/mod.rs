@@ -159,9 +159,9 @@ impl Compositor {
     /// Interactive outputs keep their animation cadence. A headless workspace
     /// sleeps until input, a reader wakeup or a specific deadline.
     fn dispatch(&mut self) -> Result<()> {
-        let mut next = Some(Instant::now());
+        let mut next_tick = Instant::now();
+        let mut next = Some(next_tick);
         let mut detached = self.state.detached();
-        let mut next_output = Instant::now();
         while !self.state.stopped {
             let timeout = next.map(|due: Instant| due.saturating_duration_since(Instant::now()));
             self.event_loop
@@ -182,19 +182,19 @@ impl Compositor {
                 let panes = self.state.poll_shell()?;
                 let events = self.state.publish_api_events();
                 next = panes.into_iter().chain(events).min();
-            } else if next.is_none_or(|due| now >= due)
-                || (self.state.output_ready && now >= next_output)
-            {
-                // Wake immediately for isolated keystrokes, but batch a
-                // continuous producer instead of drawing once per PTY read.
-                if std::mem::take(&mut self.state.output_ready) {
-                    next_output = now + Duration::from_millis(8);
+            } else if self.state.output_ready || next.is_none_or(|due| now >= due) {
+                self.state.output_ready = false;
+                let panes = self.state.poll_shell()?;
+                // Keep animation work independent of PTY read frequency. A busy
+                // pane can resume on the next turn without waiting for a tick.
+                if now >= next_tick {
+                    self.state.tick_desktop(now)?;
+                    self.state.animate_panes()?;
+                    self.state.animate_splash()?;
+                    self.state.publish_api_events();
+                    next_tick = now + Duration::from_millis(8);
                 }
-                self.state.poll_shell()?;
-                self.state.animate_panes()?;
-                self.state.animate_splash()?;
-                self.state.publish_api_events();
-                next = Some(now + Duration::from_millis(8));
+                next = Some(panes.map_or(next_tick, |due| due.min(next_tick)));
             }
             if let Some(due) = self.state.checkpoint_due()? {
                 next = Some(next.map_or(due, |n| n.min(due)));

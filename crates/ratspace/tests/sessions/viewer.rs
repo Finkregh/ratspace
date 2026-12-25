@@ -145,6 +145,29 @@ fn detach_without_a_target_requires_a_single_attached_desktop() {
 }
 
 #[test]
+fn continuous_pty_output_yields_to_keyboard_input_in_another_pane() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let peer = Viewer::attach(&info);
+    // Keep the frame outstanding to exercise input independently of presentation.
+    let job = home.run(&["run", "--", "yes", "busy"]);
+    let busy = job["id"].as_str().unwrap();
+    let capture = |pane: &str| {
+        home.run(&["capture", "-b", pane])["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    until(|| capture(busy).contains("busy"));
+    home.run(&["pane", "focus", "pane-1"]);
+    peer.key(38, true);
+    peer.key(38, false);
+    until(|| capture("pane-1").trim_end().ends_with('a'));
+    home.run(&["send", "-b", busy, "--key", "ctrl+c"]);
+    until(|| home.run(&["pane", "list"]).as_array().unwrap().len() == 1);
+}
+
+#[test]
 fn single_viewer_backpressure_resize_and_detach() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);
