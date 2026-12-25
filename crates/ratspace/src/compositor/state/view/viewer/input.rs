@@ -4,9 +4,10 @@ use std::rc::Rc;
 
 impl Viewer {
     pub(super) fn send(&mut self, request: Request) -> io::Result<()> {
-        if self.collapse.is_some() {
+        if self.closing || self.collapse.is_some() {
             return Ok(());
         }
+        self.closing = matches!(request, Request::Close);
         if self.pending.is_empty() {
             match wire::send(&self.socket, &request, None) {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => self.watch_writable()?,
@@ -105,7 +106,9 @@ mod tests {
             .send(Request::Pointer(Pointer::position(0., 0.)))
             .unwrap();
         viewer.send(Request::Ready).unwrap();
-        assert_eq!(viewer.pending.len(), 4);
+        viewer.send(Request::Close).unwrap();
+        viewer.send(Request::Focus(false)).unwrap();
+        assert_eq!(viewer.pending.len(), 5);
         while wire::receive::<Request>(&host).is_ok() {}
         assert!(matches!(viewer.flush().unwrap(), PostAction::Remove));
         let next = || wire::receive::<Request>(&host).unwrap().0;
@@ -115,5 +118,6 @@ mod tests {
         assert!(matches!(next(), Request::Pointer(Pointer::Button(_))));
         assert!(matches!(next(), Request::Pointer(Pointer::Motion(p)) if p.data[0] == 0.));
         assert!(matches!(next(), Request::Ready));
+        assert!(matches!(next(), Request::Close));
     }
 }

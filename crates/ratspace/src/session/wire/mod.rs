@@ -40,6 +40,8 @@ pub enum Request {
     /// Reject the pending buffer and use shared memory for this attachment.
     RejectGpu,
     SwitchFailed,
+    /// Explicit window close. A lost connection alone must never stop the host.
+    Close,
     Focus(bool),
     Clipboard,
     CapsLock(bool),
@@ -55,6 +57,7 @@ pub enum Request {
 pub enum Reply {
     Hello(u32),
     Busy,
+    Quit,
     /// The attached descriptor is a connected, handshaken viewer socket.
     Switch,
     Frame {

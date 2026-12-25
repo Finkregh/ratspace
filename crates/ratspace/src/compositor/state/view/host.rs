@@ -99,7 +99,7 @@ impl State {
                 Generic::new(socket.try_clone()?, Interest::READ, Mode::Level),
                 move |_, _, state| {
                     for _ in 0..32 {
-                        if !state.is_viewer(&peer) {
+                        if state.stopped || !state.is_viewer(&peer) {
                             return Ok(PostAction::Remove);
                         }
                         let packet = match wire::receive(&peer) {
@@ -193,6 +193,13 @@ impl State {
                 attachment.resize = Some((width, height, scale));
                 self.request_redraw();
             }
+            Request::Close => {
+                if self.detach_on_close || attachment.switching {
+                    self.detach_viewer();
+                } else {
+                    self.quit_session();
+                }
+            }
             Request::SwitchFailed => attachment.switching = false,
             Request::RejectGpu => {
                 ensure!(
@@ -262,6 +269,19 @@ impl State {
             }
         }
         Ok(())
+    }
+
+    pub(in crate::compositor::state) fn quit_session(&mut self) {
+        if let Some(peer) = &self.attachment {
+            // Skip the detach animation on a normal quit.
+            let _ = wire::send(&peer.socket, &Reply::Quit, None);
+        }
+        self.discard_checkpoint = (self.startup_splash || self.splash.is_some())
+            && self
+                .multiplexer
+                .as_ref()
+                .is_some_and(|mux| mux.panes().nth(1).is_none());
+        self.stop();
     }
 
     fn release_buttons(&mut self) {

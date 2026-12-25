@@ -3,9 +3,12 @@
 Run `ratspace` to start a fresh desktop. Ratspace picks an unused name like
 `cheese-orbit`. Run `echo "$RATSPACE_SESSION"` in a pane to see yours.
 
-Press <kbd>Super</kbd>+<kbd>D</kbd> or close the window to detach. Your terminals,
-graphical apps and components keep running. Run `ratspace attach` and pick
-your session to return.
+Press <kbd>Super</kbd>+<kbd>D</kbd> to detach and keep your programs running.
+Run `ratspace attach` and pick your session to return.
+
+Closing the window stops the session and its programs. To detach on close
+instead, set `detach_on_close = true` under `[compositor]` in your
+[configuration](./#configuration). Pressing <kbd>q</kbd> on the splash always quits.
 
 To choose your own name, run `ratspace open work`. Run it again to return to
 `work`. Only one window or console can show a session at a time.

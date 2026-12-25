@@ -233,7 +233,7 @@ fn write(path: &Path, mut desktop: Desktop, previous: &mut Option<Previous>) -> 
 pub(crate) enum Save {
     Automatic,
     Requested(SyncSender<Result<()>>),
-    Shutdown,
+    Shutdown { discard: bool },
 }
 
 enum Operation {
@@ -316,11 +316,15 @@ impl Writer {
 
     pub fn submit(&mut self, desktop: Desktop, save: Save) -> Result<()> {
         // Only final shutdown can wait on storage on the compositor thread.
-        if matches!(save, Save::Shutdown) {
+        if let Save::Shutdown { discard } = save {
             let (reply, result) = mpsc::sync_channel(1);
             self.tx
                 .send(Job {
-                    operation: Operation::Shutdown(desktop),
+                    operation: if discard {
+                        Operation::Delete
+                    } else {
+                        Operation::Shutdown(desktop)
+                    },
                     reply: Some(reply),
                 })
                 .context("checkpoint writer stopped")?;

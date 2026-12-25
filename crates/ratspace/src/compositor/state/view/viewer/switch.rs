@@ -99,7 +99,18 @@ impl State {
     }
 
     pub(crate) fn close_output(&mut self) {
-        self.leave_viewer(None);
+        // A second close can still exit if the host is unresponsive.
+        if self
+            .viewer
+            .as_ref()
+            .is_none_or(|v| v.closing || v.collapse.is_some())
+        {
+            self.leave_viewer(None);
+            return;
+        }
+        // Keep the socket alive until the host receives the close, even if
+        // earlier input is queued behind a full socket.
+        self.forward(Request::Close);
     }
 
     pub(super) fn leave_viewer(&mut self, error: Option<anyhow::Error>) {

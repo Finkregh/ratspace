@@ -494,10 +494,7 @@ impl State {
                     }
                 }
                 Some(KeyCode::Enter) => self.dismiss_splash(),
-                Some(KeyCode::Char('q')) => {
-                    self.shell_closed = self.idle();
-                    self.stop();
-                }
+                Some(KeyCode::Char('q')) => self.quit_session(),
                 _ => {}
             }
             return vt_switch;
@@ -720,9 +717,6 @@ impl State {
                 }
             }
             None => {}
-        }
-        if self.shell_closed {
-            return vt_switch;
         }
         let sync_focus = self.space.visible
             && matches!(

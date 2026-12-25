@@ -85,6 +85,7 @@ impl State {
         }
         self.host.environment = config.env;
         self.window_groups = config.window_groups;
+        self.detach_on_close = config.compositor.detach_on_close;
         self.bindings = bindings;
         self.touchpad_scroll_speed = config.pointer.touchpad_scroll_speed;
         self.terminal_scroll = Default::default();

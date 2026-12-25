@@ -32,6 +32,7 @@ pub(in crate::compositor) struct Viewer {
     socket: Rc<UnixStream>,
     handle: LoopHandle<'static, State>,
     pending: VecDeque<Request>,
+    closing: bool,
     collapse: Option<crate::compositor::animation::Animation>,
     pub(in crate::compositor::state) cursor: CursorImageStatus,
     pub(in crate::compositor::state) frame: Option<ViewFrame>,
@@ -57,6 +58,7 @@ impl Viewer {
             socket: Rc::new(socket),
             handle: handle.clone(),
             pending: VecDeque::new(),
+            closing: false,
             collapse: None,
             cursor: CursorImageStatus::default_named(),
             frame: None,
@@ -76,6 +78,12 @@ impl Viewer {
                         return Ok(PostAction::Remove);
                     }
                     match wire::receive(socket) {
+                        Ok((Reply::Quit, None)) => state.leave_viewer(None),
+                        Ok((Reply::Switch, Some(_)))
+                            if state.viewer.as_ref().is_some_and(|v| v.closing) =>
+                        {
+                            state.leave_viewer(None);
+                        }
                         Ok((Reply::Switch, Some(fd))) => {
                             let Some(handle) = weak.upgrade() else {
                                 return Ok(PostAction::Remove);

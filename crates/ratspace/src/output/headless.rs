@@ -143,7 +143,7 @@ pub(crate) fn init(
 
 // Let the normal shutdown path reap children and unlink both sockets. A signal pipe
 // leaves the signal mask of subsequently launched shells and apps untouched.
-fn stop_on_signal(event_loop: &EventLoop<'static, State>) -> Result<()> {
+pub(crate) fn stop_on_signal(event_loop: &EventLoop<'static, State>) -> Result<()> {
     let (reader, writer) = UnixStream::pair().context("create shutdown signal pipe")?;
     let stopping = Arc::new(AtomicBool::new(false));
     for signal in [SIGINT, SIGTERM] {
@@ -160,8 +160,12 @@ fn stop_on_signal(event_loop: &EventLoop<'static, State>) -> Result<()> {
             move |_, reader, state| {
                 let mut pipe = &**reader;
                 let _ = pipe.read(&mut [0; 128]);
-                if stopping.load(Ordering::Relaxed) {
-                    state.stop();
+                if stopping.swap(false, Ordering::Relaxed) {
+                    if state.viewing_session() {
+                        state.close_output();
+                    } else {
+                        state.stop();
+                    }
                 }
                 Ok(PostAction::Continue)
             },

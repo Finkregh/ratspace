@@ -295,10 +295,11 @@ pub(crate) struct AnsiColors {
     pub(crate) white: String,
 }
 
-/// Visual settings for compositor-rendered panes.
+/// Compositor behavior and appearance.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub(crate) struct CompositorConfig {
+    pub(crate) detach_on_close: bool,
     pub(crate) animations: Animations,
     /// Pane borders and focus colors.
     pub(crate) style: PaneStyleConfig,

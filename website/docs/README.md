@@ -29,7 +29,7 @@ cargo install --git https://github.com/orhun/ratspace --features tty ratspace
 ## Run Ratspace
 
 Run `ratspace` on your desktop or from a Linux console (TTY).
-Closing the window leaves your [session](sessions.md) running. Run `ratspace attach` to return.
+Press <kbd>Super</kbd>+<kbd>D</kbd> to detach from your [session](sessions.md). Run `ratspace attach` to return.
 
 ## Try it out
 

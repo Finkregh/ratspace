@@ -137,6 +137,9 @@ keys = [
   { key = "Down", action = "MoveDown" },
 ]
 
+[compositor]
+detach_on_close = false # Set to true to keep programs running after closing the window.
+
 [compositor.animations]
 enabled = true
 # Durations in milliseconds. Use 0 to skip a transition.

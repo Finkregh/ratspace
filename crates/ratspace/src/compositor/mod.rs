@@ -38,6 +38,7 @@ impl Compositor {
     /// Only the presentation and input loop belong to the attached client.
     pub(crate) fn attach(config: &Config, info: Option<&Info>, tty: bool) -> Result<()> {
         let mut event_loop = EventLoop::try_new()?;
+        headless::stop_on_signal(&event_loop)?;
         let viewer = info
             .map(|info| state::view::Viewer::connect(&event_loop, info))
             .transpose()?;
@@ -93,6 +94,7 @@ impl Compositor {
             create,
             splash,
         } = host;
+        let automatic = splash && name.is_none();
         let fresh = create || name.is_none();
         let mut lease = Lease::acquire(name, size.unwrap_or_default())?;
         let (writer, saved) = crate::session::store::Writer::open(&lease.info.name, fresh)?;
@@ -112,7 +114,7 @@ impl Compositor {
         State::listen_for_viewer(&compositor.event_loop, &compositor.lease.info)?;
         compositor.lease.publish()?;
         headless::ready(&compositor.lease.info, json)?;
-        compositor.run_loop()
+        compositor.run_loop(automatic)
     }
 
     /// Creates the shared Wayland protocol state and compositor event loop.
@@ -203,11 +205,13 @@ impl Compositor {
         Ok(())
     }
 
-    fn run_loop(mut self) -> Result<()> {
+    fn run_loop(mut self, automatic: bool) -> Result<()> {
         let result = self.dispatch().and_then(|()| {
             if self.state.failure.is_none() {
                 self.state
-                    .save_desktop(crate::session::store::Save::Shutdown)?;
+                    .save_desktop(crate::session::store::Save::Shutdown {
+                        discard: automatic && self.state.discard_checkpoint,
+                    })?;
             }
             Ok(())
         });

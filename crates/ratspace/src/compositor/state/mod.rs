@@ -216,8 +216,9 @@ pub(crate) struct State {
     space: space::Space,
     animations: crate::config::Animations,
     star_interval: Option<Duration>,
-    /// Whether every shell PTY closed and caused the event loop to stop.
-    pub(super) shell_closed: bool,
+    detach_on_close: bool,
+    /// A quick quit from the splash should not add an unused desktop to the picker.
+    pub(super) discard_checkpoint: bool,
     /// First compositor or shell error raised by an event callback.
     pub(super) failure: Option<anyhow::Error>,
 }
@@ -477,7 +478,8 @@ impl State {
             space: space::Space::default(),
             animations: config.compositor.animations,
             star_interval: config.theme.space.interval(),
-            shell_closed: false,
+            detach_on_close: config.compositor.detach_on_close,
+            discard_checkpoint: false,
             failure: None,
         })
     }
