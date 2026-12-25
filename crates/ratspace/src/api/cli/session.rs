@@ -1,5 +1,5 @@
 //! Local session management also works before the first workspace exists.
-use std::{os::unix::net::UnixStream, time::Instant};
+use std::{os::unix::net::UnixStream, path::Path, time::Instant};
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand};
@@ -60,10 +60,10 @@ pub(super) fn existing(name: &Name) -> Result<Info> {
     session::lookup(name)?.with_context(|| format!("no running session named '{name}'"))
 }
 
-pub(super) fn open(options: Open, json: bool) -> Result<()> {
+pub(super) fn open(options: Open, json: bool, current: Option<&Path>) -> Result<()> {
     ensure!(!(json && options.tty), "choose either --json or --tty");
     let info = if options.name.is_none() && !json && !options.headless {
-        let Some(info) = super::picker::pick(Mode::Open, options.size)? else {
+        let Some(info) = super::picker::pick(Mode::Open, options.size, current)? else {
             return Ok(());
         };
         info
@@ -76,26 +76,37 @@ pub(super) fn open(options: Open, json: bool) -> Result<()> {
         .launch()?
     };
     let tty = options.tty || crate::output::detect_tty();
-    if options.headless || json || (!tty && !crate::output::has_display()) {
+    if options.headless || json || (current.is_none() && !tty && !crate::output::has_display()) {
         return describe(&info, json);
     }
-    view(info, tty)
+    view(info, tty, current)
 }
 
-pub(super) fn attach(name: Option<Name>, tty: bool) -> Result<()> {
+pub(super) fn attach(name: Option<Name>, tty: bool, current: Option<&Path>) -> Result<()> {
     let info = match name {
         Some(name) => existing(&name)?,
         None => {
-            let Some(info) = super::picker::pick(Mode::Attach, None)? else {
+            let Some(info) = super::picker::pick(Mode::Attach, None, current)? else {
                 return Ok(());
             };
             info
         }
     };
-    view(info, tty || crate::output::detect_tty())
+    view(info, tty || crate::output::detect_tty(), current)
 }
 
-fn view(info: Info, tty: bool) -> Result<()> {
+fn view(info: Info, tty: bool, current: Option<&Path>) -> Result<()> {
+    // The viewer already owns the window or VT. Its host socket survives renames.
+    if let Some(socket) = current {
+        if socket != info.socket {
+            request(
+                UnixStream::connect(socket).context("connect to current session")?,
+                "session.switch",
+                &serde_json::json!({"name": info.name}),
+            )?;
+        }
+        return Ok(());
+    }
     ensure!(
         tty || crate::output::has_display(),
         "attach from a graphical desktop or a Linux virtual console"

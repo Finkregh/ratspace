@@ -109,7 +109,7 @@ impl Picker {
                 Some(s) if self.current.as_ref() == Some(s.name()) => "Back",
                 Some(s) if s.attached() => "Details",
                 Some(Entry::Saved(_)) => "Restore",
-                Some(_) if self.mode == Mode::Switch => "Switch",
+                Some(_) if self.current.is_some() => "Switch",
                 Some(_) => "Resume",
                 None => "Create",
             };

@@ -269,6 +269,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     } else {
         None
     };
+    let pane_socket = pane_context.as_ref().and(inherited_socket.as_deref());
     let mut params = json!({});
     let mut wait_timeout = None;
     let (method, target) = match command {
@@ -279,13 +280,13 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             if explicit_target {
                 bail!("pass the session name directly to open");
             }
-            return session::open(start, json_output);
+            return session::open(start, json_output, pane_socket);
         }
         Command::Attach { name, tty } => {
             if explicit_target || json_output {
                 bail!("use ratspace attach [NAME] [--tty]");
             }
-            return session::attach(name, tty);
+            return session::attach(name, tty, pane_socket);
         }
         Command::Switch { name } => {
             if !explicit_target && inherited_socket.is_none() {

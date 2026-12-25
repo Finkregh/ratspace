@@ -408,6 +408,42 @@ fn empty_session_can_detach_and_restart_from_the_splash() {
 }
 
 #[test]
+fn open_picker_in_a_pane_switches_the_existing_viewer() {
+    let home = Home::new();
+    let work = home.run(&["open", "work"]);
+    let viewer = Viewer::attach(&work);
+    // The shell still has the old RATSPACE_SESSION after a rename.
+    home.run(&["session", "rename", "work", "orbit"]);
+    home.run(&["open", "other"]);
+    home.run(&[
+        "-s",
+        "orbit",
+        "send",
+        "-b",
+        "pane-1",
+        "--submit",
+        r#""$RATSPACE_BIN" open"#,
+    ]);
+    until(|| {
+        let capture = home.run(&["-s", "orbit", "capture", "-b", "pane-1"]);
+        let text = capture["text"].as_str().unwrap();
+        text.contains("Current") && text.contains("other") && text.contains("Switch")
+    });
+    viewer.key(36, true); // Enter
+    viewer.key(36, false);
+    let (msg, socket) = viewer.receive();
+    assert_eq!(msg, "Switch");
+    assert!(socket.is_some());
+    drop(viewer);
+    until(|| home.run(&["session", "inspect", "orbit"])["attached"] == false);
+    assert_eq!(
+        home.run(&["session", "inspect", "orbit"])["pid"],
+        work["pid"]
+    );
+    assert_eq!(home.run(&["-s", "orbit", "app", "list"]), json!([]));
+}
+
+#[test]
 fn switch_reserves_the_next_host_without_interrupting_a_busy_session() {
     let home = Home::new();
     let work = home.run(&["open", "work"]);

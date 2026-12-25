@@ -10,6 +10,7 @@ use crossterm::{
 };
 use std::{
     io::{self, IsTerminal},
+    path::Path,
     time::{Duration, Instant},
 };
 
@@ -33,6 +34,7 @@ fn sessions(mode: Mode) -> Result<Vec<Entry>> {
 pub(super) fn pick(
     mode: Mode,
     size: Option<crate::output::headless::VirtualSize>,
+    socket: Option<&Path>,
 ) -> Result<Option<Info>> {
     ensure!(
         io::stdin().is_terminal() && io::stdout().is_terminal(),
@@ -43,7 +45,11 @@ pub(super) fn pick(
         mode == Mode::Open || !initial.is_empty(),
         "no running sessions, start one with ratspace open NAME"
     );
-    let mut picker = Picker::load(mode, None, initial)?;
+    let current = initial.iter().find_map(|entry| match entry {
+        Entry::Live(info) if Some(info.socket.as_path()) == socket => Some(info.name.clone()),
+        _ => None,
+    });
+    let mut picker = Picker::load(mode, current, initial)?;
     let _restore = Restore;
     let mut terminal = ratatui::try_init()?;
     execute!(io::stdout(), EnableMouseCapture)?;

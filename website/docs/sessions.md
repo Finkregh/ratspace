@@ -17,6 +17,8 @@ To choose your own name, run `ratspace open work`. Run it again to return to
 
 Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Sessions**, or run `ratspace open`
 without a name. Select a session and press <kbd>Enter</kbd> to switch.
+Inside a Ratspace pane, `ratspace open` and `ratspace attach` reuse the current
+window or console. The previous session keeps running in the background.
 
 [![Sessions with running and saved desktops](../components/sessions.png)](../components/sessions.png)
 
