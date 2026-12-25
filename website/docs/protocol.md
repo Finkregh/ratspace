@@ -107,6 +107,7 @@ keep newlines. Other terminals receive spaces in their place.
 | `component.open` | `component`, optional source `id`, `scope`, `file` | Launch or reload a pane |
 | `component.get` | `id`, optional `text` | Metadata, readiness and up to 64 KiB of text |
 | `component.scope` | `id`, `scope` | Set the component's lifetime |
+| `component.received` | Destination `id`, array of `sources` | Animate updates read outside the port stream |
 | `component.connect`, `component.disconnect` | Destination `id`, `source` | Add or remove one input |
 | `component.inputs` | `id` | Sources, directories, legacy `data` and named `state` values |
 | `component.ports` | Source `id` | Inputs, outputs and retained state |

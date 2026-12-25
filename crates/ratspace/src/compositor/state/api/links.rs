@@ -77,6 +77,22 @@ impl State {
             .filter(|p| p.component_name().is_some())
             .ok_or_else(|| RpcError::not_found("component"))?;
         match request.method.as_str() {
+            "component.received" => {
+                let sources = request.params["sources"]
+                    .as_array()
+                    .ok_or_else(|| RpcError::invalid("expected source pane IDs"))?;
+                if !self.detached()
+                    && let Some(renderer) = &mut self.terminal_renderer
+                {
+                    for &source in &pane.sources {
+                        let name = source.external();
+                        if sources.iter().any(|id| id == &name) {
+                            renderer.transfers.delivery(source, id);
+                        }
+                    }
+                }
+                Ok(json!({}))
+            }
             "component.snapshot" => {
                 let snapshot = self.api_snapshot(Some(&pane.sources))?;
                 if !self.detached()

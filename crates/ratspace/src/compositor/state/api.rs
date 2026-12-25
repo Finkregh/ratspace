@@ -25,6 +25,12 @@ mod ports;
 mod snapshot;
 mod timeline;
 
+// Expand each entry separately so the catalog can grow without hitting
+// serde_json's recursive array macro limit.
+macro_rules! methods {
+    ([$($entry:tt),* $(,)?]) => { Value::Array(vec![$(json!($entry)),*]) };
+}
+
 struct App {
     id: u64,
     pid: Option<u32>,
@@ -283,7 +289,7 @@ impl State {
                 Ok(json!({"stopping": name}))
             }
             "ping" => Ok(json!({"version": 1})),
-            "api.list" => Ok(json!([
+            "api.list" => Ok(methods!([
                 {"method":"ping", "description":"Check the API version"},
                 {"method":"api.list", "description":"List API methods"},
                 {"method":"config.reload", "description":"Reload the running desktop's configuration"},
@@ -325,6 +331,7 @@ impl State {
                 {"method":"component.watch","description":"Subscribe to one output and its latest state"},
                 {"method":"component.connect","description":"Connect a source pane to a component"},
                 {"method":"component.disconnect","description":"Remove a component input"},
+                {"method":"component.received","description":"Animate connected inputs updated outside the port stream"},
                 {"method":"component.inputs","description":"Read connected pane directories and published data"},
                 {"method":"component.title","description":"Set the caption next to a component name"},
                 {"method":"component.publish","description":"Publish a component value to downstream components"},
@@ -404,6 +411,7 @@ impl State {
             "component.ports" | "component.register" | "component.emit" => self.api_ports(request),
             "component.connect"
             | "component.disconnect"
+            | "component.received"
             | "component.inputs"
             | "component.title"
             | "component.publish"

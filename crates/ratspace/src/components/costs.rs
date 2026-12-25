@@ -7,7 +7,7 @@ use super::{
     processes,
 };
 use ratspace_component::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::json;
 use std::path::PathBuf;
 use tui_piechart::{PieChart, PieSlice};
@@ -52,6 +52,32 @@ struct Session {
     estimated: bool,
     input: u64,
     output: u64,
+}
+
+// Logs and cost reports bypass the port router. Ignore sorting and slice colors
+// when identifying the panes whose actual usage changed.
+fn changed_sources<'a>(before: &'a [Row], after: &'a [Row]) -> FxHashSet<&'a str> {
+    let mut previous: FxHashMap<_, _> = before.iter().map(|r| (&r.key, r)).collect();
+    let mut sources = FxHashSet::default();
+    for row in after {
+        if previous
+            .remove(&row.key)
+            .is_none_or(|old| old.detail != row.detail || old.value != row.value)
+        {
+            sources.insert(row.target.as_str());
+        }
+    }
+    sources.extend(previous.values().map(|row| row.target.as_str()));
+    sources
+}
+
+pub(super) fn notify_changes(before: &[Row], after: &[Row]) {
+    let sources = changed_sources(before, after);
+    if !sources.is_empty()
+        && let Ok(id) = std::env::var("RATSPACE_PANE")
+    {
+        let _ = workspace::call("component.received", &json!({"id":id, "sources":sources}));
+    }
 }
 
 impl Tracker {
@@ -219,5 +245,33 @@ impl Tracker {
         .fg(MUTED)
         .render(text(y + 2), buf);
         h
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_usage_changes_light_up_the_corresponding_connection() {
+        let row = |pane: &str, tokens: &str, color| Row {
+            approval: None,
+            key: format!("{pane}/test"),
+            target: pane.to_owned(),
+            label: "test".into(),
+            value: "$1.20".into(),
+            detail: tokens.to_owned(),
+            color,
+        };
+        let before = [row("pane-1", "100", BLUE), row("pane-2", "200", GREEN)];
+        let mut after = [row("pane-2", "200", BLUE), row("pane-1", "100", GREEN)];
+        assert!(changed_sources(&before, &after).is_empty());
+        after[1].detail = "101".into();
+        assert_eq!(
+            changed_sources(&before, &after)
+                .into_iter()
+                .collect::<Vec<_>>(),
+            ["pane-1"]
+        );
     }
 }

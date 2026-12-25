@@ -321,10 +321,17 @@ pub(super) fn draw_space(
                 route(bounds(parent), bounds(item), Some((cells, color, framed)))
             {
                 let length = ends[0].distance(&ends[1]);
-                if let Some(step) = renderer.transfers.step(source, id, now, length)
-                    && let Some(dot) = pulse(&mut ends, step, yellow)
-                {
-                    dots.push(dot);
+                if let Some(step) = renderer.transfers.step(source, id, now, length) {
+                    // The title strip covers the destination port. Keep the final
+                    // flash on the visible arrow just outside it.
+                    let step = if length > 1 {
+                        step.clamp(1, length - 1)
+                    } else {
+                        step
+                    };
+                    if let Some(dot) = pulse(&mut ends, step, yellow) {
+                        dots.push(dot);
+                    }
                 }
                 let [a, b] = ends;
                 ports.0.extend([(source, a), (id, b)]);
@@ -337,7 +344,7 @@ pub(super) fn draw_space(
             cell.set_fg(yellow);
             let mut chars = cell.symbol().chars();
             if let (Some(stroke @ '─'..='╿'), None) = (chars.next(), chars.next()) {
-                cell.set_symbol(&format!("{stroke}•"))
+                cell.set_symbol(&format!("{stroke}●"))
                     .set_diff_option(CellDiffOption::ForcedWidth(NonZeroU16::MIN));
             }
         }

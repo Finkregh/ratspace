@@ -151,7 +151,7 @@ space_ms = 260
 camera_ms = 320
 open_ms = 240
 close_ms = 200
-transfer_ms = 260
+transfer_ms = 480
 bar_in_ms = 180
 bar_out_ms = 200
 

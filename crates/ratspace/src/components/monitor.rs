@@ -220,6 +220,9 @@ impl Monitor {
         {
             return false;
         }
+        if matches!(self.source, Source::Costs(_)) && error.is_none() && self.rows != rows {
+            super::costs::notify_changes(&self.rows, &rows);
+        }
         self.selected = self
             .rows
             .get(self.selected)
