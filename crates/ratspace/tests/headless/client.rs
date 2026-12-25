@@ -26,6 +26,7 @@ struct Client {
     frames: u32,
     closed: bool,
     keyboard: Option<(wl_surface::WlSurface, u32)>,
+    keys: Vec<u32>,
     popup: Option<(i32, i32, i32, i32)>,
 }
 
@@ -84,14 +85,14 @@ pub(super) fn check_initial_size(socket: UnixStream, expected: (i32, i32)) {
 }
 
 pub(super) fn exercise(socket: UnixStream, inspect: impl FnOnce()) {
-    exercise_with_buffer(socket, (64, 64), |_| inspect())
+    exercise_with_buffer(socket, (64, 64), |_| inspect());
 }
 
 pub(super) fn exercise_with_buffer(
     socket: UnixStream,
     (width, height): (i32, i32),
     inspect: impl FnOnce(&mut dyn FnMut() -> (i32, i32)),
-) {
+) -> Vec<u32> {
     let connection = Connection::from_socket(socket).unwrap();
     let (registry, mut queue) = registry_queue_init::<Client>(&connection).unwrap();
     let handle = queue.handle();
@@ -99,6 +100,8 @@ pub(super) fn exercise_with_buffer(
     let compositor: wl_compositor::WlCompositor = registry.bind(&handle, bind.clone(), ()).unwrap();
     let wm: xdg_wm_base::XdgWmBase = registry.bind(&handle, bind.clone(), ()).unwrap();
     let shm: wl_shm::WlShm = registry.bind(&handle, bind.clone(), ()).unwrap();
+    let seat: wl_seat::WlSeat = registry.bind(&handle, bind.clone(), ()).unwrap();
+    let _keyboard = seat.get_keyboard(&handle, ());
     let _output: wl_output::WlOutput = registry.bind(&handle, bind, ()).unwrap();
     let surface = compositor.create_surface(&handle, ());
     let xdg = wm.get_xdg_surface(&surface, &handle, ());
@@ -141,6 +144,7 @@ pub(super) fn exercise_with_buffer(
     xdg.destroy();
     surface.destroy();
     queue.roundtrip(&mut client).unwrap();
+    client.keys
 }
 
 // Do not send round trips while waiting. They would wake an idle compositor
@@ -263,11 +267,14 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_keyboard::Event::Enter {
-            serial, surface, ..
-        } = event
-        {
-            state.keyboard = Some((surface, serial));
+        match event {
+            wl_keyboard::Event::Enter {
+                serial, surface, ..
+            } => {
+                state.keyboard = Some((surface, serial));
+            }
+            wl_keyboard::Event::Key { key, .. } => state.keys.push(key),
+            _ => {}
         }
     }
 }

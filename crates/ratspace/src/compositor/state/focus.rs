@@ -350,6 +350,9 @@ impl State {
                     return if state.forwarded_keys.remove(&key_code) {
                         FilterResult::Forward
                     } else {
+                        if symbol.is_modifier_key() {
+                            state.sync_client_modifiers();
+                        }
                         FilterResult::Intercept(())
                     };
                 }
@@ -395,6 +398,12 @@ impl State {
                         return FilterResult::Intercept(());
                     }
                     state.dismiss_splash();
+                }
+                // A nested desktop would run its own leader overlay on the raw
+                // press. Keep the modifier mask for ordinary client shortcuts.
+                if symbol.is_modifier_key() && down && leader_changed {
+                    state.sync_client_modifiers();
+                    return FilterResult::Intercept(());
                 }
                 if symbol.is_modifier_key() || state.exclusive_layer().is_some() {
                     state.forwarded_keys.insert(key_code);

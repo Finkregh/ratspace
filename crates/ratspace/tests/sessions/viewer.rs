@@ -610,6 +610,36 @@ fn numbered_moves_follow_the_same_live_pane_and_preserve_links() {
 }
 
 #[test]
+fn nested_clients_cannot_repeat_the_desktop_bar_shortcut() {
+    let home = Home::new();
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let mut viewer = None;
+    let keys = client::exercise_with_buffer(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        (64, 64),
+        |_| {
+            let peer = viewer.insert(Viewer::attach(&info));
+            for (first, second) in [(SUPER_L, 50), (50, SUPER_L)] {
+                peer.key(first, true);
+                peer.key(second, true);
+                peer.key(first, false);
+                peer.key(second, false);
+            }
+            peer.key(38, true); // A
+            peer.key(38, false);
+            // Close the window on the same connection, after all key events.
+            peer.key(SUPER_L, true);
+            peer.key(25, true); // W
+            peer.key(25, false);
+            peer.key(SUPER_L, false);
+        },
+    );
+    // Wayland uses evdev codes. Both Shifts and the letter reach the client
+    // with matching releases, while the desktop owns the physical leader.
+    assert_eq!(keys, [42, 42, 42, 42, 30, 30]);
+}
+
+#[test]
 fn numbered_moves_keep_the_focused_wayland_window_with_its_shell() {
     let home = Home::new();
     let info = home.run(&["open", "work", "--size", "1280x720"]);
