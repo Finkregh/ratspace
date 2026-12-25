@@ -236,7 +236,18 @@ impl State {
                     .and_then(|m| m.pane_mut(id))
                     .ok_or_else(|| RpcError::not_found("pane"))?;
                 if let Some(terminal) = pane.terminal() {
-                    let mut bytes = send.text.unwrap_or_default().into_bytes();
+                    let text = send.text.unwrap_or_default();
+                    let mut bytes =
+                        if send.paste && terminal.screen().mode(fux_vt::Mode::BracketedPaste) {
+                            let mut bytes = Vec::with_capacity(text.len() + 12);
+                            fux_vt::keys::encode::paste(&text, true, &mut bytes);
+                            bytes
+                        } else if send.paste {
+                            // A bare newline would execute shell commands outside bracketed paste.
+                            text.replace('\n', " ").into_bytes()
+                        } else {
+                            text.into_bytes()
+                        };
                     if let Some(key) = key {
                         bytes.extend(
                             terminal::input::encode_key(key, terminal)
@@ -270,10 +281,26 @@ struct Send {
     key: Option<String>,
     #[serde(default)]
     submit: bool,
+    #[serde(default)]
+    paste: bool,
 }
 
 impl Send {
     fn key_event(&self) -> Result<Option<KeyEvent>, RpcError> {
+        if self.paste {
+            if self.key.is_some()
+                || self.submit
+                || self
+                    .text
+                    .as_ref()
+                    .is_none_or(|s| s.chars().any(|c| c.is_control() && c != '\n'))
+            {
+                return Err(RpcError::invalid(
+                    "paste requires text without key or submit",
+                ));
+            }
+            return Ok(None);
+        }
         if let Some(key) = &self.key {
             if self.text.is_some() || self.submit {
                 return Err(RpcError::invalid("key and text/submit are exclusive"));
@@ -313,6 +340,13 @@ mod tests {
     #[test]
     fn submission_is_explicit() {
         let parse = |v: Value| serde_json::from_value::<Send>(v).unwrap().key_event();
+        assert!(
+            parse(json!({"text":"x\ny","paste":true}))
+                .unwrap()
+                .is_none()
+        );
+        assert!(parse(json!({"text":"x\ny","paste":true,"submit":true})).is_err());
+        assert!(parse(json!({"text":"\u{1b}[201~","paste":true})).is_err());
         assert!(parse(json!({"text":"x"})).unwrap().is_none());
         assert!(parse(json!({"text":"x\n"})).is_err());
         assert!(parse(json!({"key":"Enter","text":"x"})).is_err());

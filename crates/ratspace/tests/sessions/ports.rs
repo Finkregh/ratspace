@@ -283,3 +283,45 @@ fn only_matching_links_receive_state_and_events_stay_private() {
         1
     );
 }
+
+#[test]
+fn prompt_review_freezes_context_and_never_submits_the_draft() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let path = home.0.path().join("notes.md");
+    fs::write(&path, "selected text").unwrap();
+    home.run(&[
+        "component",
+        "state",
+        "pane-1",
+        "file",
+        "--text",
+        path.to_str().unwrap(),
+    ]);
+    home.run(&["send", "-b", "pane-1", "--submit", "echo TEST_OUTPUT"]);
+    let prompt = home.run(&["component", "run", "prompt-builder", "--pane", "pane-1"]);
+    let id = prompt["id"].as_str().unwrap();
+    let key = |key| home.run(&["send", "-b", id, "--key", key]);
+    let shows = |what: &str| {
+        home.run(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap()
+            .contains(what)
+    };
+    key("x");
+    key("Enter");
+    until(|| shows("selected text") && shows("TEST_OUTPUT"));
+    assert!(home.run(&["component", "ports", id])["state"]["prompt"].is_null());
+    fs::write(&path, "changed after review").unwrap();
+    key("Enter");
+    until(|| shows("Pasted in pane-1"));
+    let state = home.run(&["component", "ports", id]);
+    let text = state["state"]["prompt"].as_str().unwrap();
+    assert!(text.contains("selected text") && !text.contains("changed after review"));
+    until(|| {
+        home.run(&["capture", "-b", "pane-1"])["text"]
+            .as_str()
+            .unwrap()
+            .contains("selected text")
+    });
+}

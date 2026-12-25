@@ -102,7 +102,7 @@ impl Component for Picker {
                 buf.set_style(line, Style::default().bg(SELECTED));
             }
             Line::from(vec![
-                format!(" {:<12}", e.name)
+                format!(" {:<16}", e.name)
                     .fg(if i == self.selected { BLUE } else { TEXT })
                     .bold(),
                 (if self.stride == 1 {
