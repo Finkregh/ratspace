@@ -1,6 +1,6 @@
 //! Map Wayland windows once the client has supplied its initial parent and app ID.
 use super::State;
-use crate::multiplexer::{Pane, PaneId, SplitAxis};
+use crate::multiplexer::{Pane, PaneId};
 use smithay::{
     desktop::Window,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
@@ -57,20 +57,7 @@ impl State {
         if self.closing_panes.contains(&parent) {
             return None;
         }
-        let grid = if self.space.visible {
-            self.space.layout_size
-        } else {
-            self.terminal_size()
-        };
-        let area = ratatui::layout::Rect::new(0, 0, grid.0, grid.1);
-        let mux = self.multiplexer.as_mut()?;
-        let bounds = mux
-            .arrange(area)
-            .into_iter()
-            .find_map(|(id, rect)| (id == parent).then_some(rect))
-            .unwrap_or(area);
-        let axis = SplitAxis::for_pane(bounds, self.output_size, grid);
-        mux.split_beside(parent, Pane::dialog(parent), axis)
+        self.multiplexer.as_mut()?.open_dialog(parent)
     }
 
     // A portal can import the parent handle after its first surface commit.

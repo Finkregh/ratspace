@@ -651,6 +651,21 @@ impl Multiplexer {
         })
     }
 
+    /// Keep a transient window in its parent's tab without resizing the
+    /// browser or inserting a new tile into a manually resized layout.
+    pub(crate) fn open_dialog(&mut self, parent: PaneId) -> Option<PaneId> {
+        let id = self.next_pane_id();
+        let index = self.tab_for_pane(parent)?;
+        let tab = &mut self.tabs[index];
+        if !tab.layout.split(parent, id, SplitAxis::LeftRight) {
+            return None;
+        }
+        tab.floating.insert(id);
+        tab.active_pane = id;
+        self.insert_pane(Pane::dialog(parent));
+        Some(id)
+    }
+
     /// Adds a pane along the selected axis and focuses it.
     pub(crate) fn split_active(&mut self, pane: Pane, axis: SplitAxis) -> Option<PaneId> {
         self.split_beside(self.active_pane_id(), pane, axis)
@@ -688,16 +703,7 @@ impl Multiplexer {
 
     /// Remove layout membership without closing the pane or its children.
     fn detach_pane(&mut self, id: PaneId, tab_index: usize) -> Option<PaneId> {
-        self.tabs[tab_index].layout.remove(id);
-        if let Some(layout) = &mut self.tabs[tab_index].resized_layout
-            && layout.remove(id)
-            && layout.is_empty()
-        {
-            self.tabs[tab_index].resized_layout = None;
-        }
-        self.tabs[tab_index].floating.remove(&id);
-        self.tabs[tab_index].floating_positions.remove(&id);
-        self.tabs[tab_index].floating_sizes.remove(&id);
+        self.tabs[tab_index].remove_from_layout(id);
         let was_active = tab_index == self.active_tab;
         let remaining = self.tabs[tab_index].layout.pane_ids();
         let replacement = self
@@ -780,6 +786,22 @@ impl Tab {
         }
     }
 
+    fn remove_from_layout(&mut self, id: PaneId) -> bool {
+        if !self.layout.remove(id) {
+            return false;
+        }
+        if let Some(layout) = &mut self.resized_layout
+            && layout.remove(id)
+            && layout.is_empty()
+        {
+            self.resized_layout = None;
+        }
+        self.floating.remove(&id);
+        self.floating_positions.remove(&id);
+        self.floating_sizes.remove(&id);
+        true
+    }
+
     fn split(&mut self, target: PaneId, new_id: PaneId, axis: SplitAxis) -> bool {
         if !self.layout.split(target, new_id, axis) {
             return false;
@@ -812,7 +834,16 @@ impl Tab {
                 LayoutMode::Grid => arrange_grid(&tiled, area),
                 LayoutMode::MasterStack => arrange_master_stack(&tiled, area),
                 LayoutMode::Scrolling => {
-                    arrange_scrolling(&tiled, area, self.active_pane, self.scrolling_width)
+                    // A focused dialog follows its parent in layout order.
+                    // Keep the strip anchored there while the dialog is open.
+                    let active = ids
+                        .iter()
+                        .rev()
+                        .skip_while(|&&id| id != self.active_pane)
+                        .find(|id| !self.floating.contains(id))
+                        .copied()
+                        .unwrap_or(self.active_pane);
+                    arrange_scrolling(&tiled, area, active, self.scrolling_width)
                 }
             }
         };

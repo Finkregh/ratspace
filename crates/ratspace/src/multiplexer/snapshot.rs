@@ -54,19 +54,14 @@ impl Multiplexer {
         for (id, pane) in self.panes() {
             if pane.is_dialog() || matches!(pane.component_name(), Some("picker" | "sessions")) {
                 for tab in &mut tabs {
-                    if tab.layout.remove(id) {
-                        tab.resized_layout = None;
-                        tab.floating.remove(&id);
-                        tab.floating_positions.remove(&id);
-                        tab.floating_sizes.remove(&id);
-                        if tab.active_pane == id
-                            && let Some(next) = pane
-                                .source()
-                                .filter(|&p| tab.layout.contains(p))
-                                .or_else(|| tab.layout.pane_ids().first().copied())
-                        {
-                            tab.active_pane = next;
-                        }
+                    if tab.remove_from_layout(id)
+                        && tab.active_pane == id
+                        && let Some(next) = pane
+                            .source()
+                            .filter(|&p| tab.layout.contains(p))
+                            .or_else(|| tab.layout.pane_ids().first().copied())
+                    {
+                        tab.active_pane = next;
                     }
                 }
                 continue;

@@ -308,6 +308,7 @@ fn popups_stay_in_the_app_and_dialog_panes_restore_keyboard_focus() {
     let _peer = Viewer::attach(&info);
     for mode in ["multiplexer", "space"] {
         home.run(&["mode", mode]);
+        let parent = home.run(&["pane", "list"])[0].clone();
         client::exercise_children(
             UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
             true,
@@ -320,7 +321,9 @@ fn popups_stay_in_the_app_and_dialog_panes_restore_keyboard_focus() {
                 let snapshot = home.run(&["workspace", "snapshot"]);
                 let panes = snapshot["panes"].as_array().unwrap();
                 assert_eq!(panes.len(), 2);
+                assert_eq!(panes[0]["geometry"], parent["geometry"]);
                 assert_eq!(panes[1]["dialog"], true);
+                assert_eq!(panes[1]["floating"], true);
                 assert!(panes[1]["pid"].is_null());
                 assert_eq!(panes[1]["source_pane"], panes[0]["id"]);
                 assert_eq!(snapshot["apps"][1]["pane"], panes[1]["id"]);

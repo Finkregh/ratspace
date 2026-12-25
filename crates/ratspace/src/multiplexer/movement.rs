@@ -295,6 +295,20 @@ mod tests {
     }
 
     #[test]
+    fn dialogs_keep_the_scrolling_strip_in_place() {
+        let mut mux = three_panes();
+        mux.active_tab_mut().mode = LayoutMode::Scrolling;
+        mux.active_tab_mut().active_pane = PaneId(1);
+        let before = mux.arrange(AREA);
+        let dialog = mux.open_dialog(PaneId(1)).unwrap();
+        let mut during = mux.arrange(AREA);
+        assert_eq!(during.pop().unwrap().0, dialog);
+        assert_eq!(during, before);
+        mux.remove_pane(dialog).unwrap();
+        assert_eq!(mux.arrange(AREA), before);
+    }
+
+    #[test]
     fn scrolling_neighbors_follow_the_rotated_strip() {
         let mut mux = three_panes();
         mux.active_tab_mut().mode = LayoutMode::Scrolling;
