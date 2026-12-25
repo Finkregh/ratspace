@@ -11,7 +11,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
 use std::{
-    io::{BufRead, Write},
+    io::{BufRead, IsTerminal, Write},
     os::unix::{fs::MetadataExt, net::UnixStream},
     path::PathBuf,
 };
@@ -367,6 +367,33 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             command: ComponentCommand::Inputs { component },
         } => ("component.inputs".into(), Some(component)),
         Command::Component {
+            command: ComponentCommand::Ports { pane },
+        } => ("component.ports".into(), Some(pane)),
+        Command::Component {
+            command: ComponentCommand::Watch { pane, name },
+        } => {
+            params["name"] = json!(name);
+            ("component.watch".into(), Some(pane))
+        }
+        Command::Component {
+            command: ComponentCommand::State(emit),
+        } => {
+            params = emit.params("state", false)?;
+            ("component.emit".into(), Some(emit.pane))
+        }
+        Command::Component {
+            command: ComponentCommand::Signal(emit),
+        } => {
+            params = emit.params("signal", false)?;
+            ("component.emit".into(), Some(emit.pane))
+        }
+        Command::Component {
+            command: ComponentCommand::Stream { emit, batch },
+        } => {
+            params = emit.params("stream", batch)?;
+            ("component.emit".into(), Some(emit.pane))
+        }
+        Command::Component {
             command: ComponentCommand::List,
         } => ("component.list".into(), None),
         Command::Component {
@@ -455,6 +482,22 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         params["id"] = Value::String(id);
     }
     let (mut result, mut reader) = request(stream, &method, &params)?;
+    // Printing a terminal's own output back to it creates an unbounded feedback loop.
+    if method == "component.watch"
+        && params["name"] == "terminal.output"
+        && std::io::stdout().is_terminal()
+        && std::env::var("RATSPACE_PANE").is_ok_and(|pane| result["id"] == pane)
+        && std::env::var_os("RATSPACE_SOCKET").is_some_and(|path| {
+            reader
+                .get_ref()
+                .peer_addr()
+                .ok()
+                .and_then(|addr| addr.as_pathname().map(PathBuf::from))
+                == Some(path.into())
+        })
+    {
+        bail!("watch terminal.output from a different pane or redirect it to a file");
+    }
     if method == "pane.wait" {
         let start = std::time::Instant::now();
         let addr = reader.get_ref().peer_addr()?;
@@ -513,7 +556,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         }
     }
     let mut output = std::io::stdout().lock();
-    if method == "events.subscribe" {
+    if matches!(method.as_str(), "events.subscribe" | "component.watch") {
         writeln!(output, "{result}")?;
         output.flush()?;
         reader.get_ref().set_read_timeout(None)?;
