@@ -622,7 +622,13 @@ impl State {
     pub(super) fn focused_window_for_active_pane(
         &self,
     ) -> Option<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface> {
-        let active = self.multiplexer.as_ref()?.active_pane_id();
+        self.focused_window_for_pane(self.multiplexer.as_ref()?.active_pane_id())
+    }
+
+    pub(super) fn focused_window_for_pane(
+        &self,
+        active: PaneId,
+    ) -> Option<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface> {
         if self.terminal_visible_panes.contains(&active) {
             return None;
         }

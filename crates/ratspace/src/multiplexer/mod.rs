@@ -723,42 +723,28 @@ impl Multiplexer {
         self.active_tab().layout.pane_ids()
     }
 
-    /// Focuses the next live pane in creation order.
-    pub(crate) fn focus_next_pane(&mut self) -> bool {
-        let active_pane = self.active_pane_id();
-        let ids: Vec<_> = self.active_tab().layout.pane_ids();
-        if ids.is_empty() {
-            return false;
-        }
-        let index = ids.iter().position(|id| *id == active_pane).unwrap_or(0);
-        for offset in 1..=ids.len() {
-            let id = ids[(index + offset) % ids.len()];
-            if self.pane(id).is_some_and(Pane::is_open) {
-                let changed = active_pane != id;
-                self.active_tab_mut().active_pane = id;
-                return changed;
+    /// Cycle in tab and split order, independent of pane IDs and Space stacking.
+    pub(crate) fn adjacent_pane(
+        &self,
+        direction: isize,
+        across_tabs: bool,
+        skip: impl Fn(PaneId) -> bool,
+    ) -> Option<PaneId> {
+        let ids = if across_tabs {
+            let mut ids = Vec::with_capacity(self.panes.len());
+            for tab in &self.tabs {
+                tab.layout.for_each_pane(|id| ids.push(id));
             }
-        }
-        false
-    }
-
-    /// Focuses the previous live pane in creation order.
-    pub(crate) fn focus_previous_pane(&mut self) -> bool {
-        let active_pane = self.active_pane_id();
-        let ids: Vec<_> = self.active_tab().layout.pane_ids();
-        if ids.is_empty() {
-            return false;
-        }
-        let index = ids.iter().position(|id| *id == active_pane).unwrap_or(0);
-        for offset in 1..=ids.len() {
-            let id = ids[(index + ids.len() - offset) % ids.len()];
-            if self.pane(id).is_some_and(Pane::is_open) {
-                let changed = active_pane != id;
-                self.active_tab_mut().active_pane = id;
-                return changed;
-            }
-        }
-        false
+            ids
+        } else {
+            self.active_tab_pane_ids()
+        };
+        let active = self.active_pane_id();
+        let start = ids.iter().position(|id| *id == active)? as isize;
+        let count = ids.len() as isize;
+        (1..=count)
+            .map(|step| ids[(start + step * direction).rem_euclid(count) as usize])
+            .find(|&id| !skip(id) && self.pane(id).is_some_and(Pane::is_open))
     }
 
     /// Returns whether every pane's shell has exited.

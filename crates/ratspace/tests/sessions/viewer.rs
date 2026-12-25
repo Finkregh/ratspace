@@ -409,6 +409,64 @@ fn sessions_component_switches_and_closes_its_own_pane() {
 }
 
 #[test]
+fn pane_shortcuts_cross_tabs_only_in_space_and_follow_the_visible_app() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    client::exercise(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        || {
+            let peer = Viewer::attach(&info);
+            let snapshot = || home.run(&["workspace", "snapshot"]);
+            let leader = |key| {
+                peer.key(SUPER_L, true);
+                peer.key(key, true);
+                peer.key(key, false);
+                peer.key(SUPER_L, false);
+            };
+            const H: u32 = 43;
+            const L: u32 = 46;
+            // Create tab 3 before tab 2 so creation order differs from layout order.
+            leader(12); // 3
+            leader(11); // 2
+            leader(57); // N
+            until(|| snapshot()["panes"][3]["focused"] == true);
+            leader(L);
+            until(|| snapshot()["panes"][2]["focused"] == true);
+            leader(H);
+            until(|| snapshot()["panes"][3]["focused"] == true);
+            leader(10); // 1
+            until(|| snapshot()["apps"][0]["focused"] == true);
+            home.run(&["mode", "space"]);
+
+            for (key, pane, tab) in [
+                (L, 2, 1),
+                (L, 3, 1),
+                (L, 1, 2),
+                (L, 0, 0),
+                (H, 1, 2),
+                (H, 3, 1),
+            ] {
+                leader(key);
+                until(|| snapshot()["panes"][pane]["active"] == true);
+                let view = snapshot();
+                assert_eq!(view["tabs"][tab]["focused"], true);
+                let target = if pane == 0 {
+                    &view["apps"][0]
+                } else {
+                    &view["panes"][pane]
+                };
+                assert_eq!(target["focused"], true);
+                assert_eq!(target["space"]["selected"], true);
+            }
+            home.run(&["mode", "multiplexer"]);
+            assert_eq!(snapshot()["panes"][3]["focused"], true);
+            home.run(&["close", "pane-1"]);
+        },
+    );
+}
+
+#[test]
 fn numbered_moves_follow_the_same_live_pane_and_preserve_links() {
     let home = Home::new();
     home.config("compositor.animations.enabled = false");

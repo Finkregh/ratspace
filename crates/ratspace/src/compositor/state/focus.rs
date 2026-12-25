@@ -60,62 +60,46 @@ impl State {
         Ok(Some(id))
     }
 
-    /// Focuses the next pane's app, or returns to its shell.
-    pub(super) fn focus_next_pane(&mut self) -> Result<()> {
-        let scrolling = self.multiplexer.as_ref().is_some_and(|multiplexer| {
-            multiplexer.layout_mode() == crate::multiplexer::LayoutMode::Scrolling
-        });
-        if scrolling {
-            self.begin_pane_animation();
-        }
-        let changed = self
-            .multiplexer
-            .as_mut()
-            .is_some_and(Multiplexer::focus_next_pane);
-        if scrolling && changed {
-            self.finish_pane_animation();
-            self.resize_terminal()?;
-        } else if scrolling {
-            self.pending_pane_geometry = None;
-        }
-        self.update_pane_focus(changed)
-    }
-
-    /// Focuses the previous pane's app, or returns to its shell.
-    pub(super) fn focus_previous_pane(&mut self) -> Result<()> {
-        let scrolling = self.multiplexer.as_ref().is_some_and(|multiplexer| {
-            multiplexer.layout_mode() == crate::multiplexer::LayoutMode::Scrolling
-        });
-        if scrolling {
-            self.begin_pane_animation();
-        }
-        let changed = self
-            .multiplexer
-            .as_mut()
-            .is_some_and(Multiplexer::focus_previous_pane);
-        if scrolling && changed {
-            self.finish_pane_animation();
-            self.resize_terminal()?;
-        } else if scrolling {
-            self.pending_pane_geometry = None;
-        }
-        self.update_pane_focus(changed)
-    }
-
-    /// Focuses the active pane's app or shell after pane navigation.
-    fn update_pane_focus(&mut self, pane_changed: bool) -> Result<()> {
-        if !pane_changed {
+    fn cycle_pane_focus(&mut self, direction: isize) -> Result<()> {
+        let Some(mux) = &self.multiplexer else {
             return Ok(());
+        };
+        let Some(id) = mux.adjacent_pane(direction, self.space.visible, |id| {
+            self.closing_panes.contains(&id)
+        }) else {
+            return Ok(());
+        };
+
+        if self.space.visible {
+            use super::space::Target;
+            let target = self
+                .focused_window_for_pane(id)
+                .map(Target::App)
+                .unwrap_or(Target::Terminal(id));
+            self.raise_space_pane(&target);
+            self.space.selected = Some(target.clone());
+            self.space_focus(Some(target));
+            self.follow_space_pane();
+        } else {
+            if id == mux.active_pane_id() {
+                return Ok(());
+            }
+            let scrolling = mux.layout_mode() == crate::multiplexer::LayoutMode::Scrolling;
+            if scrolling {
+                self.begin_pane_animation();
+            }
+            self.multiplexer.as_mut().unwrap().focus_pane(id);
+            if scrolling {
+                self.finish_pane_animation();
+                self.resize_terminal()?;
+            }
+            let surface = self.focused_window_for_active_pane();
+            if self.app_focus != surface {
+                self.set_app_focus(surface);
+            }
         }
-        let surface = self.focused_window_for_active_pane();
-        let focus_changed = self.app_focus != surface;
-        if focus_changed {
-            self.set_app_focus(surface);
-        }
-        if pane_changed || focus_changed {
-            self.redraw_terminal()?;
-            self.request_redraw();
-        }
+        self.redraw_terminal()?;
+        self.request_redraw();
         Ok(())
     }
 
@@ -660,12 +644,12 @@ impl State {
                 }
             }
             Some(MultiplexerAction::FocusNextPane) => {
-                if let Err(error) = self.focus_next_pane() {
+                if let Err(error) = self.cycle_pane_focus(1) {
                     self.stop_with_error(error.context("focus terminal pane"));
                 }
             }
             Some(MultiplexerAction::FocusPreviousPane) => {
-                if let Err(error) = self.focus_previous_pane() {
+                if let Err(error) = self.cycle_pane_focus(-1) {
                     self.stop_with_error(error.context("focus terminal pane"));
                 }
             }
@@ -732,8 +716,6 @@ impl State {
                         | MultiplexerAction::NewTab
                         | MultiplexerAction::NextTab
                         | MultiplexerAction::PreviousTab
-                        | MultiplexerAction::FocusNextPane
-                        | MultiplexerAction::FocusPreviousPane
                 )
             )
             || (self.space.visible && numbered_tab_changed);
@@ -751,14 +733,6 @@ impl State {
                 self.stop_with_error(error.context("sync space focus"));
             }
             self.request_redraw();
-        }
-        if self.space.visible
-            && matches!(
-                binding_action,
-                Some(MultiplexerAction::FocusNextPane | MultiplexerAction::FocusPreviousPane)
-            )
-        {
-            self.follow_space_pane();
         }
         if self.space.visible
             && matches!(
