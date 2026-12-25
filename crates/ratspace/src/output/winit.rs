@@ -74,6 +74,7 @@ impl WinitOutput {
         }));
 
         let keyboard_backend = Rc::clone(&backend);
+        let mut resize_pending = true;
         let cursor_visible = Cell::new(true);
         let cursor_icon = Cell::new(None);
         event_loop
@@ -86,6 +87,7 @@ impl WinitOutput {
                     &mut backend,
                     &mut damage_tracker,
                     &render_output,
+                    &mut resize_pending,
                 );
                 let cursor = state
                     .pointer_cursor()
@@ -137,17 +139,32 @@ impl WinitOutput {
         backend: &mut WinitGraphicsBackend<GlesRenderer>,
         damage_tracker: &mut OutputDamageTracker,
         output: &Output,
+        resize_pending: &mut bool,
     ) {
         match event {
-            WinitEvent::Resized { size, scale_factor } => {
-                if let Err(error) = state.set_output_size(size.w, size.h, scale_factor) {
-                    state.stop_with_error(error.context("resize compositor output"));
-                } else {
-                    backend.window().request_redraw();
-                }
+            WinitEvent::Resized { .. } => {
+                *resize_pending = true;
+                backend.window().request_redraw();
             }
             WinitEvent::Input(event) => state.process_input_event(event),
             WinitEvent::Redraw => {
+                // A scale change can emit several intermediate sizes. Match the
+                // physical size Smithay binds for this frame, once per resize.
+                if *resize_pending {
+                    let size = backend.window_size();
+                    if size.w == 0 || size.h == 0 {
+                        return;
+                    }
+                    *resize_pending = false;
+                    let scale = backend.scale_factor();
+                    if (output.current_mode().is_none_or(|mode| mode.size != size)
+                        || output.current_scale().fractional_scale() != scale)
+                        && let Err(error) = state.set_output_size(size.w, size.h, scale)
+                    {
+                        state.stop_with_error(error.context("resize compositor output"));
+                        return;
+                    }
+                }
                 if let Err(error) = Self::render_frame(backend, state, damage_tracker, output) {
                     state.stop_with_error(error.context("render compositor output"));
                 }
