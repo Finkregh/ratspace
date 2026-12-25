@@ -70,3 +70,6 @@ ratspace -s work capture -b build
 ```
 
 Use `ratspace attach work` to view the desktop later on the same machine.
+
+Ratspace uses the GPU when available. If you see rendering glitches, try a
+fresh session with `RATSPACE_DISABLE_GPU=1 ratspace` to use software compositing.
