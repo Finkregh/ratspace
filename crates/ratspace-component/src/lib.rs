@@ -17,11 +17,14 @@
 pub use crossterm;
 pub use ratatui;
 pub use ratcn;
+pub mod ports;
 pub mod workspace;
+pub use serde_json;
 
 /// Common component types. Use `widgets::List` for Ratatui's list and
 /// `ratcn::List` for the interactive control.
 pub mod prelude {
+    pub use crate::ports::{Message as PortMessage, Payload, Port, Ports, TERMINAL_OUTPUT};
     pub use crate::{Component, crossterm, ratatui, ratcn, run, workspace, workspace::Scope};
     pub use crossterm::event::{
         Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -53,6 +56,21 @@ pub trait Component {
     /// Paint the entire pane. The origin is (0, 0), even in Space.
     fn render(&mut self, buffer: &mut Buffer);
 
+    /// Declare typed ports once at startup. Empty declarations require no API calls.
+    fn ports(&self) -> ports::Ports {
+        ports::Ports::default()
+    }
+
+    /// Handle a matching input from a connected pane. Return true to redraw.
+    fn message(&mut self, _message: &ports::Message) -> bool {
+        false
+    }
+
+    /// Forget cached values when a source disconnects, exits or is replaced.
+    fn disconnected(&mut self, _source: &str) -> bool {
+        false
+    }
+
     /// Handle pane-local input. Return true to redraw.
     fn event(&mut self, _event: Event) -> bool {
         false
@@ -76,6 +94,7 @@ pub fn run(mut component: impl Component) -> io::Result<()> {
         }
         None => return Err(io::Error::other("run in a terminal or a Ratspace pane")),
     }
+    component.ports().register()?;
     let mut output = io::BufWriter::new(io::stdout().lock());
     let mut buffer = Buffer::empty(Rect::default());
     let mut encoder = protocol::Encoder::default();
@@ -89,6 +108,16 @@ pub fn run(mut component: impl Component) -> io::Result<()> {
             }
             protocol::Request::Input(event) => component.event(event),
             protocol::Request::Tick => component.tick(),
+            protocol::Request::Updates(updates) => {
+                let mut changed = false;
+                for update in updates {
+                    changed |= match update {
+                        ports::Update::Data(message) => component.message(&message),
+                        ports::Update::Disconnected(id) => component.disconnected(&id),
+                    };
+                }
+                changed
+            }
         };
         if redraw && !size.is_empty() {
             buffer.resize(size);

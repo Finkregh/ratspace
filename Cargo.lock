@@ -2372,6 +2372,7 @@ dependencies = [
 name = "ratspace-component"
 version = "0.3.0"
 dependencies = [
+ "base64",
  "crossterm",
  "ratatui",
  "ratatui-core",

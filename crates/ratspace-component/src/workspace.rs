@@ -45,7 +45,7 @@ impl Scope {
     }
 }
 
-fn component_id() -> io::Result<String> {
+pub(crate) fn component_id() -> io::Result<String> {
     std::env::var("RATSPACE_PANE").map_err(|_| io::Error::other("missing RATSPACE_PANE"))
 }
 
@@ -55,6 +55,9 @@ pub struct Input {
     pub component: Option<String>,
     pub cwd: Option<std::path::PathBuf>,
     pub data: Value,
+    /// Latest values by state port name. Signals and samples are never retained.
+    #[serde(default)]
+    pub state: std::collections::BTreeMap<String, Value>,
 }
 
 /// Current input panes in connection order, including their latest published values.

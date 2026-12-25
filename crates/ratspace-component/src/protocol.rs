@@ -19,6 +19,7 @@ const MAX_FRAME: usize = 8 * 1024 * 1024;
 pub enum Request {
     Input(Event),
     Tick,
+    Updates(Vec<crate::ports::Update>),
 }
 
 pub(super) fn area(width: u16, height: u16) -> io::Result<Rect> {
