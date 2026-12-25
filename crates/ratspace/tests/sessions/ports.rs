@@ -374,3 +374,22 @@ fn approval_decisions_are_one_shot_and_bound_to_a_live_requester() {
     until(|| pending().is_none());
     home.fails(&["answer", "pane-1", "3", "approve"]);
 }
+
+#[test]
+fn processes_and_ports_share_one_monitor_and_keep_scope() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let pane = home.run(&["component", "run", "processes", "--scope", "workspace"]);
+    let id = pane["id"].as_str().unwrap();
+    let shows = |what: &str| {
+        home.run(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap()
+            .contains(what)
+    };
+    until(|| shows("Processes · Workspace"));
+    home.run(&["send", "-b", id, "--key", "p"]);
+    until(|| shows("Ports · Workspace"));
+    home.run(&["send", "-b", id, "--key", "p"]);
+    until(|| shows("Processes · Workspace"));
+}

@@ -54,10 +54,12 @@ pub(super) struct Row {
 }
 
 type Rows = anyhow::Result<Vec<Row>>;
-type Load = fn(&Snapshot, Scope) -> Rows;
+
 enum Source {
     Costs(super::costs::Tracker),
-    Monitor(Load),
+    Activity,
+    Processes,
+    Ports,
     Project {
         list: fn(&std::path::Path) -> Rows,
         open: fn(&str) -> anyhow::Result<()>,
@@ -79,8 +81,19 @@ struct Monitor {
     review: Option<super::activity::Review>,
 }
 
-pub(super) fn run(empty: &'static str, load: Load) -> anyhow::Result<()> {
-    start(empty, Source::Monitor(load))
+pub(super) fn activity() -> anyhow::Result<()> {
+    start("No reported activity", Source::Activity)
+}
+
+pub(super) fn system(ports: bool) -> anyhow::Result<()> {
+    start(
+        "",
+        if ports {
+            Source::Ports
+        } else {
+            Source::Processes
+        },
+    )
 }
 
 pub(super) fn costs() -> anyhow::Result<()> {
@@ -156,7 +169,7 @@ impl Monitor {
         }
         let snapshot: Snapshot = serde_json::from_value(self.scope.snapshot()?)?;
         self.detached = self.scope == Scope::Workspace && workspace::inputs()?.is_empty();
-        let context = match self.scope {
+        let mut context = match self.scope {
             Scope::Workspace => "Workspace".to_owned(),
             Scope::Pane if snapshot.panes.len() > 1 => format!("{} panes", snapshot.panes.len()),
             Scope::Pane => {
@@ -172,7 +185,17 @@ impl Monitor {
             }
         };
         let rows = match &mut self.source {
-            Source::Monitor(load) => load(&snapshot, self.scope)?,
+            Source::Activity => super::activity::rows(&snapshot, self.scope)?,
+            Source::Processes => {
+                self.empty = "No live processes";
+                context = format!("Processes · {context}   p ports");
+                super::processes::rows(&snapshot, self.scope)?
+            }
+            Source::Ports => {
+                self.empty = "No open TCP or UDP sockets";
+                context = format!("Ports · {context}   p processes");
+                super::ports::rows(&snapshot, self.scope)?
+            }
             Source::Costs(tracker) => tracker.rows(&snapshot, self.scope)?,
             Source::Project { .. } => unreachable!(),
         };
@@ -279,6 +302,17 @@ impl Component for Monitor {
         match event {
             Event::Key(key) if key.kind != crossterm::event::KeyEventKind::Release => {
                 match key.code {
+                    KeyCode::Char('p') => {
+                        self.source = match self.source {
+                            Source::Processes => Source::Ports,
+                            Source::Ports => Source::Processes,
+                            _ => return false,
+                        };
+                        self.rows.clear();
+                        self.selected = 0;
+                        self.offset = 0;
+                        self.refresh();
+                    }
                     KeyCode::Tab => self.toggle(),
                     KeyCode::Char('r') => return self.refresh(),
                     KeyCode::Up | KeyCode::Char('k') => {

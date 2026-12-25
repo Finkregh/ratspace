@@ -64,7 +64,7 @@ pub(crate) enum Builtin {
     WindowCapture,
     /// Inspect sockets and local services
     Ports,
-    /// Inspect running processes and memory use
+    /// Inspect processes, memory and open ports
     Processes,
     /// Watch a text, Markdown or JSON file
     Preview,
@@ -102,7 +102,7 @@ impl Builtin {
         match self {
             Self::PromptBuilder => prompt_builder::run(),
             Self::WindowCapture => window_capture::run(),
-            Self::Processes => monitor::run("No live processes", processes::rows),
+            Self::Processes => monitor::system(false),
             Self::Preview => preview::run(),
             Self::Artifacts => monitor::project("No recent files", artifacts::rows, preview::open),
             Self::Worktrees => monitor::project("No worktrees", worktrees::rows, worktrees::open),
@@ -111,8 +111,8 @@ impl Builtin {
             Self::Picker => picker::run(),
             Self::Explorer => explorer::run(),
             Self::Diff => explorer::diff::run(),
-            Self::Activity => monitor::run("No reported activity", activity::rows),
-            Self::Ports => monitor::run("No open TCP or UDP sockets", ports::rows),
+            Self::Activity => monitor::activity(),
+            Self::Ports => monitor::system(true),
         }
     }
 }

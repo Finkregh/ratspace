@@ -24,7 +24,8 @@ struct Picker {
 pub(super) fn run() -> anyhow::Result<()> {
     let mut entries: Vec<Entry> =
         serde_json::from_value(workspace::call("component.list", &json!({}))?)?;
-    entries.retain(|entry| entry.name != "picker");
+    // Ports remains a direct launch shortcut into the Processes pane.
+    entries.retain(|entry| !matches!(entry.name.as_str(), "picker" | "ports"));
     ratspace_component::run(Picker {
         entries,
         ..Default::default()
