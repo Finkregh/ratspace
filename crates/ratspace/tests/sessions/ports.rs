@@ -436,7 +436,7 @@ fn rust_saves_run_once_and_publish_output_and_activity() {
     }
     until(|| shows(&runner, "Exit 1"));
     let ports = home.run(&["component", "ports", &runner]);
-    assert_eq!(ports["state"]["errors"], "mismatch\n");
+    assert_eq!(ports["state"]["errors"], "Exit 1\nok\nmismatch");
     assert_eq!(ports["state"]["latest"], "ok\n");
     let activity = launch("activity", &runner);
     until(|| shows(&activity, "Runner"));
@@ -445,9 +445,9 @@ fn rust_saves_run_once_and_publish_output_and_activity() {
     key(&prompt, "ctrl+s");
     until(|| shows(&prompt, "Template saved"));
     key(&prompt, "Enter");
-    key(&prompt, "Down");
-    key(&prompt, "Down");
-    key(&prompt, "Down");
+    for _ in 0..8 {
+        key(&prompt, "Down");
+    }
     until(|| shows(&prompt, "mismatch"));
     assert!(home.run(&["component", "ports", &prompt])["state"]["prompt"].is_null());
     let saved = fs::read_to_string(root.join("state/ratspace/prompts.json")).unwrap();

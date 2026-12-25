@@ -197,7 +197,7 @@ impl Runner {
                     &format!("{} · {}", self.command, self.result),
                 );
                 let _ = LATEST.send(&tail(&self.stdout));
-                let _ = ERRORS.send(&tail(&self.stderr));
+                let _ = ERRORS.send(&failure(code, cancelled, &self.stdout, &self.stderr));
                 let _ = EXIT.send(&code);
                 if std::mem::take(&mut self.pending) {
                     self.start()
@@ -224,6 +224,29 @@ impl Runner {
             self.pending = false;
         }
     }
+}
+
+// Test runners such as cargo test put the assertion on stdout and the
+// failure notice on stderr. Reserve room for each in the prompt excerpt.
+fn failure(code: i64, cancelled: bool, stdout: &str, stderr: &str) -> String {
+    if cancelled || code == 0 {
+        return String::new();
+    }
+    let mut report = format!("Exit {code}");
+    let limit = if stdout.is_empty() || stderr.is_empty() {
+        1450
+    } else {
+        720
+    };
+    for pipe in [stdout, stderr] {
+        let text = tail(pipe);
+        let text = text.trim();
+        if !text.is_empty() {
+            report.push('\n');
+            report.push_str(&text[text.ceil_char_boundary(text.len().saturating_sub(limit))..]);
+        }
+    }
+    report
 }
 
 impl Component for Runner {
