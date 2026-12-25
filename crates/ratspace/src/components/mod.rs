@@ -52,6 +52,8 @@ impl Launch<'_> {
 pub(crate) enum Builtin {
     /// Browse files and Git changes
     Explorer,
+    /// Review live Git changes file by file
+    Diff,
     /// Follow progress, requests and errors
     Activity,
     /// Capture a graphical app and share a PNG
@@ -103,6 +105,7 @@ impl Builtin {
             Self::Sessions => sessions::run(),
             Self::Picker => picker::run(),
             Self::Explorer => explorer::run(),
+            Self::Diff => explorer::diff::run(),
             Self::Activity => monitor::run("No reported activity", activity::rows),
             Self::Ports => monitor::run("No open TCP or UDP sockets", ports::rows),
         }

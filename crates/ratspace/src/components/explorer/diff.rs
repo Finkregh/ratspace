@@ -1,0 +1,218 @@
+//! A live review of the working tree, sharing Explorer's Git scan, file list and renderer.
+use super::{Explorer, Project};
+use crate::components::{FILE, REFRESH};
+use ratspace_component::prelude::*;
+use std::path::{Path, PathBuf};
+
+struct Diff {
+    browser: Explorer,
+    list: bool,
+    stamp: Option<(std::time::SystemTime, u64)>,
+    counts: (usize, usize),
+}
+
+pub(in crate::components) fn run() -> anyhow::Result<()> {
+    ratspace_component::run(Diff::new(&std::env::current_dir()?))?;
+    Ok(())
+}
+
+impl Diff {
+    fn new(cwd: &Path) -> Self {
+        let mut project = Project::new(cwd);
+        project.changed_only = true;
+        let mut diff = Self {
+            browser: Explorer::new(project),
+            list: false,
+            stamp: None,
+            counts: (0, 0),
+        };
+        diff.review(0);
+        diff
+    }
+
+    fn review(&mut self, index: usize) {
+        let browser = &mut self.browser;
+        browser.preview = None;
+        self.list = false;
+        browser.open(index, true);
+        browser.reveal();
+        self.stamp = self.file_stamp();
+        self.count_lines();
+    }
+
+    fn file_stamp(&self) -> Option<(std::time::SystemTime, u64)> {
+        let b = &self.browser;
+        let path = b
+            .project
+            .root
+            .join(&b.tree.entries.get(b.tree.cursor)?.path);
+        let meta = path.symlink_metadata().ok()?;
+        Some((meta.modified().ok()?, meta.len()))
+    }
+
+    fn count_lines(&mut self) {
+        self.counts = (0, 0);
+        if let Some(view) = &self.browser.preview {
+            for line in &view.lines {
+                if line.starts_with('+') && !line.starts_with("+++ ") {
+                    self.counts.0 += 1
+                }
+                if line.starts_with('-') && !line.starts_with("--- ") {
+                    self.counts.1 += 1
+                }
+            }
+        }
+    }
+
+    fn refresh(&mut self) -> bool {
+        if let Ok(inputs) = workspace::inputs()
+            && let Some(cwd) = inputs.into_iter().find_map(|i| i.cwd)
+            && cwd != self.browser.project.cwd
+            && cwd.is_dir()
+        {
+            *self = Self::new(&cwd);
+            return true;
+        }
+        let browser = &mut self.browser;
+        let changed = browser.refresh(false);
+        if self.list {
+            return changed;
+        }
+        if changed {
+            let cursor = browser.tree.cursor;
+            self.review(cursor);
+            return true;
+        }
+        // Git status remains M across successive edits. Keep the viewport
+        // anchored even as the agent writes new hunks to the same file.
+        let stamp = self.file_stamp();
+        if self.stamp == stamp {
+            return false;
+        }
+        self.stamp = stamp;
+        let browser = &mut self.browser;
+        let Some(view) = &mut browser.preview else {
+            return false;
+        };
+        let text = browser
+            .project
+            .preview(&browser.tree.entries[browser.tree.cursor], true);
+        if text.lines().eq(view.lines.iter().map(String::as_str)) {
+            return false;
+        }
+        view.lines = text.lines().map(str::to_owned).collect();
+        self.count_lines();
+        true
+    }
+}
+
+impl Component for Diff {
+    fn ports(&self) -> Ports {
+        Ports::new().input(FILE).input(REFRESH).output(FILE)
+    }
+
+    fn message(&mut self, msg: &PortMessage) -> bool {
+        if let Ok(Some(path)) = FILE.read(msg) {
+            let path = PathBuf::from(path);
+            if let Some(i) = self
+                .browser
+                .tree
+                .entries
+                .iter()
+                .position(|entry| self.browser.project.root.join(&entry.path) == path)
+            {
+                self.review(i);
+                return true;
+            }
+        }
+        matches!(REFRESH.read(msg), Ok(Some(()))) && self.refresh()
+    }
+
+    fn tick(&mut self) -> bool {
+        self.refresh()
+    }
+
+    fn event(&mut self, event: Event) -> bool {
+        if let Event::Key(key) = &event {
+            let n = self.browser.tree.entries.len();
+            match key.code {
+                KeyCode::Char('r') => {
+                    self.stamp = None;
+                    return self.refresh();
+                }
+                KeyCode::Char('c' | 'd') => return false,
+                KeyCode::Char(']' | '[') if n > 0 => {
+                    let step = if key.code == KeyCode::Char(']') {
+                        1
+                    } else {
+                        n - 1
+                    };
+                    self.review((self.browser.tree.cursor + step) % n);
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        if matches!(event, Event::FocusGained) {
+            return self.refresh();
+        }
+        let was_list = self.list;
+        let changed = self.browser.event(event);
+        if was_list && self.browser.preview.is_some() {
+            self.count_lines();
+            self.stamp = self.file_stamp();
+        }
+        self.list = self.browser.preview.is_none() && !self.browser.tree.entries.is_empty();
+        changed
+    }
+
+    fn render(&mut self, buf: &mut Buffer) {
+        self.browser.render(buf);
+        let area = buf.area;
+        if self.browser.preview.is_some() && area.height > 1 {
+            let (plus, minus) = self.counts;
+            let row = Rect::new(0, area.height - 1, area.width, 1);
+            widgets::Clear.render(row, buf);
+            buf.set_style(row, Style::default().bg(super::PANEL));
+            Line::from(vec![
+                format!(
+                    " {}/{}  ",
+                    self.browser.tree.cursor + 1,
+                    self.browser.tree.entries.len()
+                )
+                .fg(super::BLUE),
+                format!("+{plus} ").fg(super::GREEN),
+                format!("-{minus}").fg(super::RED),
+                "   [ ] files   esc list".fg(super::MUTED),
+            ])
+            .render(row, buf);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn shows_new_files_and_updates_when_status_stays_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(dir.path())
+                .args(["init", "-q"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let path = dir.path().join("page.rs");
+        std::fs::write(&path, "first").unwrap();
+        let mut diff = Diff::new(dir.path());
+        assert_eq!(diff.browser.preview.as_ref().unwrap().lines, ["+first"]);
+        std::fs::write(&path, "second").unwrap();
+        assert!(diff.refresh());
+        assert_eq!(diff.browser.preview.as_ref().unwrap().lines, ["+second"]);
+        std::fs::remove_file(path).unwrap();
+        assert!(diff.refresh());
+        assert!(diff.browser.preview.is_none());
+    }
+}

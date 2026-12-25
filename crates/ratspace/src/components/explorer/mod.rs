@@ -1,4 +1,5 @@
 //! Git-aware project browser. This runs as an ordinary SDK component.
+pub(super) mod diff;
 pub(super) mod project;
 mod view;
 use super::PANEL;

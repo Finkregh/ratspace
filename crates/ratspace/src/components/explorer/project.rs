@@ -143,14 +143,11 @@ impl Project {
     }
 
     pub fn preview(&self, entry: &Entry, diff: bool) -> String {
-        if diff && self.git && entry.status != '?' {
-            let against =
-                if git(&self.root, &["rev-parse", "--verify", "HEAD"], None, 128).is_some() {
-                    "HEAD"
-                } else {
-                    // Without a first commit Git compares the index to the empty tree.
-                    "--cached"
-                };
+        if diff
+            && self.git
+            && entry.status != '?'
+            && git(&self.root, &["rev-parse", "--verify", "HEAD"], None, 128).is_some()
+        {
             return match git(
                 &self.root,
                 &[
@@ -158,7 +155,7 @@ impl Project {
                     "--no-color",
                     "--no-ext-diff",
                     "--no-textconv",
-                    against,
+                    "HEAD",
                     "--",
                 ],
                 Some(&entry.path),
@@ -184,7 +181,8 @@ impl Project {
             return "Could not read file".into();
         }
         let text = display(&bytes);
-        if diff && entry.status == '?' && !bytes.contains(&0) {
+        // Before the first commit, the entire working file is new.
+        if diff && !bytes.contains(&0) {
             text.lines().map(|s| format!("+{s}\n")).collect()
         } else {
             text
