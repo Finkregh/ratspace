@@ -68,25 +68,78 @@ Use stderr for logs. The SDK uses stdin and stdout for its
 
 ## Connect panes and share data
 
-Explorer publishes a path whenever you select a file. Preview reads that
-path from its inputs. To send a path from your component, run
-`cargo add serde_json` inside `my-panel` and add this function.
+A **port** is a named input or output. Connect two panes and Ratspace matches
+ports with the same name, kind and type. Each message includes the source pane ID.
+
+| Kind | Example | On connect |
+| --- | --- | --- |
+| State | Explorer's selected file | Receive the latest value |
+| Signal | Refresh Preview | Wait for the next action |
+| Stream | Terminal output | Receive new chunks only |
+
+Try the [meter](../../crates/ratspace-component/examples/meter.rs) from a Ratspace
+terminal in the repository. It counts bytes from each connected terminal and
+publishes the total as state.
+
+```sh
+cargo build -p ratspace-component --example meter
+ratspace component run ./target/debug/examples/meter
+printf 'hello\n'
+ratspace component signal "$RATSPACE_PANE" reset
+```
+
+To follow Explorer, declare a string input and handle it in your component.
+An empty path means no file is selected.
 
 ```rust
-fn select_file(path: &str) -> std::io::Result<()> {
-    workspace::publish(&serde_json::json!({"file": path}))
+use ratspace_component::prelude::*;
+
+const FILE: Port<String> = Port::state("file");
+
+#[derive(Default)]
+struct Selection(String);
+
+impl Component for Selection {
+    fn ports(&self) -> Ports {
+        Ports::new().input(FILE)
+    }
+
+    fn message(&mut self, message: &PortMessage) -> bool {
+        let Ok(Some(path)) = FILE.read(message) else { return false };
+        self.0 = path;
+        true
+    }
+
+    fn render(&mut self, buffer: &mut Buffer) {
+        Paragraph::new(self.0.as_str()).render(buffer.area, buffer);
+    }
+}
+
+fn main() -> std::io::Result<()> {
+    run(Selection::default())
 }
 ```
 
-Pass an absolute path. Each update replaces the previous value (up to 8 KiB).
+- To send a selection, declare `Ports::new().output(FILE)` and call `FILE.send(&path)?`.
+- Use `Port::<()>::signal("refresh")` for actions. Send `&()` for an empty payload.
+- Use `Port::<u64>::stream("samples")` and `send_batch(&samples)` for frequent updates.
+  Check `message.sequence` per source and port for gaps.
+- To receive raw PTY bytes, add `.input(TERMINAL_OUTPUT)` and call
+  `TERMINAL_OUTPUT.read(message)?` followed by `chunk.bytes()?`. Chunks can
+  split UTF-8 characters and contain escape sequences or private text.
+- For a custom Serde struct, implement `Payload` with a shared type name
+  such as `const TYPE: &'static str = "build.result.v1";`. Handle decoding errors
+  from `read` when the sender supplies invalid data.
 
-- Read `workspace::inputs()?` in `tick` for each source's directory and latest value.
-- Store `Scope::current()` at startup. Call `scope.snapshot()?` for the panes, apps and tabs.
-- To switch views, call `Scope::Workspace.activate()?` or `Scope::Pane.activate()?`
-  before updating the stored scope.
+Return `true` to redraw once per batch. Use `disconnected(&mut self, source: &str)`
+to clear cached values for a removed or replaced source. Only live connections
+deliver messages, even with `Scope::Workspace`.
 
-Scope controls which data the SDK requests. Your component still has access
-to the [workspace API](api.md).
+`workspace::inputs()?` still returns directories, legacy `workspace::publish`
+data and a `state` map. Use `Scope::current().snapshot()?` to inspect panes, apps
+and tabs. Call `Scope::Workspace.activate()?` or `Scope::Pane.activate()?` to change scope.
+
+See the [CLI examples](api.md#component-ports) and [wire format](protocol.md#component-ports).
 
 ## Give an agent a task
 

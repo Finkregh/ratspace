@@ -29,7 +29,7 @@ ID. The limit is 64 KiB including the newline, with a five-second deadline.
 ```
 
 The reply echoes the ID and includes either `result` or `error` with `code`
-and `message`. Only [event subscriptions](#events) keep the connection open.
+and `message`. Only `events.subscribe` and `component.watch` keep the connection open.
 Ratspace doesn't accept batches or client notifications.
 
 For a temporary [headless desktop](sessions.md#run-without-a-display), run
@@ -104,7 +104,11 @@ Capture reads text from terminals and components, never graphical pixels.
 | `component.get` | `id`, optional `text` | Metadata, readiness and up to 64 KiB of text |
 | `component.scope` | `id`, `scope` | Set the component's lifetime |
 | `component.connect`, `component.disconnect` | Destination `id`, `source` | Add or remove one input |
-| `component.inputs` | `id` | Sources, directories and published values |
+| `component.inputs` | `id` | Sources, directories, legacy `data` and named `state` values |
+| `component.ports` | Source `id` | Inputs, outputs and retained state |
+| `component.register` | Component `id`, `pid`, `ports` | Declare ports once per process |
+| `component.emit` | Source `id`, `name`, `kind`, `data`, optional `type`, `pid`, `batch` | Last sequence, accepted and dropped pane deliveries |
+| `component.watch` | Source `id`, output `name` | Port, latest state and live notifications |
 | `component.title` | `id`, `title` | Set a one-line caption next to the component name. Use an empty string to clear it. |
 | `component.publish` | `id`, JSON `data` | Replace output, up to 8 KiB |
 | `component.snapshot` | `id` | Workspace filtered to linked panes |
@@ -122,6 +126,38 @@ The CLI also waits for `component.get` to report the new PID and `ready: true`.
 `null`. Links can't form cycles. In `pane` scope, the last input can't be
 disconnected manually. Closing it closes the component. In `workspace`
 scope the component can stay open without inputs.
+
+### Component ports
+
+The SDK registers `ports.inputs` and `ports.outputs` as arrays of declarations
+like `{"name":"file","kind":"state","type":"string"}`. Each direction allows
+32 unique names. Names and types use 1 to 64 ASCII letters, digits, dots,
+underscores or hyphens. Only matching declarations on connected panes receive data.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"component.emit","params":{"id":"pane-1","name":"file","kind":"state","data":"/tmp/example.md"}}
+```
+
+- **State** retains the latest distinct value. Pending changes can coalesce.
+- **Signal** sends each action once without replay. Use `null` for a unit signal.
+- **Stream** sends ordered samples without replay. Set `batch: true` to send
+  an array of 1 to 64 samples. Ratspace validates the entire batch first.
+
+Each sample can contain up to 8 KiB of JSON. Terminals declare outputs on first
+use. Ratspace infers `string`, `bool`, `number`, `unit` for empty signals or
+`json` for other values. Specify `type` for `i64`, `u64` or custom Serde payloads.
+The receiver validates custom payloads. The read-only `terminal.output` stream
+uses `bytes` with base64-encoded PTY chunks.
+
+`component.watch` returns `id`, `port` and `latest` (a message or `null`).
+Each `component.message` notification has `source`, `port`, `sequence` and `data`
+in `params`. Sequences are per output. A slow component may miss samples or
+signals. Check `dropped` in the emit receipt. It counts rejected pane deliveries,
+while `delivered` counts queued deliveries, independent of external watchers.
+
+Slow socket readers disconnect. Up to eight watchers and event subscribers
+can share a workspace. Closing or replacing a source ends its subscriptions
+and clears its state. Session recovery restores links, never payloads.
 
 ## Program status
 
@@ -228,7 +264,8 @@ as a string such as `"1280x720"` when creating or restoring a session.
 ## Display protocol
 
 The [component SDK](component-sdk.md) reads newline-delimited JSON input and
-tick requests on stdin. It writes binary frames to stdout in order, resetting
+tick requests on stdin. Components that register inputs also receive batches
+of port messages and disconnection notices. It writes binary frames to stdout in order, resetting
 on resize and sending only changed cells. Identical frames produce no output.
 
 Version 2 uses a little-endian 32-bit length followed by up to 8 MiB of

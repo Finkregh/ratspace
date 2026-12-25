@@ -114,6 +114,32 @@ Select a file in Explorer. Preview now follows your selection. Run
 Use `ratspace component list` for all built-ins. To monitor every pane,
 try `ratspace component run activity --scope workspace`.
 
+### Component ports
+
+In a project with a README, send its path to Preview. Run these commands from
+the same terminal. Preview receives the selection as soon as it connects.
+
+```sh
+ratspace component state "$RATSPACE_PANE" file --text "$PWD/README.md"
+ratspace component run preview --pane "$RATSPACE_PANE"
+ratspace component signal "$RATSPACE_PANE" refresh
+```
+
+Inspect a pane's ports and state, publish samples or follow one output.
+
+```sh
+ratspace component ports pane-1
+ratspace component stream pane-1 samples '[12,15,19]' --type u64 --batch
+ratspace component watch pane-1 samples
+```
+
+The first watch line describes the port and its latest state. Subsequent lines
+are JSON notifications. Send more samples from another shell. To follow raw
+terminal bytes, watch `terminal.output` **from a different pane**.
+
+The first publish sets a terminal port's [type](protocol.md#component-ports).
+Components declare their ports in the [SDK](component-sdk.md#connect-panes-and-share-data).
+
 ## Program status
 
 Press <kbd>Super</kbd>+<kbd>A</kbd> to open Activity. Run this in the original Ratspace terminal
