@@ -4,6 +4,7 @@ mod artifacts;
 mod automation;
 mod costs;
 mod explorer;
+mod images;
 mod monitor;
 mod picker;
 mod ports;
@@ -69,13 +70,13 @@ pub(crate) enum Builtin {
     Activity,
     /// Compose a prompt from files, terminal output and screenshots
     PromptBuilder,
-    /// Capture a graphical app and share a PNG
+    /// Capture a window, terminal or region as a PNG
     WindowCapture,
     /// Inspect sockets and local services
     Ports,
     /// Inspect processes, memory and open ports
     Processes,
-    /// Watch a text, Markdown or JSON file
+    /// Preview documents, patches and images
     Preview,
     /// Find recent files and open a preview
     Artifacts,

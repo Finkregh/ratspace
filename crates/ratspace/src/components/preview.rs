@@ -41,12 +41,20 @@ pub(super) fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[derive(Clone, PartialEq)]
+enum Content {
+    Path(PathBuf),
+    Patch(String),
+}
+
 #[derive(Default)]
 struct Preview {
     path: PathBuf,
     inline_name: Option<String>,
     fallback: PathBuf,
-    inputs: Vec<(String, Option<PathBuf>)>,
+    inputs: Vec<(String, Option<Content>)>,
+    patch: Option<String>,
+    image: Option<image::DynamicImage>,
     lines: Vec<Line<'static>>,
     offset: usize,
     horizontal: u16,
@@ -58,7 +66,7 @@ struct Preview {
 }
 
 fn read(path: &Path) -> anyhow::Result<String> {
-    let file = fs::File::open(path)?;
+    let file = super::images::regular(path)?;
     anyhow::ensure!(file.metadata()?.is_file(), "Not a regular file");
     let mut bytes = Vec::new();
     file.take(PREVIEW_BYTES as u64 + 1)
@@ -106,7 +114,7 @@ impl Preview {
         }
     }
 
-    fn follow(&mut self, inputs: Vec<(String, Option<PathBuf>)>) {
+    fn follow(&mut self, inputs: Vec<(String, Option<Content>)>) {
         if inputs == self.inputs {
             return;
         }
@@ -115,16 +123,27 @@ impl Preview {
             .rev()
             .find(|input| !self.inputs.contains(input) && input.1.is_some());
         let next = changed
-            .or_else(|| inputs.iter().find(|(_, p)| p.as_ref() == Some(&self.path)))
+            .or_else(|| {
+                inputs.iter().find(|(_, p)| match p {
+                    Some(Content::Path(path)) => self.patch.is_none() && path == &self.path,
+                    Some(Content::Patch(patch)) => Some(patch) == self.patch.as_ref(),
+                    None => false,
+                })
+            })
             .or_else(|| inputs.iter().rev().find(|(_, p)| p.is_some()));
-        let path = match next {
-            Some((_, Some(path))) => path.clone(),
-            _ if inputs.is_empty() => self.fallback.clone(),
-            _ => PathBuf::new(),
+        let (path, patch) = match next {
+            Some((_, Some(Content::Path(path)))) => (path.clone(), None),
+            Some((_, Some(Content::Patch(text)))) => {
+                (PathBuf::from("Changes.diff"), Some(text.clone()))
+            }
+            _ if inputs.is_empty() => (self.fallback.clone(), None),
+            _ => (PathBuf::new(), None),
         };
         self.inputs = inputs;
-        if path != self.path {
+        if path != self.path || patch != self.patch {
             self.path = path;
+            self.patch = patch;
+            self.image = None;
             self.stamp = None;
             self.lines.clear();
             self.offset = 0;
@@ -134,16 +153,37 @@ impl Preview {
 
     fn refresh(&mut self) -> bool {
         if let Ok(inputs) = workspace::inputs() {
-            // Keep legacy component.publish sources working. Typed selections
-            // arrive directly through message(), including on initial attachment.
             let paths = inputs
                 .into_iter()
                 .filter_map(|input| {
-                    if input.state.contains_key("file") {
-                        return self.inputs.iter().find(|(id, _)| id == &input.id).cloned();
+                    let get = |key: &str| {
+                        input
+                            .state
+                            .get(key)
+                            .or_else(|| input.data.get(key))
+                            .and_then(|v| v.as_str())
+                    };
+                    let path = |value: &str| {
+                        Path::new(value)
+                            .is_absolute()
+                            .then(|| Content::Path(value.into()))
+                    };
+                    let content = get("screenshot")
+                        .and_then(path)
+                        .or_else(|| {
+                            get("diff")
+                                .filter(|s| !s.is_empty())
+                                .map(|s| Content::Patch(s.to_owned()))
+                        })
+                        .or_else(|| get("file").and_then(path));
+                    if content.is_none()
+                        && ["file", "diff", "screenshot"]
+                            .iter()
+                            .all(|key| get(key).is_none())
+                    {
+                        return None;
                     }
-                    let path = input.data["file"].as_str().map(PathBuf::from)?;
-                    Some((input.id, path.is_absolute().then_some(path)))
+                    Some((input.id, content))
                 })
                 .collect();
             self.follow(paths);
@@ -162,6 +202,14 @@ impl Preview {
                 .replace(char::is_control, "");
             self.inline_name = workspace::set_title(&name).err().map(|_| name);
         }
+        if let Some(patch) = &self.patch {
+            if !self.lines.is_empty() {
+                return false;
+            }
+            self.table_source = None;
+            self.lines = super::images::patch_lines(patch);
+            return true;
+        }
         use std::os::unix::fs::MetadataExt;
         let stamp = fs::symlink_metadata(&self.path)
             .ok()
@@ -172,6 +220,7 @@ impl Preview {
         }
         self.stamp = stamp;
         self.table_source = None;
+        self.image = None;
         self.lines = if stamp.is_none() {
             vec![
                 Line::from(if self.path.as_os_str().is_empty() {
@@ -182,10 +231,24 @@ impl Preview {
                 .fg(MUTED),
             ]
         } else {
-            match read(&self.path) {
-                Ok(text) if text.is_empty() => vec![Line::from("Empty file").fg(MUTED)],
-                Ok(text) => self.format(text),
-                Err(error) => vec![Line::from(error.to_string()).fg(MUTED)],
+            if self
+                .path
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("png"))
+            {
+                match super::images::png(&self.path) {
+                    Ok(image) => {
+                        self.image = Some(image.thumbnail(480, 360));
+                        vec![]
+                    }
+                    Err(e) => vec![Line::from(e.to_string()).fg(MUTED)],
+                }
+            } else {
+                match read(&self.path) {
+                    Ok(text) if text.is_empty() => vec![Line::from("Empty file").fg(MUTED)],
+                    Ok(text) => self.format(text),
+                    Err(error) => vec![Line::from(error.to_string()).fg(MUTED)],
+                }
             }
         };
         true
@@ -196,30 +259,22 @@ impl Preview {
 }
 impl Component for Preview {
     fn ports(&self) -> Ports {
-        Ports::new().input(super::FILE).input(super::REFRESH)
+        Ports::new()
+            .input(super::FILE)
+            .input(super::SCREENSHOT)
+            .input(super::DIFF)
+            .input(super::REFRESH)
     }
 
     fn message(&mut self, message: &PortMessage) -> bool {
-        if let Ok(Some(path)) = super::FILE.read(message) {
-            let path = PathBuf::from(path);
-            let mut paths = self.inputs.clone();
-            paths.retain(|(id, _)| id != &message.source);
-            paths.push((message.source.clone(), path.is_absolute().then_some(path)));
-            self.follow(paths);
-        } else if let Ok(Some(())) = super::REFRESH.read(message) {
+        if let Ok(Some(())) = super::REFRESH.read(message) {
             self.stamp = None;
             self.lines.clear();
-        } else {
-            return false;
         }
-        self.read_file()
+        self.refresh()
     }
-
-    fn disconnected(&mut self, source: &str) -> bool {
-        let mut paths = self.inputs.clone();
-        paths.retain(|(id, _)| id != source);
-        self.follow(paths);
-        self.read_file()
+    fn disconnected(&mut self, _: &str) -> bool {
+        self.refresh()
     }
 
     fn tick(&mut self) -> bool {
@@ -277,6 +332,10 @@ impl Component for Preview {
             body.y += 1;
             body.height = body.height.saturating_sub(1);
         }
+        if let Some(image) = &self.image {
+            super::images::draw(image, body, buf, None);
+            return;
+        }
         if self.width != body.width && body.width != 0 {
             self.width = body.width;
             if let Some(source) = &self.table_source {
@@ -332,12 +391,15 @@ mod tests {
             horizontal: 2,
             ..Default::default()
         };
-        let a = ("pane-1".into(), Some(PathBuf::from("/a")));
-        let b = ("pane-2".into(), Some(PathBuf::from("/b")));
+        let a = ("pane-1".into(), Some(Content::Path("/a".into())));
+        let b = ("pane-2".into(), Some(Content::Path("/b".into())));
         p.follow(vec![a.clone(), b.clone()]);
         assert_eq!(p.path, Path::new("/b"));
         assert_eq!((p.offset, p.horizontal), (0, 0));
-        p.follow(vec![("pane-1".into(), Some("/c".into())), b.clone()]);
+        p.follow(vec![
+            ("pane-1".into(), Some(Content::Path("/c".into()))),
+            b.clone(),
+        ]);
         assert_eq!(p.path, Path::new("/c"));
         p.follow(vec![b]);
         assert_eq!(p.path, Path::new("/b"));

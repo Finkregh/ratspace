@@ -1,4 +1,10 @@
-//! Window Capture is deliberately on demand. A connected pane never starts recording.
+//! Automatic captures require explicit arming of the selected target.
+use super::{
+    automation::EXIT,
+    images::{self, Region},
+};
+use std::time::{Duration, Instant};
+const CAPTURE: Port<()> = Port::signal("capture");
 use super::{
     SCREENSHOT,
     monitor::{BLUE, GREEN, MUTED, PANEL, Snapshot, TEXT},
@@ -12,6 +18,9 @@ struct Capture {
     index: usize,
     image: Option<image::DynamicImage>,
     status: String,
+    armed: bool,
+    last: Option<Instant>,
+    crop: Option<(image::DynamicImage, Region)>,
 }
 
 pub(super) fn run() -> anyhow::Result<()> {
@@ -23,10 +32,21 @@ pub(super) fn run() -> anyhow::Result<()> {
 
 impl Capture {
     fn refresh(&mut self) -> bool {
-        let Ok(snapshot) = Scope::current()
-            .snapshot()
-            .and_then(|v| serde_json::from_value::<Snapshot>(v).map_err(Into::into))
-        else {
+        let Ok(value) = Scope::current().snapshot() else {
+            return false;
+        };
+        let terminals = value["panes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| p["component"].is_null() && p["dialog"] != true && p["pid"].is_number())
+            .filter_map(|p| {
+                p["id"]
+                    .as_str()
+                    .map(|id| (id.to_owned(), format!("Terminal · {id}")))
+            })
+            .collect::<Vec<_>>();
+        let Ok(snapshot) = serde_json::from_value::<Snapshot>(value) else {
             return false;
         };
         let windows: Vec<_> = snapshot
@@ -38,6 +58,7 @@ impl Capture {
                     .replace(char::is_control, "");
                 (a.id, label)
             })
+            .chain(terminals)
             .collect();
         if windows == self.windows {
             return false;
@@ -47,11 +68,26 @@ impl Capture {
             .iter()
             .position(|a| Some(&a.0) == current)
             .unwrap_or_default();
+        if windows.get(self.index).map(|w| &w.0) != current {
+            self.reset();
+        }
         self.windows = windows;
         true
     }
 
-    fn grab(&mut self) -> anyhow::Result<()> {
+    fn reset(&mut self) {
+        self.armed = false;
+        self.crop = None;
+        self.image = None;
+        self.status.clear();
+    }
+    fn publish(&mut self, path: String, image: image::DynamicImage) -> anyhow::Result<()> {
+        SCREENSHOT.send(&path)?;
+        self.status = format!("{} × {}  {}", image.width(), image.height(), path);
+        self.image = Some(image.thumbnail(480, 360));
+        Ok(())
+    }
+    fn grab(&mut self, region: bool) -> anyhow::Result<()> {
         let Some((id, _)) = self.windows.get(self.index) else {
             return Ok(());
         };
@@ -60,37 +96,95 @@ impl Capture {
         if self.refresh() && self.windows.get(self.index).is_none_or(|w| w.0 != id) {
             anyhow::bail!("Window changed. Select a window again");
         }
-        let result = workspace::call("app.capture", &json!({"id":id}))?;
+        if let Some((image, r)) = self.crop.take() {
+            let (x, y, w, h) = r.bounds(image.width(), image.height());
+            let cut = image.crop_imm(x, y, w, h);
+            return self.publish(images::save(cut.to_rgba8())?, cut);
+        }
+        let result = workspace::call(
+            if id.starts_with("pane-") {
+                "pane.screenshot"
+            } else {
+                "app.capture"
+            },
+            &json!({"id":id}),
+        )?;
         let path = serde_json::from_value::<String>(result["path"].clone())?;
-        let image = image::open(&path)?;
-        self.status = format!("{} × {}  {}", image.width(), image.height(), path);
-        self.image = Some(image.thumbnail(480, 360));
-        SCREENSHOT.send(&path)?;
-        Ok(())
+        let image = images::png(path.as_ref());
+        if region {
+            std::fs::remove_file(&path)?;
+            let image = image?;
+            self.armed = false;
+            self.image = Some(image.thumbnail(480, 360));
+            self.crop = Some((image, Region::default()));
+            self.status = "Choose the area to share".into();
+            Ok(())
+        } else {
+            self.publish(path, image?)
+        }
     }
 }
 
 impl Component for Capture {
     fn ports(&self) -> Ports {
-        Ports::new().output(SCREENSHOT)
+        Ports::new().input(CAPTURE).input(EXIT).output(SCREENSHOT)
+    }
+    fn message(&mut self, msg: &PortMessage) -> bool {
+        if !self.armed
+            || !(CAPTURE.read(msg).ok().flatten().is_some()
+                || EXIT.read(msg).ok().flatten().is_some())
+            || self
+                .last
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(1))
+        {
+            return false;
+        }
+        self.last = Some(Instant::now());
+        if let Err(e) = self.grab(false) {
+            self.armed = false;
+            self.status = e.to_string()
+        }
+        true
+    }
+    fn disconnected(&mut self, _: &str) -> bool {
+        self.armed = false;
+        self.refresh();
+        true
     }
     fn tick(&mut self) -> bool {
         self.refresh()
     }
     fn event(&mut self, event: Event) -> bool {
         let Event::Key(key) = event else { return false };
+        if key.kind == crossterm::event::KeyEventKind::Release {
+            return false;
+        }
+        if key.code == KeyCode::Esc {
+            self.reset();
+            return true;
+        }
+        if let Some((_, r)) = &mut self.crop
+            && key.code != KeyCode::Enter
+        {
+            return r.adjust(key.code, key.modifiers.contains(KeyModifiers::SHIFT));
+        }
         let n = self.windows.len().max(1);
+        let before = self.index;
         match key.code {
             KeyCode::Left | KeyCode::Char('h') => self.index = (self.index + n - 1) % n,
             KeyCode::Right | KeyCode::Char('l') => self.index = (self.index + 1) % n,
-            KeyCode::Enter | KeyCode::Char(' ')
+            KeyCode::Char('a') if !self.windows.is_empty() => self.armed = !self.armed,
+            KeyCode::Enter | KeyCode::Char(' ' | 'r')
                 if key.kind == crossterm::event::KeyEventKind::Press =>
             {
-                if let Err(e) = self.grab() {
+                if let Err(e) = self.grab(key.code == KeyCode::Char('r')) {
                     self.status = e.to_string()
                 }
             }
             _ => return false,
+        }
+        if self.index != before {
+            self.reset();
         }
         true
     }
@@ -108,18 +202,21 @@ impl Component for Capture {
         let label = self
             .windows
             .get(self.index)
-            .map_or("Connect a graphical app", |w| &w.1);
-        Line::from(format!(" {label}"))
-            .bold()
-            .fg(BLUE)
-            .render(title, buf);
+            .map_or("Connect a terminal or app", |w| &w.1);
+        Line::from(format!(
+            " {}{label}",
+            if self.armed { "Armed · " } else { "" }
+        ))
+        .bold()
+        .fg(BLUE)
+        .render(title, buf);
         Line::from(format!(" {}", self.status))
             .fg(GREEN)
             .render(status, buf);
-        Line::from(if self.windows.len() > 1 {
-            " ← → window   ↵ capture"
+        Line::from(if self.crop.is_some() {
+            " arrows move   shift+arrows size   ↵ share   esc cancel"
         } else {
-            " ↵ capture window"
+            " ↵ capture   r region   a arm   ← → target"
         })
         .fg(MUTED)
         .render(hint, buf);
@@ -134,22 +231,6 @@ impl Component for Capture {
                 .render(body, buf);
             return;
         };
-        let thumb = image
-            .thumbnail(body.width.into(), u32::from(body.height) * 2)
-            .into_rgba8();
-        let x0 = body.x + (body.width - thumb.width() as u16) / 2;
-        let y0 = body.y + (body.height - thumb.height().div_ceil(2) as u16) / 2;
-        for y in (0..thumb.height()).step_by(2) {
-            for x in 0..thumb.width() {
-                let rgb = |row| {
-                    let p = thumb.get_pixel(x, row);
-                    Color::Rgb(p[0], p[1], p[2])
-                };
-                buf[(x0 + x as u16, y0 + (y / 2) as u16)]
-                    .set_symbol("▀")
-                    .set_fg(rgb(y))
-                    .set_bg(rgb((y + 1).min(thumb.height() - 1)));
-            }
-        }
+        images::draw(image, body, buf, self.crop.as_ref().map(|(_, r)| *r));
     }
 }

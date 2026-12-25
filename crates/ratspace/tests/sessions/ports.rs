@@ -494,3 +494,49 @@ fn terminal_screenshot_is_private_and_contains_the_rendered_grid() {
     assert!(image.pixels().any(|pixel| pixel != image.get_pixel(0, 0)));
     assert_eq!(fs::metadata(path).unwrap().permissions().mode() & 0o077, 0);
 }
+
+#[test]
+fn capture_signals_require_arming_and_region_is_shared_only_after_confirmation() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let id = home.run(&["component", "run", "window-capture", "--pane", "pane-1"])["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let key = |key: &str| home.run(&["send", "-b", &id, "--key", key]);
+    let state = || home.run(&["component", "ports", &id])["state"]["screenshot"].clone();
+    let signal = || home.run(&["component", "signal", "pane-1", "capture"]);
+    signal();
+    key("r");
+    until(|| {
+        home.run(&["component", "inspect", &id])["text"]
+            .as_str()
+            .unwrap()
+            .contains("Choose the area")
+    });
+    assert!(state().is_null());
+    key("Enter");
+    until(|| state().is_string());
+    let crop = state();
+    key("a");
+    until(|| {
+        home.run(&["component", "inspect", &id])["text"]
+            .as_str()
+            .unwrap()
+            .contains("Armed")
+    });
+    signal();
+    until(|| state() != crop);
+    let whole = state();
+    assert!(
+        image::image_dimensions(whole.as_str().unwrap()).unwrap().0
+            > image::image_dimensions(crop.as_str().unwrap()).unwrap().0
+    );
+    let preview = home.run(&["component", "run", "preview", "--pane", &id]);
+    until(|| {
+        home.run(&["component", "inspect", preview["id"].as_str().unwrap()])["text"]
+            .as_str()
+            .unwrap()
+            .contains('▀')
+    });
+}
