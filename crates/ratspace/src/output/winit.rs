@@ -17,7 +17,6 @@ use smithay::{
     output::Output,
     reexports::{calloop::EventLoop, wayland_server::Resource},
     utils::Transform,
-    wayland::dmabuf::{DmabufFeedbackBuilder, DmabufState},
 };
 
 use crate::compositor::state::State;
@@ -41,23 +40,10 @@ impl WinitOutput {
         state.update_shm_formats(backend.renderer().shm_formats());
         let size = backend.window_size();
         let scale_factor = backend.scale_factor();
-        let dmabuf_formats: Vec<_> = backend.renderer().dmabuf_formats().into_iter().collect();
-        let default_feedback =
-            EGLDevice::device_for_display(backend.renderer().egl_context().display())
-                .ok()
-                .and_then(|device| device.try_get_render_node().ok().flatten())
-                .and_then(|node| {
-                    DmabufFeedbackBuilder::new(node.dev_id(), dmabuf_formats.clone())
-                        .build()
-                        .ok()
-                });
-        let mut dmabuf_state = DmabufState::new();
-        if let Some(feedback) = default_feedback {
-            dmabuf_state
-                .create_global_with_default_feedback::<State>(state.display_handle(), &feedback);
-        } else {
-            dmabuf_state.create_global::<State>(state.display_handle(), dmabuf_formats);
-        }
+        let node = EGLDevice::device_for_display(backend.renderer().egl_context().display())
+            .ok()
+            .and_then(|device| device.try_get_render_node().ok().flatten());
+        let dmabuf_state = super::dmabuf_global(state, backend.renderer(), node);
         let output =
             super::virtual_output(state, size, scale_factor, Transform::Flipped180, "Winit");
         let mut damage_tracker = OutputDamageTracker::from_output(&output);

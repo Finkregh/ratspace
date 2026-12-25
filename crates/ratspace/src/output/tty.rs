@@ -16,7 +16,7 @@ use smithay::{
         egl::{EGLContext, EGLDisplay},
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
-            ImportEgl, ImportMemWl,
+            ImportDma, ImportEgl, ImportMemWl,
             element::{Kind, memory::MemoryRenderBufferRenderElement},
             gles::GlesRenderer,
         },
@@ -117,6 +117,8 @@ impl TtyOutput {
             .context("create GLES renderer for TTY output")?;
         let _ = renderer.bind_wl_display(state.display_handle());
         state.update_shm_formats(renderer.shm_formats());
+        let render_node = node.node_with_type(NodeType::Render).and_then(Result::ok);
+        let dmabuf_state = super::dmabuf_global(state, &renderer, render_node.or(Some(node)));
         let render_formats = renderer
             .egl_context()
             .dmabuf_render_formats()
@@ -166,6 +168,18 @@ impl TtyOutput {
             callback_timer: None,
         }));
         let loop_handle = event_loop.handle();
+
+        let dmabuf_backend = Rc::clone(&backend);
+        state.install_dmabuf_support(
+            dmabuf_state,
+            Rc::new(move |buffer| {
+                dmabuf_backend
+                    .borrow_mut()
+                    .renderer
+                    .import_dmabuf(buffer, None)
+                    .is_ok()
+            }),
+        );
 
         let cursor_backend = Rc::clone(&backend);
         state.enable_software_cursor(move |settings| {
