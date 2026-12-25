@@ -54,7 +54,41 @@ impl State {
                 | io::ErrorKind::BrokenPipe
                 | io::ErrorKind::ConnectionReset
         );
+        // The host has already released its output. Animate the last local
+        // frame without delaying another viewer or sending any more input.
+        if closed
+            && !self.animations.close.is_zero()
+            && let Some(viewer) = &mut self.viewer
+            && viewer.frame.is_some()
+        {
+            viewer.collapse = Some(crate::compositor::animation::Animation::new(
+                std::time::Instant::now(),
+                self.animations.close,
+            ));
+            viewer.cursor = smithay::input::pointer::CursorImageStatus::Hidden;
+            self.request_redraw();
+            return;
+        }
         self.leave_viewer((!closed).then(|| e.into()));
+    }
+
+    pub(crate) fn detach_progress(&self) -> Option<f64> {
+        Some(
+            self.viewer
+                .as_ref()?
+                .collapse?
+                .progress(std::time::Instant::now()),
+        )
+    }
+
+    pub(in crate::compositor) fn animate_detach(&mut self) {
+        if let Some(t) = self.detach_progress() {
+            if t >= 1.0 {
+                self.leave_viewer(None);
+            } else {
+                self.request_redraw();
+            }
+        }
     }
 
     pub(crate) fn close_output(&mut self) {

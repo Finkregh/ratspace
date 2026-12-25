@@ -285,6 +285,9 @@ struct Splash {
 /// Creates Wayland globals and routes output, input, and shell events.
 impl State {
     pub(crate) fn output_clear_color(&self) -> [f32; 4] {
+        if self.viewing_session() {
+            return [0., 0., 0., 1.];
+        }
         self.terminal_renderer
             .as_ref()
             .map_or([0.0, 0.0, 0.0, 1.0], TerminalRenderer::background_rgba)

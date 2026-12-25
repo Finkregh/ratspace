@@ -27,6 +27,7 @@ pub(in crate::compositor) struct Viewer {
     socket: Rc<UnixStream>,
     handle: LoopHandle<'static, State>,
     pending: VecDeque<Request>,
+    collapse: Option<crate::compositor::animation::Animation>,
     pub(in crate::compositor::state) cursor: CursorImageStatus,
     pub(in crate::compositor::state) frame: Option<Frame>,
 }
@@ -51,6 +52,7 @@ impl Viewer {
             socket: Rc::new(socket),
             handle: handle.clone(),
             pending: VecDeque::new(),
+            collapse: None,
             cursor: CursorImageStatus::default_named(),
             frame: None,
         }
@@ -86,11 +88,13 @@ impl Viewer {
                         Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
                         Err(e) => state.viewer_disconnected(e),
                     }
-                    Ok(if active.strong_count() > 0 {
-                        PostAction::Continue
-                    } else {
-                        PostAction::Remove
-                    })
+                    Ok(
+                        if active.strong_count() > 0 && state.detach_progress().is_none() {
+                            PostAction::Continue
+                        } else {
+                            PostAction::Remove
+                        },
+                    )
                 },
             )
             .map_err(|e| anyhow!("watch session output: {e:?}"))?;

@@ -19,6 +19,7 @@ use smithay::{
 
 smithay::backend::renderer::element::render_elements! {
     pub(super) OutputElement<R> where R: ImportAll + ImportMem, R::TextureId: Clone;
+    Beam=smithay::backend::renderer::element::solid::SolidColorRenderElement,
     Terminal=MemoryRenderBufferRenderElement<R>,
     Window=RelocateRenderElement<crate::compositor::state::PaneWindowRenderElement<R>>,
     Layer=smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement<R>,
@@ -46,15 +47,48 @@ where
         let logical_size = state
             .output_geometry_size(output)
             .context("output is not mapped in the desktop space")?;
-        // Map the physical pixel buffer onto the output's logical bounds.
+        let mut size = logical_size;
+        let mut position = (f64::from(incoming_offset), 0.0);
+        let mut opacity = None;
+        if let Some(t) = state.detach_progress() {
+            use smithay::backend::renderer::{
+                element::{Id, solid::SolidColorRenderElement},
+                utils::CommitCounter,
+            };
+            let (width, height, glow) = collapse(t);
+            size.w = (f64::from(size.w) * width).round().max(1.) as i32;
+            size.h = (f64::from(size.h) * height).round().max(1.) as i32;
+            let scale = output.current_scale().fractional_scale();
+            let x = f64::from(logical_size.w - size.w) * scale / 2.;
+            let y = f64::from(logical_size.h - size.h) * scale / 2.;
+            position = (x, y);
+            opacity = Some(width as f32);
+            if glow > 0. {
+                let beam = Rectangle::new(
+                    (
+                        x.round() as i32,
+                        (f64::from(logical_size.h) * scale / 2.).round() as i32 - 1,
+                    )
+                        .into(),
+                    (((f64::from(size.w) * scale).round() as i32).max(1), 2).into(),
+                );
+                elements.push(OutputElement::Beam(SolidColorRenderElement::new(
+                    Id::new(),
+                    beam,
+                    CommitCounter::default(),
+                    [glow * 0.81, glow * 0.94, glow, glow],
+                    Kind::Unspecified,
+                )));
+            }
+        }
         Some(OutputElement::Terminal(
             MemoryRenderBufferRenderElement::from_buffer(
                 renderer,
-                (f64::from(incoming_offset), 0.0),
+                position,
                 terminal_pixels,
-                None,
+                opacity,
                 Some(Rectangle::from_size(source_size.into())),
-                Some(logical_size),
+                Some(size),
                 Kind::Unspecified,
             )
             .context("upload terminal buffer")?,
@@ -281,4 +315,21 @@ where
         ));
     }
     Ok(elements)
+}
+
+// Collapse the raster vertically before pinching the remaining scanline shut.
+fn collapse(t: f64) -> (f64, f64, f32) {
+    let vertical = (t / 0.68).min(1.);
+    let height = 1. - vertical * vertical * (3. - 2. * vertical);
+    let width = 1. - ((t - 0.68) / (1. - 0.68)).clamp(0., 1.).powi(2);
+    let glow = ((t - 0.45) / 0.23).clamp(0., 1.) * width;
+    (width, height, glow as f32)
+}
+
+#[test]
+fn raster_closes_before_the_beam_fades() {
+    assert_eq!(collapse(0.), (1., 1., 0.));
+    assert_eq!(collapse(0.68), (1., 0., 1.));
+    assert!(collapse(0.84).0 < 1.);
+    assert_eq!(collapse(1.), (0., 0., 0.));
 }

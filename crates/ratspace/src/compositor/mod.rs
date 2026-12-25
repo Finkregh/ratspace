@@ -225,6 +225,7 @@ impl Compositor {
                     next_output = now + Duration::from_millis(8);
                 }
                 self.state.poll_shell()?;
+                self.state.animate_detach();
                 self.state.animate_panes()?;
                 self.state.animate_splash()?;
                 self.state.publish_api_events();

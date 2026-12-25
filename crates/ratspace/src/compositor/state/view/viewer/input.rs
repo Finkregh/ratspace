@@ -4,6 +4,9 @@ use std::rc::Rc;
 
 impl Viewer {
     pub(super) fn send(&mut self, request: Request) -> io::Result<()> {
+        if self.collapse.is_some() {
+            return Ok(());
+        }
         if self.pending.is_empty() {
             match wire::send(&self.socket, &request, None) {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => self.watch_writable()?,
@@ -53,7 +56,7 @@ impl Viewer {
                     let Some(viewer) = &mut state.viewer else {
                         return Ok(PostAction::Remove);
                     };
-                    if !active.ptr_eq(&Rc::downgrade(&viewer.socket)) {
+                    if viewer.collapse.is_some() || !active.ptr_eq(&Rc::downgrade(&viewer.socket)) {
                         return Ok(PostAction::Remove);
                     }
                     match viewer.flush() {
