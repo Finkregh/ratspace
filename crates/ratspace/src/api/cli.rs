@@ -248,7 +248,7 @@ impl EntityCommand {
 
 pub(crate) fn run(cli: Cli) -> Result<()> {
     let Cli {
-        socket,
+        mut socket,
         mut session,
         json: json_output,
         command,
@@ -301,7 +301,14 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                 }
                 session = Some(name);
             } else if !explicit_target && inherited_socket.is_none() {
-                bail!("use ratspace detach NAME outside a session");
+                let mut attached = crate::session::list()?
+                    .into_iter()
+                    .filter(|info| info.attached);
+                let current = attached.next().context("no attached Ratspace session")?;
+                if attached.next().is_some() {
+                    bail!("multiple attached sessions, use ratspace detach NAME");
+                }
+                socket = Some(current.socket);
             }
             ("session.detach".into(), None)
         }
