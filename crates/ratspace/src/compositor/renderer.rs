@@ -324,16 +324,13 @@ impl TerminalRenderer {
         let style = Style::default()
             .fg(fade(self.ui.text))
             .bg(self.ui.background());
-        let prompt_y = if area.height >= 3 {
-            (area.height / 2 + 5).min(area.height - 2)
-        } else {
-            area.height
-        };
+        let menu_height = SPLASH_MENU.len() as u16;
+        let prompt_y = (area.height / 2 + 5).min(area.height.saturating_sub(menu_height));
         let logo_height = LOGO.len() as u16;
         if area.width >= ui::logo_width() && prompt_y >= logo_height {
             let y = ((area.height - logo_height) / 2).min(prompt_y - logo_height);
             ui::wordmark(&mut cells, y, style);
-        } else if area.width > 0 && area.height > 0 {
+        } else if area.width > 0 && prompt_y > 0 {
             let text = "ratspace";
             let width = usize::from(area.width).min(text.len());
             let x = (area.width - width as u16) / 2;
@@ -1012,8 +1009,14 @@ impl TerminalRenderer {
     }
 }
 
+const SPLASH_MENU: [(&str, &str); 3] = [
+    ("Enter", " the space"),
+    ("o", " to open a session"),
+    ("q", " to quit"),
+];
+
 fn draw_splash_menu(cells: &mut RatatuiBuffer, y: u16, style: Style, yellow: Color) {
-    for (row, key, label) in [(y, "Enter", " the space"), (y + 1, "q", " to quit")] {
+    for (row, (key, label)) in (y..cells.area.height).zip(SPLASH_MENU) {
         let width = (key.len() + label.len()) as u16;
         let x = cells.area.width.saturating_sub(width) / 2;
         let (end, _) = cells.set_stringn(x, row, key, key.len(), style.fg(yellow));
@@ -1032,12 +1035,13 @@ mod tests {
 
     #[test]
     fn splash_centers_each_line_and_highlights_only_the_keys() {
-        let mut cells = Buffer::empty(Rect::new(0, 0, 21, 2));
+        let mut cells = Buffer::empty(Rect::new(0, 0, 21, 3));
         let text = Style::default().fg(Color::White);
         draw_splash_menu(&mut cells, 0, text, Color::Yellow);
         for (y, line, hotkey) in [
             (0, "   Enter the space   ", 3..8),
-            (1, "      q to quit      ", 6..7),
+            (1, " o to open a session ", 1..2),
+            (2, "      q to quit      ", 6..7),
         ] {
             for (x, ch) in line.char_indices() {
                 let cell = &cells[(x as u16, y)];

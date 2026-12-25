@@ -123,12 +123,27 @@ fn closing_stops_the_host_unless_configured_to_detach() {
     assert_eq!(home.run(&["session", "saved"]), json!(["work"]));
 }
 
-#[test]
-fn quitting_at_startup_leaves_no_running_or_saved_desktop() {
+fn startup_viewer(home: &Home) -> (std::process::Child, Value, Viewer) {
     use std::{
         io::{BufRead, BufReader},
         process::Stdio,
     };
+    let mut host = home
+        .command(&["host", "--splash"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(host.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let info: Value = serde_json::from_str(&line).unwrap();
+    let viewer = Viewer::attach(&info);
+    (host, info, viewer)
+}
+
+#[test]
+fn quitting_at_startup_leaves_no_running_or_saved_desktop() {
     for close_window in [true, false] {
         let home = Home::new();
         // An explicit q must still quit when the window normally detaches.
@@ -136,17 +151,7 @@ fn quitting_at_startup_leaves_no_running_or_saved_desktop() {
             "bar.command = []\ncompositor.detach_on_close = {}",
             !close_window
         ));
-        let mut host = home
-            .command(&["host", "--splash"])
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut line = String::new();
-        BufReader::new(host.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
-        let info: Value = serde_json::from_str(&line).unwrap();
-        let viewer = Viewer::attach(&info);
+        let (mut host, _, viewer) = startup_viewer(&home);
         if close_window {
             viewer.send(json!("Close"));
         } else {
@@ -386,6 +391,54 @@ fn invalid_viewer_is_disconnected_without_losing_the_shell() {
     assert_eq!(peer.0.read(&mut [0; 16]).unwrap(), 0);
     assert_eq!(home.run(&["session", "inspect", "work"]), info);
     let _peer = Viewer::attach(&info);
+}
+
+#[test]
+fn canceling_the_startup_picker_returns_to_the_splash_and_keeps_the_shell() {
+    let home = Home::new();
+    home.config("bar.command = []");
+    let (mut host, info, viewer) = startup_viewer(&home);
+    let name = info["name"].as_str().unwrap();
+    let panes = || home.run(&["-s", name, "pane", "list"]);
+    let shell = panes()[0]["pid"].clone();
+    viewer.key(32, true); // o
+    viewer.key(32, false);
+    until(|| panes()[1]["component_ready"] == true);
+    assert_eq!(panes()[1]["component"], "sessions");
+    viewer.key(9, true); // Esc
+    viewer.key(9, false);
+    until(|| panes().as_array().unwrap().len() == 1);
+    assert_eq!(panes()[0]["pid"], shell);
+    viewer.key(24, true); // q on the splash quits instead of typing into the shell
+    assert_eq!(viewer.receive().0, json!("Quit"));
+    until(|| host.try_wait().unwrap().is_some());
+    assert_eq!(home.run(&["session", "saved"]), json!([]));
+}
+
+#[test]
+fn opening_from_an_empty_splash_switches_viewers_without_spawning_a_shell() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let info = home.run(&["open", "work"]);
+    home.run(&["open", "other"]);
+    let viewer = Viewer::attach(&info);
+    home.run(&["-s", "work", "close", "pane-1"]);
+    let snapshot = || home.run(&["-s", "work", "workspace", "snapshot"]);
+    until(|| snapshot()["mode"] == "splash");
+    viewer.key(32, true);
+    viewer.key(32, false);
+    until(|| snapshot()["panes"][0]["component_ready"] == true);
+    let panes = snapshot()["panes"].clone();
+    assert_eq!(panes.as_array().unwrap().len(), 1);
+    assert_eq!(panes[0]["component"], "sessions");
+    assert_eq!(panes[0]["source_panes"], json!([]));
+    viewer.key(36, true); // Enter
+    viewer.key(36, false);
+    let (message, socket) = viewer.receive();
+    assert_eq!(message, "Switch");
+    assert!(socket.is_some());
+    drop(viewer);
+    until(|| snapshot()["mode"] == "splash" && snapshot()["output"]["attached"] == false);
 }
 
 #[test]

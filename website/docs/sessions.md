@@ -1,7 +1,11 @@
 # Sessions
 
-Run `ratspace` to start a fresh desktop. Ratspace picks an unused name like
-`cheese-orbit`. Run `ratspace session list` to see running desktops.
+Run `ratspace` and press <kbd>o</kbd> on the splash screen to open a running
+or saved session. Press <kbd>Esc</kbd> to go back. The same menu appears
+when you close the last pane.
+
+Press <kbd>Enter</kbd> for a fresh desktop. Ratspace picks an unused name
+like `cheese-orbit`.
 
 Press <kbd>Super</kbd>+<kbd>D</kbd> to detach and keep your programs running.
 Run `ratspace attach` and pick your session to return.

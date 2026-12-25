@@ -327,6 +327,26 @@ impl State {
         Some(((x, y), (w, h).into()))
     }
 
+    /// Give Sessions a temporary tab, even when the last shell has exited.
+    /// The picker needs no source pane and is excluded from saved layouts.
+    pub(super) fn open_splash_picker(&mut self) -> Result<()> {
+        let mux = self.multiplexer.as_mut().context("missing workspace")?;
+        let launch = Launch {
+            name: "sessions",
+            scope: ratspace_component::workspace::Scope::Workspace,
+            confirm: false,
+            file: None,
+        };
+        let cwd = launch.directory(std::env::current_dir().ok())?;
+        let pane = Pane::component(launch, &cwd, &self.host, mux.next_pane_id(), None)?;
+        self.splash_picker = Some(mux.add_tab(pane));
+        self.dismiss_splash();
+        self.set_app_focus(None);
+        self.resize_terminal()?;
+        self.request_redraw();
+        Ok(())
+    }
+
     /// Toggle a component in the current tab, keeping its source pane alive.
     pub(super) fn toggle_component(&mut self, name: &str) -> Result<()> {
         if let Some(mux) = &self.multiplexer

@@ -393,14 +393,13 @@ impl State {
                     let key = sym
                         .raw_latin_sym_or_raw_current_sym()
                         .and_then(compositor_input::crossterm_key);
-                    // The startup shell is already running. Let other keys reach it.
-                    if state.idle()
-                        || (held.is_empty()
-                            && matches!(key, Some(KeyCode::Enter | KeyCode::Char('q'))))
-                    {
-                        splash_key = key;
+                    splash_key = key.filter(|key| {
+                        held.is_empty() && matches!(key, KeyCode::Enter | KeyCode::Char('o' | 'q'))
+                    });
+                    if splash_key.is_some() || state.idle() {
                         return FilterResult::Intercept(());
                     }
+                    // The startup shell is already running. Let other keys reach it.
                     state.dismiss_splash();
                 }
                 // A nested desktop would run its own leader overlay on the raw
@@ -498,6 +497,11 @@ impl State {
                     }
                 }
                 Some(KeyCode::Enter) => self.dismiss_splash(),
+                Some(KeyCode::Char('o')) => {
+                    if let Err(error) = self.open_splash_picker() {
+                        eprintln!("ratspace: open session picker: {error:#}");
+                    }
+                }
                 Some(KeyCode::Char('q')) => self.quit_session(),
                 _ => {}
             }

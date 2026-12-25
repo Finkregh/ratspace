@@ -186,6 +186,7 @@ pub(crate) struct State {
     tab_transition: Option<TabTransition>,
     pub(in crate::compositor) startup_splash: bool,
     splash: Option<Splash>,
+    splash_picker: Option<PaneId>,
     /// Keys forwarded to the Wayland seat, awaiting their matching releases.
     forwarded_keys: HashSet<smithay::backend::input::Keycode>,
     /// Shell key currently repeating while it remains held.
@@ -454,6 +455,7 @@ impl State {
             tab_transition: None,
             startup_splash: false,
             splash: None,
+            splash_picker: None,
             forwarded_keys: HashSet::new(),
             shell_key_repeat: None,
             keyboard_repeat_delay: Duration::from_millis(config.keyboard.repeat_delay.max(0) as u64),
