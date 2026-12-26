@@ -191,7 +191,11 @@ fn sorting_by_time_preserves_selection_and_does_not_move_directories_below_files
     }
     let mut app = Explorer::new(Project::new(dir.path()));
     app.tree.cursor = 1;
-    assert!(app.tree.entries[1].modified.is_none());
+    assert_eq!(app.tree.entries[1].path, Path::new("a"));
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 45, 6));
+    app.render(&mut buffer);
+    let row: String = (0..45).map(|x| buffer[(x, 2)].symbol()).collect();
+    assert!(row.trim_end().ends_with("d ago"));
     assert!(app.event(press(KeyCode::Char('s'))));
     assert!(app.tree.entries[0].directory);
     assert_eq!(app.tree.entries[1].path, Path::new("b"));

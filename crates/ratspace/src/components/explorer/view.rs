@@ -142,7 +142,32 @@ impl Explorer {
             Line::from(vec![format!(" {title}").fg(TEXT).bold(), count.fg(GOLD)])
                 .render(header, buffer);
             if content.height > 0 {
-                self.draw_tree(buffer, content);
+                let mut names = content;
+                if content.width > 18 {
+                    names.width -= 11;
+                    let now = std::time::SystemTime::now();
+                    for (entry, row) in self
+                        .tree
+                        .entries
+                        .iter()
+                        .skip(self.tree.offset)
+                        .zip(content.rows())
+                    {
+                        let Some(time) = entry.modified else { continue };
+                        let seconds = now.duration_since(time).unwrap_or_default().as_secs();
+                        let age = match seconds {
+                            0..60 => format!("{seconds}s"),
+                            60..3600 => format!("{}m", seconds / 60),
+                            3600..86400 => format!("{}h", seconds / 3600),
+                            _ => format!("{}d", seconds / 86400),
+                        };
+                        Line::from(format!("{age} ago"))
+                            .fg(MUTED)
+                            .right_aligned()
+                            .render(Rect::new(names.right(), row.y, 10, 1), buffer);
+                    }
+                }
+                self.draw_tree(buffer, names);
                 super::super::scrollbar(
                     buffer,
                     content,

@@ -81,9 +81,6 @@ impl Project {
     }
 
     fn modified(&self, path: &Path) -> Option<std::time::SystemTime> {
-        if !self.recent {
-            return None;
-        }
         self.root
             .join(path)
             .symlink_metadata()
@@ -153,7 +150,12 @@ impl Project {
                 (p, item, time)
             })
             .collect();
-        children.sort_by_key(|(_, (dir, _), time)| (!*dir, std::cmp::Reverse(*time)));
+        children.sort_by_key(|(_, (dir, _), time)| {
+            (
+                !*dir,
+                std::cmp::Reverse(if self.recent { *time } else { None }),
+            )
+        });
         for (path, (directory, status), modified) in children {
             out.push(Entry {
                 path: path.clone(),
