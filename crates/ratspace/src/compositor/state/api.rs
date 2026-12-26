@@ -22,6 +22,7 @@ mod component;
 mod control;
 mod events;
 mod links;
+mod paste;
 mod ports;
 mod program;
 mod snapshot;
@@ -121,6 +122,7 @@ impl State {
                     }
                     let mut request = message.request;
                     let result = match message.transport {
+                        server::Transport::Paste(paste) => state.api_stage_paste(&request, paste),
                         server::Transport::Capture(reply) => state.queue_capture(&request, reply),
                         server::Transport::Subscribe(subscription) => {
                             let _ = message
@@ -384,6 +386,7 @@ impl State {
                 {"method":"approval.respond","description":"Answer a pending approval"},
                 {"method":"pane.status", "description":"Report or clear program status in a pane"},
                 {"method":"pane.focus", "description":"Focus a pane"},
+                {"method":"app.stage","description":"Stage text or a file for the next Ctrl+V in a specific app"},
                 {"method":"app.capture","description":"Save one application window as a PNG"},
                 {"method":"app.list", "description":"List graphical apps"},
                 {"method":"app.get", "description":"Inspect a graphical app"},
@@ -526,6 +529,16 @@ impl State {
             }
             _ => Err(RpcError::new(-32601, "method not found")),
         }
+    }
+
+    fn visible_app(&self, pane: PaneId) -> Option<&WlSurface> {
+        if self.terminal_visible_panes.contains(&pane) {
+            return None;
+        }
+        self.window_panes
+            .iter()
+            .rev()
+            .find_map(|(s, id)| (*id == pane).then_some(s))
     }
 
     fn app_target(&self, request: &Request) -> Result<(PaneId, WlSurface), RpcError> {

@@ -214,10 +214,21 @@ impl State {
             .pane(id)
             .filter(|p| p.is_open())
             .ok_or_else(|| RpcError::not_found("pane"))?;
+        if req.params["visible"] == true && self.visible_app(id).is_some() {
+            return Err(RpcError::invalid("terminal is behind an app"));
+        }
         match req.method.as_str() {
-            "pane.capture" => Ok(
-                json!({"id":id.external(),"text":capture(pane),"cursor":pane.terminal().map(|t|t.screen().cursor_position())}),
-            ),
+            "pane.capture" => {
+                let selection = pane
+                    .terminal()
+                    .filter(|_| req.params["selection"] == true)
+                    .and_then(|terminal| terminal.selected_text());
+                Ok(json!({
+                    "id": id.external(),
+                    "text": selection.unwrap_or_else(|| capture(pane)),
+                    "cursor": pane.terminal().map(|t|t.screen().cursor_position())
+                }))
+            }
             "pane.dismiss" => {
                 let pane = self
                     .multiplexer

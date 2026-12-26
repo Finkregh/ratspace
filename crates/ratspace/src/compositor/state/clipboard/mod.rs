@@ -1,4 +1,5 @@
 //! The seat owns one clipboard shared by terminals and Wayland clients.
+mod staged;
 mod transfer;
 mod viewer;
 
@@ -54,6 +55,7 @@ enum Message {
 pub(super) struct Clipboard {
     wlr: wlr_data_control::DataControlState,
     ext: ext_data_control::DataControlState,
+    staged: staged::Staged,
     client_type: Option<String>,
     generation: u64,
     sender: channel::Sender<Message>,
@@ -87,6 +89,7 @@ impl Clipboard {
         Ok(Self {
             wlr: wlr_data_control::DataControlState::new::<State, _>(display, None, |_| true),
             ext: ext_data_control::DataControlState::new::<State, _>(display, None, |_| true),
+            staged: Default::default(),
             client_type: None,
             generation: 0,
             worker: Worker::new(sender.clone())?,

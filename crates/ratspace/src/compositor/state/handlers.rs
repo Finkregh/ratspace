@@ -92,6 +92,7 @@ impl SeatHandler for State {
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let client = focused.and_then(|surface| self.display_handle.get_client(surface.id()).ok());
+        self.end_private_offer();
         set_data_device_focus(&self.display_handle, seat, client);
     }
 
@@ -254,6 +255,7 @@ impl XdgShellHandler for State {
         self.pending_toplevels
             .retain(|t| t.wl_surface() != wl_surface);
         let number = self.api.app_number(wl_surface);
+        self.drop_staged_paste(number);
         self.api.unregister_app(wl_surface);
         let pane = self
             .window_panes

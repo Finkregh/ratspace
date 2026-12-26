@@ -494,6 +494,15 @@ impl State {
                 }
                 // Match compositor bindings before routing keys to the focused app or shell.
                 if (state.app_focus.is_some() || state.layer_focus.is_some()) && action.is_none() {
+                    if state.layer_focus.is_none()
+                        && held == crossterm::event::KeyModifiers::CONTROL
+                        && sym
+                            .raw_latin_sym_or_raw_current_sym()
+                            .and_then(compositor_input::crossterm_key)
+                            == Some(KeyCode::Char('v'))
+                    {
+                        state.offer_staged_paste();
+                    }
                     state.forwarded_keys.insert(key_code);
                     return FilterResult::Forward;
                 }

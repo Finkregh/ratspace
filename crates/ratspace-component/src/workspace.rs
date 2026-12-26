@@ -55,6 +55,9 @@ pub struct Input {
     pub title: String,
     pub id: String,
     pub component: Option<String>,
+    /// The currently visible graphical app, if any, over this pane.
+    #[serde(default)]
+    pub app: Option<String>,
     /// A graphical child window has no underlying terminal to accept input.
     #[serde(default)]
     pub dialog: bool,

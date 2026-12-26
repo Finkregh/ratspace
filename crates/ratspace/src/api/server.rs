@@ -1,4 +1,6 @@
 //! Local socket transport. Workspace calls run on the compositor loop.
+mod paste;
+pub(crate) use paste::Paste;
 mod screenshot;
 pub(crate) use screenshot::{Frame, save_capture};
 mod session;
@@ -40,6 +42,7 @@ pub(crate) struct Message {
 
 pub(crate) enum Transport {
     Request,
+    Paste(Paste),
     Capture(CaptureReply),
     Subscribe(Subscriber),
     Switch(UnixStream),
@@ -229,6 +232,10 @@ fn dispatch(
     let mut capture = None;
     let delete = request.method == "session.delete";
     let transport = match request.method.as_str() {
+        "app.stage" => match Paste::prepare(&request.params) {
+            Ok(paste) => Transport::Paste(paste),
+            Err(error) => return Ok(Response::error(request.id, -32602, error.to_string())),
+        },
         "pane.screenshot" | "app.capture" => {
             let (reply, result) = mpsc::sync_channel(1);
             capture = Some(result);
