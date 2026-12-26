@@ -23,6 +23,7 @@ const FRAME_QUEUE: usize = 2;
 pub(super) struct Component {
     pub name: String,
     pub file: Option<String>,
+    pub config: serde_json::Value,
 
     pub scope: ratspace_component::workspace::Scope,
     focused: bool,
@@ -81,6 +82,7 @@ impl Component {
         let mut child = command
             .current_dir(cwd)
             .env("RATSPACE_COMPONENT_PROTOCOL", protocol::VERSION)
+            .env("RATSPACE_COMPONENT_SNAPSHOTS", "1")
             .env(
                 "RATSPACE_COMPONENT_SCOPE",
                 match scope {
@@ -99,6 +101,7 @@ impl Component {
         let inbox = Inbox::default();
         let component = Self {
             name: name.to_owned(),
+            config: serde_json::Value::Null,
             file: file.map(str::to_owned),
             scope,
             focused: false,
@@ -158,6 +161,16 @@ impl Component {
                 }
             })?;
         Ok(component)
+    }
+
+    pub fn restore_config(&mut self, config: serde_json::Value) -> Result<()> {
+        if !config.is_null() {
+            self.input
+                .try_send(Request::Restore(config.clone()))
+                .map_err(|_| anyhow::anyhow!("could not restore component settings"))?;
+            self.config = config;
+        }
+        Ok(())
     }
 
     pub fn deliver(&self, update: ratspace_component::ports::Update) -> bool {
@@ -229,6 +242,9 @@ impl Component {
         for _ in 0..FRAME_QUEUE {
             match self.output.try_recv() {
                 Ok(mut update) => {
+                    if let Some(config) = update.config.take() {
+                        self.config = config;
+                    }
                     if let Some(image) = update.image.take() {
                         self.image = image;
                     }

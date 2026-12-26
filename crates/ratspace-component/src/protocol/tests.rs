@@ -120,3 +120,24 @@ fn raster_updates_are_bounded_and_only_sent_on_change() {
     draw_image(Image { width: 3, ..image });
     assert!(encoder.send(&mut bytes, &mut frame.clone()).is_err());
 }
+
+#[test]
+fn config_delta_is_independent_of_cells_and_can_be_cleared() {
+    let mut encoder = Encoder::default();
+    let mut host = None;
+    let frame = Buffer::empty(Rect::new(0, 0, 10, 2));
+    send(&mut encoder, &frame, &mut host);
+    for value in [
+        serde_json::json!({"pattern": "**/*.rs"}),
+        serde_json::Value::Null,
+    ] {
+        encoder.set_config(value.clone());
+        let mut bytes = vec![];
+        encoder.send(&mut bytes, &mut frame.clone()).unwrap();
+        let update = read_frame(&mut &bytes[..], &mut vec![]).unwrap();
+        assert_eq!(update.config, Some(value.clone()));
+        update.apply(&mut host).unwrap();
+        encoder.set_config(value);
+        assert_eq!(send(&mut encoder, &frame, &mut host), 0);
+    }
+}

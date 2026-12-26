@@ -56,6 +56,17 @@ pub trait Component {
     /// Paint the entire pane. The origin is (0, 0), even in Space.
     fn render(&mut self, buffer: &mut Buffer);
 
+    /// Reusable settings for saved workflows, up to 16 KiB of JSON. Return
+    /// null to opt out. Never include secrets, rendered output or live IDs.
+    fn snapshot_config(&self) -> serde_json::Value {
+        serde_json::Value::Null
+    }
+
+    /// Called before the first resize when restoring a configured component.
+    /// Settings may come from an imported file. Validate them and require
+    /// user confirmation before starting commands or sending data.
+    fn restore_config(&mut self, _config: &serde_json::Value) {}
+
     /// Declare typed ports once at startup. Empty declarations require no API calls.
     fn ports(&self) -> ports::Ports {
         ports::Ports::default()
@@ -161,6 +172,7 @@ fn drive<C: Component, T>(
     let mut buffer = Buffer::empty(Rect::default());
     let mut encoder = protocol::Encoder::default();
     let mut size = Rect::default();
+    let snapshots = std::env::var_os("RATSPACE_COMPONENT_SNAPSHOTS").is_some();
     for event in events {
         let redraw = match event? {
             Incoming::Closed => break,
@@ -172,6 +184,10 @@ fn drive<C: Component, T>(
                     true
                 }
                 protocol::Request::Input(event) => component.event(event),
+                protocol::Request::Restore(config) => {
+                    component.restore_config(&config);
+                    false
+                }
                 protocol::Request::Tick => component.tick(),
                 protocol::Request::Updates(updates) => {
                     let mut changed = false;
@@ -189,6 +205,9 @@ fn drive<C: Component, T>(
             buffer.resize(size);
             buffer.reset();
             component.render(&mut buffer);
+            if snapshots {
+                encoder.set_config(component.snapshot_config());
+            }
             encoder.send(&mut output, &mut buffer)?;
         }
     }

@@ -150,6 +150,20 @@ impl Pane {
         })
     }
 
+    pub(crate) fn component_config(&self) -> Option<&serde_json::Value> {
+        match &self.content {
+            Content::Component(c) if !c.config.is_null() => Some(&c.config),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn restore_component_config(&mut self, config: serde_json::Value) -> Result<()> {
+        if let Content::Component(c) = &mut self.content {
+            c.restore_config(config)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn preview_file(&self) -> Option<String> {
         match &self.content {
             Content::Component(c) => c.file.clone(),

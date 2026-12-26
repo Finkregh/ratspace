@@ -68,6 +68,22 @@ For a native image, call `ratspace_component::protocol::draw_image` during each 
 Use stderr for logs. The SDK uses stdin and stdout for its
 [display protocol](protocol.md#display-protocol).
 
+## Snapshot settings
+
+To keep settings in a [snapshot](snapshots.md), implement these optional methods on `Component`.
+
+```rust,ignore
+fn snapshot_config(&self) -> serde_json::Value {
+    serde_json::json!({ "compact": self.compact })
+}
+
+fn restore_config(&mut self, config: &serde_json::Value) {
+    self.compact = config["compact"].as_bool().unwrap_or(false);
+}
+```
+
+Use `ratspace_component::serde_json`. The SDK sends changes with the next draw, up to 16 KiB of JSON. Return `null` to clear settings. Restore runs before the first resize. Validate imported values, leave out secrets and ask before running commands.
+
 ## Connect panes and share data
 
 A **port** is a named input or output. Connect two panes and Ratspace matches

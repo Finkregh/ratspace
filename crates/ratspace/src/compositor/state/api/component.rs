@@ -160,6 +160,13 @@ impl State {
                     .or_else(|| pane.working_directory()),
             )?;
             let mut next = Pane::component(launch, &cwd, &self.host, id, source)?;
+            // The confirmation pane for a restored external component holds its
+            // settings until the user approves the actual executable.
+            if pane.component_name() == Some(name)
+                && let Some(config) = pane.component_config()
+            {
+                next.restore_component_config(config.clone())?;
+            }
             next.sources.clone_from(&pane.sources);
             next.font_scale = pane.font_scale;
             let (cols, rows) = pane.size();

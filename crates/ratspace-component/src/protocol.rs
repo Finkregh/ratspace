@@ -13,10 +13,12 @@ pub const VERSION: &str = "2";
 pub const TICK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
 /// Largest grid accepted by a component during a resize.
 pub const MAX_CELLS: u32 = 262_144;
+pub const MAX_CONFIG: usize = 16 * 1024;
 const MAX_FRAME: usize = 8 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
 pub enum Request {
+    Restore(serde_json::Value),
     Input(Event),
     Tick,
     Updates(Vec<crate::ports::Update>),
@@ -111,12 +113,21 @@ impl Image {
 
 #[derive(Default)]
 pub(super) struct Encoder {
+    config: serde_json::Value,
+    config_changed: bool,
     previous: Buffer,
     image: Option<Image>,
     bytes: Vec<u8>,
 }
 
 impl Encoder {
+    pub fn set_config(&mut self, config: serde_json::Value) {
+        if self.config != config {
+            self.config = config;
+            self.config_changed = true;
+        }
+    }
+
     pub fn send(&mut self, out: &mut impl Write, next: &mut Buffer) -> io::Result<()> {
         let Rect { width, height, .. } = next.area;
         area(width, height)?;
@@ -149,6 +160,19 @@ impl Encoder {
             _ => 2,
         };
         packet.push(u8::from(reset) | flag);
+        // Bit 3 carries a settings delta, even when the cells didn't change.
+        if std::mem::take(&mut self.config_changed) {
+            let bytes = serde_json::to_vec(&self.config)?;
+            if bytes.len() > MAX_CONFIG {
+                return Err(io::Error::new(
+                    ErrorKind::InvalidInput,
+                    "component settings exceed 16 KiB",
+                ));
+            }
+            packet[4] |= 8;
+            packet.extend((bytes.len() as u16).to_le_bytes());
+            packet.extend(bytes);
+        }
         if flag == 2
             && let Some(im) = &image
         {
@@ -220,6 +244,7 @@ impl Encoder {
 
 /// Decoded off the compositor thread. A delta only allocates cells it changes.
 pub struct Update {
+    pub config: Option<serde_json::Value>,
     pub image: Option<Option<Image>>,
     area: Rect,
     full: Option<Buffer>,
@@ -263,7 +288,18 @@ pub fn read_frame(reader: &mut impl Read, scratch: &mut Vec<u8>) -> io::Result<U
     )?;
     // Build complete frames here so resize allocation stays off the compositor thread.
     let [flags] = take::<1>(&mut data)?;
-    let image = match flags & !1 {
+    let config = if flags & 8 != 0 {
+        let len = usize::from(u16::from_le_bytes(take(&mut data)?));
+        if len > MAX_CONFIG {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        Some(serde_json::from_slice(
+            data.split_off(..len).ok_or(ErrorKind::InvalidData)?,
+        )?)
+    } else {
+        None
+    };
+    let image = match flags & !9 {
         0 => None,
         4 => Some(None),
         2 => {
@@ -328,6 +364,7 @@ pub fn read_frame(reader: &mut impl Read, scratch: &mut Vec<u8>) -> io::Result<U
         }
     }
     Ok(Update {
+        config,
         area,
         full,
         cells,

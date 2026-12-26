@@ -293,11 +293,13 @@ as a string such as `"1280x720"` when creating or restoring a session.
 The [component SDK](component-sdk.md) reads newline-delimited JSON input and
 tick requests on stdin. Components that register inputs also receive batches
 of port messages and disconnection notices. It writes binary frames to stdout in order, resetting
-on resize and sending only changed cells or images. Identical frames produce no output.
+on resize and sending only changed cells, images or settings. Identical frames produce no output.
 
 Version 2 uses a little-endian 32-bit length followed by up to 8 MiB of
 payload. A frame starts with the grid width and height (two `u16` values) and a flags byte.
 Bit 0 resets the cells. Bit 1 replaces the image and bit 2 clears it. Otherwise the previous image stays in place.
+
+When `RATSPACE_COMPONENT_SNAPSHOTS=1`, bit 3 indicates a settings change. A `u16` byte count and up to 16 KiB of UTF-8 JSON follow the flags, before any image. JSON `null` clears the settings. On restore the host sends `{"Restore":{...}}` before the first resize if settings were saved.
 
 A replacement contains the cell rectangle (`x`, `y`, `width`, `height`) and pixel dimensions (all `u16`), then at most 6 MiB of premultiplied RGBA pixels.
 Runs of cells with the same style follow. The grid holds up to 262,144 cells. See the

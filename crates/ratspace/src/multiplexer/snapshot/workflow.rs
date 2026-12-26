@@ -33,6 +33,10 @@ impl Workflow {
             pane.pin_all = false;
             if let Some(component) = &mut pane.component {
                 component.sources.retain(|id| kept.contains(id));
+                // Only an explicit workflow save should persist drafts and commands.
+                if let Some(config) = mux.pane(pane.id).and_then(|p| p.component_config()) {
+                    component.config = config.clone();
+                }
             } else if pane.resume.is_none()
                 && let Some(exe) = apps.get(&pane.id)
             {

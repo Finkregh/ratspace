@@ -81,6 +81,12 @@ impl Layout {
             }
             if let Some(c) = &pane.component {
                 ensure!(
+                    c.config.is_null()
+                        || serde_json::to_vec(&c.config)?.len()
+                            <= ratspace_component::protocol::MAX_CONFIG,
+                    "component settings exceed 16 KiB"
+                );
+                ensure!(
                     (matches!(c.name.as_str(), "preview" | "artifacts")
                         || Builtin::recognizes(&c.name)
                         || (std::path::Path::new(&c.name).is_absolute()
