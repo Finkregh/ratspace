@@ -46,7 +46,9 @@ For **auto-run on the next save**, press <kbd>Ctrl</kbd>+<kbd>A</kbd> while edit
 
 ### Wormhole
 
-Open Wormhole from Firefox and connect Explorer to it. Select a PNG, press <kbd>Enter</kbd> in Wormhole, then <kbd>Ctrl</kbd>+<kbd>V</kbd> in Firefox. Your clipboard stays intact.
+In Space, drag from the source to Wormhole, then from Wormhole to a terminal or app. The arrow points to the selected destination.
+
+Try **Explorer → Wormhole → Firefox**. Select a PNG, press <kbd>Enter</kbd> in Wormhole, then <kbd>Ctrl</kbd>+<kbd>V</kbd> in Firefox. Your clipboard stays intact.
 
 <div class="component-demo" data-example="wormhole"></div>
 

@@ -11,6 +11,18 @@ use ratspace_component::prelude::*;
 use route::Route;
 use serde_json::json;
 
+#[derive(serde::Deserialize)]
+struct Connections {
+    inputs: Vec<workspace::Input>,
+    destination: Option<String>,
+}
+
+fn connections() -> Result<Connections> {
+    let id = std::env::var("RATSPACE_PANE")?;
+    let data = workspace::call("component.inputs", &json!({"id": id, "route": true}))?;
+    Ok(serde_json::from_value(data)?)
+}
+
 struct Wormhole {
     links: Vec<workspace::Input>,
     route: Route,
@@ -49,7 +61,11 @@ impl Wormhole {
     }
 
     fn sync(&mut self, source: isize, target: isize) -> bool {
-        let Ok(links) = workspace::inputs() else {
+        let Ok(Connections {
+            inputs: links,
+            destination,
+        }) = connections()
+        else {
             self.auto = false;
             self.note = "Could not read connections".into();
             self.route = Route::default();
@@ -57,7 +73,12 @@ impl Wormhole {
             return true;
         };
         let old = self.route.clone();
-        self.route.reconcile(&links, source, target);
+        self.route
+            .reconcile(&links, source, target, destination.as_deref());
+        let selected = self.route.to.as_ref().map(|to| to.pane.as_str());
+        if selected != destination.as_deref() {
+            let _ = workspace::publish(&json!({"destination": selected}));
+        }
         let renamed = links
             .iter()
             .zip(&self.links)

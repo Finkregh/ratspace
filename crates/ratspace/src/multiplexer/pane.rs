@@ -228,6 +228,19 @@ impl Pane {
         }
     }
 
+    /// Links belong to the component, even when data flows out to a terminal.
+    pub(crate) fn wormhole_destination(&self) -> Option<PaneId> {
+        if self.component_name() != Some("wormhole") {
+            return None;
+        }
+        let id = self
+            .output
+            .get("destination")?
+            .as_str()?
+            .strip_prefix("pane-")?;
+        PaneId::from_external(id.parse().ok()?)
+    }
+
     pub(crate) fn component_image(&self) -> Option<&ratspace_component::protocol::Image> {
         match &self.content {
             Content::Component(c) if self.component_frame().is_some() => c.image.as_ref(),

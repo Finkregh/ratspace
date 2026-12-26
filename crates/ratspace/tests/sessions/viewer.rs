@@ -2297,3 +2297,75 @@ fn wormhole_transfer_animates_on_the_session_output() {
     }
     assert_eq!(changes, 2);
 }
+
+#[test]
+fn dragging_from_wormhole_selects_a_terminal_destination() {
+    use std::os::unix::fs::FileExt;
+    let home = Home::new();
+    home.config(
+        "compositor.animations.enabled = false\nnotifications.enabled = false\nfont.size = 18.0",
+    );
+    let peer = Viewer::connect(&home.run(&["open", "work", "--size", "1280x720"]));
+    assert_eq!(peer.receive().0, json!({"Hello":1}));
+    peer.send(json!({"Resize":{"width":1280,"height":720,"scale":1.0}}));
+    let file = peer.receive().1.unwrap();
+    home.run(&[
+        "component",
+        "state",
+        "pane-1",
+        "text",
+        "--text",
+        "hello-from-wormhole",
+    ]);
+    home.run(&["component", "run", "wormhole", "--pane", "pane-1"]);
+    home.run(&["run", "--tab", "1", "--", "cat"]);
+    home.run(&["mode", "space", "--fit"]);
+    let view = || {
+        home.run(&["component", "inspect", "pane-2"])["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    until(|| view().contains("hello-from-wormhole"));
+
+    peer.send(json!("Ready"));
+    while !peer.receive().0["Frame"].is_object() {}
+    let mut pixels = vec![0; 1280 * 720 * 4];
+    file.read_exact_at(&mut pixels, 0).unwrap();
+    // Find the lower edge of the top-right pane using its actual rendered bounds.
+    let (x, y) = pixels.as_chunks::<4>().0.as_chunks::<1280>().0[..360]
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(y, row)| {
+            let mut start = 640;
+            for (end, pixel) in row.iter().enumerate().skip(640) {
+                if pixel[0] < 35 {
+                    if end - start > 240 {
+                        return Some(((start + end) / 2, y));
+                    }
+                    start = end + 1;
+                }
+            }
+            None
+        })
+        .expect("Wormhole bottom border");
+    let motion = |y: usize| {
+        peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x as f64/1280.,y as f64/720.]}}}))
+    };
+    let button = |pressed: bool| {
+        peer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}))
+    };
+    motion(y + 10);
+    button(true);
+    motion(540);
+    button(false);
+    until(|| view().contains("cat") && view().contains("Paste without submitting"));
+    home.run(&["send", "-b", "pane-2", "--key", "Enter"]);
+    until(|| {
+        home.run(&["capture", "-b", "pane-3"])["text"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("hello-from-wormhole")
+    });
+}

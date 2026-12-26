@@ -22,8 +22,21 @@ pub(super) struct Route {
 }
 
 impl Route {
-    pub fn reconcile(&mut self, links: &[Input], next_source: isize, next_target: isize) {
-        let sources = sources(links);
+    pub fn reconcile(
+        &mut self,
+        links: &[Input],
+        next_source: isize,
+        next_target: isize,
+        destination: Option<&str>,
+    ) {
+        let mut sources = sources(links);
+        // An outward drag reserves this pane as the receiver, even when wired first.
+        // Explicit source cycling can still swap the two ends.
+        if next_source == 0
+            && let Some(id) = destination
+        {
+            sources.retain(|s| s.pane != id);
+        }
         let from = sources.iter().position(|s| Some(s) == self.from.as_ref());
         // Prefer a newly connected producer to the shell that launched us.
         let prefer_producer = next_source == 0
@@ -55,7 +68,7 @@ impl Route {
                 app: i.app.clone(),
             })
             .collect::<Vec<_>>();
-        let selected = self.to.as_ref().map(|t| t.pane.as_str());
+        let selected = destination.or_else(|| self.to.as_ref().map(|t| t.pane.as_str()));
         let current = targets
             .iter()
             .position(|t| Some(t.pane.as_str()) == selected);
@@ -156,23 +169,44 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn wiring_output_first_reserves_it_and_cycling_can_swap_ends() {
+        let inputs: Vec<Input> = serde_json::from_value(json!([
+            {"id":"out","data":null}, {"id":"in","data":null}, {"id":"other","data":null}
+        ]))
+        .unwrap();
+        let mut route = Route::default();
+        route.reconcile(&inputs[..1], 0, 0, Some("out"));
+        assert!(route.from.is_none());
+        assert_eq!(route.to.as_ref().unwrap().pane, "out");
+        route.reconcile(&inputs, 0, 0, Some("out"));
+        assert_eq!(route.from.as_ref().unwrap().pane, "in");
+        route.reconcile(&inputs, 0, 1, Some("out"));
+        assert_eq!(route.to.as_ref().unwrap().pane, "other");
+        route.reconcile(&inputs, 0, 0, Some("other"));
+        assert_eq!(route.from.as_ref().unwrap().pane, "in");
+        route.reconcile(&inputs, 1, 0, Some("other"));
+        assert_eq!(route.from.as_ref().unwrap().pane, "other");
+        assert_ne!(route.to.unwrap().pane, "other");
+    }
+
+    #[test]
     fn one_terminal_becomes_a_destination_when_a_producer_connects() {
         let mut inputs: Vec<Input> = serde_json::from_value(json!([{"id":"one","data":null},
             {"id":"two","component":"watcher","data":null},
             {"id":"three","app":"app-1","data":null}]))
         .unwrap();
         let mut route = Route::default();
-        route.reconcile(&inputs[..1], 0, 0);
+        route.reconcile(&inputs[..1], 0, 0, None);
         assert!(route.to.is_none());
-        route.reconcile(&inputs, 0, 0);
+        route.reconcile(&inputs, 0, 0, None);
         assert_eq!(route.from.as_ref().unwrap().port, "changed");
         assert_eq!(route.to.as_ref().unwrap().pane, "one");
-        route.reconcile(&inputs, 0, 1);
+        route.reconcile(&inputs, 0, 1, None);
         assert_eq!(route.to.as_ref().unwrap().app.as_deref(), Some("app-1"));
         inputs[2].app = None;
-        route.reconcile(&inputs, 0, 0);
+        route.reconcile(&inputs, 0, 0, None);
         assert_eq!(route.to.as_ref().unwrap().app, None);
-        route.reconcile(&inputs, 1, 0);
+        route.reconcile(&inputs, 1, 0, None);
         assert_ne!(route.from.unwrap().pane, route.to.unwrap().pane);
     }
 
