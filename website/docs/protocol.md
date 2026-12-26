@@ -59,6 +59,11 @@ works for `tab.focus`. Raw API calls don't read the caller's environment.
 | `pane.move`, `app.move` | `id`, positive integer `tab` | Move and focus the owning pane. Returns its `id` and tab number |
 | `pane.cwd` | `id` | Foreground job or shell directory, or `null` |
 | `timeline.list` | Optional pane `id` | Recent events, newest first |
+| `notification.settings` | None | Current [banner settings](notifications.md#configuration) |
+| `notification.configure` | All six fields from `notification.settings` | Save to the user config and apply immediately to this session |
+| `notification.list` | None | Desktop messages, newest first, with display `kind` (`message`, `success`, `warning` or `alert`), action labels and source pane and window IDs when known |
+| `notification.dismiss` | Numeric `id`, `revision` | Remove the message |
+| `notification.invoke` | Numeric `id`, `revision`, zero-based `action` index | Send the selected action to the app |
 | `events.subscribe` | None | Snapshot and live updates |
 
 Snapshots include `output.width` and `output.height` in pixels. The `session`

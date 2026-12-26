@@ -68,7 +68,7 @@ Use <kbd>Tab</kbd> to pick the destination. <kbd>Enter</kbd> reviews a plain dra
 
 ### Notifications
 
-See window events, progress, errors and [approval requests](api.md#ask-for-approval). Press <kbd>Enter</kbd> to jump to the source or review a request. Read it through before approving with <kbd>y</kbd> or declining with <kbd>n</kbd>.
+See desktop messages, program reports and [approval requests](api.md#ask-for-approval). Press <kbd>Enter</kbd> to review an item or <kbd>s</kbd> to [change banner visibility and placement](notifications.md#visibility).
 
 <div class="component-demo" data-example="notifications"></div>
 

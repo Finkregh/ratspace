@@ -4,6 +4,7 @@
 - [Sessions](sessions.md)
 - [Snapshots](snapshots.md)
 - [Components](components.md)
+- [Notifications](notifications.md)
 - [Workspace CLI](api.md)
 - [Comparison](comparison.md)
 

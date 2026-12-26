@@ -130,6 +130,8 @@ position = "bottom"
 font_size = 18.0
 ```
 
+See [Notifications](notifications.md) to move or hide desktop banners.
+
 ### Animations
 
 Set durations in milliseconds under `[compositor.animations]`. For example,

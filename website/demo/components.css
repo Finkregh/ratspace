@@ -84,3 +84,94 @@
 .sample-variable { color: #9acca4; font-weight: bold }
 
 [data-example="sessions"] .sample-pane { background: #111827 }
+
+#banner-demo .sample-desktop { height: 276px; padding: 0 }
+#banner-demo .sample-actions { font-size: 1.4rem; gap: .5em 1.3em }
+#banner-demo label { display: flex; align-items: center; gap: .45em }
+#banner-demo select { color: inherit; background: var(--bg); padding: .3em; font: inherit; border: 1px solid #617088; border-radius: 4px }
+#banner-demo .sample-kinds { display: grid; grid-template-columns: repeat(4, 1fr); margin: .55em 0; gap: .3em }
+.sample-kinds button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: .4em;
+  padding: .6em 0;
+  font: inherit;
+  font-size: 1.4rem;
+  background: #101927;
+  color: #d5dfec;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+.sample-kinds button:hover, .sample-kinds button[aria-pressed="true"] { border-color: var(--accent) }
+.sample-kinds .braille { font: 15px/1.3 'DejaVu Sans Mono', monospace }
+@media (max-width: 480px) {
+  #banner-demo .sample-kinds { grid-template-columns: 1fr 1fr }
+}
+.banner-history { font-size: 1.4rem; color: var(--fg); margin-top: .3em }
+#banner-demo .sample-pane {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  font: clamp(12px, 2cqw, 15px)/1.5 'DejaVu Sans Mono', monospace;
+  color: #d6deeb;
+}
+#banner-demo.in-space .sample-pane {
+  inset: 22px auto auto 12%;
+  width: min(36ch, 77%);
+  background: #111827;
+}
+.example-shell { padding: .8em; min-height: 4.5em }
+.example-shell span { color: #9acca4 }
+.banner-stack {
+  position: absolute;
+  inset: 12px;
+  pointer-events: none;
+  display: flex;
+  align-items: end;
+  font: clamp(12px, 2cqw, 14px)/1.4 'DejaVu Sans Mono', monospace;
+  flex-direction: column;
+  white-space: pre-wrap;
+}
+.banner-stack[data-corner^="bottom"] { flex-direction: column-reverse }
+.banner-stack[data-corner$="left"] { align-items: start }
+.banner-stack[data-corner="pane"] { inset: 150px 0 auto 12%; align-items: start }
+.banner-stack > div { position: relative; width: min(46ch, 100%); padding-block: 1lh; isolation: isolate }
+.banner-stack > div::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, transparent, #111827f2 3ch, #111827f2 calc(100% - 2ch), transparent);
+  mask-image: linear-gradient(transparent, black 1lh, black calc(100% - 1lh), transparent);
+}
+.banner-stack button {
+  text-align: left;
+  background: none;
+  white-space: inherit;
+  color: #cbd5e1;
+  font: inherit;
+  padding: 0 1ch 0 9ch;
+  cursor: pointer;
+  border: 0;
+  display: block;
+  width: 100%;
+  pointer-events: auto;
+}
+#banner-demo .braille { display: grid; grid-template-columns: repeat(7, 1ch); grid-auto-rows: 1lh; justify-items: center; white-space: pre; color: var(--accent) }
+.banner-stack .braille { position: absolute; left: 1ch; top: 0; isolation: isolate }
+.banner-stack .braille::before {
+  content: "";
+  position: absolute;
+  inset: 0 -.5ch;
+  z-index: -1;
+  background: #111827e6;
+  mask-image: linear-gradient(transparent, black .35lh, black calc(100% - .35lh), transparent);
+}
+.banner-stack strong { color: var(--accent) }
+#banner-demo .banner-stack button:hover { color: white }
+@container (width < 420px) {
+  #banner-demo.in-space .sample-pane { left: 4%; width: 92% }
+  .banner-stack[data-corner="pane"] { inset: 120px 0 auto 4% }
+}
