@@ -18,11 +18,16 @@ pub(super) fn draw(
         vertical_right: "╎",
         ..border::PLAIN
     };
-    let style = Style::new().fg(ui.muted);
-    for frame in &space.frames {
-        let Some(bounds) = space.snapshot_bounds(frame.panes.iter().copied()) else {
-            continue;
-        };
+    let gold = ratatui::style::Color::Rgb(255, 201, 60);
+    let saved = space.frames.iter().filter_map(|frame| {
+        Some((
+            space.snapshot_bounds(frame.panes.iter().copied())?,
+            Some(frame),
+        ))
+    });
+    let pending = space.naming_bounds().map(|bounds| (bounds, None));
+    for (bounds, frame) in saved.chain(pending) {
+        let style = Style::new().fg(if frame.is_some() { ui.muted } else { gold });
         let (left, top, right, bottom) = (bounds.left, bounds.top, bounds.right, bounds.bottom);
         if left >= i64::from(cells.area.width)
             || top >= i64::from(cells.area.height)
@@ -42,6 +47,7 @@ pub(super) fn draw(
                     .set_symbol(dashed.horizontal_top)
                     .set_style(style);
             }
+            let Some(frame) = frame else { continue };
             let x = start + 1;
             if end - x >= 4 && (left >= 0 || end - x >= frame.name.as_str().len() as i64 + 5) {
                 cells.set_stringn(
@@ -49,7 +55,7 @@ pub(super) fn draw(
                     top as u16,
                     format!(" ✦ {} ", frame.name),
                     (end - x - 1) as usize,
-                    Style::new().fg(ratatui::style::Color::Rgb(255, 201, 60)),
+                    Style::new().fg(gold),
                 );
                 if let Some(report) = frame
                     .panes

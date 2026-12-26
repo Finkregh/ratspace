@@ -13,6 +13,7 @@ mod processes;
 mod prompt_builder;
 mod runner;
 mod sessions;
+mod snapshots;
 mod watcher;
 mod window_capture;
 mod worktrees;
@@ -84,6 +85,8 @@ pub(crate) enum Builtin {
     Costs,
     /// Switch or create sessions
     Sessions,
+    /// Save and reopen pane groups
+    Snapshots,
     /// Choose a component for this pane
     Picker,
 }
@@ -118,6 +121,7 @@ impl Builtin {
             Self::Worktrees => monitor::project("No worktrees", worktrees::rows, worktrees::open),
             Self::Costs => monitor::costs(),
             Self::Sessions => sessions::run(),
+            Self::Snapshots => snapshots::run(),
             Self::Picker => picker::run(),
             Self::Explorer => explorer::run(),
             Self::Diff => compare::run(),

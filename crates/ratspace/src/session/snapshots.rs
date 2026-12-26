@@ -38,6 +38,10 @@ pub(crate) fn list() -> Result<Vec<Name>> {
     names.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     Ok(names)
 }
+pub(crate) fn suggest(names: &[Name]) -> Result<Name> {
+    super::names::generate(|name| Ok(!names.contains(name)))
+}
+
 fn path(name: &Name) -> Result<PathBuf> {
     Ok(directory()?.join(format!("{name}.json")))
 }

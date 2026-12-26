@@ -86,7 +86,7 @@ impl Picker {
         let Some(entry) = self.choices().nth(self.selected) else {
             return;
         };
-        let scope = if entry.name == "notifications" {
+        let scope = if matches!(entry.name.as_str(), "notifications" | "snapshots") {
             Scope::Workspace
         } else {
             Scope::current()

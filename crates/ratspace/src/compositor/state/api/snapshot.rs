@@ -109,7 +109,9 @@ impl State {
                 })
             })
             .collect();
-        let keyboard_available = self.layer_focus.is_none() && self.pane_mode.is_none();
+        let keyboard_available = self.layer_focus.is_none()
+            && self.pane_mode.is_none()
+            && self.space.snapshots.is_none();
         let panes: Vec<_> = mux
             .panes()
             .filter(|(pane, _)| included(*pane))

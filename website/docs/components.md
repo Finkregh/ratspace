@@ -110,6 +110,12 @@ Track Codex and Claude Code token usage in the current session. Costs combines l
 
 <div class="component-demo" data-example="costs"></div>
 
+## Snapshots
+
+[Save a group of panes](snapshots.md) with <kbd>n</kbd>. Press <kbd>Enter</kbd> to open a fresh copy, <kbd>d</kbd> to duplicate it or <kbd>Delete</kbd> to remove it.
+
+<div class="component-demo" data-example="snapshots"></div>
+
 ## Sessions
 
 [Switch desktops](sessions.md#switch-sessions) in place. Press <kbd>n</kbd> to create one or <kbd>F2</kbd> to rename it.

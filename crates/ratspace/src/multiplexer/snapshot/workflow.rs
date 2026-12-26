@@ -107,7 +107,7 @@ impl Workflow {
                 ensure!(
                     !matches!(
                         c.name.as_str(),
-                        "picker" | "sessions" | "preview" | "artifacts"
+                        "picker" | "sessions" | "snapshots" | "preview" | "artifacts"
                     ),
                     "unsupported snapshot component"
                 );

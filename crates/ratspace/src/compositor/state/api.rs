@@ -235,6 +235,7 @@ impl State {
                 | "pane.focus"
                 | "app.focus"
                 | "component.open"
+                | "snapshot.select"
                 | "snapshot.save"
                 | "snapshot.restore"
                 | "pane.pin"
@@ -328,6 +329,10 @@ impl State {
                 {"method":"session.delete", "description":"Stop this session and discard its checkpoint"},
                 {"method":"session.rename", "description":"Rename this running session and its checkpoint (name, new_name)"},
                 {"method":"session.get", "description":"Inspect this session"},
+                {"method":"snapshot.list","description":"List saved workflows"},
+                {"method":"snapshot.select","description":"Start selecting panes in Space"},
+                {"method":"snapshot.duplicate","description":"Copy a saved workflow"},
+                {"method":"snapshot.delete","description":"Remove a saved workflow without closing panes"},
                 {"method":"snapshot.save","description":"Save a selection of Space panes"},
                 {"method":"snapshot.restore","description":"Restore a fresh copy of a workflow"},
                 {"method":"workspace.snapshot", "description":"Read the workspace"},
@@ -382,7 +387,8 @@ impl State {
                 {"method":"app.focus", "description":"Focus a graphical app"},
                 {"method":"events.subscribe", "description":"Subscribe to workspace snapshots"}
             ])),
-            "snapshot.save" | "snapshot.restore" => self.workflow_request(request),
+            "snapshot.list" | "snapshot.select" | "snapshot.save" | "snapshot.restore"
+            | "snapshot.duplicate" | "snapshot.delete" => self.workflow_request(request),
             "workspace.snapshot" => {
                 let source = if request.params.get("id").is_some() {
                     Some(

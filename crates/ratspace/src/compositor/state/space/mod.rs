@@ -114,7 +114,7 @@ pub(super) struct CameraAnimation {
 
 #[derive(Default)]
 pub(in crate::compositor) struct Space {
-    pub(super) snapshots: Option<super::workflows::picker::Picker>,
+    pub(super) snapshots: Option<super::workflows::selection::Selection>,
     pub(in crate::compositor) frames: Vec<crate::session::store::SnapshotFrame>,
     pub(in crate::compositor) handle: Option<links::Hover>,
     pub(in crate::compositor) wire: Option<links::Wire>,
@@ -177,6 +177,11 @@ impl Space {
         self.items.retain(|item| &item.target != target);
         if let Target::Terminal(id) = target {
             self.saved.remove(id);
+            if let Some(super::workflows::selection::Selection::Name(editor)) = &self.snapshots
+                && editor.workflow.pane_ids().any(|pane| pane == *id)
+            {
+                self.snapshots = None;
+            }
             self.frames.retain_mut(|frame| {
                 frame.panes.retain(|pane| pane != id);
                 !frame.panes.is_empty()

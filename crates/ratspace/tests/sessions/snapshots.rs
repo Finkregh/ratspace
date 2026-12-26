@@ -138,3 +138,21 @@ fn shared_workflows_restore_settings_without_running_commands_or_replaying_outpu
     fs::write(&path, serde_json::to_vec(&data).unwrap()).unwrap();
     home.fails(&["snapshot", "import", "check.json", "huge"]);
 }
+
+#[test]
+fn unnamed_saves_get_distinct_workflow_names() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["mode", "space", "--fit"]);
+    let save = || {
+        home.run(&["snapshot", "save"])["name"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let a = save();
+    let b = save();
+    assert!(a.contains('-') && b.contains('-'));
+    assert_ne!(a, b);
+    assert_eq!(home.run(&["snapshot", "list"]).as_array().unwrap().len(), 2);
+}

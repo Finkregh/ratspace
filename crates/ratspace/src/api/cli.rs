@@ -299,14 +299,17 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     let (method, target) = match command {
         Command::Snapshot { action } => match action {
             snapshots::Action::Save { name, panes } => {
-                params = json!({"name":name,"panes":panes});
+                params["panes"] = json!(panes);
+                if let Some(name) = name {
+                    params["name"] = json!(name);
+                }
                 ("snapshot.save".into(), None)
             }
             snapshots::Action::Restore { name } => {
                 params = json!({"name":name});
                 ("snapshot.restore".into(), None)
             }
-            other => return other.local(json_output),
+            other => return other.manage(json_output, session, socket.or(inherited_socket)),
         },
         Command::ResumeComponent { name } => return crate::session::resume::component(name),
         Command::ResumePane { argv } => return crate::session::resume::confirm(argv),
@@ -492,11 +495,12 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                 );
             }
             let name = component::executable(&path, bin.as_deref())?;
-            let default_scope = if name == "notifications" && pane.is_none() {
-                "workspace"
-            } else {
-                "pane"
-            };
+            let default_scope =
+                if name == "snapshots" || (name == "notifications" && pane.is_none()) {
+                    "workspace"
+                } else {
+                    "pane"
+                };
             params["scope"] = json!(scope.as_deref().unwrap_or(default_scope));
             params["component"] = json!(name);
             ("component.open".into(), pane.or(pane_context))
@@ -565,18 +569,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         Command::Ping => ("ping".into(), None),
         Command::Events => ("events.subscribe".into(), None),
     };
-    let stream = match session {
-        Some(name) => {
-            let info = session::existing(&name)?;
-            UnixStream::connect(&info.socket)
-                .with_context(|| format!("connect to session '{name}'"))?
-        }
-        None => match socket.or(inherited_socket) {
-            Some(path) => UnixStream::connect(&path)
-                .with_context(|| format!("connect to Ratspace at {}", path.display()))?,
-            None => discover_socket()?,
-        },
-    };
+    let stream = connect(session, socket.or(inherited_socket))?;
     if let Some(id) = target {
         params["id"] = Value::String(id);
     }
@@ -758,6 +751,21 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn connect(session: Option<crate::session::Name>, socket: Option<PathBuf>) -> Result<UnixStream> {
+    Ok(match session {
+        Some(name) => {
+            let info = session::existing(&name)?;
+            UnixStream::connect(&info.socket)
+                .with_context(|| format!("connect to session '{name}'"))?
+        }
+        None => match socket {
+            Some(path) => UnixStream::connect(&path)
+                .with_context(|| format!("connect to Ratspace at {}", path.display()))?,
+            None => discover_socket()?,
+        },
+    })
 }
 
 fn discover_socket() -> Result<UnixStream> {

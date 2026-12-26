@@ -1,5 +1,5 @@
-//! Bridge between the Space canvas, the picker and portable workflows.
-pub(super) mod picker;
+//! Bridge between the Space canvas, selection and portable workflows.
+pub(super) mod selection;
 use super::{State, space::Target};
 use crate::{
     multiplexer::{PaneId, snapshot::Workflow},
@@ -16,8 +16,47 @@ impl State {
         use crate::api::RpcError;
         use serde_json::json;
 
-        let name = serde_json::from_value(request.params["name"].clone())
-            .map_err(|_| RpcError::invalid("invalid snapshot name"))?;
+        if request.method == "snapshot.list" {
+            return Ok(json!(snapshots::list()?));
+        }
+        if request.method == "snapshot.select" {
+            if self.detached() {
+                return Err(RpcError::invalid("attach a display before selecting panes"));
+            }
+            if self.idle() {
+                return Err(RpcError::invalid("start a terminal before selecting panes"));
+            }
+            if !self.space.visible {
+                self.toggle_space(false)?;
+            }
+            self.open_snapshots()?;
+            if self.space.snapshots.is_none() {
+                return Err(RpcError::new(-32000, "snapshot selection unavailable"));
+            }
+            return Ok(json!(true));
+        }
+        let name: Name = match request.params.get("name") {
+            None if request.method == "snapshot.save" => snapshots::suggest(&snapshots::list()?)?,
+            Some(value) => serde_json::from_value(value.clone())
+                .map_err(|_| RpcError::invalid("invalid snapshot name"))?,
+            None => return Err(RpcError::invalid("missing snapshot name")),
+        };
+        if request.method == "snapshot.delete" {
+            snapshots::remove(&name)?;
+            self.space.frames.retain(|frame| frame.name != name);
+            self.schedule_save();
+            self.queue_terminal_redraw();
+            return Ok(json!(true));
+        }
+        if request.method == "snapshot.duplicate" {
+            let copy = match request.params.get("copy") {
+                None => snapshots::suggest(&snapshots::list()?)?,
+                Some(value) => serde_json::from_value(value.clone())
+                    .map_err(|_| RpcError::invalid("invalid snapshot name"))?,
+            };
+            snapshots::save(&copy, &snapshots::load(&name)?)?;
+            return Ok(json!({"name":copy}));
+        }
         if request.method == "snapshot.restore" {
             let panes = self.restore_workflow(&name)?;
             return Ok(

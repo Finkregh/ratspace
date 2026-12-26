@@ -402,7 +402,21 @@ impl State {
                     return FilterResult::Intercept(());
                 }
                 if state.space.snapshots.is_some() {
-                    snapshot_key = compositor_input::crossterm_key(symbol);
+                    let toggle = sym
+                        .raw_latin_sym_or_raw_current_sym()
+                        .and_then(compositor_input::crossterm_key)
+                        .is_some_and(|key| {
+                            state.bindings.space.keys.iter().any(|b| {
+                                b.action == MultiplexerAction::Snapshots
+                                    && b.key == key
+                                    && b.modifiers == held
+                            })
+                        });
+                    snapshot_key = if toggle {
+                        Some(KeyCode::Esc)
+                    } else {
+                        compositor_input::crossterm_key(symbol)
+                    };
                     return FilterResult::Intercept(());
                 }
                 if state.splash.is_some() {

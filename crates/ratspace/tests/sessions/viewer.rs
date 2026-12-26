@@ -1676,44 +1676,112 @@ fn closing_a_tab_keeps_its_shared_shell_alive() {
 }
 
 #[test]
-fn snapshot_picker_saves_a_reverse_drag_and_opens_a_fresh_copy() {
+fn snapshot_selection_and_management_are_separate() {
+    use std::os::unix::fs::FileExt;
     let home = Home::new();
-    let info = home.run(&["open", "work"]);
-    let peer = Viewer::attach(&info);
+    home.config("compositor.animations.enabled = false\nbar.command = []");
+    let peer = Viewer::connect(&home.run(&["open", "work"]));
+    assert_eq!(peer.receive().0, json!({"Hello":1}));
+    peer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0}}));
+    let (_, file) = peer.receive();
+    let file = file.unwrap();
     home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
     home.run(&["mode", "space", "--fit"]);
     let tap = |key| {
         peer.key(key, true);
         peer.key(key, false)
     };
-    let picker = || {
-        peer.key(SUPER_L, true);
-        tap(39); // S
-        peer.key(SUPER_L, false);
-    };
     let motion = |x: f64, y: f64| peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x,y]}}}));
     let button = |pressed: bool| {
         peer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}))
     };
-    picker();
-    motion(0.99, 0.99);
-    button(true);
-    motion(0.01, 0.01);
-    button(false);
-    tap(27); // r
+    let select = || {
+        motion(0.99, 0.99);
+        button(true);
+        motion(0.01, 0.01);
+        button(false);
+    };
+    let list = || home.run(&["pane", "list"]);
+    let saved = || home.run(&["snapshot", "list"]);
+    motion(0.5, 0.5);
+    peer.shortcut(39, false); // Super+S
+    peer.send(json!("Ready"));
+    assert_eq!(peer.receive().0, json!({"Cursor":"crosshair"}));
+    assert!(peer.receive().0["Frame"].is_object());
+    select();
+    // Type "playground" and correct a stray character.
+    for code in [33, 46, 38, 29, 42, 27, 32, 30, 57, 40] {
+        tap(code);
+    }
+    tap(57); // n
+    tap(113); // Left
+    tap(119); // Delete
+    until(|| list()[0]["focused"] == false);
+    peer.send(json!("Ready"));
+    while !peer.receive().0["Frame"].is_object() {}
+    let mut pixels = vec![0; 800 * 480 * 4];
+    file.read_exact_at(&mut pixels, 0).unwrap();
+    // A row of alternating gold dashes should already surround the selection
+    // while the name field is active, before committing to disk.
+    let gold = |p: &[u8; 4]| p[0] > 220 && p[1] > 155 && p[2] < 105;
+    assert!(
+        pixels
+            .as_chunks::<4>()
+            .0
+            .as_chunks::<800>()
+            .0
+            .iter()
+            .any(|row| {
+                row.windows(2)
+                    .filter(|pair| !gold(&pair[0]) && gold(&pair[1]))
+                    .count()
+                    > 25
+            })
+    );
     tap(36); // Enter
-    until(|| home.run(&["snapshot", "list"]) == json!(["r"]));
-    picker();
+    until(|| saved() == json!(["playground"]));
+    peer.shortcut(39, false);
+    tap(36); // No restore picker on Super+S.
+    tap(9); // Esc
+    until(|| list().as_array().unwrap().len() == 2);
+    home.run(&["component", "run", "snapshots", "--pane", "pane-1"]);
+    let shows = |text: &str| {
+        home.run(&["component", "inspect", "pane-3"])["text"]
+            .as_str()
+            .unwrap_or_default()
+            .contains(text)
+    };
+    until(|| shows("✦ playground"));
     tap(40); // d
     tap(54); // c
     tap(36);
-    until(|| home.run(&["snapshot", "list"]) == json!(["c", "r"]));
-    picker();
-    tap(36);
-    let list = || home.run(&["pane", "list"]);
-    until(|| list().as_array().unwrap().len() == 4);
+    until(|| saved() == json!(["c", "playground"]));
+    tap(119); // Delete
+    until(|| shows("Delete c?"));
+    tap(29); // y
+    until(|| saved() == json!(["playground"]));
+    tap(57); // n
+    until(|| {
+        list()
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|pane| pane["focused"] == false)
+    });
+    select();
+    tap(36); // Accept the suggested name.
+    until(|| saved().as_array().unwrap().len() == 2);
+    assert!(
+        saved()
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|name| name.as_str().unwrap().contains('-'))
+    );
+    tap(36); // Open the saved workflow in a fresh tab.
+    until(|| list().as_array().unwrap().len() == 5);
     let panes = list();
-    assert_eq!(panes[3]["source_panes"], json!([panes[2]["id"]]));
+    assert_eq!(panes[4]["source_panes"], json!([panes[3]["id"]]));
     assert_eq!(panes[1]["source_panes"], json!(["pane-1"]));
 }
 

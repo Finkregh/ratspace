@@ -685,6 +685,13 @@ impl State {
         let location = self.pointer_location?;
         let image = if let Some(viewer) = &self.viewer {
             viewer.cursor.clone()
+        } else if let Some(selection) = &self.space.snapshots {
+            use smithay::input::pointer::{CursorIcon, CursorImageStatus};
+            CursorImageStatus::Named(if selection.selecting() {
+                CursorIcon::Crosshair
+            } else {
+                CursorIcon::Default
+            })
         } else if self.space_resize_cursor() {
             smithay::input::pointer::CursorImageStatus::Named(
                 smithay::input::pointer::CursorIcon::NwseResize,
@@ -913,7 +920,7 @@ impl State {
         &self,
     ) -> Option<(&MemoryRenderBuffer, (usize, usize), usize, f32)> {
         let (buffer, size, offset) = self.terminal_renderer.as_ref()?.notice_pixels();
-        if self.link_hint().is_some() {
+        if self.space.snapshots.is_some() || self.link_hint().is_some() {
             return (size.0 > 0).then_some((buffer, size, offset, 1.0));
         }
         let (started, _) = self.notice?;

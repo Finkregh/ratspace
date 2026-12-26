@@ -123,7 +123,11 @@ impl State {
             return Ok(());
         };
         let notice = self
-            .link_hint()
+            .space
+            .snapshots
+            .as_ref()
+            .map(|_| "Snapshot")
+            .or_else(|| self.link_hint())
             .or_else(|| self.notice.map(|(_, label)| label));
         if self.leader_pressed_at.is_some() || notice.is_some() || self.tab_notice.is_some() {
             let show_status = self.bar_status_requested()

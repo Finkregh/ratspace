@@ -55,11 +55,18 @@ body { display: grid; min-height: 100svh; place-items: center; grid-template-col
   color: var(--gold); background: var(--bg);
 }
 .tag .caret { display: none; margin-left: -.5ch }
-[data-step=name] .tag .caret { display: block }
+[data-step=name] .outline { border-style: dashed }
+[data-step=name] .tag .caret { display: block; width: 1ch; height: 1.1em; background: var(--gold) }
 [data-step=name] .tag span { overflow: hidden; animation: name 1.2s steps(6) .28s both }
 @keyframes name { from { width: 0 } to { width: 6ch } }
 .saved .outline { border-style: dashed; border-color: #8398b3 }
-[data-step=pick] .tag { background: var(--gold); color: var(--bg) }
+[data-step=pick] .group { transform: scale(.58) translateX(-38%) }
+.desktop .snapshot-list { display: none; --w: 40%; --h: 50%; --x: 59%; --y: 25%; font-size: 2cqw }
+[data-step=pick] .snapshot-list { display: block }
+.snapshot-list strong { display: block; background: #293a4f; color: #93c1f0 }
+.snapshot-list small { position: absolute; bottom: 1em; left: 1em; color: var(--dim); font-size: 1.6cqw }
+.deck-bar b { font-weight: normal; color: var(--text); background: #293a4f; padding: 0 .45em }
+.saved .deck-bar b { display: none }
 [data-step=restore] .panes { opacity: 0; transition-delay: .85s }
 [data-step=done] .cable::before {
   content: ''; position: absolute; width: 1.2cqw; aspect-ratio: 1; border-radius: 50%;

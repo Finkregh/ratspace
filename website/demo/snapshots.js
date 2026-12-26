@@ -3,13 +3,13 @@ const key = demo.querySelector('kbd')
 const caption = demo.querySelector('.cue span')
 const replay = demo.querySelector('button')
 const steps = [
-  ['open', 'Super + S', 'Open Snapshots in Space', 1600],
-  ['draw', '', 'Drag around the panes', 1850],
+  ['open', 'Super + S', 'Start a snapshot in Space', 1600],
+  ['draw', '', 'Select both pane centers', 1850],
   ['name', '', 'Name the snapshot', 2100],
   ['save', 'Enter', 'Save the workflow', 1650],
   ['move', '', 'Drag the top edge to move both panes', 2150],
   ['fit', '', 'Click the name to fit the group', 1850],
-  ['pick', 'Super + S', 'Select “checks”', 1650],
+  ['pick', 'Super + C', 'Choose Snapshots and select “checks”', 2300],
   ['restore', 'Enter', 'Restore in a new tab', 1200],
   ['done', '', 'Same pattern and command. Auto-run is off.', 0]
 ]

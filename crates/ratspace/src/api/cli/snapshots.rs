@@ -1,6 +1,7 @@
 use crate::session::{Name, snapshots};
 use anyhow::Result;
 use clap::Subcommand;
+use serde_json::json;
 use std::path::PathBuf;
 
 #[derive(Subcommand)]
@@ -9,7 +10,8 @@ pub(crate) enum Action {
     List,
     /// Save a set of panes from Space. Defaults to the active tab.
     Save {
-        name: Name,
+        /// Leave blank to generate a name.
+        name: Option<Name>,
         #[arg(long, value_delimiter = ',')]
         panes: Vec<String>,
     },
@@ -26,7 +28,21 @@ pub(crate) enum Action {
 }
 
 impl Action {
-    pub(super) fn local(self, json: bool) -> Result<()> {
+    pub(super) fn manage(
+        self,
+        json: bool,
+        session: Option<Name>,
+        socket: Option<PathBuf>,
+    ) -> Result<()> {
+        // Use the live host for mutations so it updates snapshot frames and
+        // notifications. The snapshot library also works offline.
+        let host = || {
+            if session.is_some() || socket.is_some() {
+                super::connect(session, socket).map(Some)
+            } else {
+                Ok(super::discover_socket().ok())
+            }
+        };
         match self {
             Self::List => {
                 let names = snapshots::list()?;
@@ -41,8 +57,24 @@ impl Action {
             }
             Self::Import { file, name } => snapshots::save(&name, &snapshots::read(&file)?)?,
             Self::Export { name, file } => snapshots::write(&file, &snapshots::load(&name)?)?,
-            Self::Duplicate { name, copy } => snapshots::save(&copy, &snapshots::load(&name)?)?,
-            Self::Delete { name } => snapshots::remove(&name)?,
+            Self::Duplicate { name, copy } => {
+                if let Some(stream) = host()? {
+                    super::request(
+                        stream,
+                        "snapshot.duplicate",
+                        &json!({"name": name, "copy": copy}),
+                    )?;
+                } else {
+                    snapshots::save(&copy, &snapshots::load(&name)?)?;
+                }
+            }
+            Self::Delete { name } => {
+                if let Some(stream) = host()? {
+                    super::request(stream, "snapshot.delete", &json!({"name": name}))?;
+                } else {
+                    snapshots::remove(&name)?;
+                }
+            }
             Self::Restore { .. } | Self::Save { .. } => unreachable!(),
         }
         if json {

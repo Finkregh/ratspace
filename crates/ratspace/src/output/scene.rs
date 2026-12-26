@@ -196,7 +196,7 @@ where
                 Some(panel.rect.size.to_f64().to_logical(scale).to_i32_ceil()),
                 Kind::Unspecified,
             )
-            .context("upload snapshot picker")?,
+            .context("upload snapshot name")?,
         ));
     }
     if let Some(rect) = state.snapshot_outline(scale) {

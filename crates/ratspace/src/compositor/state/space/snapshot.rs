@@ -164,6 +164,14 @@ impl super::Space {
         })
     }
 
+    pub(in crate::compositor) fn naming_bounds(&self) -> Option<Bounds> {
+        use super::super::workflows::selection::Selection;
+        let Selection::Name(editor) = self.snapshots.as_ref()? else {
+            return None;
+        };
+        self.snapshot_bounds(editor.workflow.pane_ids())
+    }
+
     pub(in crate::compositor) fn snapshot_bounds(
         &self,
         ids: impl Iterator<Item = crate::multiplexer::PaneId>,

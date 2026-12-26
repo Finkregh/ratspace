@@ -3,8 +3,8 @@
 Save part of your Space and open a fresh copy whenever you need it.
 
 1. Enter Space with <kbd>Super</kbd>+<kbd>Space</kbd>. Press <kbd>Super</kbd>+<kbd>S</kbd>.
-2. Drag a rectangle over the **centers** of the panes you want. Type a name on the top edge and press <kbd>Enter</kbd>.
-3. Press <kbd>Super</kbd>+<kbd>S</kbd> again. Click a snapshot or select it with the arrow keys and press <kbd>Enter</kbd>.
+2. Drag the crosshair over the **centers** of the panes you want.
+3. Type a name on the dashed frame or keep the suggested name. Press <kbd>Enter</kbd> to save or <kbd>Esc</kbd> to cancel.
 
 <div id="walkthrough" data-demo="snapshots">
 
@@ -14,9 +14,11 @@ Save part of your Space and open a fresh copy whenever you need it.
 
 **Drag the dashed top edge** to move the group. Click its name to fit the group on screen. Move or resize a single pane and the frame follows it. Your saved copy stays unchanged.
 
-Each restore opens a new tab. Your panes keep their sizes, relative positions and connections to other selected panes. If the original spot is busy, the copy appears to the right.
+## Manage snapshots
 
-In the picker, press <kbd>d</kbd> to copy a saved snapshot under another name, <kbd>Delete</kbd> to remove it or <kbd>Esc</kbd> to cancel.
+Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Snapshots**. Click a name or press <kbd>Enter</kbd> to open a fresh copy in a new tab. Your panes keep their sizes, relative positions and connections to other selected panes. If the original spot is busy, the copy appears to the right.
+
+Press <kbd>n</kbd> to draw a new snapshot, <kbd>d</kbd> to duplicate one or <kbd>Delete</kbd> to remove it. Deleting a snapshot leaves its panes open.
 
 ## What comes back?
 
@@ -34,4 +36,4 @@ ratspace snapshot import review.json team-review
 ratspace snapshot restore team-review
 ```
 
-Check the JSON before sharing. It can include paths, agent IDs, commands and prompt templates. Importing only adds the snapshot to your picker.
+Check the JSON before sharing. It can include paths, agent IDs, commands and prompt templates. Imported snapshots appear in the Snapshots component.
