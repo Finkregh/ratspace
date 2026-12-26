@@ -94,8 +94,9 @@ or Resize mode or wait for the drag or view transition to finish, then retry.
 | `pane.run` | `argv`, absolute `cwd`, optional `label`, `resume` and `tab` | New pane ID and label |
 | `pane.dismiss` | Pane `id` | Clear the stored command when declining a restart |
 | `pane.send` | `id`, either `key` or `text` with optional `submit` | Queue input |
+| `app.stage` | App `id`, owning `pane` and either `text` or absolute `path`, optional `auto_paste` | Offer a private paste on the next Ctrl+V. A newer transfer replaces the pending one. |
 | `app.capture` | App `id` | PNG `path`, `width` and `height` for one window |
-| `pane.capture` | `id` | Screen text and cursor when available |
+| `pane.capture` | `id` | Screen text and cursor. Set `selection` to prefer selected text. |
 | `pane.wait` | `id` | Poll `done` and read `exit_code` on completion |
 | `pane.close` | `id` | Request closure |
 
@@ -110,6 +111,11 @@ prompt before restarting the command. The default is `false`.
 A successful send means the input is queued. Components accept keys only.
 Use `paste: true` with `text` alone for a draft. Terminals with bracketed paste
 keep newlines. Other terminals receive spaces in their place.
+
+[Wormhole](components.md#wormhole) uses `app.stage` for text, PNG, JPEG and WebP images (up to 16 MiB each) or a file URI for other files. With `auto_paste: true`, Ratspace sends Ctrl+V if the app has keyboard focus and the keyboard is idle. Only a focused Wormhole can pass its pane ID as `focus_from` to hand focus to a connected app. `paste_requested` tells you whether Ratspace sent the shortcut. If false, the paste stays pending.
+
+Set `visible: true` on `pane.capture` or `pane.send` to reject a hidden terminal.
+
 `pane.capture` reads terminal or component text. `app.capture` saves graphical pixels.
 
 ## Components
@@ -122,7 +128,7 @@ keep newlines. Other terminals receive spaces in their place.
 | `component.scope` | `id`, `scope` | Set the component's lifetime |
 | `component.received` | Destination `id`, array of `sources` | Animate updates read outside the port stream |
 | `component.connect`, `component.disconnect` | Destination `id`, `source` | Add or remove one input |
-| `component.inputs` | `id` | Source IDs, titles, directories, legacy `data` and named `state` values |
+| `component.inputs` | `id` | Source IDs, visible `app` IDs, titles, directories, legacy `data` and named `state` values |
 | `component.ports` | Source `id` | Inputs, outputs and retained state |
 | `component.register` | Component `id`, `pid`, `ports` | Declare ports once per process |
 | `component.emit` | Source `id`, `name`, `kind`, `data`, optional `type`, `pid`, `batch` | Last sequence, accepted and dropped pane deliveries |

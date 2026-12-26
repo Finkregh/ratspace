@@ -8,8 +8,9 @@ use wayland_client::{
     Connection, Dispatch, QueueHandle, delegate_noop,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
-        wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_registry, wl_seat,
-        wl_shm, wl_shm_pool, wl_surface,
+        wl_buffer, wl_callback, wl_compositor, wl_data_device, wl_data_device_manager,
+        wl_data_offer, wl_keyboard, wl_output, wl_registry, wl_seat, wl_shm, wl_shm_pool,
+        wl_surface,
     },
 };
 use wayland_protocols::xdg::foreign::zv2::client::{
@@ -21,6 +22,8 @@ use wayland_protocols::xdg::shell::client::{
 
 #[derive(Default)]
 struct Client {
+    selection: Option<wl_data_offer::WlDataOffer>,
+    pasted: Vec<UnixStream>,
     exported: Option<String>,
     mode: Option<(i32, i32, i32)>,
     scale: Option<i32>,
@@ -97,6 +100,36 @@ pub(super) fn exercise_with_buffer(
     (width, height): (i32, i32),
     inspect: impl FnOnce(&mut dyn FnMut() -> (i32, i32)),
 ) -> Vec<u32> {
+    exercise_client(socket, (width, height), false, |roundtrip| {
+        inspect(&mut || roundtrip().window_size)
+    })
+    .keys
+}
+
+#[allow(dead_code)] // Only the session viewer test can inject a Wayland paste.
+pub(super) fn exercise_paste(
+    socket: UnixStream,
+    inspect: impl FnOnce(&mut dyn FnMut() -> usize),
+) -> Vec<UnixStream> {
+    let client = exercise_client(socket, (64, 64), true, |roundtrip| {
+        inspect(&mut || roundtrip().pastes)
+    });
+    // Both the transfer and the user's next paste must release Ctrl and V.
+    assert_eq!(&client.keys[..8], &[29, 47, 47, 29, 29, 47, 47, 29]);
+    client.pasted
+}
+
+struct Progress {
+    window_size: (i32, i32),
+    pastes: usize,
+}
+
+fn exercise_client(
+    socket: UnixStream,
+    (width, height): (i32, i32),
+    clipboard: bool,
+    inspect: impl FnOnce(&mut dyn FnMut() -> Progress),
+) -> Client {
     let connection = Connection::from_socket(socket).unwrap();
     let (registry, mut queue) = registry_queue_init::<Client>(&connection).unwrap();
     let handle = queue.handle();
@@ -106,6 +139,11 @@ pub(super) fn exercise_with_buffer(
     let shm: wl_shm::WlShm = registry.bind(&handle, bind.clone(), ()).unwrap();
     let seat: wl_seat::WlSeat = registry.bind(&handle, bind.clone(), ()).unwrap();
     let _keyboard = seat.get_keyboard(&handle, ());
+    if clipboard {
+        let manager: wl_data_device_manager::WlDataDeviceManager =
+            registry.bind(&handle, 1..=3, ()).unwrap();
+        manager.get_data_device(&seat, &handle, ());
+    }
     let _output: wl_output::WlOutput = registry.bind(&handle, bind, ()).unwrap();
     let surface = compositor.create_surface(&handle, ());
     let xdg = wm.get_xdg_surface(&surface, &handle, ());
@@ -141,7 +179,10 @@ pub(super) fn exercise_with_buffer(
     }
     inspect(&mut || {
         queue.roundtrip(&mut client).unwrap();
-        client.window_size
+        Progress {
+            window_size: client.window_size,
+            pastes: client.pasted.len(),
+        }
     });
     wait_for(&mut queue, &mut client, |c| c.closed);
     window.destroy();
@@ -149,7 +190,7 @@ pub(super) fn exercise_with_buffer(
     surface.destroy();
     // Apps can disconnect immediately after sending their destroy requests.
     connection.flush().unwrap();
-    client.keys
+    client
 }
 
 // Do not send round trips while waiting. They would wake an idle compositor
@@ -294,6 +335,25 @@ pub(super) fn exercise_children(
     queue.roundtrip(&mut client).unwrap();
 }
 
+delegate_noop!(Client: ignore wl_data_device_manager::WlDataDeviceManager);
+delegate_noop!(Client: ignore wl_data_offer::WlDataOffer);
+impl Dispatch<wl_data_device::WlDataDevice, ()> for Client {
+    wayland_client::event_created_child!(Client, wl_data_device::WlDataDevice,
+        [0 => (wl_data_offer::WlDataOffer, ())]);
+    fn event(
+        state: &mut Self,
+        _: &wl_data_device::WlDataDevice,
+        event: wl_data_device::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_data_device::Event::Selection { id } = event {
+            state.selection = id;
+        }
+    }
+}
+
 impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
     fn event(
         state: &mut Self,
@@ -309,7 +369,21 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
             } => {
                 state.keyboard = Some((surface, serial));
             }
-            wl_keyboard::Event::Key { key, .. } => state.keys.push(key),
+            wl_keyboard::Event::Key {
+                key,
+                state: pressed,
+                ..
+            } => {
+                if key == 47
+                    && pressed == wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed)
+                    && let Some(offer) = &state.selection
+                {
+                    let (reader, writer) = UnixStream::pair().unwrap();
+                    offer.receive("image/png".into(), writer.as_fd());
+                    state.pasted.push(reader);
+                }
+                state.keys.push(key)
+            }
             _ => {}
         }
     }

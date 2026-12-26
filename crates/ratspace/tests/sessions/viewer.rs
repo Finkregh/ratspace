@@ -2106,3 +2106,103 @@ fn move_to_empty_tab_and_pin_without_spawning() {
     assert_eq!(state()["panes"][1]["focused"], true);
     assert_eq!(state()["panes"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn wormhole_offers_png_only_on_the_first_paste_in_the_target_app() {
+    check_wormhole(PasteMode::Manual);
+}
+
+#[test]
+fn wormhole_toggle_pastes_from_the_focused_component() {
+    check_wormhole(PasteMode::Handoff);
+}
+
+#[test]
+fn wormhole_config_pastes_background_updates_only_with_app_focus() {
+    check_wormhole(PasteMode::Updates);
+}
+
+enum PasteMode {
+    Manual,
+    Handoff,
+    Updates,
+}
+
+fn check_wormhole(mode: PasteMode) {
+    let home = Home::new();
+    if matches!(mode, PasteMode::Updates) {
+        home.config("[components.wormhole]\nauto_paste = true");
+    }
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let mut viewer = None;
+    let mut expected = Vec::new();
+    let mut pastes = client::exercise_paste(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        |roundtrip| {
+            let peer = viewer.insert(Viewer::attach(&info));
+            let open = |name| {
+                home.run(&["component", "run", name, "--pane", "pane-1"])["id"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            };
+            let capture = open("window-capture");
+            let wormhole = open("wormhole");
+            home.run(&["component", "connect", &capture, &wormhole]);
+            let frame = || {
+                home.run(&["component", "inspect", &wormhole])["text"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            };
+            until(|| frame().contains(".png"));
+            let paste = || {
+                peer.key(37, true);
+                peer.key(55, true);
+                peer.key(55, false);
+                peer.key(37, false);
+            };
+            home.run(&["pane", "focus", &wormhole]);
+            match mode {
+                PasteMode::Manual => {
+                    home.run(&["send", "-b", &wormhole, "--key", "Enter"]);
+                    until(|| frame().contains("Ctrl+V in"));
+                    home.run(&["app", "focus", "app-1"]);
+                    paste();
+                }
+                PasteMode::Handoff => {
+                    home.run(&["send", "-b", &wormhole, "--key", "p"]);
+                    until(|| frame().contains("Enter focuses"));
+                    peer.key(36, true);
+                    until(|| roundtrip() == 1);
+                    peer.key(36, false);
+                }
+                PasteMode::Updates => {
+                    until(|| frame().contains("Enter focuses"));
+                    home.run(&["send", "-b", &wormhole, "--key", "a"]);
+                    home.run(&["send", "-b", &capture, "--key", "Enter"]);
+                    until(|| frame().contains("Ctrl+V in"));
+                    assert_eq!(roundtrip(), 0);
+                    assert_eq!(home.run(&["pane", "inspect", &wormhole])["focused"], true);
+                    home.run(&["app", "focus", "app-1"]);
+                    home.run(&["send", "-b", &capture, "--key", "Enter"]);
+                }
+            }
+            until(|| roundtrip() == 1);
+            // Dispatch the restored selection. A subsequent Ctrl+V must not replay it.
+            roundtrip();
+            let path = home.run(&["component", "ports", &capture])["state"]["screenshot"].clone();
+            expected = std::fs::read(path.as_str().unwrap()).unwrap();
+            paste();
+            peer.shortcut(25, false);
+        },
+    );
+    assert_eq!(pastes.len(), 1);
+    let mut received = Vec::new();
+    pastes[0]
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    pastes[0].read_to_end(&mut received).unwrap();
+    assert_eq!(received.len(), expected.len());
+    assert!(received == expected);
+}

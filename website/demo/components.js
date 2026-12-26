@@ -34,6 +34,24 @@ function clickable(line, action) {
   line.onclick = action
 }
 
+let flight
+pane('wormhole', 'ready', state => {
+  const auto = state === 'auto' || state.startsWith('pasted')
+  const result = auto ? 'pasted' : 'sent'
+  return [
+    ['Enter', auto ? 'Paste image' : 'Send image', matchMedia('(prefers-reduced-motion: reduce)').matches ? result : result + '0'],
+    ['p', auto ? 'Disable auto-paste' : 'Enable auto-paste', auto ? 'ready' : 'auto'],
+    ['Escape', 'Reset', 'ready']
+  ]
+}, (_, state, draw) => {
+  clearTimeout(flight)
+  const frame = state.match(/^(sent|pasted)([0-6])$/)
+  if (frame) {
+    const next = Number(frame[2]) + 1
+    flight = setTimeout(() => draw(next === 7 ? frame[1] : frame[1] + next), 160)
+  }
+})
+
 pane('costs', 'pane', state => state === 'pane'
   ? [['Tab', 'Show workspace', 'workspace']]
   : [['Tab', 'Show connected pane', 'pane']])

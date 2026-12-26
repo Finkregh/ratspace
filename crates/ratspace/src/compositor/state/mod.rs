@@ -391,6 +391,7 @@ impl State {
         Ok(Self {
             window_groups: config.window_groups.clone(),
             host: PaneHost {
+                wormhole_auto_paste: config.components.wormhole.auto_paste,
                 headless,
                 signal,
                 display: socket_name,

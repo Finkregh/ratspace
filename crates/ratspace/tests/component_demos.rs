@@ -78,13 +78,29 @@ impl Book {
                 send(Event::Key(KeyEvent::new(key, KeyModifiers::empty())));
             }
             let mut timeout = 3000;
+            let mut frame = 0;
             while let Ok(mut update) = rx.recv_timeout(Duration::from_millis(timeout)) {
                 if let Some(new) = update.image.take() {
                     image =
                         new.map(|im| json!([im.area.x, im.area.y, im.area.width, im.area.height]))
                 }
                 update.apply(&mut grid).unwrap();
+                if name == "wormhole" && matches!(state, "sent" | "pasted") {
+                    if frame % 4 == 2 {
+                        let rows = grid
+                            .as_ref()
+                            .unwrap()
+                            .content
+                            .chunks_exact(width as usize)
+                            .map(|row| self.record_row(workspace, row))
+                            .collect::<Vec<_>>();
+                        self.frames[name][width.to_string()][format!("{state}{}", frame / 4)] =
+                            json!({"rows":rows});
+                    }
+                    frame += 1;
+                }
                 timeout = match name {
+                    "wormhole" => 150,
                     "watcher" => 500,
                     "runner" => 100,
                     "window-capture" => 350,
@@ -267,6 +283,16 @@ fn render_examples() {
                 ("review", &[Esc, Down]),
                 ("copy-review", &[Char('d')]),
                 ("delete-review", &[Esc, Delete]),
+            ],
+        );
+        record(
+            "wormhole",
+            17,
+            &[
+                ("ready", &[]),
+                ("sent", &[Enter]),
+                ("auto", &[Char('p')]),
+                ("pasted", &[Enter]),
             ],
         );
         record(

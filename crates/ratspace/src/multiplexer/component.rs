@@ -72,6 +72,12 @@ impl Component {
             Command::new(name)
         };
         host.set_pane_env(&mut command, id);
+        if name == "wormhole" {
+            command.env(
+                "RATSPACE_WORMHOLE_AUTO_PASTE",
+                host.wormhole_auto_paste.to_string(),
+            );
+        }
         command.env_remove("RATSPACE_PREVIEW_POSITION");
         if let Some(position) = position {
             command.env(

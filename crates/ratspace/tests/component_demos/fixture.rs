@@ -231,6 +231,12 @@ fi
                 }
                 let req: Value = serde_json::from_str(&line).unwrap();
                 let result = match req["method"].as_str().unwrap() {
+                    "app.stage" => json!({"paste_requested":req["params"]["auto_paste"] == true}),
+                    "component.inputs" if name == "wormhole" => json!([
+                        {"id":"pane-1","title":"Firefox","app":"app-1","data":null},
+                        {"id":"pane-2","title":"Explorer","component":"explorer","data":null,
+                            "state":{"file":"/home/rat/orbit/screenshots/launch.png"}}
+                    ]),
                     "component.inputs" => {
                         json!([{"id":"pane-1","title":"Codex","data":{}},{"id":"pane-2","title":"Runner","component":"runner","data":{},"state":{"errors":"test expired failed: expected false, got true","diff":"-    now <= expiry\n+    now < expiry"}}])
                     }
