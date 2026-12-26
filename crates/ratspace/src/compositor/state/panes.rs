@@ -390,7 +390,7 @@ impl State {
     pub(super) fn shell_in_active_directory(&self) -> Option<CommandSpec> {
         let mux = self.multiplexer.as_ref()?;
         let mut pane = mux.active_pane()?;
-        if pane.is_dialog() {
+        while pane.is_window_only() {
             pane = mux.pane(pane.source()?)?;
         }
         Some(CommandSpec {

@@ -28,8 +28,6 @@ use smithay::{
     },
 };
 
-use crate::multiplexer::Pane;
-
 use super::State;
 
 /// Releases client buffer resources when their Wayland buffers are destroyed.
@@ -298,16 +296,15 @@ impl XdgShellHandler for State {
         }
         self.desktop.refresh();
         if let Some(pane) = pane
-            && (self.closing_panes.contains(&pane)
-                || self
-                    .multiplexer
-                    .as_ref()
-                    .and_then(|mux| mux.pane(pane))
-                    .is_some_and(Pane::is_dialog))
             && !self.window_panes.iter().any(|(_, id)| *id == pane)
+            && let Some(remove) = self
+                .release_window(pane)
+                .or_else(|| self.closing_panes.contains(&pane).then_some(pane))
         {
-            if let Err(error) = self.finish_close_pane(pane) {
+            if let Err(error) = self.finish_close_pane(remove) {
                 self.stop_with_error(error.context("finish closing pane"));
+            } else if was_app_focus && !self.space.visible {
+                self.set_app_focus(self.focused_window_for_active_pane());
             }
             return;
         }

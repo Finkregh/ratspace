@@ -259,6 +259,47 @@ impl Dispatch<zxdg_exported_v2::ZxdgExportedV2, ()> for Client {
     }
 }
 
+/// Three independent windows on one Wayland connection, as with browser Ctrl+N.
+#[allow(dead_code)]
+pub(super) fn exercise_windows(
+    socket: UnixStream,
+    order: [usize; 3],
+    mut inspect: impl FnMut(usize),
+) {
+    let connection = Connection::from_socket(socket).unwrap();
+    let (registry, mut queue) = registry_queue_init::<Client>(&connection).unwrap();
+    let q = queue.handle();
+    let compositor: wl_compositor::WlCompositor = registry.bind(&q, 1..=1, ()).unwrap();
+    let wm: xdg_wm_base::XdgWmBase = registry.bind(&q, 1..=1, ()).unwrap();
+    let shm: wl_shm::WlShm = registry.bind(&q, 1..=1, ()).unwrap();
+    let file = tempfile::tempfile().unwrap();
+    file.set_len(64 * 64 * 4).unwrap();
+    let pool = shm.create_pool(file.as_fd(), 64 * 64 * 4, &q, ());
+    let mut client = Client::default();
+    let windows = order.map(|_| {
+        let surface = compositor.create_surface(&q, ());
+        let xdg = wm.get_xdg_surface(&surface, &q, ());
+        let window = xdg.get_toplevel(&q, ());
+        window.set_app_id("browser".into());
+        surface.commit();
+        queue.roundtrip(&mut client).unwrap();
+        let buffer = pool.create_buffer(0, 64, 64, 256, wl_shm::Format::Xrgb8888, &q, ());
+        surface.attach(Some(&buffer), 0, 0);
+        surface.commit();
+        queue.roundtrip(&mut client).unwrap();
+        (window, xdg, surface)
+    });
+    inspect(3);
+    for (i, index) in order.into_iter().enumerate() {
+        let (window, xdg, surface) = &windows[index];
+        window.destroy();
+        xdg.destroy();
+        surface.destroy();
+        queue.roundtrip(&mut client).unwrap();
+        inspect(2 - i);
+    }
+}
+
 pub(super) fn exercise_children(
     socket: UnixStream,
     portal: bool,

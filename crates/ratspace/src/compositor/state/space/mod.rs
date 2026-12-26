@@ -173,6 +173,28 @@ impl Space {
         }
     }
 
+    pub(super) fn inherit_window(&mut self, shell: PaneId, child: PaneId) {
+        self.forget(&Target::Terminal(shell));
+        if let Some(item) = self
+            .items
+            .iter_mut()
+            .find(|i| i.target == Target::Terminal(child))
+        {
+            item.target = Target::Terminal(shell);
+            item.moved = true;
+        }
+        if let Some(position) = self.saved.remove(&child) {
+            self.saved.insert(shell, position);
+        }
+        for frame in &mut self.frames {
+            for id in &mut frame.panes {
+                if *id == child {
+                    *id = shell;
+                }
+            }
+        }
+    }
+
     pub(super) fn forget(&mut self, target: &Target) {
         self.items.retain(|item| &item.target != target);
         if let Target::Terminal(id) = target {

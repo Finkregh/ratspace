@@ -400,6 +400,51 @@ fn single_viewer_backpressure_resize_and_detach() {
 }
 
 #[test]
+fn independent_windows_share_one_shell_across_close_orders() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let _peer = Viewer::attach(&info);
+    let shell = home.run(&["pane", "list"])[0].clone();
+    for mode in ["multiplexer", "space"] {
+        home.run(&["mode", mode]);
+        for order in [[0, 1, 2], [1, 0, 2], [2, 1, 0]] {
+            client::exercise_windows(
+                UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+                order,
+                |remaining| {
+                    let snapshot = home.run(&["workspace", "snapshot"]);
+                    let panes = snapshot["panes"].as_array().unwrap();
+                    let apps = snapshot["apps"].as_array().unwrap();
+                    assert_eq!(apps.len(), remaining);
+                    assert_eq!(panes.len(), remaining.max(1));
+                    assert_eq!(panes[0]["id"], shell["id"]);
+                    assert_eq!(panes[0]["pid"], shell["pid"]);
+                    for pair in panes.windows(2) {
+                        let child = &pair[1];
+                        assert_eq!(child["source_pane"], pair[0]["id"]);
+                        assert_eq!(child["dialog"], false);
+                        assert_eq!(child["floating"], false);
+                        assert!(child["pid"].is_null());
+                        assert_ne!(pair[0]["geometry"], child["geometry"]);
+                        if mode == "space" {
+                            assert_ne!(pair[0]["space"], child["space"]);
+                        }
+                    }
+                    if remaining == 0 {
+                        assert_eq!(panes[0]["focused"], true);
+                    } else {
+                        assert!(apps.iter().any(|a| a["focused"] == true));
+                        for pane in panes {
+                            assert!(apps.iter().any(|a| a["pane"] == pane["id"]));
+                        }
+                    }
+                },
+            );
+        }
+    }
+}
+
+#[test]
 fn popups_stay_in_the_app_and_dialog_panes_restore_keyboard_focus() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);

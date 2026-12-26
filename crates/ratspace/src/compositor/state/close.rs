@@ -106,6 +106,43 @@ impl State {
         }
     }
 
+    /// Return the placeholder to remove after a toplevel disappears.
+    pub(super) fn release_window(&mut self, id: PaneId) -> Option<PaneId> {
+        let mux = self.multiplexer.as_mut()?;
+        let pane = mux.pane(id)?;
+        if pane.is_dialog() {
+            return Some(id);
+        }
+        if pane.is_window_only() {
+            // Closing a middle window must not take its independent children with it.
+            let parent = pane.source()?;
+            for other in mux.panes_mut() {
+                if other.is_window_only() && !other.is_dialog() && other.source() == Some(id) {
+                    other.sources[0] = parent;
+                }
+            }
+            return Some(id);
+        }
+        let active = mux.active_pane_id();
+        let (_, slot) = self
+            .window_panes
+            .iter_mut()
+            .filter(|(_, other)| {
+                !self.closing_panes.contains(other)
+                    && mux.pane(*other).is_some_and(|p| {
+                        p.is_window_only() && !p.is_dialog() && p.source() == Some(id)
+                    })
+            })
+            .min_by_key(|(_, other)| *other != active)?;
+        let child = *slot;
+        *slot = id;
+        self.closing_panes.remove(&id);
+        self.terminal_visible_panes.remove(&id);
+        mux.inherit_window(id, child);
+        self.space.inherit_window(id, child);
+        Some(child)
+    }
+
     pub(super) fn forget_pane(&mut self, id: PaneId) -> Result<()> {
         // A shell may exit on its own while a drag or selection is in progress.
         self.schedule_save();
@@ -181,7 +218,7 @@ impl State {
             && self.space_terminal_visible(id)
             && let Some(item) = self.space.item(&target)
             && let Some(pane) = self.multiplexer.as_ref().and_then(|mux| mux.pane(id))
-            && !pane.is_dialog()
+            && !pane.is_window_only()
             && let Some(exit) = super::super::renderer::PaneExit::capture(
                 pane,
                 self.space.geometry(item),

@@ -724,7 +724,7 @@ impl State {
                     .multiplexer
                     .as_ref()
                     .and_then(Multiplexer::active_pane)
-                    .is_some_and(|p| p.is_dialog()) => {}
+                    .is_some_and(|p| p.is_window_only()) => {}
             Some(MultiplexerAction::ToggleTerminalFocus) => {
                 if self.space.visible {
                     let target = if matches!(self.space.focus, Some(super::space::Target::App(_))) {

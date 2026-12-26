@@ -58,7 +58,7 @@ impl Multiplexer {
         let mut active_tab = self.active_tab;
         let mut panes = Vec::new();
         for (id, pane) in self.panes() {
-            if pane.is_dialog()
+            if pane.is_window_only()
                 || matches!(
                     pane.component_name(),
                     Some("picker" | "sessions" | "snapshots")

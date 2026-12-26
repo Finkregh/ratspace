@@ -36,7 +36,7 @@ impl Destination {
     }
 }
 
-/// A layout leaf owns a shell, a component or a transient app dialog.
+/// A layout leaf owns a shell, a component or a standalone Wayland surface.
 pub(crate) struct Pane {
     /// Text scale relative to the workspace grid, independent of the Space camera.
     pub font_scale: f32,
@@ -62,7 +62,10 @@ enum Content {
         reaped: bool,
     },
     Component(Box<Component>),
-    Dialog(Box<Statuses>),
+    Window {
+        dialog: bool,
+        statuses: Box<Statuses>,
+    },
 }
 
 impl Pane {
@@ -70,30 +73,37 @@ impl Pane {
         match &self.content {
             Content::Shell { pty, .. } => pty.process_id(),
             Content::Component(c) => Some(c.pid()),
-            Content::Dialog(_) => None,
+            Content::Window { .. } => None,
         }
     }
 
-    pub(crate) fn dialog(parent: PaneId) -> Self {
+    pub(super) fn window(parent: PaneId, dialog: bool) -> Self {
         Self {
             font_scale: 1.0,
             explicit_tab: false,
             pin_all: false,
-            title: "Dialog".into(),
+            title: if dialog { "Dialog" } else { "Window" }.into(),
             label: None,
             destination: None,
             sources: vec![parent],
             output: serde_json::Value::Null,
             resume: None,
             command: None,
-            content: Content::Dialog(Box::default()),
+            content: Content::Window {
+                dialog,
+                statuses: Box::default(),
+            },
             editor: None,
             open: true,
         }
     }
 
     pub(crate) fn is_dialog(&self) -> bool {
-        matches!(self.content, Content::Dialog(_))
+        matches!(self.content, Content::Window { dialog: true, .. })
+    }
+
+    pub(crate) fn is_window_only(&self) -> bool {
+        matches!(self.content, Content::Window { .. })
     }
 
     pub(crate) fn new(cols: u16, rows: u16, host: &PaneHost, id: PaneId) -> Result<Self> {
@@ -304,7 +314,7 @@ impl Pane {
         match &self.content {
             Content::Shell { terminal, .. } => &terminal.statuses,
             Content::Component(c) => &c.statuses,
-            Content::Dialog(statuses) => statuses,
+            Content::Window { statuses, .. } => statuses,
         }
     }
 
@@ -312,7 +322,7 @@ impl Pane {
         match &mut self.content {
             Content::Shell { terminal, .. } => &mut terminal.statuses,
             Content::Component(c) => &mut c.statuses,
-            Content::Dialog(statuses) => statuses,
+            Content::Window { statuses, .. } => statuses,
         }
     }
 
@@ -333,7 +343,7 @@ impl Pane {
         let output = match &mut self.content {
             Content::Shell { pty, .. } => pty.poll_output(),
             Content::Component(c) => c.poll(visible, focused),
-            Content::Dialog(_) => OutputPoll::Empty,
+            Content::Window { .. } => OutputPoll::Empty,
         };
         if matches!(output, OutputPoll::Closed) {
             // Leave the scrollback open even if the original command finishes.
@@ -387,7 +397,7 @@ impl Pane {
     pub(crate) fn size(&self) -> (u16, u16) {
         match &self.content {
             Content::Component(c) => c.size,
-            Content::Dialog(_) => (0, 0),
+            Content::Window { .. } => (0, 0),
             Content::Shell { terminal, .. } => {
                 let window = terminal.screen().window();
                 (window.cols(), window.rows())
@@ -422,7 +432,7 @@ impl Pane {
                 }
             }
             Content::Component(c) => c.resize(cols, rows),
-            Content::Dialog(_) => {}
+            Content::Window { .. } => {}
         }
         Ok(())
     }
@@ -443,7 +453,7 @@ impl Pane {
         match self.content {
             Content::Shell { pty, .. } => Some(pty.close()),
             Content::Component(c) => Some(thread::spawn(move || drop(c))),
-            Content::Dialog(_) => None,
+            Content::Window { .. } => None,
         }
     }
 }

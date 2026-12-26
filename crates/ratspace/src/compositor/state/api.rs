@@ -576,7 +576,7 @@ impl State {
             self.multiplexer
                 .as_ref()?
                 .pane(pane)
-                .filter(|p| p.is_dialog())?;
+                .filter(|p| p.is_window_only())?;
             self.window_panes
                 .iter()
                 .rev()

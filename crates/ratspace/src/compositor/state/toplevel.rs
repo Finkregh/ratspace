@@ -1,6 +1,6 @@
 //! Map Wayland windows once the client has supplied its initial parent and app ID.
 use super::State;
-use crate::multiplexer::{Pane, PaneId};
+use crate::multiplexer::{Pane, PaneId, SplitAxis};
 use smithay::{
     desktop::Window,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
@@ -57,6 +57,31 @@ impl State {
         })
     }
 
+    // Ctrl+N creates an independent toplevel. Wayland supplies no opener for
+    // these, so prefer the focused window on the same client connection.
+    fn window_opener(&self, surface: &WlSurface) -> Option<PaneId> {
+        let mux = self.multiplexer.as_ref()?;
+        let active = mux.active_pane_id();
+        self.window_panes
+            .iter()
+            .rev()
+            .filter(|(other, id)| {
+                other.id().same_client_as(&surface.id())
+                    && !self.closing_panes.contains(id)
+                    && mux.pane(*id).is_some_and(|p| !p.is_dialog())
+            })
+            .map(|(_, id)| *id)
+            .min_by_key(|id| *id != active)
+    }
+
+    fn split_window(&mut self, parent: PaneId) -> Option<PaneId> {
+        let axis = match self.pane_bounds_target(parent) {
+            Some((_, size)) if size.h > size.w => SplitAxis::TopBottom,
+            _ => SplitAxis::LeftRight,
+        };
+        self.multiplexer.as_mut()?.open_window(parent, axis)
+    }
+
     fn create_dialog_pane(&mut self, parent: PaneId) -> Option<PaneId> {
         if self.closing_panes.contains(&parent) {
             return None;
@@ -93,6 +118,17 @@ impl State {
             return;
         };
         self.window_panes[index].1 = dialog;
+        // A late parent can turn a provisional independent tile into a dialog.
+        if self
+            .multiplexer
+            .as_ref()
+            .and_then(|m| m.pane(old))
+            .is_some_and(Pane::is_window_only)
+            && let Err(error) = self.finish_close_pane(old)
+        {
+            self.stop_with_error(error);
+            return;
+        }
         let focused = self
             .multiplexer
             .as_ref()
@@ -117,20 +153,27 @@ impl State {
         let parent = surface
             .parent()
             .and_then(|parent| self.window_pane_id(&parent));
-        let owner = if parent.is_none() {
+        let opener = if surface.parent().is_none() {
+            self.window_opener(&wl_surface)
+        } else {
+            None
+        };
+        let owner = if parent.is_none() && opener.is_none() {
             pid.and_then(|pid| self.pane_for_process(pid))
         } else {
             None
         };
         let group = owner.and_then(|id| Some((id, self.window_group(&surface, id)?)));
-        if (parent.is_some() || group.is_some())
+        if (parent.is_some() || opener.is_some() || group.is_some())
             && self.space.transition.is_some()
             && let Err(error) = self.finish_space_animations()
         {
             self.stop_with_error(error);
             return;
         }
-        let dialog = parent.and_then(|parent| self.create_dialog_pane(parent));
+        let extra = parent
+            .and_then(|parent| self.create_dialog_pane(parent))
+            .or_else(|| opener.and_then(|id| self.split_window(id)));
         let grouped = group.filter(|(id, number)| {
             let grid = if self.space.visible {
                 self.space.layout_size
@@ -144,8 +187,8 @@ impl State {
                 _ => mux.set_membership(*id, number, grid, self.output_size),
             })
         });
-        let layout_changed = dialog.is_some() || grouped.is_some();
-        let pane_id = dialog.or(owner).or(parent).or_else(|| {
+        let layout_changed = extra.is_some() || grouped.is_some();
+        let pane_id = extra.or(owner).or(parent).or(opener).or_else(|| {
             let mux = self.multiplexer.as_ref()?;
             let pane = mux.active_pane()?;
             if pane.is_dialog() {

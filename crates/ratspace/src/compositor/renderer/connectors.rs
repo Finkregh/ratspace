@@ -325,7 +325,7 @@ pub(super) fn draw_space(
             {
                 continue;
             }
-            if (hidden.contains(&id) && !pane.is_dialog()) || mux.pane(source).is_none() {
+            if (hidden.contains(&id) && !pane.is_window_only()) || mux.pane(source).is_none() {
                 continue;
             }
             let focused = space.focus.as_ref().or(space.selected.as_ref());
@@ -342,7 +342,7 @@ pub(super) fn draw_space(
             ) {
                 let [a, b] = &ends;
                 let offset = (space.x.floor() as i64, space.y.floor() as i64);
-                if !pane.is_dialog() {
+                if !pane.is_window_only() {
                     renderer.connections.push(Connection::new(
                         (source, (a.x + offset.0, a.y + offset.1)),
                         (target, (b.x + offset.0, b.y + offset.1)),

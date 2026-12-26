@@ -2,6 +2,7 @@
 //!
 //! Key bindings use key names such as `F2`, `Enter`, or `t`, prefixed by a configured leader modifier.
 
+mod app_windows;
 mod component;
 mod host;
 mod layout;
@@ -722,7 +723,7 @@ impl Multiplexer {
         }
         tab.floating.insert(id);
         tab.active_pane = id;
-        self.insert_pane(Pane::dialog(parent));
+        self.insert_pane(Pane::window(parent, true));
         Some(id)
     }
 
