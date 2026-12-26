@@ -10,57 +10,6 @@ struct Entry {
     description: String,
 }
 
-struct Choice<'a> {
-    name: Paragraph<'a>,
-    description: Paragraph<'a>,
-    description_y: u16,
-    height: u16,
-}
-
-impl<'a> Choice<'a> {
-    fn new(entry: &'a Entry, width: u16, column: u16) -> Self {
-        let wrap = widgets::Wrap { trim: true };
-        let name = Paragraph::new(entry.name.as_str()).bold().wrap(wrap);
-        let description = Paragraph::new(entry.description.as_str())
-            .fg(MUTED)
-            .wrap(wrap);
-        let description_y = if column == 0 {
-            name.line_count(width) as u16
-        } else {
-            0
-        };
-        let lines = description.line_count(width - column) as u16;
-        Self {
-            name,
-            description,
-            description_y,
-            height: (description_y + lines).max(1),
-        }
-    }
-
-    fn draw(self, buf: &mut Buffer, row: Rect, column: u16, selected: bool) {
-        if selected {
-            buf.set_style(row, Style::default().bg(SELECTED));
-        }
-        let title = Rect::new(
-            row.x,
-            row.y,
-            row.width,
-            self.description_y.max(1).min(row.height),
-        );
-        self.name
-            .fg(if selected { BLUE } else { TEXT })
-            .render(title, buf);
-        let detail = Rect::new(
-            row.x + column,
-            row.y + self.description_y,
-            row.width - column,
-            row.height.saturating_sub(self.description_y),
-        );
-        self.description.render(detail, buf);
-    }
-}
-
 #[derive(Default)]
 struct Picker {
     entries: Vec<Entry>,
@@ -76,11 +25,35 @@ pub(super) fn run() -> anyhow::Result<()> {
         serde_json::from_value(workspace::call("component.list", &json!({}))?)?;
     // Ports remains a direct launch shortcut into the Processes pane.
     entries.retain(|entry| !matches!(entry.name.as_str(), "picker" | "ports"));
+    entries.sort_by_cached_key(|e| {
+        std::cmp::Reverse(recent(&e.name).and_then(|path| path.metadata().ok()?.modified().ok()))
+    });
     ratspace_component::run(Picker {
         entries,
         ..Default::default()
     })?;
     Ok(())
+}
+
+fn recent(name: &str) -> Option<std::path::PathBuf> {
+    // Component names can include paths. Never use them as a relative path.
+    Some(
+        dirs::state_dir()?
+            .join("ratspace/recent")
+            .join(format!("component-{}", name.replace('/', "%2F"))),
+    )
+}
+pub(crate) fn remember(name: &str) {
+    if name == "picker" || !super::Builtin::recognizes(name) {
+        return;
+    }
+    if let Some(path) = recent(name)
+        && let Some(dir) = path.parent()
+        && std::fs::create_dir_all(dir).is_ok()
+        && let Ok(file) = tempfile::NamedTempFile::new_in(dir)
+    {
+        let _ = file.persist(path);
+    }
 }
 
 impl Picker {
@@ -148,9 +121,9 @@ impl Component for Picker {
         if footer != 0 {
             let help = match (self.query.is_some(), area.width) {
                 (true, 28..) => "Tab Next   ↵ Open   Esc Back",
-                (false, 26..) => "j/k Move   l Open   h Back",
+                (false, 27..) => "↑↓ j/k   Enter/l Open   Esc",
                 (true, 17..) => "Tab Next   ↵ Open",
-                (false, 17..) => "j/k Move   l Open",
+                (false, 17..) => "↑↓   Enter Open",
                 _ => "↵ Open",
             };
             Line::from(self.error.as_deref().unwrap_or(help))
@@ -164,44 +137,46 @@ impl Component for Picker {
             .map(|e| e.name.len() as u16)
             .max()
             .unwrap_or(0);
-        let stacked = area.width < label_width + 36;
-        let column = if stacked { 0 } else { label_width + 2 };
+        let column = label_width + 2;
         let mut rows = std::mem::take(&mut self.rows);
-        let choices: Vec<_> = self
-            .choices()
-            .map(|entry| Choice::new(entry, area.width, column))
-            .collect();
-        if choices.is_empty() {
+        let count = self.choices().count();
+        if count == 0 {
             Line::from("No matches").fg(MUTED).render(body, buf);
             return;
         }
-        // Scroll by whole entries, including every wrapped line of the selection.
-        let mut offset = self.offset.min(self.selected);
-        let mut used = choices[offset..=self.selected]
-            .iter()
-            .map(|row| row.height)
-            .sum::<u16>();
-        while used > height && offset < self.selected {
-            used -= choices[offset].height;
-            offset += 1;
-        }
-        // A wider or taller pane may now have room for previously hidden entries.
-        let mut total = choices[offset..].iter().map(|row| row.height).sum::<u16>();
-        while offset > 0 && total + choices[offset - 1].height <= height {
-            offset -= 1;
-            total += choices[offset].height;
-        }
-        let mut y = body.y;
-        for (i, choice) in choices.into_iter().enumerate().skip(offset) {
-            let left = body.bottom() - y;
-            if left == 0 || (choice.height > left && i != self.selected) {
-                break;
+        let visible = usize::from(height);
+        let offset = self
+            .offset
+            .min(self.selected)
+            .max((self.selected + 1).saturating_sub(visible))
+            .min(count.saturating_sub(visible));
+        for (i, (entry, row)) in self.choices().skip(offset).zip(body.rows()).enumerate() {
+            let selected = i + offset == self.selected;
+            if selected {
+                buf.set_style(row, Style::default().bg(SELECTED));
             }
-            let row = Rect::new(body.x, y, body.width, choice.height.min(left));
-            choice.draw(buf, row, column, i == self.selected);
+            Line::from(entry.name.as_str())
+                .bold()
+                .fg(if selected { BLUE } else { TEXT })
+                .render(row, buf);
+            if row.width > column + 4 {
+                let width = usize::from(row.width - column - 1);
+                let mut description = entry.description.replace(char::is_control, " ");
+                if description.chars().count() > width {
+                    description = description.chars().take(width - 1).collect();
+                    description.push('…');
+                }
+                buf.set_stringn(
+                    row.x + column,
+                    row.y,
+                    description,
+                    width,
+                    Style::default().fg(MUTED),
+                );
+            }
             rows.push(row);
-            y += row.height;
         }
+        super::scrollbar(buf, body, count, visible, offset);
         self.rows = rows;
         self.offset = offset;
     }
@@ -214,15 +189,19 @@ impl Component for Picker {
                 match (key.code, &mut self.query) {
                     (KeyCode::Char('/'), None) => self.query = Some(String::new()),
                     (KeyCode::Esc, Some(_)) => self.cancel_search(),
-                    (KeyCode::Esc | KeyCode::Char('h'), None) => std::process::exit(0),
-                    (KeyCode::Char('k'), None) | (KeyCode::BackTab, _) => {
+                    (KeyCode::Esc | KeyCode::Char('h') | KeyCode::Left, None) => {
+                        std::process::exit(0)
+                    }
+                    (KeyCode::Char('k'), None) | (KeyCode::BackTab | KeyCode::Up, _) => {
                         self.selected = self.selected.saturating_sub(1);
                     }
                     (KeyCode::Tab, Some(_)) if self.selected == last => self.selected = 0,
-                    (KeyCode::Char('j'), None) | (KeyCode::Tab, _) => {
+                    (KeyCode::Char('j'), None) | (KeyCode::Tab | KeyCode::Down, _) => {
                         self.selected = (self.selected + 1).min(last);
                     }
-                    (KeyCode::Char('l'), None) | (KeyCode::Enter, _) => self.choose(),
+                    (KeyCode::Char('l') | KeyCode::Right, None) | (KeyCode::Enter, _) => {
+                        self.choose()
+                    }
                     (KeyCode::Backspace, Some(query)) => {
                         query.pop();
                         self.selected = 0;
@@ -270,7 +249,7 @@ mod tests {
     }
 
     #[test]
-    fn descriptions_wrap_and_scroll_as_whole_clickable_entries() {
+    fn choices_stay_on_one_clickable_line() {
         let mut picker = picker();
         picker.entries[1].description = "Review approvals, attention requests and progress".into();
         picker.selected = 1;
@@ -289,10 +268,10 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join(" ");
             assert!(text.starts_with("activity"));
-            assert_eq!(
-                text.split_whitespace().collect::<Vec<_>>().join(" "),
-                "activity Review approvals, attention requests and progress"
-            );
+            assert_eq!(area.height, 1);
+            if width == 80 {
+                assert!(text.ends_with("progress") || text.trim_end().ends_with("progress"));
+            }
             assert_eq!(buf[(0, 0)].symbol(), "/");
             assert_eq!(picker.choice_at((0, area.bottom() - 1).into()), Some(1));
             assert_eq!(picker.choice_at((0, 0).into()), None);
@@ -309,9 +288,9 @@ mod tests {
         let mut picker = picker();
         let key = |c| Event::Key(KeyCode::Char(c).into());
         assert!(!picker.event(key('a')));
-        picker.event(key('j'));
+        picker.event(Event::Key(KeyCode::Down.into()));
         assert_eq!(picker.selected, 1);
-        picker.event(key('k'));
+        picker.event(Event::Key(KeyCode::Up.into()));
         assert_eq!(picker.selected, 0);
         assert!(picker.query.is_none());
         for c in "/hjkl".chars() {

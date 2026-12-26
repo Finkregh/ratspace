@@ -220,6 +220,9 @@ impl State {
             .as_ref()
             .and_then(|mux| mux.pane(id))
             .context("component unavailable")?;
+        if existing.is_some() {
+            crate::components::remember(name);
+        }
         Ok(json!({
             "id": id.external(), "component": name, "pid": pane.process_id(),
             "scope": pane.scope(), "source_panes":pane.sources.iter().map(|id|id.external()).collect::<Vec<_>>(), "source_pane": pane.source().map(PaneId::external), "reloaded": existing.is_some()

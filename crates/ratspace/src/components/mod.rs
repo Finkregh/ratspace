@@ -61,21 +61,21 @@ impl Launch<'_> {
 pub(crate) enum Builtin {
     /// Browse files and Git changes
     Explorer,
-    /// Compare Git changes, files, text and screenshots
+    /// Compare files and changes
     Diff,
-    /// Run commands manually, on a timer or on file changes
+    /// Run commands on events
     Runner,
-    /// Watch files and trigger connected tools on save
+    /// Watch files for changes
     Watcher,
     /// Review approvals, attention requests and progress
     Activity,
     /// Compose a prompt from files, terminal output and screenshots
     PromptBuilder,
-    /// Capture a window, terminal or region as a PNG
+    /// Capture a window or region
     WindowCapture,
     /// Inspect sockets and local services
     Ports,
-    /// Inspect processes, memory and open ports
+    /// Inspect tasks and ports
     Processes,
     /// Preview documents, patches and images
     Preview,
@@ -83,13 +83,15 @@ pub(crate) enum Builtin {
     Artifacts,
     /// Open a shell in a Git worktree
     Worktrees,
-    /// Track agent spend and token usage
+    /// Track spend and tokens
     Costs,
-    /// Switch between local sessions or create one
+    /// Switch or create sessions
     Sessions,
     /// Choose a component for this pane
     Picker,
 }
+
+pub(crate) use picker::remember;
 
 impl Builtin {
     pub fn catalog() -> Vec<serde_json::Value> {

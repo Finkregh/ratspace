@@ -447,6 +447,7 @@ impl State {
             }
         }
         if let Split::Component(launch) = split {
+            crate::components::remember(launch.name);
             self.api.record(active_id, "Component opened", launch.name);
         } else {
             self.api.record(id, "Terminal opened", "Split pane");
