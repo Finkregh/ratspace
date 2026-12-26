@@ -35,6 +35,7 @@ Settings save to [ratspace.toml](configuration.md). Run `ratspace reload` after 
 enabled = true
 position = "top-right" # top-left, top-right, bottom-left or bottom-right
 timeout = 5            # seconds
+font_size = 26         # pixels, 12 to 48
 width = 46             # columns
 margin = 12            # pixels
 max_visible = 3

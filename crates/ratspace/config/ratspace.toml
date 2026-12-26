@@ -36,6 +36,7 @@ status_colors = "provider" # theme or provider
 enabled = true
 position = "top-right" # top-left, top-right, bottom-left or bottom-right
 timeout = 5 # seconds
+font_size = 26 # pixels
 width = 46 # columns
 margin = 12 # pixels
 max_visible = 3

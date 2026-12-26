@@ -14,10 +14,11 @@ pub(in crate::components) struct Settings {
     error: Option<String>,
 }
 
-const LABELS: [&str; 6] = [
+const LABELS: [&str; 7] = [
     "Banners",
     "Position",
     "Timeout",
+    "Font size",
     "Width",
     "Margin",
     "Max visible",
@@ -50,8 +51,9 @@ impl Settings {
                 return;
             }
             2 => (&mut s.timeout, Config::TIMEOUT),
-            3 => (&mut s.width, Config::WIDTH),
-            4 => (&mut s.margin, Config::MARGIN),
+            3 => (&mut s.font_size, Config::FONT_SIZE),
+            4 => (&mut s.width, Config::WIDTH),
+            5 => (&mut s.margin, Config::MARGIN),
             _ => (&mut s.max_visible, Config::COUNT),
         };
         *number = number
@@ -126,6 +128,7 @@ impl Settings {
             if s.enabled { "On" } else { "Off" }.to_owned(),
             s.position.label().to_owned(),
             format!("{} s", s.timeout),
+            format!("{} px", s.font_size),
             format!("{} cols", s.width),
             format!("{} px", s.margin),
             s.max_visible.to_string(),

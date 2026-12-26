@@ -43,9 +43,15 @@ pub(crate) struct NotificationConfig {
     pub enabled: bool,
     pub position: Corner,
     pub timeout: u16,
+    #[serde(default = "default_font_size")]
+    pub font_size: u16,
     pub width: u16,
     pub margin: u16,
     pub max_visible: u16,
+}
+
+fn default_font_size() -> u16 {
+    26
 }
 
 impl Default for NotificationConfig {
@@ -54,6 +60,7 @@ impl Default for NotificationConfig {
             enabled: true,
             position: Corner::TopRight,
             timeout: 5,
+            font_size: default_font_size(),
             width: 46,
             margin: 12,
             max_visible: 3,
@@ -63,6 +70,7 @@ impl Default for NotificationConfig {
 
 impl NotificationConfig {
     pub const TIMEOUT: std::ops::RangeInclusive<u16> = 1..=120;
+    pub const FONT_SIZE: std::ops::RangeInclusive<u16> = 12..=48;
     pub const WIDTH: std::ops::RangeInclusive<u16> = 16..=120;
     pub const MARGIN: std::ops::RangeInclusive<u16> = 0..=128;
     pub const COUNT: std::ops::RangeInclusive<u16> = 1..=8;
@@ -70,6 +78,7 @@ impl NotificationConfig {
     pub fn validate(self) -> Result<()> {
         for (name, number, range) in [
             ("timeout", self.timeout, Self::TIMEOUT),
+            ("font_size", self.font_size, Self::FONT_SIZE),
             ("width", self.width, Self::WIDTH),
             ("margin", self.margin, Self::MARGIN),
             ("max_visible", self.max_visible, Self::COUNT),
@@ -93,6 +102,7 @@ impl NotificationConfig {
             ("enabled", value(self.enabled)),
             ("position", value(self.position.label())),
             ("timeout", value(i64::from(self.timeout))),
+            ("font_size", value(i64::from(self.font_size))),
             ("width", value(i64::from(self.width))),
             ("margin", value(i64::from(self.margin))),
             ("max_visible", value(i64::from(self.max_visible))),

@@ -246,7 +246,7 @@ fn desktop_notifications_survive_closed_component_and_deliver_actions() {
     // the older message within a grouped banner in the bottom-left corner.
     let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
     ratspace_component::workspace::request(socket, "notification.configure", &json!({
-        "position":"bottom-left", "timeout":5, "margin":12, "max_visible":2, "width":24, "enabled":true
+        "position":"bottom-left", "timeout":5, "font_size":22, "margin":12, "max_visible":2, "width":24, "enabled":true
     })).unwrap();
     let older = notify(&proxy, 0, "Lower in the stack", -1);
     let newest = notify(&proxy, 0, "Newest", -1);
@@ -365,16 +365,21 @@ fn settings_apply_live_and_survive_a_reload() {
     key("Escape");
     until(|| text().contains("Workspace"));
     assert_eq!(settings()["enabled"], true);
-    for k in ["s", "Right", "Down", "Right", "Down", "Right", "Enter"] {
+    assert_eq!(settings()["font_size"], 26);
+    for k in [
+        "s", "Right", "Down", "Right", "Down", "Right", "Down", "Right", "Enter",
+    ] {
         key(k);
     }
     until(|| settings()["enabled"] == false);
     assert_eq!(settings()["position"], "bottom-right");
     assert_eq!(settings()["timeout"], 6);
+    assert_eq!(settings()["font_size"], 27);
     let config = std::fs::read_to_string(home.0.path().join("ratspace/ratspace.toml")).unwrap();
     assert!(config.contains("# keep this\n[bar]\ncommand = []"));
     assert!(config.contains("16 # pixels"));
     home.run(&["reload"]);
     assert_eq!(settings()["enabled"], false);
+    assert_eq!(settings()["font_size"], 27);
     assert_eq!(list(&info)[0]["summary"], "Config reloaded");
 }

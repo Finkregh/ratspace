@@ -148,7 +148,6 @@ impl State {
             .into_iter()
             .flat_map(|t| t.groups.iter())
             .filter_map(move |group| {
-                let renderer = renderer?;
                 let (w, h) = group.size;
                 let source = group
                     .pane
@@ -157,13 +156,14 @@ impl State {
                 let rect = place(screen, (w, h), top, right, source, &placed)?;
                 placed.push(rect);
                 let t = self.banner_progress(group.start, now);
-                let cw = renderer.tab_cell_width() as i32;
-                let pulse = cache?.pulse(group).map(|pixels| {
+                let cache = cache?;
+                let pulse = cache.pulse(group).map(|pixels| {
+                    let (cw, ch) = cache.cell_size();
                     (
                         pixels,
                         Bounds::new(
                             (rect.loc.x + cw, rect.loc.y).into(),
-                            (i32::from(PULSE_WIDTH) * cw, i32::from(PULSE_HEIGHT) * bar).into(),
+                            (i32::from(PULSE_WIDTH) * cw, i32::from(PULSE_HEIGHT) * ch).into(),
                         ),
                     )
                 });

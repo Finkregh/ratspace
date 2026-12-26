@@ -24,6 +24,7 @@ const MIN_SPRITE_COLS: u16 = 22;
 
 pub(in crate::compositor) struct Toasts {
     renderer: RatatuiSmithay,
+    font_size: u16,
     pulse: FxHashMap<Kind, Vec<MemoryRenderBuffer>>,
     pub groups: Vec<Group>,
 }
@@ -65,11 +66,16 @@ impl TerminalRenderer {
             }
             return Ok(());
         }
-        if self.toasts.is_none() {
+        let font_size = inbox.settings.font_size;
+        if self
+            .toasts
+            .as_ref()
+            .is_none_or(|t| t.font_size != font_size)
+        {
             let mut renderer = RatatuiSmithay::new(
                 1,
                 1,
-                self.bar_font_size,
+                f32::from(font_size),
                 &self.font_family,
                 self.palette.foreground_rgb(),
                 self.palette.background_rgb(),
@@ -77,15 +83,17 @@ impl TerminalRenderer {
             renderer.set_background_alpha(0);
             self.toasts = Some(Toasts {
                 renderer,
+                font_size,
                 pulse: FxHashMap::default(),
                 groups: vec![],
             });
         }
+        let bar_height = self.tab_cell_height() as i32;
         let toasts = self.toasts.as_mut().unwrap();
         let (w, h) = toasts.renderer.cell_pixel_size();
         let inset = i32::from(inbox.settings.margin) * 2;
         let width = output.0 - inset;
-        let max_rows = (output.1 - inset - h as i32).max(0) as usize / h;
+        let max_rows = (output.1 - inset - bar_height).max(0) as usize / h;
         let cols = (width.max(0) as usize / w).min(usize::from(inbox.settings.width)) as u16;
         let mut cached = std::mem::take(&mut toasts.groups);
         if cols < 8 || max_rows < 3 {
@@ -141,6 +149,11 @@ impl TerminalRenderer {
 }
 
 impl Toasts {
+    pub fn cell_size(&self) -> (i32, i32) {
+        let (w, h) = self.renderer.cell_pixel_size();
+        (w as i32, h as i32)
+    }
+
     fn cache_sprite(&mut self, kind: Kind) -> anyhow::Result<()> {
         if let std::collections::hash_map::Entry::Vacant(slot) = self.pulse.entry(kind) {
             let mut frames = Vec::with_capacity(FRAMES);
