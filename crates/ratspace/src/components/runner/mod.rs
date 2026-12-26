@@ -16,7 +16,20 @@ use std::{
 const RUN: Port<()> = Port::signal("run");
 const STDOUT: Port<String> = Port::stream("stdout");
 const STDERR: Port<String> = Port::stream("stderr");
-const PRESETS: [&str; 4] = ["cargo test", "npm test", "git status --short", ""];
+const PRESETS: &[&str] = &[
+    "cargo test",
+    "cargo check",
+    "cargo clippy",
+    "cargo fmt --check",
+    "npm test",
+    "npm run build",
+    "npm run lint",
+    "python -m pytest",
+    "go test ./...",
+    "make test",
+    "git status --short",
+    "",
+];
 const PERIODS: [u64; 5] = [0, 5, 30, 60, 300];
 
 #[derive(Clone, Copy)]
@@ -48,6 +61,7 @@ struct Runner {
     history: VecDeque<String>,
     result: String,
     failed: bool,
+    scroll: usize,
     show_history: bool,
     last_draw: Instant,
 }
@@ -73,6 +87,7 @@ pub(super) fn run() -> anyhow::Result<()> {
             history: VecDeque::new(),
             failed: false,
             result: "Type a command or press Tab for presets".into(),
+            scroll: 0,
             show_history: false,
             last_draw: Instant::now(),
         },
@@ -109,6 +124,7 @@ impl Runner {
             && root != self.root
         {
             self.stop_automation();
+            let _ = workspace::set_title(&root.to_string_lossy());
             self.root = root;
             self.result = "Directory changed · confirm with Enter".into();
             return;
@@ -116,6 +132,7 @@ impl Runner {
         self.due = None;
         self.editing = false;
         self.show_history = false;
+        self.scroll = 0;
         match Job::spawn(&self.command, &self.root, &self.events) {
             Ok(job) => {
                 self.job = Some(job);
@@ -267,6 +284,7 @@ impl Component for Runner {
             && self.root != root
         {
             self.stop_automation();
+            let _ = workspace::set_title(&root.to_string_lossy());
             self.root = root;
             self.result = "Directory changed · confirm with Enter".into();
             return true;
@@ -296,6 +314,14 @@ impl Component for Runner {
             }
             return true;
         }
+        if let Event::Mouse(mouse) = event {
+            match mouse.kind {
+                MouseEventKind::ScrollUp => self.scroll = self.scroll.saturating_add(3),
+                MouseEventKind::ScrollDown => self.scroll = self.scroll.saturating_sub(3),
+                _ => return false,
+            }
+            return true;
+        }
         let Event::Key(key) = event else { return false };
         if key.kind == crossterm::event::KeyEventKind::Release
             || (!self.editing && key.kind == crossterm::event::KeyEventKind::Repeat)
@@ -304,6 +330,8 @@ impl Component for Runner {
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
+            KeyCode::Up => self.scroll = self.scroll.saturating_add(1),
+            KeyCode::Down => self.scroll = self.scroll.saturating_sub(1),
             KeyCode::Esc | KeyCode::Char('c') if key.code == KeyCode::Esc || ctrl => {
                 self.stop_automation();
                 if let Some(job) = &mut self.job {
@@ -324,7 +352,10 @@ impl Component for Runner {
                     self.schedule()
                 }
             }
-            KeyCode::Char('h') if !self.editing => self.show_history = !self.show_history,
+            KeyCode::Char('h') if !self.editing => {
+                self.scroll = 0;
+                self.show_history = !self.show_history;
+            }
             KeyCode::Char('e') if self.job.is_none() && !self.editing => {
                 self.stop_automation();
                 self.failed = false;
@@ -349,17 +380,13 @@ impl Component for Runner {
     fn render(&mut self, buf: &mut Buffer) {
         let area = buf.area;
         buf.set_style(area, Style::default().bg(PANEL).fg(TEXT));
-        let [title, cmd, state, body, keys] = Layout::vertical([
-            Constraint::Length(1),
+        let [cmd, state, body, keys] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Fill(1),
             Constraint::Length(1),
         ])
         .areas(area);
-        Line::from(format!(" {}", self.root.display()))
-            .fg(MUTED)
-            .render(title, buf);
         let line = Line::from(format!(
             " $ {}{}",
             self.command,
@@ -375,7 +402,7 @@ impl Component for Runner {
         Paragraph::new(line).scroll((0, scroll)).render(cmd, buf);
         let mut info = Vec::new();
         if self.auto_run {
-            info.push(" Auto-run ·".fg(GREEN))
+            info.push(" Auto-run · on change/run ·".fg(GREEN))
         }
         if self.pending {
             info.push(" Queued".fg(BLUE))
@@ -397,24 +424,22 @@ impl Component for Runner {
                     continue;
                 }
                 lines.push(Line::from(name).fg(MUTED));
-                let n = body.height as usize
-                    / if !self.stdout.is_empty() && !self.stderr.is_empty() {
-                        2
-                    } else {
-                        1
-                    };
                 lines.extend(
                     text.lines()
-                        .rev()
-                        .take(n.saturating_sub(1))
-                        .collect::<Vec<_>>()
-                        .into_iter()
-                        .rev()
                         .map(|l| Line::from(l.replace(char::is_control, " ")).fg(color)),
                 );
             }
         }
-        Paragraph::new(lines).render(
+        let count = lines.len();
+        let end = count.saturating_sub(body.height.into());
+        self.scroll = self.scroll.min(end);
+        let offset = if self.show_history {
+            self.scroll
+        } else {
+            end - self.scroll
+        };
+        super::scrollbar(buf, body, count, body.height.into(), offset);
+        Paragraph::new(lines).scroll((offset as u16, 0)).render(
             body.inner(Margin {
                 horizontal: 1,
                 vertical: 0,
