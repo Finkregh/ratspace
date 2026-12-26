@@ -218,7 +218,7 @@ fn render_examples() {
             "notifications",
             12,
             &[
-                ("selected", &[Down]),
+                ("selected", &[Down, Down]),
                 ("desktop", &[Enter]),
                 ("second", &[Right]),
                 ("dismissed", &[Char('d')]),
@@ -244,9 +244,7 @@ fn render_examples() {
                 ("cargo", &[Enter]),
                 ("readme", &[Esc, Down]),
                 ("preview", &[Enter]),
-                ("times", &[Esc, Char('m')]),
-                ("sort", &[Char('s')]),
-                ("recent", &[Char('m')]),
+                ("recent", &[Esc, Char('s')]),
             ],
         );
         record(
@@ -256,6 +254,21 @@ fn render_examples() {
         );
         record("processes", 6, &[("tasks", &[]), ("ports", &[Char('p')])]);
         record("costs", 13, &[("pane", &[]), ("workspace", &[Tab])]);
+        record(
+            "snapshots",
+            6,
+            &[
+                ("checks", &[]),
+                ("copy-checks", &[Char('d')]),
+                ("delete-checks", &[Esc, Delete]),
+                ("docs", &[Esc, Down]),
+                ("copy-docs", &[Char('d')]),
+                ("delete-docs", &[Esc, Delete]),
+                ("review", &[Esc, Down]),
+                ("copy-review", &[Char('d')]),
+                ("delete-review", &[Esc, Delete]),
+            ],
+        );
         record(
             "sessions",
             if width == 38 { 12 } else { 18 },

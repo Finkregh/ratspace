@@ -49,6 +49,14 @@ pane('worktrees', 'fix', state => navigate(branches, state), (lines, state, draw
   })
 })
 
+const snapshots = ['checks', 'docs', 'review']
+pane('snapshots', 'checks', state => {
+  if (!snapshots.includes(state)) return [['Escape', 'Cancel', state.split('-')[1]]]
+  return [...navigate(snapshots, state), ['d', 'Duplicate', 'copy-' + state], ['Delete', 'Remove', 'delete-' + state]]
+}, (lines, state, draw) => {
+  if (snapshots.includes(state)) snapshots.forEach((name, i) => clickable(lines[i], () => draw(name)))
+})
+
 const sessions = ['list', 'next', 'saved']
 const names = new Map()
 const fields = { rename: 'lunar-lab', 'rename-next': 'stardust', new: 'cheese-orbit' }
@@ -122,7 +130,7 @@ pane('notifications', 'list', state => {
 }, (lines, state, draw) => {
   if (state !== 'list' && state !== 'selected') return
   for (const i of [1, 2]) clickable(lines[i], () => draw('review'))
-  for (const i of [3, 4]) clickable(lines[i], () => draw('desktop'))
+  for (const i of [5, 6]) clickable(lines[i], () => draw('desktop'))
 })
 
 pane('diff', 'patch', state => {
@@ -142,14 +150,12 @@ const files = ['files', 'next', 'readme']
 const views = ['src', 'cargo', 'preview']
 pane('explorer', 'readme', state => {
   if (views.includes(state)) return [['Escape', 'Back to files', files[views.indexOf(state)]]]
-  const timed = state === 'times' || state === 'sort'
-  const recent = state === 'recent' || state === 'sort'
+  const recent = state === 'recent'
   const selected = files.includes(state) ? state : 'readme'
   return [
     ...navigate(files, selected),
     ['Enter', 'Open', views[files.indexOf(selected)]],
-    ['m', timed ? 'Hide times' : 'Show times', recent ? (timed ? 'recent' : 'sort') : (timed ? 'readme' : 'times')],
-    ['s', recent ? 'Sort by name' : 'Newest first', timed ? (recent ? 'times' : 'sort') : (recent ? 'readme' : 'recent')]
+    ['s', recent ? 'Sort by name' : 'Newest first', recent ? 'readme' : 'recent']
   ]
 }, (lines, state, draw) => {
   if (views.includes(state)) {
@@ -345,7 +351,7 @@ pane('watcher', 'edit', state => {
     for (const [i, line] of lines.slice(2, -1).entries()) line.textContent = files[i] ? ' ' + files[i] : ''
   }
   if (state === 'watch') {
-    lines[0].firstChild.textContent = ' ' + (pattern || '**/*')
+    lines[0].firstChild.textContent = ' ' + (pattern || 'All files')
     if (saved.length) message.textContent = ' Watching · 1 changed'
     list(saved)
     return
@@ -354,7 +360,7 @@ pane('watcher', 'edit', state => {
   glob.setAttribute('aria-label', 'File pattern')
   glob.maxLength = 32
   glob.value = pattern
-  glob.placeholder = '**/*'
+  glob.placeholder = 'All files'
   glob.oninput = () => {
     pattern = glob.value
     const files = paths.filter(matches)

@@ -239,6 +239,7 @@ fi
                         "enabled":true, "position":"top-right","timeout":5,
                         "width":46,"margin":12,"max_visible":3
                     }),
+                    "snapshot.list" => json!(["checks", "docs", "review"]),
                     "notification.list" => notices.clone(),
                     "notification.invoke" | "notification.dismiss" => {
                         notices = json!([]);
