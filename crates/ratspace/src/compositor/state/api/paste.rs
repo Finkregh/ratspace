@@ -24,33 +24,11 @@ impl State {
                 .ok_or_else(|| RpcError::invalid("auto_paste must be a boolean"))?,
         };
         self.stage_paste(self.api.app_number(&surface), paste)?;
-        let requested =
-            auto && self.try_paste_app(pane, surface, request.params["focus_from"].as_str());
+        let requested = auto && self.try_paste_app(pane, surface);
         Ok(json!({"staged": true, "paste_requested": requested}))
     }
 
-    // Background updates cannot change keyboard focus. Only a focused Wormhole
-    // can hand focus to one of its connected destinations on Enter.
-    fn can_handoff_paste(&self, source: Option<&str>, destination: PaneId) -> bool {
-        let Some(id) = self.focused_pane_id() else {
-            return false;
-        };
-        source == Some(id.external().as_str())
-            && self
-                .multiplexer
-                .as_ref()
-                .and_then(|mux| mux.pane(id))
-                .is_some_and(|p| {
-                    p.component_name() == Some("wormhole") && p.sources.contains(&destination)
-                })
-    }
-
-    fn try_paste_app(
-        &mut self,
-        pane: PaneId,
-        surface: WlSurface,
-        focus_from: Option<&str>,
-    ) -> bool {
+    fn try_paste_app(&mut self, pane: PaneId, surface: WlSurface) -> bool {
         if self.detached()
             || self.workspace_focus_blocked()
             || self.splash.is_some()
@@ -66,20 +44,9 @@ impl State {
         if keyboard.is_grabbed() || !held_modifiers(&keyboard.modifier_state()).is_empty() {
             return false;
         }
-        let handoff = self.app_focus.as_ref() != Some(&surface);
-        if handoff && !self.can_handoff_paste(focus_from, pane) {
-            return false;
-        }
-        // Enter may still be down while the component handles the keypress.
-        if keyboard.with_pressed_keysyms(|keys| {
-            keys.iter().any(|key| {
-                !handoff
-                    || !matches!(
-                        key.raw_syms().first(),
-                        Some(&Keysym::Return | &Keysym::KP_Enter)
-                    )
-            })
-        }) {
+        if self.app_focus.as_ref() != Some(&surface)
+            || keyboard.with_pressed_keysyms(|keys| !keys.is_empty())
+        {
             return false;
         }
         let shortcut = keyboard.with_xkb_state(self, |ctx| {
@@ -95,9 +62,6 @@ impl State {
         let Some((ctrl, v)) = shortcut else {
             return false;
         };
-        if handoff && self.api_focus_target(pane, Some(surface.clone())).is_err() {
-            return false;
-        }
         if keyboard.current_focus().as_ref() != Some(&surface)
             || self.app_focus.as_ref() != Some(&surface)
             || !self.offer_staged_paste()

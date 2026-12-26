@@ -42,9 +42,6 @@ width = 46 # columns
 margin = 12 # pixels
 max_visible = 3
 
-[components.wormhole]
-auto_paste = false
-
 [bindings.terminal]
 keys = [
   { key = "c", with = "ctrl|shift", action = "Copy" },

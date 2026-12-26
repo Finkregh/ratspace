@@ -328,25 +328,9 @@ pub(super) fn draw_space(
                 let [r, g, b] = ui.star_medium;
                 Color::Rgb(r, g, b)
             };
-            let outbound = pane.wormhole_destination() == Some(source);
-            let (start, end) = if outbound {
-                (item, parent)
-            } else {
-                (parent, item)
-            };
-            if let Some(mut ends) = route(
-                bounds(start),
-                bounds(end),
-                Some((
-                    cells,
-                    color,
-                    framed && !(outbound && hidden.contains(&source)),
-                )),
-            ) {
-                // Keep hit testing in subscription order, independent of flow direction.
-                if outbound {
-                    ends.reverse();
-                }
+            if let Some(mut ends) =
+                route(bounds(parent), bounds(item), Some((cells, color, framed)))
+            {
                 let [a, b] = &ends;
                 let offset = (space.x.floor() as i64, space.y.floor() as i64);
                 if !pane.is_dialog() {
@@ -365,7 +349,6 @@ pub(super) fn draw_space(
                     } else {
                         step
                     };
-                    let step = if outbound { length - step } else { step };
                     if let Some(dot) = pulse(&mut ends, step, yellow) {
                         dots.push(dot);
                     }
@@ -441,15 +424,10 @@ pub(super) fn join_tiled(
         |id, area| style.has_border(area) && !floating.contains(&id) && !hidden.contains(&id);
     for &(id, pane, area) in panes {
         for &source in &pane.sources {
-            let outbound = pane.wormhole_destination() == Some(source);
             if framed(id, area)
                 && let Some(&(_, _, parent)) = panes.iter().find(|(other, _, _)| *other == source)
                 && framed(source, parent)
-                && let Some(mut ports) = if outbound {
-                    route(area.into(), parent.into(), None)
-                } else {
-                    route(parent.into(), area.into(), None)
-                }
+                && let Some(mut ports) = route(parent.into(), area.into(), None)
             {
                 if let Some(step) = renderer.transfers.step(source, id, now, 1) {
                     ports[step as usize].highlight = Some(yellow);

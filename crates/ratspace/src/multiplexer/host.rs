@@ -9,7 +9,6 @@ use std::{
 
 pub(crate) struct PaneHost {
     pub headless: bool,
-    pub wormhole_auto_paste: bool,
     pub display: OsString,
     pub environment: HashMap<String, String>,
     pub signal: Ping,

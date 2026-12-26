@@ -47,20 +47,6 @@ pub(crate) struct Config {
     pub(crate) bar: BarConfig,
     #[serde(default)]
     pub(crate) notifications: NotificationConfig,
-    #[serde(default)]
-    pub(crate) components: ComponentConfig,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-pub(crate) struct ComponentConfig {
-    pub(crate) wormhole: WormholeConfig,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-pub(crate) struct WormholeConfig {
-    pub(crate) auto_paste: bool,
 }
 
 #[derive(Debug, Deserialize)]

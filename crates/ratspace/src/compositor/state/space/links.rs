@@ -214,12 +214,7 @@ impl State {
         }
         let mux = self.multiplexer.as_ref()?;
         let dest = mux.pane(pane)?;
-        if !wire.moving_source()
-            && dest.scope().is_none()
-            && (wire.original.is_some()
-                || dest.is_dialog()
-                || mux.pane(from.pane)?.component_name() != Some("wormhole"))
-        {
+        if !wire.moving_source() && dest.scope().is_none() {
             return None;
         }
         // Snap to the closest port facing the source, keeping the draft off the contents.
@@ -300,44 +295,11 @@ impl State {
     }
 
     fn drop_wire(&mut self, wire: Wire, dest: PaneId) {
-        // The graph tracks subscriptions, so Wormhole owns both legs. Keep the
-        // physical direction separately for the picker and the rendered arrow.
-        let fixed = wire.from.pane;
-        let output = self.multiplexer.as_ref().is_some_and(|mux| {
-            mux.pane(fixed).is_some_and(|p| {
-                p.component_name() == Some("wormhole")
-                    && wire
-                        .original
-                        .is_none_or(|(old, _)| p.wormhole_destination() == Some(old))
-            }) && mux
-                .pane(dest)
-                .is_some_and(|p| p.component_name().is_none() && !p.is_dialog())
-        });
-        let (source, target) = if output {
-            (dest, fixed)
-        } else {
-            wire.link(dest)
-        };
+        let (source, target) = wire.link(dest);
         if let Some(old) = wire.original {
             self.edit_connection(old, Some((source, target)));
-        } else if output {
-            match self.update_link(source, target, true) {
-                Ok(true) => self.notify_connection("Connected", target, source),
-                Ok(false) => {}
-                Err(error) => {
-                    self.notify(Kind::Warning, "Invalid connection", error.message, None);
-                    return;
-                }
-            }
         } else if let Err(error) = self.set_link(source, target, true) {
             self.notify(Kind::Warning, "Invalid connection", error.message, None);
-        }
-        if output
-            && let Some(pane) = self.multiplexer.as_mut().and_then(|m| m.pane_mut(target))
-            && pane.sources.contains(&source)
-        {
-            pane.output = serde_json::json!({"destination": source.external()});
-            pane.invalidate();
         }
     }
 
@@ -355,11 +317,6 @@ impl State {
         {
             return;
         }
-        let outgoing = self
-            .multiplexer
-            .as_ref()
-            .and_then(|mux| mux.pane(old.1))
-            .is_some_and(|p| p.wormhole_destination() == Some(old.0));
         // Validate and connect first. A rejected drop must leave the graph intact.
         if let Some((source, target)) = new {
             if (source, target) == old {
@@ -382,11 +339,7 @@ impl State {
                 } else {
                     "Disconnected"
                 };
-                if outgoing && target == old.1 {
-                    self.notify_connection(summary, target, source);
-                } else {
-                    self.notify_connection(summary, source, target);
-                }
+                self.notify_connection(summary, source, target);
             }
             Ok(false) => {}
             Err(error) => self.notify(Kind::Warning, "Connection changed", error.message, None),

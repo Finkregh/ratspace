@@ -294,16 +294,6 @@ fn render_examples() {
             ],
         );
         record(
-            "wormhole",
-            17,
-            &[
-                ("ready", &[]),
-                ("sent", &[Enter]),
-                ("auto", &[Char('p')]),
-                ("pasted", &[Enter]),
-            ],
-        );
-        record(
             "sessions",
             if width == 38 { 12 } else { 18 },
             &[

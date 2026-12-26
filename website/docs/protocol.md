@@ -112,7 +112,7 @@ A successful send means the input is queued. Components accept keys only.
 Use `paste: true` with `text` alone for a draft. Terminals with bracketed paste
 keep newlines. Other terminals receive spaces in their place.
 
-[Wormhole](components.md#wormhole) uses `app.stage` for text, PNG, JPEG and WebP images (up to 16 MiB each) or a file URI for other files. With `auto_paste: true`, Ratspace sends Ctrl+V if the app has keyboard focus and the keyboard is idle. Only a focused Wormhole can pass its pane ID as `focus_from` to hand focus to a connected app. `paste_requested` tells you whether Ratspace sent the shortcut. If false, the paste stays pending.
+Use `app.stage` for text, PNG, JPEG and WebP images (up to 16 MiB each) or a file URI for other files. With `auto_paste: true`, Ratspace sends Ctrl+V if the app has keyboard focus and the keyboard is idle. `paste_requested` tells you whether Ratspace sent the shortcut. If false, the paste stays pending.
 
 Set `visible: true` on `pane.capture` or `pane.send` to reject a hidden terminal.
 

@@ -65,7 +65,6 @@ mod polling;
 mod popups;
 mod reload;
 mod workflows;
-mod wormhole;
 pub(crate) use reload::Reload;
 pub(super) mod space;
 mod space_input;
@@ -228,7 +227,6 @@ pub(crate) struct State {
     animations: crate::config::Animations,
     star_interval: Option<Duration>,
     meteors: meteor::Meteors,
-    wormhole: wormhole::Effect,
     max_fps: u16,
     detach_on_close: bool,
     /// A quick quit from the splash should not add an unused desktop to the picker.
@@ -396,7 +394,6 @@ impl State {
         Ok(Self {
             window_groups: config.window_groups.clone(),
             host: PaneHost {
-                wormhole_auto_paste: config.components.wormhole.auto_paste,
                 headless,
                 signal,
                 display: socket_name,
@@ -499,7 +496,6 @@ impl State {
             animations: config.compositor.animations,
             star_interval: config.theme.space.interval(),
             meteors: Default::default(),
-            wormhole: Default::default(),
             max_fps: config.output.max_fps,
             detach_on_close: config.compositor.detach_on_close,
             discard_checkpoint: false,

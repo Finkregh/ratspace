@@ -17,7 +17,6 @@ mod snapshots;
 mod watcher;
 mod window_capture;
 mod worktrees;
-mod wormhole;
 
 use clap::ValueEnum;
 pub(crate) use monitor::PANEL;
@@ -76,8 +75,6 @@ pub(crate) enum Builtin {
     PromptBuilder,
     /// Capture a window or region
     WindowCapture,
-    /// Send text and files between panes
-    Wormhole,
     /// Inspect sockets and local services
     Ports,
     /// Inspect tasks and ports
@@ -120,7 +117,6 @@ impl Builtin {
             Self::Watcher => watcher::run(),
             Self::PromptBuilder => prompt_builder::run(),
             Self::WindowCapture => window_capture::run(),
-            Self::Wormhole => wormhole::run(),
             Self::Processes => monitor::system(false),
             Self::Worktrees => monitor::project("No worktrees", worktrees::rows, worktrees::open),
             Self::Costs => monitor::costs(),

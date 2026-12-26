@@ -166,11 +166,6 @@ impl State {
                     }
                     inputs.push(input);
                 }
-                if request.params["route"] == true && pane.component_name() == Some("wormhole") {
-                    return Ok(
-                        json!({"inputs": inputs, "destination": pane.output["destination"]}),
-                    );
-                }
                 Ok(Value::Array(inputs))
             }
             "component.title" => {
@@ -197,12 +192,8 @@ impl State {
                     if data.to_string().len() > 8192 {
                         return Err(RpcError::invalid("published data exceeds 8 KiB"));
                     }
-                    let route_changed = pane.component_name() == Some("wormhole");
                     if let Some(mux) = self.multiplexer.as_mut() {
                         mux.publish(id, data.clone());
-                    }
-                    if route_changed {
-                        self.queue_terminal_redraw();
                     }
                 }
                 Ok(json!({"published": true}))
