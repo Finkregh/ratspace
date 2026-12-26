@@ -131,6 +131,21 @@ impl State {
                         changed |= pane.refresh_title();
                     }
                     let focused = focused == Some(pane_id);
+                    match pane.poll_editor() {
+                        Ok(true) => {
+                            if focused && !pane.editing_scrollback() {
+                                self.shell_key_repeat = None;
+                            }
+                            changed |= visible;
+                            next = Some(now);
+                        }
+                        Err(error) => {
+                            eprintln!("ratspace: scrollback editor: {error:#}");
+                            self.pty_reapers.extend(pane.close_editor());
+                            changed |= visible;
+                        }
+                        Ok(false) => {}
+                    }
                     let output = pane.poll_output(pane_visible, focused);
                     if headless
                         && !matches!(output, OutputPoll::Data(_) | OutputPoll::Closed)

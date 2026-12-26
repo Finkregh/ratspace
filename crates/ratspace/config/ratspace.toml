@@ -46,6 +46,7 @@ keys = [
   { key = "n", action = "NewPane" },
   { key = "n", with = "shift", action = "NewPaneHome" },
   { key = "p", action = "TogglePin" },
+  { key = "e", action = "EditScrollback" },
   { key = "c", action = "ToggleComponent", component = "picker" },
   { key = "q", action = "ClosePane" },
   { key = "q", with = "shift", action = "ClosePane" },

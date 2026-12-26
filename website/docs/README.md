@@ -68,6 +68,7 @@ under `[bindings.multiplexer]` and in any other modes you use.
 | <kbd>Q</kbd> or <kbd>Shift</kbd> + <kbd>Q</kbd> | Close the focused pane |
 | <kbd>H</kbd> / <kbd>L</kbd> | Focus the previous or next pane. In Space, cycle through all tabs. |
 | <kbd>M</kbd> / <kbd>R</kbd> | Move or resize a pane |
+| <kbd>E</kbd> | Open the focused terminal's scrollback in your editor |
 | <kbd>P</kbd> | [Pin or unpin a pane across tabs](api.md#sticky-panes) |
 | <kbd>T</kbd> / <kbd>X</kbd> | Open or close a tab |
 | <kbd>1</kbd> to <kbd>9</kbd> | Switch to a tab or create it |
@@ -81,6 +82,9 @@ under `[bindings.multiplexer]` and in any other modes you use.
 
 New panes and tabs open in the focused pane's working directory. Add <kbd>Shift</kbd>
 to <kbd>Super</kbd>+<kbd>N</kbd> or <kbd>Super</kbd>+<kbd>T</kbd> to start in your home directory.
+
+<kbd>Super</kbd>+<kbd>E</kbd> opens a temporary copy of your scrollback in `$EDITOR`, `$VISUAL` or an installed terminal editor.
+Save a copy elsewhere to keep it. Quit the editor or press <kbd>Super</kbd>+<kbd>Q</kbd> to return to your running shell.
 
 <kbd>Ctrl</kbd>+click an underlined web link (OSC 8) to open it with `xdg-open`.
 

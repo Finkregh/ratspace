@@ -1,3 +1,4 @@
+mod editor;
 mod title;
 
 use anyhow::Result;
@@ -36,6 +37,7 @@ pub(crate) struct Pane {
     pub output: serde_json::Value,
     title: String,
     content: Content,
+    editor: Option<Box<editor::Editor>>,
     open: bool,
 }
 
@@ -70,6 +72,7 @@ impl Pane {
             resume: None,
             command: None,
             content: Content::Dialog(Box::default()),
+            editor: None,
             open: true,
         }
     }
@@ -114,6 +117,7 @@ impl Pane {
                 pty: PtySession::new(cols, rows, host, &id.external(), spec)?,
                 reaped: false,
             },
+            editor: None,
             open: true,
         })
     }
@@ -141,6 +145,7 @@ impl Pane {
             sources: source.into_iter().collect(),
             output: serde_json::Value::Null,
             content: Content::Component(Box::new(component)),
+            editor: None,
             open: true,
         })
     }
@@ -235,6 +240,9 @@ impl Pane {
     }
 
     pub(crate) fn terminal(&self) -> Option<&Terminal> {
+        if let Some(editor) = &self.editor {
+            return Some(&editor.terminal);
+        }
         match &self.content {
             Content::Shell { terminal, .. } => Some(terminal),
             _ => None,
@@ -242,6 +250,9 @@ impl Pane {
     }
 
     pub(crate) fn terminal_mut(&mut self) -> Option<&mut Terminal> {
+        if let Some(editor) = &mut self.editor {
+            return Some(&mut editor.terminal);
+        }
         match &mut self.content {
             Content::Shell { terminal, .. } => Some(terminal),
             _ => None,
@@ -284,6 +295,10 @@ impl Pane {
             Content::Dialog(_) => OutputPoll::Empty,
         };
         if matches!(output, OutputPoll::Closed) {
+            // Leave the scrollback open even if the original command finishes.
+            if self.editor.is_some() {
+                return OutputPoll::Empty;
+            }
             self.open = false;
         }
         output
@@ -294,7 +309,13 @@ impl Pane {
         use std::time::{Duration, Instant};
         match &self.content {
             Content::Component(c) => Some(c.next_poll(focused)),
-            Content::Shell { pty, .. } if pty.has_pending_input() => {
+            Content::Shell { pty, .. }
+                if pty.has_pending_input()
+                    || self
+                        .editor
+                        .as_ref()
+                        .is_some_and(|e| e.pty.has_pending_input()) =>
+            {
                 Some(Instant::now() + Duration::from_millis(10))
             }
             _ => None,
@@ -306,10 +327,16 @@ impl Pane {
     }
 
     pub(crate) fn has_input_capacity(&self, len: usize) -> bool {
-        matches!(&self.content,Content::Shell {pty,..} if pty.has_input_capacity(len))
+        if let Some(editor) = &self.editor {
+            return editor.pty.has_input_capacity(len);
+        }
+        matches!(&self.content, Content::Shell { pty, .. } if pty.has_input_capacity(len))
     }
 
     pub(crate) fn write_to_shell(&mut self, bytes: &[u8]) -> Result<()> {
+        if let Some(editor) = &mut self.editor {
+            return editor.pty.write(bytes);
+        }
         if let Content::Shell { pty, .. } = &mut self.content {
             pty.write(bytes)?;
         }
@@ -337,6 +364,12 @@ impl Pane {
     }
 
     pub(crate) fn resize(&mut self, cols: u16, rows: u16) -> Result<()> {
+        if let Some(editor) = &mut self.editor {
+            if let Some(report) = editor.terminal.resize(cols, rows)? {
+                editor.pty.write(&report)?;
+            }
+            editor.pty.resize(cols, rows)?;
+        }
         match &mut self.content {
             Content::Shell { terminal, pty, .. } => {
                 let report = terminal.resize(cols, rows)?;
@@ -364,7 +397,8 @@ impl Pane {
         Ok(0)
     }
 
-    pub(crate) fn close(self) -> Option<thread::JoinHandle<()>> {
+    pub(crate) fn close(mut self) -> Option<thread::JoinHandle<()>> {
+        self.close_editor();
         match self.content {
             Content::Shell { pty, .. } => Some(pty.close()),
             Content::Component(c) => Some(thread::spawn(move || drop(c))),

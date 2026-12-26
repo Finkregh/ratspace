@@ -20,7 +20,56 @@ impl Selection {
     }
 }
 
+fn append_row(
+    text: &mut String,
+    row: fux_vt::Row<'_>,
+    cols: usize,
+    include: impl Fn(usize, bool) -> bool,
+) {
+    let width = row
+        .len()
+        .saturating_sub(usize::from(row.ends_in_spacer()))
+        .min(cols);
+    for x in 0..width {
+        let Some(cell) = row.cell(x) else { continue };
+        if !cell.is_wide_continuation() && include(x, cell.is_wide()) {
+            text.push_str(if cell.attributes().hidden() {
+                " "
+            } else {
+                cell.shown()
+            });
+        }
+    }
+}
+
 impl Terminal {
+    /// Export logical lines from the primary buffer, even while a TUI owns the screen.
+    pub(crate) fn write_scrollback(&self, mut out: impl std::io::Write) -> std::io::Result<()> {
+        let mut line = String::new();
+        let mut blanks = 0;
+        for row in self.screen().main_rows() {
+            append_row(&mut line, row, row.len(), |_, _| true);
+            if row.continues() {
+                continue;
+            }
+            let trimmed = line.trim_end_matches(' ');
+            if trimmed.is_empty() {
+                blanks += 1;
+            } else {
+                for _ in 0..blanks {
+                    writeln!(out)?;
+                }
+                blanks = 0;
+                writeln!(out, "{trimmed}")?;
+            }
+            line.clear();
+        }
+        if !line.is_empty() {
+            writeln!(out, "{}", line.trim_end_matches(' '))?;
+        }
+        out.flush()
+    }
+
     pub(crate) fn selected_text(&self) -> Option<String> {
         let selection = self.selection?;
         let mut text = String::new();
@@ -33,22 +82,13 @@ impl Terminal {
             .enumerate()
         {
             let y = selection.start.0 + i as u16;
-            let width = row
-                .len()
-                .saturating_sub(usize::from(row.ends_in_spacer()))
-                .min(usize::from(screen.window().cols()));
             let line_start = text.len();
-            for x in 0..width {
-                let Some(cell) = row.cell(x) else { continue };
-                if cell.is_wide_continuation() || !selection.contains(y, x as u16, cell.is_wide()) {
-                    continue;
-                }
-                text.push_str(if cell.attributes().hidden() {
-                    " "
-                } else {
-                    cell.shown()
-                });
-            }
+            append_row(
+                &mut text,
+                row,
+                usize::from(screen.window().cols()),
+                |x, wide| selection.contains(y, x as u16, wide),
+            );
             if !row.continues() || y == selection.end.0 {
                 text.truncate(line_start + text[line_start..].trim_end_matches(' ').len());
                 if y < selection.end.0 {
@@ -63,6 +103,21 @@ impl Terminal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scrollback_includes_history_and_joins_wraps_without_exporting_hidden_text() {
+        let mut term = Terminal::new(6, 3).unwrap();
+        term.process_output("first\r\n\r\n界abcdef\r\n\x1b[8mhide\x1b[28m!\r\n".as_bytes())
+            .unwrap();
+        term.scroll(1);
+        term.process_output(b"\x1b[?1049hTUI").unwrap();
+        let mut output = Vec::new();
+        term.write_scrollback(&mut output).unwrap();
+        assert_eq!(
+            String::from_utf8(output).unwrap(),
+            "first\n\n界abcdef\n    !\n"
+        );
+    }
 
     #[test]
     fn reversed_selection_joins_soft_wraps_and_preserves_line_breaks() {

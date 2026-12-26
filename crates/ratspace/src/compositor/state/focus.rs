@@ -591,6 +591,18 @@ impl State {
                     self.queue_terminal_redraw();
                 }
             }
+            Some(MultiplexerAction::EditScrollback) => {
+                if let Some(id) = self.focused_pane_id()
+                    && let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id))
+                    && pane.terminal().is_some()
+                {
+                    if let Err(error) = pane.edit_scrollback(&self.host, id) {
+                        eprintln!("ratspace: edit scrollback: {error:#}");
+                        self.notice = Some((std::time::Instant::now(), "Cannot open editor"));
+                    }
+                    self.queue_terminal_redraw();
+                }
+            }
             Some(MultiplexerAction::TogglePin) => {
                 if let Some(mux) = &self.multiplexer
                     && mux.active_pane().is_some()

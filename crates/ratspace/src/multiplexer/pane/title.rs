@@ -5,7 +5,11 @@ use super::{Content, Pane};
 
 impl Pane {
     pub(crate) fn title(&self) -> &str {
-        &self.title
+        if self.editor.is_some() {
+            "Scrollback"
+        } else {
+            &self.title
+        }
     }
 
     pub(crate) fn set_component_title(&mut self, caption: &str) -> bool {

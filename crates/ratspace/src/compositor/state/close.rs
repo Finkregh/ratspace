@@ -12,6 +12,14 @@ use super::{State, space::Target};
 
 impl State {
     pub(super) fn close_active_pane(&mut self) -> Result<()> {
+        if let Some(id) = self.focused_pane_id()
+            && let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id))
+            && let Some(reaper) = pane.close_editor()
+        {
+            self.pty_reapers.push(reaper);
+            self.queue_terminal_redraw();
+            return Ok(());
+        }
         if let Some(pane) = self.multiplexer.as_ref().map(Multiplexer::active_pane_id) {
             self.request_close_pane(pane)?;
         }

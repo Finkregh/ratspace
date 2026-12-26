@@ -209,6 +209,63 @@ fn detach_without_a_target_requires_a_single_attached_desktop() {
 }
 
 #[test]
+fn edit_scrollback_keeps_the_live_shell_and_cleans_up_on_both_exit_paths() {
+    use std::fs;
+    let home = Home::new();
+    let script = home.0.path().join("test editor");
+    fs::write(
+        &script,
+        r#"
+        printf '%s' "$1" > "$HOME/path"
+        grep -qx 'history-1' "$1" && echo editing-history
+        touch "$HOME/ready"
+        read -r line
+    "#,
+    )
+    .unwrap();
+    home.config(&format!("env.EDITOR = \"sh '{}'\"", script.display()));
+    let viewer = Viewer::attach(&home.run(&["open", "work"]));
+    let shortcut = |code| {
+        viewer.key(SUPER_L, true);
+        viewer.key(code, true);
+        viewer.key(code, false);
+        viewer.key(SUPER_L, false);
+    };
+    let capture = || {
+        home.run(&["capture", "-b", "pane-1"])["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let original = home.run(&["pane", "list"])[0]["pid"].clone();
+    home.run(&["send", "-b", "pane-1", "--submit",
+        r#"for n in $(seq 1 80); do echo history-$n; done; while [ ! -e "$HOME/ready" ]; do sleep .02; done; echo still-"running""#]);
+    until(|| capture().contains("history-80"));
+    assert!(!capture().contains("history-1"));
+    for force_close in [false, true] {
+        shortcut(26); // E
+        until(|| capture().contains("editing-history"));
+        let path = fs::read_to_string(home.0.path().join("path")).unwrap();
+        let directory = Path::new(&path).parent().unwrap();
+        assert_eq!(
+            directory.metadata().unwrap().permissions().mode() & 0o077,
+            0
+        );
+        if force_close {
+            shortcut(24); // Q
+        } else {
+            viewer.key(36, true); // Enter
+            viewer.key(36, false);
+        }
+        until(|| capture().contains("still-running"));
+        assert!(!directory.exists());
+        let panes = home.run(&["pane", "list"]);
+        assert_eq!(panes.as_array().unwrap().len(), 1);
+        assert_eq!(panes[0]["pid"], original);
+    }
+}
+
+#[test]
 fn continuous_pty_output_yields_to_keyboard_input_in_another_pane() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);
