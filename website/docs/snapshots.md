@@ -18,7 +18,9 @@ In the picker, press <kbd>d</kbd> to copy a saved snapshot under another name, <
 
 ## What comes back?
 
-Shells start in their saved directories. Components reopen and reconnect. Ratspace asks before relaunching a detected app, a saved agent or a command started with `ratspace run --resume`. A missing directory falls back to a fresh shell.
+Shells start in their saved directories. A missing directory falls back to a fresh shell. Ratspace asks before relaunching an app, a saved agent or a command started with `ratspace run --resume`.
+
+Components reconnect with their settings. For example, Watcher can resume watching `**/*.rs` and Runner remembers `cargo test`. Press <kbd>Enter</kbd> to run once or <kbd>a</kbd> to enable auto-run. Timers start paused. Prompt Builder restores the template and waits for you to send it.
 
 For the same running processes, open your [session](sessions.md). Snapshots don't contain terminal history, browser tabs or unsaved edits.
 
@@ -30,4 +32,4 @@ ratspace snapshot import review.json team-review
 ratspace snapshot restore team-review
 ```
 
-Check the JSON before sharing. It can include local paths, agent IDs and saved command arguments. Importing only adds the snapshot to your picker.
+Check the JSON before sharing. It can include paths, agent IDs, commands and prompt templates. Importing only adds the snapshot to your picker.

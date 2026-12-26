@@ -135,6 +135,30 @@ impl Explorer {
         self.reveal();
     }
 
+    fn reveal_file(&mut self, saved: Option<&Path>) {
+        // A newly opened reference takes precedence over a previous selection.
+        let selected = self
+            .document
+            .as_ref()
+            .and_then(|doc| doc.selected())
+            .and_then(|path| path.strip_prefix(&self.project.root).ok())
+            .or(saved);
+        if let Some(path) = selected {
+            self.project
+                .expanded
+                .extend(path.ancestors().skip(1).take(64).map(Path::to_owned));
+        }
+        let entries = self.project.entries();
+        let cursor = entries
+            .iter()
+            .position(|e| Some(e.path.as_path()) == selected);
+        self.set_entries(entries);
+        if let Some(index) = cursor {
+            self.tree.cursor = index;
+            self.reveal();
+        }
+    }
+
     fn reveal(&mut self) {
         let cursor = self.tree.cursor;
         self.tree.offset = self
@@ -191,6 +215,8 @@ impl Explorer {
         let _ = workspace::set_title(&cwd.to_string_lossy());
         let mut project = Project::new(cwd);
         project.changed_only = self.project.changed_only && project.git;
+        project.times = self.project.times;
+        project.recent = self.project.recent;
         // A preview and the retained list both refer to entries in the old directory.
         *self = Self::new(project);
         true
@@ -270,6 +296,25 @@ impl Explorer {
 }
 
 impl Component for Explorer {
+    fn snapshot_config(&self) -> serde_json::Value {
+        let path = self
+            .tree
+            .entries
+            .get(self.tree.cursor)
+            .and_then(|e| e.path.to_str());
+        serde_json::json!({
+            "recent": self.project.recent, "times": self.project.times,
+            "changed_only": self.project.changed_only, "selected": path
+        })
+    }
+
+    fn restore_config(&mut self, config: &serde_json::Value) {
+        self.project.recent = config["recent"] == true;
+        self.project.times = config["times"] == true;
+        self.project.changed_only = config["changed_only"] == true && self.project.git;
+        self.reveal_file(config["selected"].as_str().map(Path::new));
+    }
+
     fn ports(&self) -> Ports {
         Ports::new()
             .input(super::FILE)

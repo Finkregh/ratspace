@@ -167,6 +167,25 @@ impl Watcher {
     }
 }
 impl Component for Watcher {
+    fn snapshot_config(&self) -> serde_json::Value {
+        serde_json::json!({"pattern": self.pattern, "watching": self.watch.is_some()})
+    }
+
+    fn restore_config(&mut self, config: &serde_json::Value) {
+        let Some(pattern) = config["pattern"]
+            .as_str()
+            .filter(|s| s.len() <= 512 && !s.chars().any(char::is_control))
+        else {
+            return;
+        };
+        self.pattern = pattern.into();
+        if config["watching"] == true {
+            self.start();
+        } else {
+            self.test();
+        }
+    }
+
     fn ports(&self) -> Ports {
         Ports::new().output(ROOT).output(CHANGED)
     }

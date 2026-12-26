@@ -153,6 +153,15 @@ impl Review {
     }
 }
 impl Component for Review {
+    fn snapshot_config(&self) -> serde_json::Value {
+        serde_json::json!({"git_only": self.git_only, "git": self.git.snapshot_config()})
+    }
+
+    fn restore_config(&mut self, config: &serde_json::Value) {
+        self.git_only = config["git_only"] == true;
+        self.git.restore_config(&config["git"]);
+    }
+
     fn ports(&self) -> Ports {
         self.git
             .ports()

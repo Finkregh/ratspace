@@ -342,6 +342,28 @@ impl Monitor {
 }
 
 impl Component for Monitor {
+    fn snapshot_config(&self) -> serde_json::Value {
+        match self.source {
+            Source::Processes | Source::Ports => {
+                serde_json::json!({"ports": matches!(self.source, Source::Ports)})
+            }
+            _ => serde_json::Value::Null,
+        }
+    }
+
+    fn restore_config(&mut self, config: &serde_json::Value) {
+        if matches!(self.source, Source::Processes | Source::Ports)
+            && let Some(ports) = config["ports"].as_bool()
+        {
+            self.source = if ports {
+                Source::Ports
+            } else {
+                Source::Processes
+            };
+            self.refresh();
+        }
+    }
+
     fn tick(&mut self) -> bool {
         self.refresh()
     }

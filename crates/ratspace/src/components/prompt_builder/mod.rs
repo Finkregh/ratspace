@@ -209,6 +209,16 @@ impl Builder {
 }
 
 impl Component for Builder {
+    fn snapshot_config(&self) -> serde_json::Value {
+        json!({"template": self.draft})
+    }
+
+    fn restore_config(&mut self, config: &serde_json::Value) {
+        if let Some(text) = config["template"].as_str() {
+            self.insert(text);
+        }
+    }
+
     fn ports(&self) -> Ports {
         Ports::new()
             .input(FILE)

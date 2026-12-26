@@ -55,6 +55,7 @@ struct Runner {
     auto_run: bool,
     pending: bool,
     period: usize,
+    saved_period: Option<usize>,
     due: Option<Instant>,
     stdout: String,
     stderr: String,
@@ -81,6 +82,7 @@ pub(super) fn run() -> anyhow::Result<()> {
             auto_run: false,
             pending: false,
             period: 0,
+            saved_period: None,
             due: None,
             stdout: String::new(),
             stderr: String::new(),
@@ -101,6 +103,7 @@ impl Runner {
         self.auto_run = false;
         self.pending = false;
         self.period = 0;
+        self.saved_period = None;
         self.due = None;
     }
     fn schedule(&mut self) {
@@ -267,6 +270,34 @@ fn failure(code: i64, cancelled: bool, stdout: &str, stderr: &str) -> String {
 }
 
 impl Component for Runner {
+    fn snapshot_config(&self) -> serde_json::Value {
+        serde_json::json!({"command": self.command, "interval": PERIODS[self.saved_period.unwrap_or(self.period)]})
+    }
+
+    fn restore_config(&mut self, config: &serde_json::Value) {
+        let Some(command) = config["command"]
+            .as_str()
+            .filter(|s| !s.is_empty() && s.len() <= 2048 && !s.chars().any(char::is_control))
+        else {
+            return;
+        };
+        self.command = command.into();
+        self.preset = PRESETS
+            .iter()
+            .position(|&s| s == command)
+            .map_or(0, |i| (i + 1) % PRESETS.len());
+        // Restoring never schedules a command. The first timer toggle selects
+        // the saved interval, and Enter always runs just once.
+        self.saved_period = PERIODS
+            .iter()
+            .position(|&s| s != 0 && config["interval"] == s);
+        self.result = match self.saved_period {
+            Some(i) => format!("Timer paused · t to resume every {}s", PERIODS[i]),
+            None => "Ready · Enter to run".into(),
+        };
+        self.editing = false;
+    }
+
     fn ports(&self) -> Ports {
         Ports::new()
             .input(ROOT)
@@ -347,7 +378,12 @@ impl Component for Runner {
             }
             KeyCode::Char('a') if !self.editing || ctrl => self.toggle_auto_run(),
             KeyCode::Char('t') if !self.editing => {
-                self.period = (self.period + 1) % PERIODS.len();
+                if let Some(period) = self.saved_period.take() {
+                    self.period = period;
+                    self.result.clear();
+                } else {
+                    self.period = (self.period + 1) % PERIODS.len();
+                }
                 if self.job.is_none() {
                     self.schedule()
                 }
@@ -370,7 +406,9 @@ impl Component for Runner {
                 self.command.pop();
             }
             KeyCode::Char('u') if ctrl && self.editing => self.command.clear(),
-            KeyCode::Char(c) if self.editing && !ctrl && self.command.len() < 2048 => {
+            KeyCode::Char(c)
+                if self.editing && !ctrl && self.command.len() + c.len_utf8() <= 2048 =>
+            {
                 self.command.push(c)
             }
             _ => return false,

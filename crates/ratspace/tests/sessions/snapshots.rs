@@ -76,3 +76,65 @@ fn importing_a_command_never_runs_it() {
     });
     assert_eq!(fs::read_to_string(starts).unwrap(), "launched\n");
 }
+
+#[test]
+fn shared_workflows_restore_settings_without_running_commands_or_replaying_output() {
+    let home = Home::new();
+    home.run(&["open", "work", "--size", "1920x1080"]);
+    let key = |id: &str, key: &str| home.run(&["send", "-b", id, "--key", key]);
+    let shows = |id: &str, needle: &str| {
+        home.run(&["component", "inspect", id])["text"]
+            .as_str()
+            .is_some_and(|s| s.contains(needle))
+    };
+    let launch = |name: &str, source: &str| home.run(&["component", "run", name, "--pane", source]);
+    launch("watcher", "pane-1");
+    for c in ["*", ".", "r", "s", "Enter"] {
+        key("pane-2", c);
+    }
+    until(|| shows("pane-2", "Watching"));
+    launch("runner", "pane-2");
+    for c in ["t", "o", "u", "c", "h", "Space", "r", "a", "n", "ctrl+a"] {
+        key("pane-3", c);
+    }
+    until(|| shows("pane-3", "Auto-run"));
+    launch("prompt-builder", "pane-3");
+    key("pane-4", "ctrl+t");
+    until(|| shows("pane-4", "{{errors}}"));
+    home.run(&["mode", "space", "--fit"]);
+    home.run(&["snapshot", "save", "check"]);
+    home.run(&["snapshot", "export", "check", "check.json"]);
+    let path = home.0.path().join("check.json");
+    let mut data: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let config = |i: usize| &data["panes"][i]["component"]["config"];
+    assert_eq!(config(1)["pattern"], "*.rs");
+    assert_eq!(config(2)["command"], "touch ran");
+    assert!(
+        config(3)["template"]
+            .as_str()
+            .unwrap()
+            .contains("{{errors}}")
+    );
+    // Imported files cannot opt into command execution.
+    data["panes"][2]["component"]["config"]["auto_run"] = json!(true);
+    data["panes"][2]["component"]["config"]["interval"] = json!(5);
+    fs::write(&path, serde_json::to_vec(&data).unwrap()).unwrap();
+    home.run(&["snapshot", "import", "check.json", "team"]);
+    home.run(&["close", "pane-3"]);
+    let restored = home.run(&["snapshot", "restore", "team"]);
+    let ids = &restored["panes"];
+    let id = |i: usize| ids[i].as_str().unwrap();
+    until(|| shows(id(1), "Watching") && shows(id(1), "*.rs"));
+    until(|| shows(id(2), "touch ran") && shows(id(2), "Timer paused"));
+    until(|| shows(id(3), "{{errors}}"));
+    assert!(!shows(id(2), "Auto-run"));
+    fs::write(home.0.path().join("new.rs"), "test").unwrap();
+    until(|| shows(id(1), "new.rs"));
+    assert!(!home.0.path().join("ran").exists());
+    key(id(2), "Enter");
+    until(|| home.0.path().join("ran").exists());
+
+    data["panes"][2]["component"]["config"] = json!("x".repeat(16385));
+    fs::write(&path, serde_json::to_vec(&data).unwrap()).unwrap();
+    home.fails(&["snapshot", "import", "check.json", "huge"]);
+}

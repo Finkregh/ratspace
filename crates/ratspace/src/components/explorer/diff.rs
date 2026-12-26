@@ -124,6 +124,19 @@ impl Diff {
 }
 
 impl Component for Diff {
+    fn snapshot_config(&self) -> serde_json::Value {
+        serde_json::json!({"list": self.list, "tree": self.browser.snapshot_config()})
+    }
+
+    fn restore_config(&mut self, config: &serde_json::Value) {
+        self.browser.preview = None;
+        self.browser.restore_config(&config["tree"]);
+        self.list = config["list"] == true;
+        if !self.list {
+            self.review(self.browser.tree.cursor);
+        }
+    }
+
     fn ports(&self) -> Ports {
         Ports::new().input(FILE).input(REFRESH).output(FILE)
     }
