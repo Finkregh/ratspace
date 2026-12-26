@@ -1,0 +1,165 @@
+//! Draft changes locally until the user saves them.
+use crate::{
+    components::monitor::{BLUE, GREEN, MUTED, SELECTED},
+    config::{Corner, NotificationConfig as Config},
+};
+use ratspace_component::prelude::*;
+use serde_json::json;
+
+pub(in crate::components) struct Settings {
+    draft: Config,
+    selected: usize,
+    offset: usize,
+    size: Rect,
+    error: Option<String>,
+}
+
+const LABELS: [&str; 6] = [
+    "Banners",
+    "Position",
+    "Timeout",
+    "Width",
+    "Margin",
+    "Max visible",
+];
+
+impl Settings {
+    pub fn open() -> anyhow::Result<Self> {
+        let draft = serde_json::from_value(workspace::call("notification.settings", &json!({}))?)?;
+        Ok(Self {
+            draft,
+            selected: 0,
+            offset: 0,
+            size: Rect::default(),
+            error: None,
+        })
+    }
+
+    fn change(&mut self, step: i16) {
+        use Corner::*;
+        let s = &mut self.draft;
+        let (number, range) = match self.selected {
+            0 => {
+                s.enabled = !s.enabled;
+                return;
+            }
+            1 => {
+                let corners = [TopLeft, TopRight, BottomRight, BottomLeft];
+                let idx = corners.iter().position(|&c| c == s.position).unwrap();
+                s.position = corners[(idx as i16 + step).rem_euclid(4) as usize];
+                return;
+            }
+            2 => (&mut s.timeout, Config::TIMEOUT),
+            3 => (&mut s.width, Config::WIDTH),
+            4 => (&mut s.margin, Config::MARGIN),
+            _ => (&mut s.max_visible, Config::COUNT),
+        };
+        *number = number
+            .saturating_add_signed(step)
+            .clamp(*range.start(), *range.end());
+    }
+
+    /// Return true to close the panel.
+    pub fn event(&mut self, event: Event) -> bool {
+        let key = match event {
+            Event::Key(key) if key.kind != crossterm::event::KeyEventKind::Release => key.code,
+            Event::Mouse(mouse) if mouse.kind == MouseEventKind::Down(MouseButton::Left) => {
+                if mouse.row == self.size.height.saturating_sub(1) {
+                    if self.error.is_some() {
+                        return false;
+                    }
+                    match mouse.column {
+                        1..=6 => KeyCode::Enter,
+                        10..=19 => KeyCode::Esc,
+                        23 => KeyCode::Left,
+                        25 => KeyCode::Right,
+                        _ => return false,
+                    }
+                } else if mouse.row > 0 && self.offset + usize::from(mouse.row) <= LABELS.len() {
+                    self.selected = self.offset + usize::from(mouse.row) - 1;
+                    if mouse.column < self.size.width.saturating_sub(17) {
+                        return false;
+                    }
+                    if mouse.column < self.size.width.saturating_sub(9) {
+                        KeyCode::Left
+                    } else {
+                        KeyCode::Right
+                    }
+                } else {
+                    return false;
+                }
+            }
+            _ => return false,
+        };
+        self.error = None;
+        match key {
+            KeyCode::Esc => return true,
+            KeyCode::Up | KeyCode::Char('k') => self.selected = self.selected.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => {
+                self.selected = (self.selected + 1) % LABELS.len()
+            }
+            KeyCode::Left | KeyCode::Char('h') => self.change(-1),
+            KeyCode::Right | KeyCode::Char('l' | ' ') => self.change(1),
+            KeyCode::Enter => match workspace::call("notification.configure", &json!(self.draft)) {
+                Ok(_) => return true,
+                Err(e) => self.error = Some(e.to_string()),
+            },
+            _ => {}
+        }
+        false
+    }
+
+    pub fn render(&mut self, buf: &mut Buffer) {
+        self.size = buf.area;
+        let [title, body, footer] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Fill(1),
+            Constraint::Length(1),
+        ])
+        .areas(buf.area);
+        Line::from(" Notification settings")
+            .bold()
+            .fg(BLUE)
+            .render(title, buf);
+        let s = self.draft;
+        let values = [
+            if s.enabled { "On" } else { "Off" }.to_owned(),
+            s.position.label().to_owned(),
+            format!("{} s", s.timeout),
+            format!("{} cols", s.width),
+            format!("{} px", s.margin),
+            s.max_visible.to_string(),
+        ];
+        self.offset = self
+            .offset
+            .min(self.selected)
+            .max((self.selected + 1).saturating_sub(body.height.into()));
+        for (area, (index, label)) in body.rows().zip(LABELS.iter().enumerate().skip(self.offset)) {
+            let selected = index == self.selected;
+            if selected {
+                buf.set_style(area, Style::default().bg(SELECTED));
+            }
+            let [name, control] =
+                Layout::horizontal([Constraint::Fill(1), Constraint::Length(17)]).areas(area);
+            Line::from(format!(" {label}")).render(name, buf);
+            let value = if selected {
+                format!("‹ {:^12} ›", values[index])
+            } else {
+                values[index].clone()
+            };
+            Line::from(value)
+                .centered()
+                .fg(if selected { GREEN } else { BLUE })
+                .render(control, buf);
+        }
+        if let Some(error) = &self.error {
+            Line::from(error.as_str())
+                .fg(Color::LightRed)
+                .render(footer, buf);
+        } else {
+            Line::from(" ↵ save   esc cancel   ← → adjust")
+                .fg(MUTED)
+                .render(footer, buf);
+        }
+    }
+}

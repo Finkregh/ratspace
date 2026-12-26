@@ -1,7 +1,11 @@
-//! Program reports across the source pane or the whole workspace.
+//! Desktop notifications, agent requests and program reports.
+mod review;
+mod settings;
 use super::monitor::{BLUE, GREEN, MUTED, Row, Snapshot};
 use crate::terminal::status::State;
 use ratspace_component::prelude::*;
+pub(super) use review::{Kind, Review};
+pub(super) use settings::Settings;
 
 pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>> {
     let mut rows = Vec::new();
@@ -11,7 +15,7 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
             rows.push(Row {
                 key: format!("approval-{}", approval.request),
                 target: pane.id.clone(),
-                approval: Some(approval.request),
+                review: Some(Kind::Approval(approval.request)),
                 label: format!("{} · Approval", snapshot.title(&pane.id)),
                 value: "↵ Review".into(),
                 color: Color::Rgb(229, 190, 114),
@@ -22,6 +26,56 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
         for report in &pane.statuses {
             reports.push((pane, app, report));
         }
+    }
+    // The host keeps receiving desktop messages even with no component open.
+    let notices = workspace::call("notification.list", &serde_json::json!({}))
+        .ok()
+        .and_then(|v| serde_json::from_value::<Vec<crate::notifications::Notification>>(v).ok())
+        .unwrap_or_default();
+    for notice in notices {
+        let linked = snapshot
+            .panes
+            .iter()
+            .any(|pane| Some(&pane.id) == notice.pane.as_ref());
+        if scope == Scope::Pane && !linked {
+            continue;
+        }
+        let target = snapshot
+            .apps
+            .iter()
+            .find(|app| Some(&app.id) == notice.window.as_ref())
+            .map(|app| app.id.clone())
+            .or_else(|| notice.pane.clone().filter(|_| linked))
+            .unwrap_or_default();
+        let label = if notice.summary.is_empty() {
+            notice.app
+        } else {
+            format!("{} · {}", notice.app, notice.summary)
+        };
+        rows.push(Row {
+            key: format!("desktop-{}-{}", notice.id, notice.revision),
+            target,
+            color: if notice.expired {
+                MUTED
+            } else {
+                notice.kind.color()
+            },
+            label,
+            detail: notice.body,
+            value: if notice.expired {
+                "History"
+            } else if notice.actions.is_empty() {
+                "↵ Read"
+            } else {
+                "↵ Actions"
+            }
+            .into(),
+            review: Some(Kind::Desktop {
+                id: notice.id,
+                revision: notice.revision,
+                actions: notice.actions,
+            }),
+        });
     }
     reports.sort_by_key(|(_, _, report)| std::cmp::Reverse(report.priority()));
 
@@ -50,7 +104,7 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
             detail = format!("{}  {detail}", snapshot.title(&pane.id));
         }
         rows.push(Row {
-            approval: None,
+            review: None,
             key: format!("{}:{}", pane.id, report.id.as_deref().unwrap_or_default()),
             target: app.map_or(&pane.id, |a| &a.id).clone(),
             color,
@@ -87,7 +141,7 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
                 continue;
             }
             rows.push(Row {
-                approval: None,
+                review: None,
                 key: format!("event-{}", event["sequence"]),
                 target: id.into(),
                 color: MUTED,
@@ -108,83 +162,6 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
 pub(super) struct Approval {
     request: u64,
     question: String,
-}
-
-pub(super) struct Review {
-    pub number: u64,
-    pane: String,
-    title: String,
-    question: String,
-    scroll: u16,
-    end: u16,
-}
-
-impl Review {
-    pub fn new(number: u64, row: &Row) -> Self {
-        Self {
-            number,
-            pane: row.target.clone(),
-            title: row.label.clone(),
-            question: row.detail.clone(),
-            scroll: 0,
-            end: u16::MAX,
-        }
-    }
-
-    pub fn event(&mut self, event: Event) -> Option<std::io::Result<()>> {
-        let Event::Key(key) = event else { return None };
-        if key.kind != crossterm::event::KeyEventKind::Press {
-            return None;
-        }
-        match key.code {
-            KeyCode::Esc=>return Some(Ok(())),
-            KeyCode::Down|KeyCode::Char('j')=>self.scroll=self.scroll.saturating_add(1).min(self.end),
-            KeyCode::Up|KeyCode::Char('k')=>self.scroll=self.scroll.saturating_sub(1),
-            KeyCode::Char('y'|'n') if key.code==KeyCode::Char('n') || self.scroll>=self.end=>{
-                return Some(workspace::call("approval.respond",&serde_json::json!({
-                    "id":self.pane,"request":self.number,"approved":key.code==KeyCode::Char('y')
-                })).map(|_|()))
-            }
-            _=>{}
-        }
-        None
-    }
-
-    pub fn render(&mut self, buf: &mut Buffer) {
-        let [title, body, hint] = Layout::vertical([
-            Constraint::Length(1),
-            Constraint::Fill(1),
-            Constraint::Length(1),
-        ])
-        .areas(buf.area);
-        Line::from(format!(" {} · Request #{}", self.title, self.number))
-            .bold()
-            .fg(BLUE)
-            .render(title, buf);
-        if body.is_empty() {
-            self.end = u16::MAX;
-            return;
-        }
-        let question = Paragraph::new(self.question.as_str()).wrap(widgets::Wrap { trim: false });
-        self.end = question
-            .line_count(body.width)
-            .saturating_sub(body.height.into()) as u16;
-        self.scroll = self.scroll.min(self.end);
-        question.scroll((self.scroll, 0)).render(body, buf);
-        super::scrollbar(
-            buf,
-            body,
-            usize::from(body.height) + usize::from(self.end),
-            body.height.into(),
-            self.scroll.into(),
-        );
-        let hint_text = if self.scroll < self.end {
-            " ↓ read more   n deny   esc back"
-        } else {
-            " y approve   n deny   esc back"
-        };
-        Line::from(hint_text).fg(GREEN).render(hint, buf);
-    }
 }
 
 #[cfg(test)]

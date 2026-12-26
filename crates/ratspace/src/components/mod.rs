@@ -66,7 +66,7 @@ pub(crate) enum Builtin {
     Runner,
     /// Watch files for changes
     Watcher,
-    /// Alerts and approvals
+    /// Desktop alerts and approvals
     #[value(alias = "activity")]
     Notifications,
     /// Compose prompts from inputs

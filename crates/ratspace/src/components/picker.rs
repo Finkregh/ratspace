@@ -86,9 +86,14 @@ impl Picker {
         let Some(entry) = self.choices().nth(self.selected) else {
             return;
         };
+        let scope = if entry.name == "notifications" {
+            Scope::Workspace
+        } else {
+            Scope::current()
+        };
         self.error = workspace::call(
             "component.open",
-            &json!({"id":std::env::var("RATSPACE_PANE").ok(),"component":entry.name, "scope":Scope::current()}),
+            &json!({"id":std::env::var("RATSPACE_PANE").ok(),"component":entry.name, "scope":scope}),
         )
         .err()
         .map(|e| e.to_string());

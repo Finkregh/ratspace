@@ -66,7 +66,7 @@ impl Snapshot {
 
 #[derive(PartialEq)]
 pub(super) struct Row {
-    pub approval: Option<u64>,
+    pub review: Option<super::notifications::Kind>,
     pub key: String,
     pub target: String,
     pub color: Color,
@@ -102,6 +102,8 @@ struct Monitor {
     error: Option<String>,
     watch: Option<super::worktrees::Changes>,
     review: Option<super::notifications::Review>,
+    settings: Option<super::notifications::Settings>,
+    settings_x: Option<u16>,
 }
 
 pub(super) fn notifications() -> anyhow::Result<()> {
@@ -149,6 +151,8 @@ fn start(empty: &'static str, source: Source) -> anyhow::Result<()> {
         error: None,
         watch: None,
         review: None,
+        settings: None,
+        settings_x: None,
     };
     if matches!(monitor.source, Source::Project { .. }) {
         ratspace_component::run_with_events(
@@ -261,15 +265,22 @@ impl Monitor {
         if matches!(self.source, Source::Costs(_)) && error.is_none() && self.rows != rows {
             super::costs::notify_changes(&self.rows, &rows);
         }
-        self.selected = self
-            .rows
-            .get(self.selected)
-            .and_then(|old| rows.iter().position(|row| row.key == old.key))
-            .unwrap_or(0);
+        // Follow incoming desktop messages at the top. Keep a scrolled selection stable.
+        self.selected = if matches!(self.source, Source::Notifications)
+            && self.selected == 0
+            && self.review.is_none()
+        {
+            0
+        } else {
+            self.rows
+                .get(self.selected)
+                .and_then(|old| rows.iter().position(|row| row.key == old.key))
+                .unwrap_or(0)
+        };
         if self
             .review
             .as_ref()
-            .is_some_and(|r| !rows.iter().any(|row| row.approval == Some(r.number)))
+            .is_some_and(|r| !rows.iter().any(|row| r.matches(row)))
         {
             self.review = None;
         }
@@ -298,10 +309,17 @@ impl Monitor {
         self.refresh();
     }
 
+    fn settings(&mut self) {
+        match super::notifications::Settings::open() {
+            Ok(settings) => self.settings = Some(settings),
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
     fn jump(&mut self) {
         if let Some(row) = self.rows.get(self.selected) {
-            if let Some(number) = row.approval {
-                self.review = Some(super::notifications::Review::new(number, row));
+            if let Some(kind) = &row.review {
+                self.review = Some(super::notifications::Review::new(kind, row));
                 return;
             }
             if row.target.is_empty() {
@@ -329,6 +347,13 @@ impl Component for Monitor {
     }
 
     fn event(&mut self, event: Event) -> bool {
+        if let Some(settings) = &mut self.settings {
+            if settings.event(event) {
+                self.settings = None;
+                self.refresh();
+            }
+            return true;
+        }
         if let Some(review) = &mut self.review {
             if let Some(result) = review.event(event) {
                 self.review = None;
@@ -354,6 +379,9 @@ impl Component for Monitor {
                         self.offset = 0;
                         self.refresh();
                     }
+                    KeyCode::Char('s') if matches!(self.source, Source::Notifications) => {
+                        self.settings()
+                    }
                     KeyCode::Tab => self.toggle(),
                     KeyCode::Char('r') => return self.refresh(),
                     KeyCode::Up | KeyCode::Char('k') => {
@@ -364,14 +392,38 @@ impl Component for Monitor {
                     }
                     KeyCode::Home => self.selected = 0,
                     KeyCode::End => self.selected = last,
-                    KeyCode::Enter => self.jump(),
+                    KeyCode::Char('d') if key.kind == crossterm::event::KeyEventKind::Press => {
+                        let Some(kind) = self
+                            .rows
+                            .get(self.selected)
+                            .and_then(|row| row.review.as_ref())
+                        else {
+                            return false;
+                        };
+                        let Some(result) = kind.dismiss() else {
+                            return false;
+                        };
+                        self.refresh();
+                        if let Err(e) = result {
+                            self.error = Some(e.to_string())
+                        }
+                    }
+                    KeyCode::Enter if key.kind == crossterm::event::KeyEventKind::Press => {
+                        self.jump()
+                    }
                     _ => return false,
                 }
             }
             Event::Mouse(mouse) => match mouse.kind {
                 MouseEventKind::ScrollUp => self.selected = self.selected.saturating_sub(1),
                 MouseEventKind::ScrollDown => self.selected = (self.selected + 1).min(last),
-                MouseEventKind::Down(MouseButton::Left) if mouse.row == 0 => self.toggle(),
+                MouseEventKind::Down(MouseButton::Left) if mouse.row == 0 => {
+                    if self.settings_x.is_some_and(|x| mouse.column >= x) {
+                        self.settings();
+                    } else {
+                        self.toggle();
+                    }
+                }
                 MouseEventKind::Down(MouseButton::Left) => {
                     if mouse.row < self.first_row {
                         return false;
@@ -398,6 +450,10 @@ impl Component for Monitor {
             return;
         }
         buf.set_style(area, Style::default().bg(PANEL).fg(TEXT));
+        if let Some(settings) = &mut self.settings {
+            settings.render(buf);
+            return;
+        }
         if let Some(review) = &mut self.review {
             review.render(buf);
             return;
@@ -411,11 +467,27 @@ impl Component for Monitor {
         } else {
             " Tab ⇄ "
         };
-        let [title, hint] = Layout::horizontal([
+        let settings_width = if matches!(self.source, Source::Notifications) && area.width >= 12 {
+            if area.width >= 30 { 12 } else { 3 }
+        } else {
+            0
+        };
+        let [title, hint, settings] = Layout::horizontal([
             Constraint::Fill(1),
             Constraint::Length(if area.width > 20 { 8 } else { 0 }),
+            Constraint::Length(settings_width),
         ])
         .areas(header);
+        self.settings_x = (settings_width > 0).then_some(settings.x);
+        if settings_width > 0 {
+            Line::from(if settings_width == 3 {
+                " s "
+            } else {
+                " s Settings "
+            })
+            .fg(BLUE)
+            .render(settings, buf);
+        }
         Line::from(vec![
             " ".into(),
             if matches!(self.source, Source::Project { .. }) {

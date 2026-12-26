@@ -192,7 +192,7 @@ impl Tracker {
                     s.micros.unwrap_or_default() as f64
                 });
                 Row {
-                    approval: None,
+                    review: None,
                     key: format!("{}/{}", s.pane, s.name),
                     target: s.pane,
                     color: PALETTE[i % PALETTE.len()],
@@ -262,7 +262,7 @@ mod tests {
     #[test]
     fn only_usage_changes_light_up_the_corresponding_connection() {
         let row = |pane: &str, tokens: &str, color| Row {
-            approval: None,
+            review: None,
             key: format!("{pane}/test"),
             target: pane.to_owned(),
             label: "test".into(),

@@ -7,7 +7,7 @@ use crate::multiplexer::MultiplexerAction;
 mod animations;
 mod load;
 mod notifications;
-pub(crate) use notifications::NotificationConfig;
+pub(crate) use notifications::{Corner, NotificationConfig};
 
 pub(crate) use animations::Animations;
 

@@ -135,8 +135,8 @@ ratspace component inputs pane-3
 Select a modified file in Explorer to see its patch in Diff. Run
 `ratspace component disconnect pane-2 pane-3` to remove the link.
 
-Use `ratspace component list` for all built-ins. To monitor every pane,
-try `ratspace component run notifications --scope workspace`.
+Use `ratspace component list` for all built-ins. Run `ratspace component run notifications`
+to see the whole workspace or add `--pane pane-3` to follow one pane.
 
 ### Test on save
 

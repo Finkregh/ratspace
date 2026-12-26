@@ -488,8 +488,14 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                         .context("preview path must be UTF-8")?
                 );
             }
-            params["scope"] = json!(scope);
-            params["component"] = json!(component::executable(&path, bin.as_deref())?);
+            let name = component::executable(&path, bin.as_deref())?;
+            let default_scope = if name == "notifications" && pane.is_none() {
+                "workspace"
+            } else {
+                "pane"
+            };
+            params["scope"] = json!(scope.as_deref().unwrap_or(default_scope));
+            params["component"] = json!(name);
             ("component.open".into(), pane.or(pane_context))
         }
         Command::Component {

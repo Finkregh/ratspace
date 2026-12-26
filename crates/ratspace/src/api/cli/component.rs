@@ -53,8 +53,8 @@ pub(crate) enum ComponentCommand {
         #[arg(long)]
         file: Option<PathBuf>,
         /// Initial data scope for components that support it.
-        #[arg(long, default_value = "pane", value_parser = ["pane", "workspace"])]
-        scope: String,
+        #[arg(long, value_parser = ["pane", "workspace"])]
+        scope: Option<String>,
     },
     /// Read rendered component text by pane ID. Add --json for metadata.
     Inspect { id: String },

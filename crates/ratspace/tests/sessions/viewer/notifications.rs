@@ -1,0 +1,243 @@
+//! Exercise the real bus protocol without touching the developer's desktop.
+use super::{Home, Viewer, client, until};
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    io::{BufRead, BufReader},
+    os::unix::net::UnixStream,
+    process::{Child, Command, Stdio},
+    time::Duration,
+};
+use zbus::{
+    blocking::{Connection, Proxy, connection::Builder},
+    zvariant::Value as Variant,
+};
+
+const NAME: &str = "org.freedesktop.Notifications";
+const PATH: &str = "/org/freedesktop/Notifications";
+
+struct Bus(Child);
+impl Drop for Bus {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn bus(home: &Home) -> Option<(Bus, Connection)> {
+    let mut child = match Command::new("dbus-daemon")
+        .args(["--session", "--nofork", "--print-address=1"])
+        .arg(format!(
+            "--address=unix:path={}/bus",
+            home.0.path().display()
+        ))
+        .stdout(Stdio::piped())
+        .spawn()
+    {
+        Ok(c) => Bus(c),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => panic!("{e}"),
+    };
+    let mut address = String::new();
+    BufReader::new(child.0.stdout.take().unwrap())
+        .read_line(&mut address)
+        .unwrap();
+    let conn = Builder::address(address.trim()).unwrap().build().unwrap();
+    Some((child, conn))
+}
+
+fn notify(proxy: &Proxy<'_>, replaces: u32, body: &str, timeout: i32) -> u32 {
+    let hints = HashMap::from([("urgency", Variant::U8(2))]);
+    proxy
+        .call(
+            "Notify",
+            &(
+                "Discord",
+                replaces,
+                "",
+                "New message",
+                body,
+                ["default", "Open", "reply", "Reply"].as_slice(),
+                hints,
+                timeout,
+            ),
+        )
+        .unwrap()
+}
+
+fn list(info: &Value) -> Value {
+    let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
+    ratspace_component::workspace::request(socket, "notification.list", &json!({}))
+        .unwrap()
+        .0
+}
+
+#[test]
+fn desktop_notifications_survive_closed_component_and_deliver_actions() {
+    let home = Home::new();
+    let Some((_bus, conn)) = bus(&home) else {
+        return;
+    };
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let proxy = Proxy::new(&conn, NAME, PATH, NAME).unwrap();
+    until(|| {
+        proxy
+            .call::<_, _, Vec<String>>("GetCapabilities", &())
+            .is_ok_and(|v| v.contains(&"actions".to_owned()))
+    });
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let signals = proxy.receive_all_signals().unwrap();
+    std::thread::spawn(move || {
+        for event in signals {
+            if sender.send(event).is_err() {
+                break;
+            }
+        }
+    });
+    let signal = || receiver.recv_timeout(Duration::from_secs(3)).unwrap();
+    let id = notify(&proxy, 0, "First", -1);
+    assert_eq!(id, notify(&proxy, id, "Updated", -1));
+    let inbox = list(&info);
+    assert_eq!(inbox.as_array().unwrap().len(), 1);
+    assert_eq!(inbox[0]["urgent"], true);
+    assert_eq!(inbox[0]["kind"], "alert");
+    let pane = home.run(&["component", "run", "notifications"]);
+    let component = pane["id"].as_str().unwrap();
+    let text = || {
+        home.run(&["component", "inspect", component])["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let key = |key| home.run(&["send", "-b", component, "--key", key]);
+    until(|| text().contains("Updated"));
+    key("Enter");
+    until(|| text().contains("Open"));
+    key("Right");
+    until(|| text().contains("Reply"));
+    key("Enter");
+    assert_eq!(
+        signal().body().deserialize::<(u32, String)>().unwrap(),
+        (id, "reply".into())
+    );
+    assert_eq!(
+        signal().body().deserialize::<(u32, u32)>().unwrap(),
+        (id, 2)
+    );
+    assert_eq!(list(&info), json!([]));
+    let old = notify(&proxy, 0, "Expired", 80);
+    assert_eq!(
+        signal().body().deserialize::<(u32, u32)>().unwrap(),
+        (old, 1)
+    );
+    assert_eq!(list(&info)[0]["expired"], true);
+    assert_eq!(list(&info)[0]["actions"], json!([]));
+    let next = notify(&proxy, 0, "Withdraw", 0);
+    proxy.call::<_, _, ()>("CloseNotification", &next).unwrap();
+    assert_eq!(
+        signal().body().deserialize::<(u32, u32)>().unwrap(),
+        (next, 3)
+    );
+
+    // The test process is both the Wayland client and the D-Bus sender.
+    client::exercise(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        || {
+            notify(&proxy, 0, "From window", -1);
+            let item = &list(&info)[0];
+            let app = &home.run(&["app", "list"])[0];
+            assert_eq!(item["window"], app["id"]);
+            assert_eq!(item["pane"], app["pane"]);
+            home.run(&["close", app["pane"].as_str().unwrap()]);
+        },
+    );
+    let viewer = Viewer::attach(&info);
+    viewer.send(json!("Ready"));
+    let banner = notify(&proxy, 0, "Overlay", -1);
+    viewer.send(json!({"Pointer":{"Motion":{"time":1,"data":[0.44,0.16]}}}));
+    for pressed in [true, false] {
+        viewer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":273,"pressed":pressed}}}}));
+    }
+    assert_eq!(
+        signal().body().deserialize::<(u32, u32)>().unwrap(),
+        (banner, 2)
+    );
+
+    // A settings change moves both the visuals and click targets. Right-click
+    // the older message within a grouped banner in the bottom-left corner.
+    let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
+    ratspace_component::workspace::request(socket, "notification.configure", &json!({
+        "position":"bottom-left", "timeout":5, "margin":12, "max_visible":2, "width":24, "enabled":true
+    })).unwrap();
+    let older = notify(&proxy, 0, "Lower in the stack", -1);
+    let newest = notify(&proxy, 0, "Newest", -1);
+    viewer.send(json!({"Pointer":{"Motion":{"time":3,"data":[0.19,0.84]}}}));
+    for pressed in [true, false] {
+        viewer.send(json!({"Pointer":{"Button":{"time":4,"data":{"code":273,"pressed":pressed}}}}));
+    }
+    assert_eq!(
+        signal().body().deserialize::<(u32, u32)>().unwrap(),
+        (older, 2)
+    );
+    assert_eq!(list(&info)[0]["id"], newest);
+}
+
+#[test]
+fn existing_daemon_is_never_replaced() {
+    let home = Home::new();
+    let Some((_bus, conn)) = bus(&home) else {
+        return;
+    };
+    conn.request_name(NAME).unwrap();
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    home.run(&["component", "run", "notifications"]);
+    assert_eq!(list(&info), json!([]));
+    let dbus = zbus::blocking::fdo::DBusProxy::new(&conn).unwrap();
+    assert_eq!(
+        dbus.get_name_owner(NAME.try_into().unwrap())
+            .unwrap()
+            .as_str(),
+        conn.unique_name().unwrap().as_str()
+    );
+}
+
+#[test]
+fn settings_apply_live_and_survive_a_reload() {
+    let home = Home::new();
+    home.config("# keep this\n[bar]\ncommand = []\n[notifications]\nmargin = 16 # pixels\n");
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let settings = || {
+        let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
+        ratspace_component::workspace::request(socket, "notification.settings", &json!({}))
+            .unwrap()
+            .0
+    };
+    let pane = home.run(&["component", "run", "notifications"]);
+    let component = pane["id"].as_str().unwrap();
+    let text = || {
+        home.run(&["component", "inspect", component])["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let key = |k| home.run(&["send", "-b", component, "--key", k]);
+    until(|| text().contains("Settings"));
+    key("s");
+    until(|| text().contains("16 px"));
+    key("Right");
+    until(|| text().contains("Off"));
+    key("Escape");
+    until(|| text().contains("Workspace"));
+    assert_eq!(settings()["enabled"], true);
+    for k in ["s", "Right", "Down", "Right", "Down", "Right", "Enter"] {
+        key(k);
+    }
+    until(|| settings()["enabled"] == false);
+    assert_eq!(settings()["position"], "bottom-right");
+    assert_eq!(settings()["timeout"], 6);
+    let config = std::fs::read_to_string(home.0.path().join("ratspace/ratspace.toml")).unwrap();
+    assert!(config.contains("# keep this\n[bar]\ncommand = []"));
+    assert!(config.contains("16 # pixels"));
+    home.run(&["reload"]);
+    assert_eq!(settings()["enabled"], false);
+}
