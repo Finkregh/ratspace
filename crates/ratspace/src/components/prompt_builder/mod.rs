@@ -32,6 +32,7 @@ struct Builder {
     template: usize,
     cursor: usize,
     sources: Vec<Source>,
+    output: Option<super::output::Destination>,
     destinations: Vec<String>,
     target: Option<String>,
     review: Option<String>,
@@ -49,13 +50,13 @@ pub(super) fn run() -> anyhow::Result<()> {
 
 impl Builder {
     fn refresh(&mut self) -> bool {
-        let Ok(inputs) = workspace::inputs() else {
+        let Ok((inputs, output)) = super::output::inputs() else {
             return false;
         };
         let mut sources = vec![];
         let mut destinations = vec![];
         for input in inputs {
-            if input.component.is_none() && !input.dialog {
+            if input.component.is_none() && !input.dialog && input.app.is_none() {
                 destinations.push(input.id.clone());
                 sources.push(Source::Terminal(input.id, input.title));
             }
@@ -100,7 +101,14 @@ impl Builder {
                 }
             }
         }
-        if sources == self.sources && destinations == self.destinations {
+        if let Some(dest) = &output {
+            destinations = vec![dest.pane.clone()];
+        }
+        if output != self.output {
+            self.auto_publish = false;
+            self.target = destinations.first().cloned();
+            self.output = output;
+        } else if sources == self.sources && destinations == self.destinations {
             return false;
         }
         if self.destinations.is_empty()
@@ -120,6 +128,15 @@ impl Builder {
     }
 
     fn title(&self, id: &str) -> &str {
+        if let Some(dest) = &self.output
+            && dest.pane == id
+        {
+            return if dest.app.is_some() {
+                "Connected app"
+            } else {
+                "Connected terminal"
+            };
+        }
         self.sources
             .iter()
             .find_map(|s| match s {
@@ -160,20 +177,40 @@ impl Builder {
         let submit = std::mem::take(&mut self.auto_publish);
         self.scroll = 0;
         if let Some(text) = &self.review {
-            let inputs = workspace::inputs()?;
-            if let Some(id) = &self.target {
+            let (inputs, output) = super::output::inputs()?;
+            anyhow::ensure!(output == self.output, "Destination changed. Review again");
+            if self.output.is_none()
+                && let Some(id) = &self.target
+            {
                 anyhow::ensure!(
-                    inputs
-                        .iter()
-                        .any(|i| i.component.is_none() && !i.dialog && i.id == *id),
+                    inputs.iter().any(|i| i.component.is_none()
+                        && !i.dialog
+                        && i.app.is_none()
+                        && i.id == *id),
                     "Destination disconnected"
                 );
             }
             PROMPT.send(text)?;
-            self.feedback = if let Some(id) = &self.target {
-                workspace::call("pane.send", &json!({"id":id,"text":text,"paste":true}))?;
+            self.feedback = if let Some(dest) = &self.output
+                && self.target.is_some()
+            {
+                let note = dest.paste(text, false, !submit)?;
+                if submit && dest.app.is_none() {
+                    workspace::call(
+                        "pane.send",
+                        &json!({"id":dest.pane,"key":"Enter","visible":true,"output_from":std::env::var("RATSPACE_PANE")?}),
+                    )?;
+                    "Sent to terminal".into()
+                } else {
+                    note
+                }
+            } else if let Some(id) = &self.target {
+                workspace::call(
+                    "pane.send",
+                    &json!({"id":id,"text":text,"paste":true,"visible":true}),
+                )?;
                 if submit {
-                    workspace::call("pane.send", &json!({"id":id,"key":"Enter"}))?;
+                    workspace::call("pane.send", &json!({"id":id,"key":"Enter","visible":true}))?;
                     format!("Sent to {}", self.title(id))
                 } else {
                     format!("Pasted in {}", self.title(id))
@@ -298,7 +335,9 @@ impl Component for Builder {
                 if key.modifiers.contains(KeyModifiers::CONTROL)
                     && key.kind == crossterm::event::KeyEventKind::Press =>
             {
-                if self.target.is_none() {
+                if self.output.as_ref().is_some_and(|dest| dest.app.is_some()) {
+                    self.feedback = "Enter pastes into the app without submitting".into();
+                } else if self.target.is_none() {
                     self.feedback = "Connect a terminal first".into();
                 } else {
                     self.auto_publish = !self.auto_publish;

@@ -66,3 +66,17 @@ fn send_latest(keys: &[&str]) -> Result<String> {
         .context("No output yet")?;
     dest.paste(value, matches!(key, "file" | "screenshot"), true)
 }
+
+pub(super) fn inputs() -> Result<(Vec<workspace::Input>, Option<Destination>)> {
+    let mut result = workspace::call(
+        "component.inputs",
+        &json!({"id":std::env::var("RATSPACE_PANE")?,"route":true}),
+    )?;
+    if result.is_array() {
+        return Ok((serde_json::from_value(result)?, None));
+    }
+    Ok((
+        serde_json::from_value(result["inputs"].take())?,
+        serde_json::from_value(result["destination"].take())?,
+    ))
+}

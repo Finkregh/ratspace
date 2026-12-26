@@ -896,3 +896,35 @@ fn explorer_pastes_the_current_selection_only_on_request() {
     home.run(&["send", "-b", "pane-2", "--key", "ctrl+y"]);
     until(|| text() == path.to_str().unwrap());
 }
+
+#[test]
+fn prompt_output_takes_priority_over_the_source_terminal() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["component", "run", "prompt-builder", "--pane", "pane-1"]);
+    home.run(&["run", "--tab", "1", "--", "cat"]);
+    home.run(&["component", "connect", "pane-2", "pane-3"]);
+    let key = |key: &str| home.run(&["send", "-b", "pane-2", "--key", key]);
+    let view = || {
+        home.run(&["component", "inspect", "pane-2"])["text"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    until(|| view().contains("Connected terminal"));
+    let text = |pane: &str| {
+        home.run(&["capture", "-b", pane])["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    for letter in ["w", "o", "r", "k"] {
+        key(letter);
+    }
+    key("Enter");
+    until(|| view().contains("paste"));
+    assert!(text("pane-3").is_empty());
+    key("Enter");
+    until(|| text("pane-3").contains("work"));
+    assert!(!text("pane-1").contains("work"));
+}
