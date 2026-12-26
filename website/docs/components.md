@@ -50,7 +50,7 @@ Open Wormhole from Firefox and connect Explorer to it. Select a PNG, press <kbd>
 
 <div class="component-demo" data-example="wormhole"></div>
 
-- <kbd>s</kbd> changes the source. <kbd>Tab</kbd> changes the destination. Terminals receive a draft.
+- Use <kbd>↑</kbd> and <kbd>↓</kbd> to pick a row, then <kbd>←</kbd> and <kbd>→</kbd> to change the source, destination or file. Terminals receive a draft.
 - <kbd>p</kbd> toggles auto-paste. <kbd>Enter</kbd> focuses the app and pastes without submitting.
 - <kbd>r</kbd> refreshes the terminal selection or visible text.
 - <kbd>a</kbd> forwards new updates automatically. Try Watcher with `**/*.png`. For terminals, auto-send waits for a [completion report](api.md#program-status). <kbd>Esc</kbd> stops it.

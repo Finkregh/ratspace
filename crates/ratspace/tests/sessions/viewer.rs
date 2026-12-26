@@ -2241,3 +2241,59 @@ fn check_wormhole(mode: PasteMode) {
     assert_eq!(received.len(), expected.len());
     assert!(received == expected);
 }
+
+#[test]
+fn wormhole_transfer_animates_on_the_session_output() {
+    use std::os::unix::fs::FileExt;
+    let home = Home::new();
+    home.config(
+        "compositor.animations.transfer_ms = 700\nfont.size = 18.0\nnotifications.enabled = false",
+    );
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let peer = Viewer::connect(&info);
+    assert_eq!(peer.receive().0, json!({"Hello":1}));
+    peer.send(json!({"Resize":{"width":1280,"height":720,"scale":1.0}}));
+    let file = peer.receive().1.unwrap();
+    home.run(&[
+        "component",
+        "state",
+        "pane-1",
+        "text",
+        "--text",
+        "echo Hello from Space",
+    ]);
+    let target = home.run(&["run", "--tab", "1", "--", "cat"]);
+    let wormhole = home.run(&["component", "run", "wormhole", "--pane", "pane-1"]);
+    let id = wormhole["id"].as_str().unwrap();
+    home.run(&["component", "connect", target["id"].as_str().unwrap(), id]);
+    until(|| {
+        home.run(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap()
+            .contains("Hello from Space")
+    });
+    home.run(&["send", "-b", id, "--key", "Enter"]);
+    let mut pixels = vec![0; 1280 * 720 * 4];
+    let mut changes = 0;
+    let start = std::time::Instant::now();
+    while start.elapsed() < Duration::from_millis(1150) {
+        peer.send(json!("Ready"));
+        let (msg, _) = peer.receive();
+        assert!(msg["Frame"].is_object());
+        file.read_exact_at(&mut pixels, 0).unwrap();
+        let bright = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .step_by(5)
+            .filter(|p| p[0] > 210 && p[1] > 140 && p[1] < 225 && p[2] < 140)
+            .count();
+        if bright > 15 {
+            changes += 1;
+            if changes == 2 {
+                break;
+            }
+        }
+    }
+    assert_eq!(changes, 2);
+}

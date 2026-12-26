@@ -1,4 +1,4 @@
-//! Connections are inbound. A linked terminal can supply text or receive it,
+//! A linked terminal can supply text or receive it,
 //! but never both ends of the same route.
 use ratspace_component::workspace::Input;
 use serde_json::Value;
@@ -22,12 +22,12 @@ pub(super) struct Route {
 }
 
 impl Route {
-    pub fn reconcile(&mut self, links: &[Input], next_source: bool, next_target: bool) {
+    pub fn reconcile(&mut self, links: &[Input], next_source: isize, next_target: isize) {
         let sources = sources(links);
         let from = sources.iter().position(|s| Some(s) == self.from.as_ref());
         // Prefer a newly connected producer to the shell that launched us.
-        let prefer_producer = !next_source
-            && !next_target
+        let prefer_producer = next_source == 0
+            && next_target == 0
             && self.to.is_none()
             && self.from.as_ref().is_some_and(|s| s.port == "screen");
         self.from = if sources.is_empty() {
@@ -36,7 +36,9 @@ impl Route {
             let at = if prefer_producer {
                 0
             } else {
-                from.map_or(0, |i| (i + usize::from(next_source)) % sources.len())
+                from.map_or(0, |i| {
+                    (i as isize + next_source).rem_euclid(sources.len() as isize) as usize
+                })
             };
             Some(sources[at].clone())
         };
@@ -53,13 +55,16 @@ impl Route {
                 app: i.app.clone(),
             })
             .collect::<Vec<_>>();
+        let selected = self.to.as_ref().map(|t| t.pane.as_str());
         let current = targets
             .iter()
-            .position(|t| self.to.as_ref().is_some_and(|old| t.pane == old.pane));
+            .position(|t| Some(t.pane.as_str()) == selected);
         self.to = if targets.is_empty() {
             None
         } else {
-            let at = current.map_or(0, |i| (i + usize::from(next_target)) % targets.len());
+            let at = current.map_or(0, |i| {
+                (i as isize + next_target).rem_euclid(targets.len() as isize) as usize
+            });
             Some(targets[at].clone())
         };
     }
@@ -157,17 +162,17 @@ mod tests {
             {"id":"three","app":"app-1","data":null}]))
         .unwrap();
         let mut route = Route::default();
-        route.reconcile(&inputs[..1], false, false);
+        route.reconcile(&inputs[..1], 0, 0);
         assert!(route.to.is_none());
-        route.reconcile(&inputs, false, false);
+        route.reconcile(&inputs, 0, 0);
         assert_eq!(route.from.as_ref().unwrap().port, "changed");
         assert_eq!(route.to.as_ref().unwrap().pane, "one");
-        route.reconcile(&inputs, false, true);
+        route.reconcile(&inputs, 0, 1);
         assert_eq!(route.to.as_ref().unwrap().app.as_deref(), Some("app-1"));
         inputs[2].app = None;
-        route.reconcile(&inputs, false, false);
+        route.reconcile(&inputs, 0, 0);
         assert_eq!(route.to.as_ref().unwrap().app, None);
-        route.reconcile(&inputs, true, false);
+        route.reconcile(&inputs, 1, 0);
         assert_ne!(route.from.unwrap().pane, route.to.unwrap().pane);
     }
 

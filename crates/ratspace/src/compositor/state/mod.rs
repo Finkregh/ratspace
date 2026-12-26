@@ -65,6 +65,7 @@ mod polling;
 mod popups;
 mod reload;
 mod workflows;
+mod wormhole;
 pub(crate) use reload::Reload;
 pub(super) mod space;
 mod space_input;
@@ -225,6 +226,7 @@ pub(crate) struct State {
     animations: crate::config::Animations,
     star_interval: Option<Duration>,
     meteors: meteor::Meteors,
+    wormhole: wormhole::Effect,
     detach_on_close: bool,
     /// A quick quit from the splash should not add an unused desktop to the picker.
     pub(super) discard_checkpoint: bool,
@@ -494,6 +496,7 @@ impl State {
             animations: config.compositor.animations,
             star_interval: config.theme.space.interval(),
             meteors: Default::default(),
+            wormhole: Default::default(),
             detach_on_close: config.compositor.detach_on_close,
             discard_checkpoint: false,
             failure: None,

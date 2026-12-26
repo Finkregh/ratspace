@@ -165,6 +165,20 @@ impl State {
                         }
                         server::Transport::Request => state.api_request(&mut request),
                     };
+                    if result.is_ok()
+                        && let Some(origin) = request.params.get("wormhole").and_then(Value::as_str)
+                    {
+                        let target = match request.method.as_str() {
+                            "app.stage" => request.params["pane"].as_str(),
+                            "pane.send" if request.params["paste"] == true => {
+                                request.params["id"].as_str()
+                            }
+                            _ => None,
+                        };
+                        if let Some(target) = target {
+                            state.start_wormhole(origin, target);
+                        }
+                    }
                     let response = match result {
                         Ok(value) => Response::success(request.id, value),
                         Err(error) => Response::error(request.id, error.code, error.message),

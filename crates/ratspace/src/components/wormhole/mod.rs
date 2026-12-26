@@ -7,12 +7,9 @@ use super::{
     automation::{CHANGED, ERRORS, LATEST},
 };
 use anyhow::{Context, Result, ensure};
-use ratspace_component::{EventSender, prelude::*};
+use ratspace_component::prelude::*;
 use route::Route;
 use serde_json::json;
-use std::time::Duration;
-
-const FRAMES: u8 = 28;
 
 struct Wormhole {
     links: Vec<workspace::Input>,
@@ -22,32 +19,22 @@ struct Wormhole {
     auto: bool,
     auto_paste: bool,
     note: String,
-    flight: Option<u8>,
-    frames: EventSender<u8>,
+    picker: usize,
 }
 
 pub(super) fn run() -> Result<()> {
-    ratspace_component::run_with_events(
-        |frames| {
-            let mut pane = Wormhole {
-                links: vec![],
-                route: Route::default(),
-                items: vec![],
-                index: 0,
-                auto: false,
-                auto_paste: std::env::var("RATSPACE_WORMHOLE_AUTO_PASTE").as_deref() == Ok("true"),
-                note: String::new(),
-                flight: None,
-                frames,
-            };
-            pane.sync(false, false);
-            pane
-        },
-        |pane, frame| {
-            pane.flight = (frame < FRAMES).then_some(frame);
-            true
-        },
-    )?;
+    let mut pane = Wormhole {
+        links: vec![],
+        route: Route::default(),
+        index: 0,
+        items: vec![],
+        auto: false,
+        auto_paste: std::env::var("RATSPACE_WORMHOLE_AUTO_PASTE").as_deref() == Ok("true"),
+        note: String::new(),
+        picker: 1,
+    };
+    pane.sync(0, 0);
+    ratspace_component::run(pane)?;
     Ok(())
 }
 
@@ -61,7 +48,7 @@ impl Wormhole {
             .unwrap_or("Terminal")
     }
 
-    fn sync(&mut self, source: bool, target: bool) -> bool {
+    fn sync(&mut self, source: isize, target: isize) -> bool {
         let Ok(links) = workspace::inputs() else {
             self.auto = false;
             self.note = "Could not read connections".into();
@@ -96,6 +83,9 @@ impl Wormhole {
                     .and_then(|i| i.state.get(&from.port))
                 {
                     self.items = from.values(value);
+                    if self.items.len() > 1 {
+                        self.picker = 0;
+                    }
                 }
             }
         }
@@ -119,7 +109,7 @@ impl Wormhole {
         // Recheck the exact route before writing. Never follow a closed app
         // down to its underlying shell, or silently pick another destination.
         let route = self.route.clone();
-        self.sync(false, false);
+        self.sync(0, 0);
         ensure!(
             self.route == route,
             "Connection changed. Check the destination"
@@ -127,8 +117,9 @@ impl Wormhole {
         let from = route.from.context("Connect a source")?;
         let to = route.to.context("Connect a destination")?;
         let item = self.items.get(self.index).context("Waiting for input")?;
+        let origin = std::env::var("RATSPACE_PANE").ok();
         self.note = if let Some(app) = &to.app {
-            let mut params = json!({"id":app,"pane":to.pane});
+            let mut params = json!({"id":app,"pane":to.pane,"wormhole":origin});
             params[if from.file() { "path" } else { "text" }] = json!(item);
             if self.auto_paste {
                 params["auto_paste"] = json!(true);
@@ -145,30 +136,11 @@ impl Wormhole {
         } else {
             workspace::call(
                 "pane.send",
-                &json!({"id":to.pane,"text":item,"paste":true,"visible":true}),
+                &json!({"id":to.pane,"wormhole":origin,"text":item,"paste":true,"visible":true}),
             )?;
             format!("Pasted in {}", self.title(&to.pane))
         };
-        self.animate();
         Ok(())
-    }
-
-    fn animate(&mut self) {
-        if self.flight.is_some() {
-            return;
-        }
-        self.flight = Some(0);
-        let frames = self.frames.clone();
-        // One short-lived clock, asleep between frames. The component has
-        // no animation timer when idle.
-        std::thread::spawn(move || {
-            for frame in 1..=FRAMES {
-                std::thread::sleep(Duration::from_millis(40));
-                if !frames.send(frame) {
-                    break;
-                }
-            }
-        });
     }
 
     fn try_send(&mut self, manual: bool) {
@@ -194,7 +166,7 @@ impl Component for Wormhole {
     }
 
     fn message(&mut self, msg: &PortMessage) -> bool {
-        let changed = self.sync(false, false);
+        let changed = self.sync(0, 0);
         let Some(from) = &self.route.from else {
             return changed;
         };
@@ -209,6 +181,9 @@ impl Component for Wormhole {
             }
         } else if msg.port.name == from.port {
             self.items = from.values(&msg.data);
+            if self.items.len() <= 1 && self.picker == 0 {
+                self.picker = 1;
+            }
             self.index = 0;
             self.note.clear();
         } else {
@@ -219,6 +194,7 @@ impl Component for Wormhole {
         }
         if self.items.len() > 1 {
             self.auto = false;
+            self.picker = 0;
             self.note = "Multiple files · ← → choose".into();
         }
         true
@@ -226,12 +202,12 @@ impl Component for Wormhole {
 
     fn disconnected(&mut self, _: &str) -> bool {
         self.auto = false;
-        self.sync(false, false);
+        self.sync(0, 0);
         true
     }
 
     fn tick(&mut self) -> bool {
-        self.sync(false, false)
+        self.sync(0, 0)
     }
 
     fn event(&mut self, event: Event) -> bool {
@@ -241,10 +217,12 @@ impl Component for Wormhole {
         }
         match key.code {
             KeyCode::Char('s') => {
-                self.sync(true, false);
+                self.picker = 1;
+                self.sync(1, 0);
             }
             KeyCode::Tab => {
-                self.sync(false, true);
+                self.picker = 2;
+                self.sync(0, 1);
             }
             KeyCode::Enter => self.try_send(true),
             KeyCode::Char('p') if self.route.to.as_ref().is_some_and(|t| t.app.is_some()) => {
@@ -252,9 +230,26 @@ impl Component for Wormhole {
                 self.note.clear();
             }
             KeyCode::Char('r') => {
-                self.sync(false, false);
+                self.sync(0, 0);
                 if let Err(e) = self.screen() {
                     self.note = e.to_string();
+                }
+            }
+            KeyCode::Up | KeyCode::Down => {
+                self.picker = if self.items.len() > 1 {
+                    (self.picker + if key.code == KeyCode::Down { 1 } else { 2 }) % 3
+                } else if self.picker == 1 {
+                    2
+                } else {
+                    1
+                };
+            }
+            KeyCode::Left | KeyCode::Right if self.picker != 0 => {
+                let step = if key.code == KeyCode::Left { -1 } else { 1 };
+                if self.picker == 1 {
+                    self.sync(step, 0);
+                } else {
+                    self.sync(0, step);
                 }
             }
             KeyCode::Left | KeyCode::Right if !self.items.is_empty() => {
@@ -263,7 +258,7 @@ impl Component for Wormhole {
                 self.note.clear();
             }
             KeyCode::Char('a') => {
-                self.sync(false, false);
+                self.sync(0, 0);
                 if self.route.from.is_some() && self.route.to.is_some() {
                     self.auto = !self.auto;
                     self.note.clear();

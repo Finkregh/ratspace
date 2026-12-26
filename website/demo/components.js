@@ -34,21 +34,32 @@ function clickable(line, action) {
   line.onclick = action
 }
 
-let flight
 pane('wormhole', 'ready', state => {
   const auto = state === 'auto' || state.startsWith('pasted')
   const result = auto ? 'pasted' : 'sent'
   return [
-    ['Enter', auto ? 'Paste image' : 'Send image', matchMedia('(prefers-reduced-motion: reduce)').matches ? result : result + '0'],
+    ['Enter', auto ? 'Paste image' : 'Send image', result],
     ['p', auto ? 'Disable auto-paste' : 'Enable auto-paste', auto ? 'ready' : 'auto'],
     ['Escape', 'Reset', 'ready']
   ]
-}, (_, state, draw) => {
-  clearTimeout(flight)
-  const frame = state.match(/^(sent|pasted)([0-6])$/)
-  if (frame) {
-    const next = Number(frame[2]) + 1
-    flight = setTimeout(() => draw(next === 7 ? frame[1] : frame[1] + next), 160)
+}, (lines, state) => {
+  if (!['sent', 'pasted'].includes(state) || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const desktop = lines[0].closest('.sample-desktop')
+  const chars = lines.map(line => line.textContent).join('').replace(/\s/g, '').slice(0, 100)
+  for (const [i, char] of [...chars].entries()) {
+    const glyph = document.createElement('span')
+    glyph.textContent = char
+    glyph.style.cssText = 'position:absolute;pointer-events:none;top:50%;left:50%;font:14px monospace;color:#ffd47d'
+    desktop.append(glyph)
+    const angle = i * 2.4
+    const orbit = r => 'translate(' + Math.cos(angle) * r + 'px,' + Math.sin(angle) * r * .6 + 'px)'
+    glyph.animate([
+      { transform: orbit(140), opacity: 0 },
+      { transform: orbit(60), color: '#87cdff', opacity: 1 },
+      { transform: 'rotate(240deg) ' + orbit(10) },
+      { transform: 'translate(15cqw,-5cqw) ' + orbit(26) },
+      { transform: 'translate(38cqw,0) ' + orbit(90), opacity: 0 }
+    ], { duration: 770, delay: i * 2, fill: 'both' }).onfinish = () => glyph.remove()
   }
 })
 

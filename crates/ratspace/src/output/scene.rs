@@ -185,6 +185,23 @@ where
         }
     }
     let scale = output.current_scale().fractional_scale();
+    if let Some((pixels, size)) = state.wormhole_layer() {
+        let logical_size = state
+            .output_geometry_size(output)
+            .context("missing output")?;
+        elements.push(OutputElement::Terminal(
+            MemoryRenderBufferRenderElement::from_buffer(
+                renderer,
+                (0., 0.),
+                &pixels,
+                None,
+                Some(Rectangle::from_size((size.0 as f64, size.1 as f64).into())),
+                Some(logical_size),
+                Kind::Unspecified,
+            )
+            .context("upload Wormhole effect")?,
+        ));
+    }
     if let Some(panel) = state.snapshot_panel() {
         elements.push(OutputElement::Terminal(
             MemoryRenderBufferRenderElement::from_buffer(

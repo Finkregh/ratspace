@@ -14,6 +14,7 @@ const OUTPUT_BUDGET: Duration = Duration::from_millis(4);
 impl State {
     pub(in crate::compositor) fn tick_desktop(&mut self, now: Instant) -> Result<()> {
         self.animate_meteor(now);
+        self.animate_wormhole(now);
         if self.idle() {
             return Ok(());
         }
