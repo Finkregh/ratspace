@@ -12,7 +12,7 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
                 key: format!("approval-{}", approval.request),
                 target: pane.id.clone(),
                 approval: Some(approval.request),
-                label: format!("{} · Approval", pane.id),
+                label: format!("{} · Approval", snapshot.title(&pane.id)),
                 value: "↵ Review".into(),
                 color: Color::Rgb(229, 190, 114),
                 detail: approval.question.clone(),
@@ -42,12 +42,12 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
         let label = match (name, task) {
             (Some(app), Some(task)) => format!("{app} · {task}"),
             (Some(s), _) | (_, Some(s)) => s.to_owned(),
-            _ => pane.id.clone(),
+            _ => snapshot.title(&pane.id).to_owned(),
         }
         .replace(char::is_control, "");
         let mut detail = report.message.clone().unwrap_or_default();
-        if scope == Scope::Workspace && label != pane.id {
-            detail = format!("{}  {detail}", pane.id);
+        if scope == Scope::Workspace && label != snapshot.title(&pane.id) {
+            detail = format!("{}  {detail}", snapshot.title(&pane.id));
         }
         rows.push(Row {
             approval: None,
@@ -61,6 +61,46 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
                 .map_or_else(|| state.to_owned(), |p| format!("{state} {p}%")),
         });
     }
+    // Keep requests and active reports above the bounded, newest-first journal.
+    if let Ok(serde_json::Value::Array(entries)) =
+        workspace::call("timeline.list", &serde_json::json!({}))
+    {
+        for event in entries {
+            let Some(id) = event["pane"].as_str() else {
+                continue;
+            };
+            if !snapshot.panes.iter().any(|pane| pane.id == id) {
+                continue;
+            }
+            let label = event["label"].as_str().unwrap_or_default();
+            let detail = event["detail"].as_str().unwrap_or_default();
+            if !matches!(
+                label,
+                "Window opened"
+                    | "Window closed"
+                    | "Component opened"
+                    | "Terminal opened"
+                    | "Terminal closed"
+                    | "Command started"
+                    | "Command exited"
+            ) {
+                continue;
+            }
+            rows.push(Row {
+                approval: None,
+                key: format!("event-{}", event["sequence"]),
+                target: id.into(),
+                color: MUTED,
+                label: snapshot.title(id).to_owned(),
+                detail: if detail.starts_with("app-") {
+                    String::new()
+                } else {
+                    detail.into()
+                },
+                value: label.into(),
+            });
+        }
+    }
     Ok(rows)
 }
 
@@ -73,6 +113,7 @@ pub(super) struct Approval {
 pub(super) struct Review {
     pub number: u64,
     pane: String,
+    title: String,
     question: String,
     scroll: u16,
     end: u16,
@@ -83,6 +124,7 @@ impl Review {
         Self {
             number,
             pane: row.target.clone(),
+            title: row.label.clone(),
             question: row.detail.clone(),
             scroll: 0,
             end: u16::MAX,
@@ -115,7 +157,7 @@ impl Review {
             Constraint::Length(1),
         ])
         .areas(buf.area);
-        Line::from(format!(" {} · Request #{}", self.pane, self.number))
+        Line::from(format!(" {} · Request #{}", self.title, self.number))
             .bold()
             .fg(BLUE)
             .render(title, buf);
@@ -129,6 +171,13 @@ impl Review {
             .saturating_sub(body.height.into()) as u16;
         self.scroll = self.scroll.min(self.end);
         question.scroll((self.scroll, 0)).render(body, buf);
+        super::scrollbar(
+            buf,
+            body,
+            usize::from(body.height) + usize::from(self.end),
+            body.height.into(),
+            self.scroll.into(),
+        );
         let hint_text = if self.scroll < self.end {
             " ↓ read more   n deny   esc back"
         } else {

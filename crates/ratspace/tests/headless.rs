@@ -343,7 +343,7 @@ fn bundled_components_survive_replacing_the_executable_and_removing_the_pane_dir
     ]);
     until(|| host.home.path().join("entered").exists());
     fs::remove_dir(project).unwrap();
-    let activity = host.cli(&["component", "run", "activity", "--pane", "pane-1"]);
+    let activity = host.cli(&["component", "run", "notifications", "--pane", "pane-1"]);
     assert_eq!(activity["ready"], true);
     host.shutdown();
 }

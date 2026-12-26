@@ -24,7 +24,7 @@ pub(super) struct Pane {
     pub title: String,
     pub id: String,
     pub pid: Option<u32>,
-    pub approval: Option<super::activity::Approval>,
+    pub approval: Option<super::notifications::Approval>,
     pub statuses: Vec<Report>,
 }
 
@@ -79,7 +79,7 @@ type Rows = anyhow::Result<Vec<Row>>;
 
 enum Source {
     Costs(super::costs::Tracker),
-    Activity,
+    Notifications,
     Processes,
     Ports,
     Project {
@@ -100,11 +100,11 @@ struct Monitor {
     visible: usize,
     first_row: u16,
     error: Option<String>,
-    review: Option<super::activity::Review>,
+    review: Option<super::notifications::Review>,
 }
 
-pub(super) fn activity() -> anyhow::Result<()> {
-    start("No reported activity", Source::Activity)
+pub(super) fn notifications() -> anyhow::Result<()> {
+    start("No notifications yet", Source::Notifications)
 }
 
 pub(super) fn system(ports: bool) -> anyhow::Result<()> {
@@ -202,7 +202,7 @@ impl Monitor {
             }
         };
         let rows = match &mut self.source {
-            Source::Activity => super::activity::rows(&snapshot, self.scope)?,
+            Source::Notifications => super::notifications::rows(&snapshot, self.scope)?,
             Source::Processes => {
                 self.empty = "No live processes";
                 context = format!("Processes · {context}   p ports");
@@ -285,7 +285,7 @@ impl Monitor {
     fn jump(&mut self) {
         if let Some(row) = self.rows.get(self.selected) {
             if let Some(number) = row.approval {
-                self.review = Some(super::activity::Review::new(number, row));
+                self.review = Some(super::notifications::Review::new(number, row));
                 return;
             }
             if row.target.is_empty() {

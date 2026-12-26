@@ -1,5 +1,4 @@
 //! Native components bundled with Ratspace.
-mod activity;
 mod artifacts;
 mod automation;
 mod compare;
@@ -7,6 +6,7 @@ mod costs;
 mod explorer;
 mod images;
 mod monitor;
+mod notifications;
 mod picker;
 mod ports;
 mod preview;
@@ -67,9 +67,10 @@ pub(crate) enum Builtin {
     Runner,
     /// Watch files for changes
     Watcher,
-    /// Review approvals, attention requests and progress
-    Activity,
-    /// Compose a prompt from files, terminal output and screenshots
+    /// Alerts and approvals
+    #[value(alias = "activity")]
+    Notifications,
+    /// Compose prompts from inputs
     PromptBuilder,
     /// Capture a window or region
     WindowCapture,
@@ -126,7 +127,7 @@ impl Builtin {
             Self::Picker => picker::run(),
             Self::Explorer => explorer::run(),
             Self::Diff => compare::run(),
-            Self::Activity => monitor::activity(),
+            Self::Notifications => monitor::notifications(),
             Self::Ports => monitor::system(true),
         }
     }

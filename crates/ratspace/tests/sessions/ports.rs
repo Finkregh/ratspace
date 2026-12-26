@@ -339,7 +339,7 @@ fn approval_decisions_are_one_shot_and_bound_to_a_live_requester() {
     let pending = || home.run(&["pane", "inspect", "pane-1"])["approval"]["request"].as_u64();
     let child = ask();
     until(|| pending() == Some(1));
-    let inbox = home.run(&["component", "run", "activity", "--pane", "pane-1"]);
+    let inbox = home.run(&["component", "run", "notifications", "--pane", "pane-1"]);
     let id = inbox["id"].as_str().unwrap();
     let shows = |what: &str| {
         home.run(&["component", "inspect", id])["text"]
@@ -438,7 +438,7 @@ fn rust_saves_run_once_and_publish_output_and_activity() {
     let ports = home.run(&["component", "ports", &runner]);
     assert_eq!(ports["state"]["errors"], "Exit 1\nok\nmismatch");
     assert_eq!(ports["state"]["latest"], "ok\n");
-    let activity = launch("activity", &runner);
+    let activity = launch("notifications", &runner);
     until(|| shows(&activity, "Runner"));
     let prompt = launch("prompt-builder", &runner);
     key(&prompt, "ctrl+t");

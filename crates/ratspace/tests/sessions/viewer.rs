@@ -907,7 +907,7 @@ fn switcher_restores_a_stopped_desktop_in_the_same_viewer() {
         "other",
         "component",
         "run",
-        "activity",
+        "notifications",
         "--pane",
         "pane-1",
     ]);
@@ -933,7 +933,7 @@ fn switcher_restores_a_stopped_desktop_in_the_same_viewer() {
     assert!(socket.is_some());
     assert_eq!(
         home.run(&["-s", "other", "pane", "list"])[1]["component"],
-        "activity"
+        "notifications"
     );
 }
 

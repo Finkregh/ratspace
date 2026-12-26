@@ -107,11 +107,11 @@ fn autosave_survives_abrupt_exit_and_a_missing_working_directory() {
     let info = home.run(&["open", "work"]);
     home.run(&["session", "save", "work"]);
     home.send("pane-1", "cd scratch");
-    home.run(&["component", "run", "activity", "--pane", "pane-1"]);
+    home.run(&["component", "run", "notifications", "--pane", "pane-1"]);
     until(|| {
         let data: Value = serde_json::from_slice(&fs::read(home.checkpoint()).unwrap()).unwrap();
         data["layout"]["panes"][0]["cwd"] == json!(dir)
-            && data["layout"]["panes"][1]["component"]["name"] == "activity"
+            && data["layout"]["panes"][1]["component"]["name"] == "notifications"
     });
     kill_process(
         Pid::from_raw(info["pid"].as_i64().unwrap() as i32).unwrap(),
@@ -139,7 +139,7 @@ fn autosave_survives_abrupt_exit_and_a_missing_working_directory() {
     let panes = run(&["pane", "list"]);
     let size = run(&["session", "inspect", "work"]);
     run(&["session", "stop", "work"]);
-    assert_eq!(panes[1]["component"], "activity");
+    assert_eq!(panes[1]["component"], "notifications");
     assert_eq!(size["width"], 960);
 }
 
@@ -318,7 +318,7 @@ fn tiled_split_invalidates_old_space_positions_even_across_a_restart() {
     home.run(&["open", "work"]);
     home.run(&["mode", "space"]);
     home.run(&["mode", "multiplexer"]);
-    home.run(&["component", "run", "activity", "--pane", "pane-1"]);
+    home.run(&["component", "run", "notifications", "--pane", "pane-1"]);
     home.run(&["session", "stop", "work"]);
     home.run(&["open", "work"]);
     home.run(&["mode", "space"]);

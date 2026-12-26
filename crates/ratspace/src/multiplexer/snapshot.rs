@@ -160,9 +160,13 @@ impl Layout {
                 .or_else(|| dirs::home_dir().filter(|p| p.is_dir()))
                 .unwrap_or_else(|| PathBuf::from("/"));
             let mut pane = if let Some(c) = saved.component {
+                let name = match c.name.as_str() {
+                    "activity" => "notifications",
+                    name => name,
+                };
                 let launch = Launch {
-                    name: &c.name,
-                    confirm: !Builtin::recognizes(&c.name),
+                    name,
+                    confirm: !Builtin::recognizes(name),
                     scope: c.scope,
                     file: c.file.as_deref(),
                 };
