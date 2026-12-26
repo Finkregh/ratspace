@@ -63,6 +63,8 @@ the counter pairs `render_into` with `handle_event`.
 Call `workspace::set_title("README.md")?` when the selected file changes.
 The caption appears next to the component name. Pass `""` to clear it.
 
+For a native image, call `ratspace_component::protocol::draw_image` during each render. Reuse the same pixel `Arc` to skip unchanged image transfers. Omit the call to clear the image.
+
 Use stderr for logs. The SDK uses stdin and stdout for its
 [display protocol](protocol.md#display-protocol).
 
@@ -74,7 +76,7 @@ ports with the same name, kind and type. Each message includes the source pane I
 | Kind | Example | On connect |
 | --- | --- | --- |
 | State | Explorer's selected file | Receive the latest value |
-| Signal | Refresh Preview | Wait for the next action |
+| Signal | Refresh Explorer | Wait for the next action |
 | Stream | Terminal output | Receive new chunks only |
 
 Try the [meter](../../crates/ratspace-component/examples/meter.rs) from a Ratspace

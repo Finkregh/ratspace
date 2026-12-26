@@ -65,35 +65,46 @@ function choices(name, left, right, rows) {
   select(0)
 }
 
-const capture = pair('window-capture', 'Linked windows', 'Window Capture', `
+const capture = pair('window-capture', 'Linked windows', 'Window Capture • ~/orbit', `
   <select aria-label="Window to capture"><option>Firefox · Moon tour</option><option>Terminal · Tests</option></select>
   <div class="sample-window"></div>
   <button type="button" class="primary">Capture PNG</button>`)
 
-const prompt = pair('prompt-builder', 'Prompt Builder', 'Review', `
-  <textarea rows="2" maxlength="400" aria-label="Prompt">Make the booking button wider.</textarea>
-  <label><input type="checkbox" checked> tour.css</label>
-  <label><input type="checkbox" checked> <span class="image-name"></span></label>
-  <label><input type="checkbox"> Test output</label>
+const prompt = pair('prompt-builder', 'Prompt Builder • ~/orbit', 'Review → Codex', `
+  <textarea rows="3" maxlength="400" aria-label="Prompt">Fix the button in {{screenshot}} using {{file}}</textarea>
+  <div class="actions"><button type="button" class="sample-row">{{errors}}</button>
+    <button type="button" class="sample-row">{{diff}}</button></div>
+  <label><input type="checkbox"> Ctrl+P · Auto-publish once</label>
   <button class="primary" type="button">Paste into Codex</button>`)
 const draft = prompt.find('textarea')
-const paste = prompt.find('button')
-const context = prompt.demo.querySelectorAll('input')
+const paste = prompt.find('.primary')
+const submit = prompt.find('input')
 let screenshot
 function review() {
-  const parts = [draft.value.trim()]
-  if (context[0].checked) parts.push('File: /orbit/tour.css\n.book { width: 60px; }')
-  if (context[1].checked) parts.push('Screenshot: /captures/' + screenshot)
-  if (context[2].checked) parts.push('Terminal pane-2:\nFAIL · Button too narrow')
-  prompt.output.textContent = parts.join('\n\n')
-  prompt.output.previousElementSibling.textContent = 'Review'
-  paste.textContent = 'Paste into Codex'
+  const values = {
+    file: '/orbit/tour.css\n.book { width: 60px; }',
+    screenshot: '/captures/' + screenshot,
+    errors: 'FAIL · Button too narrow',
+    diff: '- width: 60px;\n+ width: auto;',
+    latest: '11 passed, 1 failed', terminal: '$ npm test', text: 'Moon tour'
+  }
+  prompt.output.textContent = draft.value.replace(/{{(\w+)}}/g,
+    (match, key) => Object.hasOwn(values, key) ? values[key] : match)
+  prompt.output.previousElementSibling.textContent = 'Review → Codex'
+  paste.textContent = submit.checked ? 'Paste + Enter' : 'Paste into Codex'
   paste.disabled = !draft.value.trim()
+}
+for (const token of prompt.demo.querySelectorAll('.sample-row')) {
+  token.onclick = () => {
+    draft.value += '\n' + token.textContent
+    review()
+  }
 }
 prompt.demo.oninput = review
 paste.onclick = () => {
-  prompt.output.previousElementSibling.textContent = 'Codex · Unsent draft'
-  paste.textContent = '✓ Pasted'
+  prompt.output.previousElementSibling.textContent = submit.checked ? 'Codex • Sent' : 'Codex • Unsent draft'
+  paste.textContent = submit.checked ? '✓ Sent' : '✓ Pasted'
+  submit.checked = false
   paste.disabled = true
   prompt.pulse()
 }
@@ -117,7 +128,6 @@ function snap() {
   link.href = '#prompt-builder'
   link.textContent = 'View in Prompt Builder ↓'
   capture.output.append(path, link)
-  prompt.find('.image-name').textContent = screenshot
   review()
 }
 windowChoice.onchange = showWindow
@@ -128,95 +138,99 @@ capture.find('button').onclick = () => {
 showWindow()
 snap()
 
-const activity = pair('activity', 'Activity · Codex', 'Terminal · orbit', `
+const notifications = pair('notifications', 'Notifications • ~/orbit', 'Terminal • ~/orbit', `
   <strong>Run the UI tests?</strong>
   <span>npm test</span>
   <div class="actions"><button type="button" class="primary">Approve</button>
     <button type="button">Deny</button></div>
   <button type="button" hidden>New request</button>`)
-const [approve, deny, retry] = activity.demo.querySelectorAll('button')
+const [approve, deny, retry] = notifications.demo.querySelectorAll('button')
 function decide(accepted) {
   const waiting = accepted === undefined
-  activity.find('.actions').hidden = !waiting
+  notifications.find('.actions').hidden = !waiting
   retry.hidden = waiting
-  activity.find('strong').textContent = waiting ? 'Run the UI tests?' : accepted ? 'Approved' : 'Denied'
-  activity.output.innerHTML = waiting ? '✓ Edited tour.css<br><strong>Waiting for approval</strong>'
+  notifications.find('strong').textContent = waiting ? 'Run the UI tests?' : accepted ? 'Approved' : 'Denied'
+  notifications.output.innerHTML = waiting ? '✓ Edited tour.css<br><strong>Waiting for approval</strong>'
     : accepted ? '$ npm test<br><span class="plus">✓ 12 tests passed</span>' : 'Request denied<br>Tests skipped'
 }
 approve.onclick = () => decide(true)
 deny.onclick = () => decide(false)
 retry.onclick = () => decide()
-activity.demo.addEventListener('click', event => {
+notifications.demo.addEventListener('click', event => {
   if (event.target.tagName !== 'BUTTON') return
-  activity.pulse()
+  notifications.pulse()
   const next = retry.hidden ? approve : retry
   next.focus({ preventScroll: true })
 })
 decide()
 
-choices('diff', 'Changed files', 'Diff · HEAD', [
+choices('diff', 'Explorer • ~/orbit', 'Diff • ~/orbit', [
   ['tour.css <small>+1 −1</small>', '.book {<br><del>−  width: 60px;</del><ins>+  width: auto;</ins>}'],
   ['tour.html <small>+1 −1</small>', '&lt;button&gt;<del>−  Book</del><ins>+  Book a seat</ins>&lt;/button&gt;'],
   ['tour.test.js <small>+2</small>', '<ins>+ const btn = getButton()</ins><ins>+ expect(btn).toFit()</ins>']
 ])
 
-choices('explorer', 'Explorer · ~/orbit', 'Preview', [
-  ['README.md', '<strong>Moon tour</strong>Book a flight to the moon.<br>✓ 12 tests passed'],
-  ['src/tour.css', '<strong>.book {</strong>  width: auto;<br>  padding: 8px;<br>}'],
-  ['package.json', '{<br>  <span class="plus">"name"</span>: "orbit",<br>  <span class="plus">"version"</span>: "1.2.0"<br>}']
-])
-
-const preview = pair('preview', 'README.md', 'Preview · Markdown', `
-  <textarea rows="4" aria-label="Edit sample Markdown" maxlength="400"># Release checklist
-- [x] Fix button
-- [x] Run tests
-- [ ] Ship</textarea>`)
-function renderNotes() {
-  const lines = preview.find('textarea').value.split('\n')
-  preview.output.replaceChildren(...lines.map(line => {
-    const row = document.createElement(line.startsWith('# ') ? 'strong' : 'div')
-    row.textContent = line.replace(/^# /, '').replace(/^- \[x\] /i, '✓ ').replace(/^- \[ \] /, '□ ')
-    return row
-  }))
+const files = [
+  ['README.md', 12, '<strong>Moon tour</strong>Book a flight to the moon.<br>✓ 12 tests passed'],
+  ['tour.css', 1, '<strong>.book {</strong>  width: auto;<br>  padding: 8px;<br>}'],
+  ['package.json', 35, '{<br>  "name": "orbit",<br>  "version": "1.2.0"<br>}']
+]
+const browser = pair('explorer', 'Terminal • ~/orbit', 'Explorer • ~/orbit', `
+  <span>$ git status --short</span><span class="plus"> M tour.css</span>
+  <span>Choose a file in Explorer.</span>`)
+let recent = false, times = true
+function tree() {
+  browser.output.replaceChildren()
+  function action(label, click) {
+    const button = document.createElement('button')
+    button.className = 'sample-row'
+    button.textContent = label
+    button.onclick = click
+    browser.output.append(button)
+  }
+  for (const [file, age, body] of [...files].sort((a,b) => recent ? a[1]-b[1] : a[0].localeCompare(b[0]))) {
+    action(file + (times ? '   ' + age + 'm ago' : ''), () => {
+      browser.output.replaceChildren()
+      action('‹ ' + file, tree)
+      const text = document.createElement('div')
+      text.innerHTML = body
+      browser.output.append(text)
+      browser.pulse()
+    })
+  }
+  action(recent ? 's  Sort by name' : 's  Newest first', () => { recent = !recent; tree() })
+  action(times ? 'm  Hide times' : 'm  Show times', () => { times = !times; tree() })
 }
-preview.demo.oninput = () => {
-  renderNotes()
-  preview.pulse()
-}
-renderNotes()
+tree()
 
-choices('artifacts', 'Artifacts · Recent files', 'Preview', [
-  ['report.json <small>64 B</small>', '{<br>  "tests": 12,<br>  "failed": <span class="plus">0</span><br>}'],
-  ['notes.md <small>126 B</small>', '<strong>Release notes</strong>The booking button now fits long labels.'],
-  ['build.log <small>2 KB</small>', 'Building orbit…<br>dist/app.js  22 KB<br><span class="plus">✓ Done in 218 ms</span>']
-])
-
-choices('worktrees', 'Worktrees', 'Terminal', [
+choices('worktrees', 'Worktrees • ~/orbit', 'Terminal', [
   ['main', '<strong>~/orbit</strong>$ git branch --show-current<br>main'],
   ['fix/button', '<strong>~/orbit-fix</strong>$ git branch --show-current<br>fix/button'],
   ['docs', '<strong>~/orbit-docs</strong>$ git branch --show-current<br>docs']
 ])
 
-choices('processes-and-ports', 'Processes · npm run dev', 'Pane inspection', [
+choices('processes-and-ports', 'Processes • ~/orbit', 'Pane inspection', [
   ['Processes', '<strong>PID    Command     RSS</strong>8410   npm       48 MB<br>8422   node      92 MB'],
   ['Ports', '<strong>Port   Owner     State</strong>:5173  node      LISTEN<br><span class="plus">TCP · 127.0.0.1:5173</span>']
 ])
 
-choices('costs', 'Costs · Scope', 'Usage estimate', [
+choices('costs', 'Costs • ~/orbit', 'cheese-orbit · Estimate', [
   ['Linked pane', '<div class="usage"><i style="--share:100%"></i><div><strong>≈ $0.24</strong>Codex · 18k tokens</div></div>'],
   ['Workspace', '<div class="usage"><i style="--share:60%"></i><div><strong>≈ $0.40</strong>Codex · 18k<br><span class="plus">Claude Code · 12k</span></div></div>']
 ])
 
 choices('sessions', 'Sessions', 'Desktop', [
   ['cheese-orbit <small>detached</small>', '<strong>cheese-orbit · attached</strong>~/orbit $ npm run dev<br><span class="plus">Ready on :5173</span>'],
-  ['rat-nova <small>saved</small>', '<strong>rat-nova · restored</strong>~/docs $<br>Explorer · Preview']
+  ['rat-nova <small>saved</small>', '<strong>rat-nova · restored</strong>~/docs $<br>Explorer • ~/docs']
 ])
 
-const watcher = pair('watcher', 'Editor · orbit', 'Watcher · **/*.rs', `
+const watcher = pair('watcher', 'Editor · orbit', 'Watcher • ~/orbit', `
+  <label>Glob <input class="glob" value="**/*.rs" maxlength="80"></label>
   <button class="sample-row" type="button">Save src/lib.rs</button>
   <button class="sample-row" type="button">Save README.md</button>
   <button class="sample-row" type="button">Save target/build.rs</button>`)
-const runner = pair('runner', 'Runner · cargo test', 'Activity', `
+const runner = pair('runner', 'Runner • ~/orbit', 'Notifications • ~/orbit', `
+  <select aria-label="Preset"><option>cargo test</option><option>npm test</option><option>go test ./...</option></select>
   <label><input type="checkbox" checked> Auto-run on save</label>
   <button class="primary" type="button">Run tests</button>
   <span>Last run · exit 1</span>`)
@@ -227,18 +241,49 @@ function runTests() {
   runner.output.innerHTML = success
     ? '<strong>Runner · cargo test</strong><span class="plus">✓ 12 tests passed</span>'
     : '<strong>Runner · cargo test</strong><span class="minus">✗ Session did not expire</span>'
+  runner.output.querySelector('strong').textContent = 'Runner · ' + runner.find('select').value
   runner.pulse()
 }
 runner.find('button').onclick = runTests
 runTests()
-watcher.output.innerHTML = '<strong>Watching /orbit</strong>Save a file to test the filter.'
-watcher.demo.querySelectorAll('button').forEach((button, index) => {
+const glob = watcher.find('.glob')
+const saves = [...watcher.demo.querySelectorAll('button')]
+function matches(path) {
+  if (path.startsWith('target/')) return false
+  const words = glob.value.trim().split(/\s+/).filter(Boolean)
+  const match = pattern => {
+    // Match the sample's tiny set of paths without building a regex from user input.
+    const cache = new Map()
+    function test(i, j) {
+      const key = i + ':' + j
+      if (cache.has(key)) return cache.get(key)
+      if (i === pattern.length) return j === path.length
+      const deep = pattern.startsWith('**/', i)
+      const more = j < path.length
+      const result = deep ? test(i+3,j) || (more && test(i,j+1))
+        : pattern[i] === '*' ? test(i+1,j) || (more && path[j] !== '/' && test(i,j+1))
+        : more && (pattern[i] === path[j] || pattern[i] === '?' && path[j] !== '/') && test(i+1,j+1)
+      cache.set(key, result)
+      return result
+    }
+    return test(0,0)
+  }
+  const include = words.filter(word => !word.startsWith('!'))
+  return (!include.length || include.some(match)) && !words.some(word => word.startsWith('!') && match(word.slice(1)))
+}
+glob.oninput = () => {
+  const files = saves.map(button => button.textContent.slice(5)).filter(matches)
+  watcher.output.textContent = files.length + (files.length === 1 ? ' match' : ' matches') + '\n' + files.join('\n')
+}
+glob.oninput()
+for (const button of saves) {
   button.onclick = () => {
-    if (index) {
-      watcher.output.textContent = index === 1 ? 'Skipped · file does not match **/*.rs' : 'Skipped · target/ is in .gitignore'
+    const file = button.textContent.slice(5)
+    if (!matches(file)) {
+      watcher.output.textContent = 'Skipped · ' + file + (file.startsWith('target/') ? ' is ignored by Git' : ' does not match')
       return
     }
-    watcher.output.innerHTML = '<strong>changed</strong>["/orbit/src/lib.rs"]'
+    watcher.output.textContent = 'Watching · 1 changed\n' + file
     if (runner.find('input').checked) {
       runTests()
       const link = document.createElement('a')
@@ -248,4 +293,4 @@ watcher.demo.querySelectorAll('button').forEach((button, index) => {
     }
     watcher.pulse()
   }
-})
+}

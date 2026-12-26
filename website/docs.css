@@ -110,26 +110,4 @@ main:has(#component-picker) :is(h2,h3) { scroll-margin-top: calc(var(--menu-bar-
 #component-picker ~ h3 { font-size: 2rem; margin: 1.65em 0 .4em }
 #component-picker ~ h2 + h3 { margin-top: .9em }
 #component-picker ~ h3 + p { margin-top: 0 }
-.component-demo + .table-wrapper table {
-  width: 100%;
-  table-layout: fixed;
-  font-size: 1.45rem;
-  text-align: left;
-  line-height: 1.45;
-}
-.component-demo + .table-wrapper :is(th,td) {
-  padding: .5em .75em;
-  overflow-wrap: anywhere;
-  border: none;
-  border-bottom: 1px solid var(--table-border-color);
-}
-.component-demo + .table-wrapper th:first-child { width: 22% }
-.component-demo + .table-wrapper th { text-align: left; background: transparent }
-.component-demo + .table-wrapper td { vertical-align: top }
-.component-demo + .table-wrapper code { white-space: normal }
-@media (max-width: 520px) {
-  .component-demo + .table-wrapper table { font-size: 1.35rem }
-  .component-demo + .table-wrapper :is(th,td) { padding: .5em .25em }
-  .component-demo + .table-wrapper th:first-child { width: 26% }
-}
 @media print { .component-demo:not(:empty), #component-picker { display: none } }

@@ -109,7 +109,7 @@ keep newlines. Other terminals receive spaces in their place.
 | `component.scope` | `id`, `scope` | Set the component's lifetime |
 | `component.received` | Destination `id`, array of `sources` | Animate updates read outside the port stream |
 | `component.connect`, `component.disconnect` | Destination `id`, `source` | Add or remove one input |
-| `component.inputs` | `id` | Sources, directories, legacy `data` and named `state` values |
+| `component.inputs` | `id` | Source IDs, titles, directories, legacy `data` and named `state` values |
 | `component.ports` | Source `id` | Inputs, outputs and retained state |
 | `component.register` | Component `id`, `pid`, `ports` | Declare ports once per process |
 | `component.emit` | Source `id`, `name`, `kind`, `data`, optional `type`, `pid`, `batch` | Last sequence, accepted and dropped pane deliveries |
@@ -122,7 +122,7 @@ keep newlines. Other terminals receive spaces in their place.
 {"jsonrpc":"2.0","id":1,"method":"component.open","params":{"component":"explorer","id":"pane-1"}}
 ```
 
-Use a built-in name or an absolute path to an executable you own. Preview
+Use a built-in name or an absolute path to an executable you own. Explorer
 accepts an absolute `file` path. Reopening the same component from the same
 source in the same tab replaces its process. The API returns at launch.
 The CLI also waits for `component.get` to report the new PID and `ready: true`.
@@ -284,9 +284,12 @@ as a string such as `"1280x720"` when creating or restoring a session.
 The [component SDK](component-sdk.md) reads newline-delimited JSON input and
 tick requests on stdin. Components that register inputs also receive batches
 of port messages and disconnection notices. It writes binary frames to stdout in order, resetting
-on resize and sending only changed cells. Identical frames produce no output.
+on resize and sending only changed cells or images. Identical frames produce no output.
 
 Version 2 uses a little-endian 32-bit length followed by up to 8 MiB of
-payload. A frame contains width, height, a reset flag and runs of cells
-with the same style. The grid holds up to 262,144 cells. See the
+payload. A frame starts with the grid width and height (two `u16` values) and a flags byte.
+Bit 0 resets the cells. Bit 1 replaces the image and bit 2 clears it. Otherwise the previous image stays in place.
+
+A replacement contains the cell rectangle (`x`, `y`, `width`, `height`) and pixel dimensions (all `u16`), then at most 6 MiB of premultiplied RGBA pixels.
+Runs of cells with the same style follow. The grid holds up to 262,144 cells. See the
 [codec](../../crates/ratspace-component/src/protocol.rs) for the wire format.

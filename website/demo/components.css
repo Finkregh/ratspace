@@ -191,3 +191,6 @@ main:has(#component-picker) { container: sample / inline-size }
     border-bottom: 0;
   }
 }
+.sample-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.component-demo .glob { width: 68%; min-width: 0; color: var(--gold); background: transparent; font: inherit; border: 0; border-bottom: 1px solid #5b7189 }
+.sample-body button { white-space: normal }

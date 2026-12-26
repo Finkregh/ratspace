@@ -94,14 +94,14 @@ shell. An explicit `--tab` takes priority.
 
 ## Native components
 
-Open [Explorer and Preview](components.md#explore-a-project) beside the same pane.
+Open [Explorer and Diff](components.md#explore-a-project) beside the same pane.
 
 ```sh
 ratspace component run explorer --pane pane-1
-ratspace component run preview --pane pane-1
+ratspace component run diff --pane pane-1
 ```
 
-Use the two IDs printed above. If Explorer is `pane-2` and Preview is
+Use the two IDs printed above. If Explorer is `pane-2` and Diff is
 `pane-3`, connect them with these commands.
 
 ```sh
@@ -109,11 +109,11 @@ ratspace component connect pane-2 pane-3
 ratspace component inputs pane-3
 ```
 
-Select a file in Explorer. Preview now follows your selection. Run
+Select a modified file in Explorer to see its patch in Diff. Run
 `ratspace component disconnect pane-2 pane-3` to remove the link.
 
 Use `ratspace component list` for all built-ins. To monitor every pane,
-try `ratspace component run activity --scope workspace`.
+try `ratspace component run notifications --scope workspace`.
 
 ### Test on save
 
@@ -122,11 +122,11 @@ Open these from a project terminal. Replace the example pane IDs with the IDs pr
 ```sh
 ratspace component run watcher --pane "$RATSPACE_PANE"
 ratspace component run runner --pane pane-2
-ratspace component run activity --pane pane-3
+ratspace component run notifications --pane pane-3
 ratspace component watch pane-3 stderr
 ```
 
-In [Watcher](components.md#watcher), press <kbd>Tab</kbd> then <kbd>Enter</kbd> for Rust files. In Runner, type `cargo test` and press <kbd>Ctrl</kbd>+<kbd>A</kbd> to enable Auto-run. Save a Rust file to run the tests.
+In [Watcher](components.md#watcher), type `**/*.rs` and press <kbd>Enter</kbd> for Rust files. In Runner, type `cargo test` and press <kbd>Ctrl</kbd>+<kbd>A</kbd> to enable Auto-run. Save a Rust file to run the tests.
 
 ### Build a prompt
 
@@ -139,16 +139,16 @@ ratspace component run window-capture --pane pane-2
 ratspace component connect pane-4 pane-3
 ```
 
-Press <kbd>Enter</kbd> in Window Capture, then [review the prompt](components.md#prompt-builder).
+Window Capture takes the first screenshot automatically. Now [review the prompt](components.md#prompt-builder).
 
 ### Component ports
 
-In a project with a README, send its path to Preview. Run these commands from
-the same terminal. Preview receives the selection as soon as it connects.
+In a project with a README, send its path to Explorer. Run these commands from
+the same terminal. Explorer receives the selection as soon as it connects.
 
 ```sh
 ratspace component state "$RATSPACE_PANE" file --text "$PWD/README.md"
-ratspace component run preview --pane "$RATSPACE_PANE"
+ratspace component run explorer --pane "$RATSPACE_PANE"
 ratspace component signal "$RATSPACE_PANE" refresh
 ```
 
@@ -169,7 +169,7 @@ Components declare their ports in the [SDK](component-sdk.md#connect-panes-and-s
 
 ## Program status
 
-Press <kbd>Super</kbd>+<kbd>A</kbd> to open Activity. Run this in the original Ratspace terminal
+Choose Notifications from the component picker. Run this in the original Ratspace terminal
 and watch the build go from 37% to complete.
 
 ```sh
@@ -192,7 +192,7 @@ Outside Ratspace, pass `--pane pane-1` to choose a terminal.
 
 ### Ask for approval
 
-A script can wait for a decision in [Activity](components.md#activity).
+A script can wait for a decision in [Notifications](components.md#notifications).
 
 ```sh
 ratspace ask "Run the UI tests?" && npm test
