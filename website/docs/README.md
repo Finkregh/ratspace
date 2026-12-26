@@ -4,6 +4,8 @@ Run terminals and graphical apps side by side on Linux.
 
 ## Install Ratspace
 
+[Find a package for your distribution on Repology](https://repology.org/project/ratspace/versions).
+
 **Cargo** (Rust 1.101 or newer)
 
 ```sh
