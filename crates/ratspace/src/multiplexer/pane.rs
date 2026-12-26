@@ -126,7 +126,11 @@ impl Pane {
         Ok(Self {
             font_scale: 1.0,
             explicit_tab: false,
-            title: title::component(launch.name),
+            title: format!(
+                "{} • {}",
+                title::component(launch.name),
+                cwd.to_string_lossy().replace(char::is_control, "")
+            ),
             label: None,
             command: None,
             resume: None,

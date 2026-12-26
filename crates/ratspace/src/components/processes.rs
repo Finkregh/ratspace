@@ -108,7 +108,7 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
             detail: format!(
                 "PID {pid}  ← {parent}  {state}{}",
                 if scope == Scope::Workspace {
-                    format!("  {}", owner.pane)
+                    format!("  {}", snapshot.title(owner.pane))
                 } else {
                     String::new()
                 }

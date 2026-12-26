@@ -13,6 +13,7 @@ use sample::{Content, Sample};
 pub(super) fn run() -> anyhow::Result<()> {
     let view = Review {
         git: Diff::new(&std::env::current_dir()?),
+        titles: Default::default(),
         git_only: false,
         inputs: vec![],
         base: None,
@@ -27,6 +28,7 @@ pub(super) fn run() -> anyhow::Result<()> {
 
 struct Review {
     git: Diff,
+    titles: std::collections::BTreeMap<String, String>,
     git_only: bool,
     inputs: Vec<(String, Sample)>,
     base: Option<(String, Content)>,
@@ -63,13 +65,18 @@ impl Review {
         {
             self.base = None;
         }
+        let titles = inputs
+            .iter()
+            .map(|i| (i.id.clone(), i.title.clone()))
+            .collect();
         let samples: Vec<_> = inputs
             .iter()
             .filter_map(|input| Some((input.id.clone(), Sample::from(input)?)))
             .collect();
-        if samples == self.inputs && !force {
+        if samples == self.inputs && titles == self.titles && !force {
             return false;
         }
+        self.titles = titles;
         self.inputs = samples;
         self.scroll = 0;
         let active = !self.git_only && (self.base.is_some() || self.inputs.len() >= 2);
@@ -105,7 +112,8 @@ impl Review {
             (id, &temp)
         };
         let result = sample::compare(first, &last.load()?)?;
-        let mut title = format!("{left_id} → {right_id}");
+        let name = |id: &String| self.titles.get(id).map(String::as_str).unwrap_or("Input");
+        let mut title = format!("{} → {}", name(left_id), name(right_id));
         let mut path = String::new();
         let image = if let Some(image) = result.image {
             title.push_str(&format!(" · {}", result.patch));

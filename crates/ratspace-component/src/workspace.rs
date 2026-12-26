@@ -51,6 +51,8 @@ pub(crate) fn component_id() -> io::Result<String> {
 
 #[derive(Deserialize, Debug)]
 pub struct Input {
+    #[serde(default)]
+    pub title: String,
     pub id: String,
     pub component: Option<String>,
     /// A graphical child window has no underlying terminal to accept input.

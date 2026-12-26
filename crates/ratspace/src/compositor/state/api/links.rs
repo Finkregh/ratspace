@@ -105,11 +105,20 @@ impl State {
                 let inputs = pane.sources.iter().filter_map(|&source| {
                     let p = mux.pane(source)?;
                     let cwd = p.working_directory();
+                    let window_title=self.window_panes.iter().rev()
+                        .find(|(_,id)|*id==source && !self.terminal_visible_panes.contains(id))
+                        .and_then(|(surface,_)|{
+                            use smithay::wayland::{compositor::with_states,shell::xdg::XdgToplevelSurfaceData};
+                            with_states(surface,|states|{
+                                let attrs=states.data_map.get::<XdgToplevelSurfaceData>()?.lock().ok()?;
+                                attrs.title.clone().filter(|t|!t.is_empty()).or_else(||attrs.app_id.clone())
+                            })
+                        });
                     let state = self.api.ports.state(source);
                     // The original Explorer contract exposed the selection under data.file.
                     let mut input = json!({
                         "id": source.external(),
-                        "component": p.component_name(),
+                        "title":window_title.as_deref().or(p.label.as_deref()).unwrap_or(p.title()).replace(char::is_control," "),"component": p.component_name(),
                         "dialog": p.is_dialog(),
                         "cwd": cwd.as_deref().and_then(std::path::Path::to_str),
                         "data": p.output,

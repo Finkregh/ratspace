@@ -14,7 +14,7 @@ impl Pane {
         };
         let mut next = component(name);
         if !caption.is_empty() {
-            next.push_str(" · ");
+            next.push_str(" • ");
             next.push_str(caption);
         }
         if self.title == next {

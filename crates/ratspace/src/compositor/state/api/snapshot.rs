@@ -123,7 +123,7 @@ impl State {
                 let mut value = json!({
                     "id": pane.external(), "tab": tab.map(|tab| &tab.id), "focused": focused,
                     "active": pane == active_pane, "pid": owner.process_id(),
-                    "label": owner.label, "command": owner.command, "open": owner.is_open(), "component": owner.component_name(),
+                    "title":owner.label.as_deref().unwrap_or(owner.title()),"label": owner.label, "command": owner.command, "open": owner.is_open(), "component": owner.component_name(),
                     "dialog": owner.is_dialog(), "source_pane": owner.source().map(|id| id.external()),
                     "scope": owner.scope(),
                     "source_panes":owner.sources.iter().map(|id|id.external()).collect::<Vec<_>>(),

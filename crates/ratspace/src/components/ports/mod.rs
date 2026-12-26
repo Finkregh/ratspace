@@ -37,7 +37,7 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
             (state, GREEN, socket.local.to_string())
         };
         if scope == Scope::Workspace {
-            detail = format!("{}  {detail}", owner.pane);
+            detail = format!("{}  {detail}", snapshot.title(owner.pane));
         }
         rows.push(Row {
             approval: None,

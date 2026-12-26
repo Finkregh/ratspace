@@ -19,6 +19,8 @@ pub(super) struct Snapshot {
 
 #[derive(Deserialize)]
 pub(super) struct Pane {
+    #[serde(default)]
+    pub title: String,
     pub id: String,
     pub pid: Option<u32>,
     pub approval: Option<super::activity::Approval>,
@@ -27,6 +29,7 @@ pub(super) struct Pane {
 
 #[derive(Deserialize)]
 pub(super) struct App {
+    pub title: Option<String>,
     pub id: String,
     pub pid: Option<u32>,
     pub pane: Option<String>,
@@ -35,6 +38,24 @@ pub(super) struct App {
 }
 
 impl Snapshot {
+    pub fn title(&self, id: &str) -> &str {
+        let Some(pane) = self.panes.iter().find(|p| p.id == id) else {
+            return "Terminal";
+        };
+        self.app(pane)
+            .and_then(|a| {
+                a.title
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .or(a.app_id.as_deref())
+            })
+            .or_else(|| pane.title.split_once(" • ").map(|(name, _)| name))
+            .unwrap_or(if pane.title.is_empty() {
+                "Terminal"
+            } else {
+                &pane.title
+            })
+    }
     pub fn app(&self, pane: &Pane) -> Option<&App> {
         self.apps
             .iter()
@@ -176,12 +197,7 @@ impl Monitor {
                 let Some(pane) = snapshot.panes.first() else {
                     anyhow::bail!("Connect a pane in Space to see updates.");
                 };
-                snapshot
-                    .app(pane)
-                    .and_then(|app| app.app_id.as_deref())
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(&pane.id)
-                    .replace(char::is_control, "")
+                snapshot.title(&pane.id).replace(char::is_control, "")
             }
         };
         let rows = match &mut self.source {
