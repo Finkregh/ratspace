@@ -144,7 +144,9 @@ impl Explorer {
             if content.height > 0 {
                 let mut names = content;
                 if content.width > 18 {
-                    names.width -= 11;
+                    let compact = content.width < 28;
+                    let width = if compact { 6 } else { 10 };
+                    names.width -= width + 1;
                     let now = std::time::SystemTime::now();
                     for (entry, row) in self
                         .tree
@@ -161,10 +163,10 @@ impl Explorer {
                             3600..86400 => format!("{}h", seconds / 3600),
                             _ => format!("{}d", seconds / 86400),
                         };
-                        Line::from(format!("{age} ago"))
+                        Line::from(if compact { age } else { format!("{age} ago") })
                             .fg(MUTED)
                             .right_aligned()
-                            .render(Rect::new(names.right(), row.y, 10, 1), buffer);
+                            .render(Rect::new(names.right(), row.y, width, 1), buffer);
                     }
                 }
                 self.draw_tree(buffer, names);
