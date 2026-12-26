@@ -678,10 +678,6 @@ impl State {
             self.relocate_space_pane(pane);
         }
         self.resize_terminal()?;
-        self.notify_membership(
-            pane,
-            Some(&crate::multiplexer::Membership::Tabs(vec![number])),
-        );
         self.request_redraw();
         Ok(())
     }

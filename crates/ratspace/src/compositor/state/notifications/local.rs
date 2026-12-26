@@ -84,7 +84,7 @@ impl State {
         let summary = match membership {
             Some(Membership::All) => "Pinned to all tabs".into(),
             None => "Unpinned".into(),
-            Some(Membership::Tabs(tabs)) if tabs.len() == 1 => format!("Moved to tab {}", tabs[0]),
+            Some(Membership::Tabs(tabs)) if tabs.len() == 1 => return,
             Some(Membership::Tabs(tabs)) => format!(
                 "Pinned to tabs {}",
                 tabs.iter()
