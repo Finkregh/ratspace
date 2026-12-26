@@ -573,3 +573,41 @@ fn snapshot_frames_survive_restart_and_follow_distinct_restored_panes() {
     home.run(&["open", "work"]);
     assert_eq!(frames(), Value::Null);
 }
+
+#[test]
+fn program_resume_is_private_and_requires_confirmation() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.fails(&["status", "--pane", "pane-1", "working", "--resume", "echo"]);
+    home.run(&[
+        "status",
+        "--pane",
+        "pane-1",
+        "working",
+        "--session-id",
+        "run-42",
+        "--resume",
+        "touch",
+        "private-recipe",
+    ]);
+    home.run(&[
+        "status",
+        "--pane",
+        "pane-1",
+        "blocked",
+        "--session-id",
+        "run-42",
+    ]);
+    for view in [
+        home.run(&["workspace", "snapshot"]),
+        home.run(&["component", "ports", "pane-1"]),
+    ] {
+        assert!(!view.to_string().contains("private-recipe"));
+    }
+    home.run(&["session", "stop", "work"]);
+    home.run(&["open", "work"]);
+    until(|| home.captured("pane-1").contains("[y/N]"));
+    assert!(!home.0.path().join("private-recipe").exists());
+    home.send("pane-1", "y");
+    until(|| home.0.path().join("private-recipe").exists());
+}

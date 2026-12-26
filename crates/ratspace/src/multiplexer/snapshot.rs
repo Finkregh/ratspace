@@ -85,7 +85,11 @@ impl Multiplexer {
                 label: pane.label.clone(),
                 font_scale: pane.font_scale,
                 pin_all: pane.pin_all,
-                resume: pane.resume.as_ref().map(|r| r.argv.clone()),
+                resume: pane
+                    .resume
+                    .as_ref()
+                    .map(|r| r.argv.clone())
+                    .or_else(|| pane.statuses().resume().map(<[_]>::to_vec)),
                 pid: pane.process_id(),
                 foreground: pane.foreground_pid(),
                 component,
@@ -121,6 +125,7 @@ impl Layout {
     pub(crate) fn resolve(&mut self) {
         for pane in &mut self.panes {
             if pane.component.is_none()
+                && pane.resume.is_none()
                 && let Some(pid) = pane.foreground.or(pane.pid)
                 && let Some(args) = crate::agent::resume(pid)
             {

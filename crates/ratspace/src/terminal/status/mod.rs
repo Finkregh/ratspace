@@ -49,6 +49,15 @@ pub(crate) struct Report {
     #[arg(long)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
+    /// Program session identifier, independent of the desktop session.
+    #[arg(long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    // Only the local workspace API can set a resume recipe. Never forward argv
+    // through status events, component connections or terminal escape sequences.
+    #[arg(skip)]
+    #[serde(skip)]
+    pub resume: Vec<String>,
     /// Short display label.
     #[arg(long)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -79,6 +88,8 @@ impl Report {
             progress: None,
             app: None,
             title: None,
+            session_id: None,
+            resume: Vec::new(),
             message: None,
         }
     }
@@ -86,6 +97,22 @@ impl Report {
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.id.as_deref().is_some_and(|id| !valid_id(id)) {
             return Err("invalid status record id");
+        }
+        if self.session_id.as_ref().is_some_and(|id| {
+            id.trim().is_empty() || id.len() > 256 || id.contains(char::is_control)
+        }) {
+            return Err("invalid program session id");
+        }
+        if !self.resume.is_empty()
+            && (self.session_id.is_none()
+                || self.state == State::Clear
+                || self.resume[0].trim().is_empty()
+                || self.resume.iter().any(|arg| arg.contains(char::is_control))
+                || self.resume.iter().map(|arg| arg.len() + 1).sum::<usize>() > 4096)
+        {
+            return Err(
+                "resume requires a program session id and a valid command up to 4096 bytes",
+            );
         }
         if self.app.as_deref().is_some_and(|app| !segment(app)) {
             return Err("invalid status app");
@@ -161,6 +188,14 @@ impl Statuses {
         self.indicator.map(|index| &self.records[index])
     }
 
+    pub fn resume(&self) -> Option<&[String]> {
+        self.records
+            .iter()
+            .rev()
+            .find(|r| !r.resume.is_empty())
+            .map(|r| r.resume.as_slice())
+    }
+
     /// Coalesce bursts of OSC progress updates within a single PTY read.
     pub fn take_change(&mut self) -> Option<(State, &str)> {
         if self.change.take()? {
@@ -209,7 +244,7 @@ impl Statuses {
         self.apply(report)
     }
 
-    fn apply(&mut self, report: Report) -> bool {
+    fn apply(&mut self, mut report: Report) -> bool {
         if report.state == State::Clear {
             let Some(id) = report.id else {
                 return self.retain(|_| false);
@@ -221,10 +256,18 @@ impl Statuses {
                     .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
             });
         }
-        if self.records.last() == Some(&report) {
+        let index = self.records.iter().position(|r| r.id == report.id);
+        let previous = index.map(|i| &self.records[i]);
+        if let Some(old) = previous
+            && report.session_id == old.session_id
+            && report.resume.is_empty()
+        {
+            report.resume.clone_from(&old.resume);
+        }
+        if previous == Some(&report) {
             return false;
         }
-        if let Some(index) = self.records.iter().position(|r| r.id == report.id) {
+        if let Some(index) = index {
             self.records.remove(index);
         } else if self.records.len() == MAX_RECORDS {
             self.records.remove(0);

@@ -176,7 +176,8 @@ and clears its state. Session recovery restores links, never payloads.
 ## Program status
 
 Use `pane.status` with a pane `id` and a `status` object. The result indicates
-whether the records changed.
+whether the records changed. With `status.session_id`, you can pass an optional
+`params.resume` argument array for confirmation on restore.
 
 ```json
 {

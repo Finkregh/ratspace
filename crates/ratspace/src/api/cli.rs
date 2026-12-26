@@ -212,6 +212,9 @@ pub(crate) enum Command {
         pane: Option<String>,
         #[command(flatten)]
         report: crate::terminal::status::Report,
+        /// Command and arguments to offer on restore. Put this option last.
+        #[arg(long, num_args=1.., allow_hyphen_values=true)]
+        resume: Vec<String>,
     },
     /// Inspect the whole workspace.
     Workspace {
@@ -536,11 +539,19 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             params = json!({"request":request,"approved":decision=="approve"});
             ("approval.respond".into(), Some(pane))
         }
-        Command::Status { pane, report } => {
+        Command::Status {
+            pane,
+            mut report,
+            resume,
+        } => {
             let pane = pane
                 .or(pane_context)
                 .context("use --pane pane-N when reporting outside a Ratspace shell")?;
+            report.resume = resume;
             report.validate().map_err(anyhow::Error::msg)?;
+            if !report.resume.is_empty() {
+                params["resume"] = json!(report.resume);
+            }
             params["status"] = json!(report);
             ("pane.status".into(), Some(pane))
         }

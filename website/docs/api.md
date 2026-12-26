@@ -211,6 +211,9 @@ ratspace status blocked "Deploy?" --id deploy --kind permission
 ratspace status clear --id deploy
 ```
 
+Use `--session-id ID` to identify a run. Add `--resume PROGRAM ARGS...` last to offer
+that command on restore. Ratspace asks before running it.
+
 Outside Ratspace, pass `--pane pane-1` to choose a terminal.
 
 ### Ask for approval
@@ -233,7 +236,7 @@ If several Codex sessions share a directory, use `codex resume <session-id>`
 to pick one. For other tools, report **cumulative** totals from their pane.
 
 ```sh
-ratspace cost report --agent-session review --usd 0.125 --input-tokens 500 --output-tokens 80
+ratspace cost report --session-id review --usd 0.125 --input-tokens 500 --output-tokens 80
 ratspace cost list
 ```
 

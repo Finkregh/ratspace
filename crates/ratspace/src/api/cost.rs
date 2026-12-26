@@ -39,7 +39,11 @@ fn micros(value: &str) -> Result<u64, String> {
 #[derive(clap::Args, Deserialize, Serialize)]
 pub(crate) struct Usage {
     /// Agent run identifier, separate from the Ratspace desktop name.
-    #[arg(long = "agent-session", id = "agent_session")]
+    #[arg(
+        long = "agent-session",
+        visible_alias = "session-id",
+        id = "agent_session"
+    )]
     session: String,
     #[arg(long)]
     model: Option<String>,
