@@ -1,19 +1,8 @@
 # Comparison
 
-Ratspace combines a terminal multiplexer and a Wayland desktop for Linux.
+Ratspace brings terminals, graphical apps and coding tools together on a Wayland desktop.
 
-![Ratspace combines terminal workspaces like tmux, Zellij, Rex and Herdr with a Wayland desktop like Sway, Hyprland and niri.](comparison.svg)
-
-## Linux desktop setups
-
-| Project | What you install | How you work |
-| --- | --- | --- |
-| [Ratspace](./#try-it-out) | A Wayland desktop on your existing Linux system | Launch apps from a shell and arrange panes in Space |
-| [Omarchy](https://omarchy.org/manual/) | An Arch Linux distribution with Hyprland and a curated set of apps | Start with tiling, shortcuts and themes already set up |
-| [GNOME](https://help.gnome.org/gnome-help/shell-introduction.html) | A desktop environment | Search for apps and switch windows in the Activities overview |
-| [KDE Plasma](https://kde.org/plasma-desktop/) | A desktop environment | Arrange windows, panels and desktop widgets |
-
-Already using Omarchy? Run `ratspace` in a terminal to try it in a window. Run it from a Linux console (TTY) to use it as your desktop.
+![Ratspace sits where coding workspaces, terminal workspaces and Wayland desktops overlap.](comparison.svg)
 
 ## Coding workspaces
 

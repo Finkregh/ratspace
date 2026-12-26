@@ -1,26 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 356" width="640" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 556" width="640" role="img" aria-labelledby="title description">
   <title id="title">Where Ratspace fits</title>
-  <desc id="description">Ratspace sits at the intersection of terminal workspaces and Wayland desktops.</desc>
+  <desc id="description">Ratspace connects terminal workspaces like tmux, Zellij, Rex and Herdr, Wayland desktops like Sway, Hyprland and niri, and coding workspaces like Terminal Graph, cmux and Wave Terminal.</desc>
   <defs>
-    <circle id="circle" r="170" cy="178" cx="220"/>
-    <clipPath id="left"><use href="#circle"/></clipPath>
+    <circle id="terminal" cx="211" cy="199" r="183"/>
+    <circle id="desktop" cx="429" cy="199" r="183"/>
+    <circle id="coding" cx="320" cy="357" r="183"/>
+    <clipPath id="left"><use href="#terminal"/></clipPath>
+    <clipPath id="right"><use href="#desktop"/></clipPath>
   </defs>
-  <rect width="640" height="356" rx="18" fill="#101727"/>
-  <g stroke-width="2">
-    <use href="#circle" stroke="#88bcf3" fill="#192d48"/>
-    <use href="#circle" x="200" stroke="#9acca4" fill="#173135"/>
-    <g clip-path="url(#left)">
-      <use href="#circle" x="200" fill="#453523"/>
-    </g>
-    <path d="M320 40.52a170 170 0 0 1 0 274.96 170 170 0 0 1 0-274.96Z" fill="none" stroke="#ffca76"/>
+  <rect width="640" height="556" rx="18" fill="#101727"/>
+  <g fill-opacity=".12" stroke-width="2">
+    <use href="#terminal" fill="#72b4ff" stroke="#88bcf3"/>
+    <use href="#desktop" fill="#55dfaf" stroke="#9acca4"/>
+    <use href="#coding" fill="#bb97ff" stroke="#bca6f5"/>
   </g>
-  <g font-family="system-ui,sans-serif" text-anchor="middle" font-size="22" fill="#d3dfea">
-    <g font-weight="700" font-size="24">
-      <text x="150" y="94" fill="#9dcafb">Terminal<tspan x="150" dy="28">workspaces</tspan></text>
-      <text x="490" y="94" fill="#a5debc">Wayland<tspan x="490" dy="28">desktops</tspan></text>
+  <g clip-path="url(#left)">
+    <g clip-path="url(#right)">
+      <use href="#coding" fill="#483722"/>
     </g>
-    <text x="150" y="166">tmux<tspan x="150" dy="33">Zellij</tspan><tspan x="150" dy="33">Rex</tspan><tspan x="150" dy="33">Herdr</tspan></text>
-    <text x="490" y="182">Sway<tspan x="490" dy="33">Hyprland</tspan><tspan x="490" dy="33">niri</tspan></text>
-    <text x="320" y="186" font-weight="700" fill="#ffca76">Ratspace</text>
+  </g>
+  <g font-family="system-ui,sans-serif" text-anchor="middle" font-size="22" fill="#dce6f1">
+    <g font-weight="700" font-size="24">
+      <text x="148" y="90" fill="#9dcafb">Terminal<tspan x="148" dy="28">workspaces</tspan></text>
+      <text x="492" y="90" fill="#a5debc">Wayland<tspan x="492" dy="28">desktops</tspan></text>
+      <text x="320" y="414" fill="#cfbaff">Coding workspaces</text>
+      <text x="320" y="239" fill="#ffca76">Ratspace</text>
+    </g>
+    <text x="148" y="150">tmux<tspan x="148" dy="27">Zellij</tspan><tspan x="148" dy="27">Rex</tspan><tspan x="148" dy="27">Herdr</tspan></text>
+    <text x="492" y="150">Sway<tspan x="492" dy="34">Hyprland</tspan><tspan x="492" dy="34">niri</tspan></text>
+    <text x="320" y="447">Terminal Graph<tspan x="320" dy="30">cmux</tspan><tspan x="320" dy="30">Wave Terminal</tspan></text>
   </g>
 </svg>
