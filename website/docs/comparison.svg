@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 556" width="640" role="img" aria-labelledby="title description">
   <title id="title">Where Ratspace fits</title>
-  <desc id="description">Ratspace connects terminal workspaces like tmux, Zellij, Rex and Herdr, Wayland desktops like Sway, Hyprland and niri, and coding workspaces like Terminal Graph, cmux and Wave Terminal.</desc>
+  <desc id="description">Ratspace connects terminal workspaces like tmux, Zellij, Rex and Herdr, Wayland desktops like Sway, Hyprland and niri, and coding workspaces like Terminal Graph, cmux and Wave Terminal. Warp overlaps terminal and coding workspaces.</desc>
   <defs>
     <circle id="terminal" cx="211" cy="199" r="183"/>
     <circle id="desktop" cx="429" cy="199" r="183"/>
@@ -28,6 +28,7 @@
     </g>
     <text x="148" y="150">tmux<tspan x="148" dy="27">Zellij</tspan><tspan x="148" dy="27">Rex</tspan><tspan x="148" dy="27">Herdr</tspan></text>
     <text x="492" y="150">Sway<tspan x="492" dy="34">Hyprland</tspan><tspan x="492" dy="34">niri</tspan></text>
+    <text x="213" y="310">Warp</text>
     <text x="320" y="447">Terminal Graph<tspan x="320" dy="30">cmux</tspan><tspan x="320" dy="30">Wave Terminal</tspan></text>
   </g>
 </svg>

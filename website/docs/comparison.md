@@ -13,6 +13,7 @@ Suppose a coding agent is fixing a bug you can see in the browser.
 | Ratspace | Linux desktop or window | Send a Firefox screenshot from [Window Capture](components.md#window-capture) to [Prompt Builder](components.md#prompt-builder) and review the fix in [Diff](components.md#diff) |
 | [Terminal Graph](https://terminalgraph.com/) | A canvas on macOS | Connect terminal and browser nodes and let an agent control them over MCP |
 | [cmux](https://cmux.com/) | Split panes and vertical tabs | Keep an agent chat beside Chromium and see which tab needs attention |
+| [Warp](https://www.warp.dev/terminal) | A terminal with a code editor | Review the agent's changes and send comments back for another pass |
 | [Wave Terminal](https://www.waveterm.dev/) | A terminal workspace | Open a web view beside a shell and edit files in the same workspace |
 
 ## Terminal workspaces
