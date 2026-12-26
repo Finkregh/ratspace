@@ -104,6 +104,7 @@ impl Picker {
                 self.draw_row(buf, line, self.offset + row, has_apps);
             }
         }
+        crate::components::scrollbar(buf, table, self.count(), height.into(), self.offset);
         if footer > 0 {
             let action = match self.sessions.get(self.selected) {
                 Some(s) if self.current.as_ref() == Some(s.name()) => "Back",

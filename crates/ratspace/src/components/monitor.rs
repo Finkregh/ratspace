@@ -436,9 +436,13 @@ impl Component for Monitor {
                 .width
                 .saturating_sub(value.width().min(top.width as usize / 2) as u16);
             buf.set_style(top, Style::default().bg(bg));
-            Line::from(format!(" {}", row.label))
-                .bold()
-                .render(Rect { width, ..top }, buf);
+            Line::from(format!(" {}", row.label)).bold().render(
+                Rect {
+                    width: width.saturating_sub(1),
+                    ..top
+                },
+                buf,
+            );
             value.right_aligned().render(
                 Rect {
                     x: width,
@@ -454,5 +458,17 @@ impl Component for Monitor {
                     .render(bottom, buf);
             }
         }
+        super::scrollbar(
+            buf,
+            Rect::new(
+                area.x,
+                self.first_row,
+                area.width,
+                area.height.saturating_sub(self.first_row),
+            ),
+            self.rows.len(),
+            count,
+            self.offset,
+        );
     }
 }

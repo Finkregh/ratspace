@@ -129,3 +129,29 @@ impl Builtin {
         }
     }
 }
+
+/// Reserve the last column only when content actually overflows.
+pub(crate) fn scrollbar(
+    buf: &mut ratspace_component::prelude::Buffer,
+    area: ratspace_component::prelude::Rect,
+    total: usize,
+    visible: usize,
+    offset: usize,
+) {
+    if area.is_empty() || total <= visible || visible == 0 {
+        return;
+    }
+    let height = usize::from(area.height);
+    let thumb = (height * visible / total).max(1);
+    let top = (height - thumb) * offset.min(total - visible) / (total - visible);
+    for (i, row) in area.rows().enumerate() {
+        let active = (top..top + thumb).contains(&i);
+        buf[(row.right() - 1, row.y)]
+            .set_symbol(if active { "┃" } else { "│" })
+            .set_fg(if active {
+                monitor::BLUE
+            } else {
+                monitor::MUTED
+            });
+    }
+}
