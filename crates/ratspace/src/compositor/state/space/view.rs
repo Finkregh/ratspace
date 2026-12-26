@@ -61,17 +61,20 @@ impl State {
             let grid_columns = (tab_count as f64).sqrt().ceil() as usize;
             let stride_x = f64::from(group_width) + 16.0;
             let stride_y = f64::from(group_height) + 8.0;
-            let active = mux.active_tab_index();
+            let visible = mux
+                .active_tab_pane_ids()
+                .into_iter()
+                .collect::<rustc_hash::FxHashSet<_>>();
             let active_pane = mux.active_pane_id();
             let mut active_bounds = None;
             let mut tab_bounds: Option<(f64, f64, f64, f64)> = None;
             for (tab, panes) in &tabs {
-                if *tab != active {
-                    continue;
-                }
                 let (base, base_y) =
                     tab_grid_position(*tab, tab_count, grid_columns, stride_x, stride_y);
                 for (id, rect) in panes {
+                    if !visible.contains(id) {
+                        continue;
+                    }
                     let (x, y, width, height) = self.space.saved.get(id).copied().unwrap_or((
                         base + f64::from(rect.x),
                         base_y + f64::from(rect.y),
@@ -147,7 +150,7 @@ impl State {
                     tab_grid_position(tab, tab_count, grid_columns, stride_x, stride_y);
                 for (id, rect) in panes {
                     let target = Target::Terminal(id);
-                    let from = if tab == active {
+                    let from = if visible.contains(&id) {
                         initial.iter().find(|(p, _)| *p == id).map(|(_, r)| {
                             (
                                 self.space.x + f64::from(r.x) * sx,

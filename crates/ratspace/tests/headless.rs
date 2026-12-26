@@ -239,7 +239,7 @@ fn app_rules_respect_explicit_tabs_and_background_focus() {
     fs::write(
         config.join("ratspace.toml"),
         r#"[window_groups]
-"org.ratspace.Test" = 4
+"org.ratspace.Test" = [4, 5]
 "#,
     )
     .unwrap();
@@ -275,6 +275,13 @@ fn app_rules_respect_explicit_tabs_and_background_focus() {
             .unwrap();
         assert_eq!(tab["panes"], json!([pane]));
         assert_eq!(tab["focused"], explicit);
+        assert_eq!(
+            tabs.as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t["number"] == "5" && t["panes"] == json!([pane])),
+            !explicit
+        );
         assert_eq!(host.cli(&["app", "list"])[0]["focused"], explicit);
         host.cli(&["close", &pane]);
         until(|| host.cli(&["app", "list"]) == json!([]));

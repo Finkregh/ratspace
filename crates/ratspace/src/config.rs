@@ -31,7 +31,7 @@ pub(crate) struct Config {
     pub(crate) env: HashMap<String, String>,
     /// Exact Wayland app IDs mapped to numbered tabs.
     #[serde(default)]
-    pub(crate) window_groups: HashMap<String, std::num::NonZeroUsize>,
+    pub(crate) window_groups: HashMap<String, crate::multiplexer::Membership>,
     /// Settings for the Wayland compositor and its output.
     #[serde(default)]
     pub(crate) compositor: CompositorConfig,

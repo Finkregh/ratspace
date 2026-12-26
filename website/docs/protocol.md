@@ -52,6 +52,8 @@ works for `tab.focus`. Raw API calls don't read the caller's environment.
 | `tab.list`, `pane.list`, `app.list` | None | All matching objects |
 | `tab.get`, `pane.get`, `app.get` | Optional `id` | Selected object by default |
 | `tab.focus`, `pane.focus`, `app.focus` | `id` | Focus the target |
+| `pane.pin` | `id`, `tabs` (number, list or `"*"`) | Share a pane across tabs. Inspect `tabs` and `pinned_all` on the pane |
+| `pane.unpin` | `id` | Keep only the current membership or the first if outside the current tab |
 | `pane.move`, `app.move` | `id`, positive integer `tab` | Move and focus the owning pane. Returns its `id` and tab number |
 | `pane.cwd` | `id` | Foreground job or shell directory, or `null` |
 | `timeline.list` | Optional pane `id` | Recent events, newest first |
@@ -61,7 +63,7 @@ Snapshots include `output.width` and `output.height` in pixels. The `session`
 field gives the desktop name. Check `output.attached` for a connected viewer.
 The session host always runs headless.
 
-A filtered snapshot contains only the requested pane, its tab and its apps.
+A filtered snapshot contains only the requested pane, its tabs and its apps.
 A closed pane returns empty lists. If focus fails with `-32000`, exit Move
 or Resize mode or wait for the drag or view transition to finish, then retry.
 

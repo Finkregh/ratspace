@@ -26,13 +26,13 @@ impl Layout {
                 "invalid tab"
             );
             let members = tab.layout.pane_ids();
+            seen.extend(members.iter().copied());
             ensure!(
-                tab.layout.valid_ratios()
+                members.iter().collect::<FxHashSet<_>>().len() == members.len()
+                    && tab.layout.valid_ratios()
                     && (0.0..=1.0).contains(&tab.scrolling_width)
                     && members.contains(&tab.active_pane)
-                    && members
-                        .iter()
-                        .all(|id| ids.contains(id) && seen.insert(*id))
+                    && members.iter().all(|id| ids.contains(id))
                     && tab.floating.iter().all(|id| members.contains(id)),
                 "invalid tab layout"
             );

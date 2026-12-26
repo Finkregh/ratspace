@@ -22,7 +22,8 @@ XDG_SESSION_TYPE = "wayland"
 ELECTRON_OZONE_PLATFORM_HINT = "wayland"
 
 # [window_groups]
-# firefox = 2
+# firefox = [1, 2]
+# spotify = "*"
 # discord = 3
 
 [bar]
@@ -44,6 +45,7 @@ keys = [
   { key = "d", action = "Detach" },
   { key = "n", action = "NewPane" },
   { key = "n", with = "shift", action = "NewPaneHome" },
+  { key = "p", action = "TogglePin" },
   { key = "c", action = "ToggleComponent", component = "picker" },
   { key = "q", action = "ClosePane" },
   { key = "q", with = "shift", action = "ClosePane" },

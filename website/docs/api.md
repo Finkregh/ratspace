@@ -77,20 +77,31 @@ instead of the label.
 ratspace move server --tab 2
 ```
 
+### Sticky panes
+
+Press <kbd>Super</kbd>+<kbd>P</kbd> to pin the focused pane to every tab, including new ones. Press it again to keep it only here.
+
+Each tab has its own layout. The same program stays open across tabs and appears once in Space. Closing a tab keeps shared panes alive. Closing the pane closes it everywhere.
+
+```sh
+ratspace pin pane-1 --tabs 1,3
+ratspace pin pane-1 --all
+ratspace unpin pane-1
+```
+
 ### Group apps automatically
 
 Find each app's Wayland `app_id` with `ratspace app list --json`. Map the
-exact IDs to tab numbers in [ratspace.toml](./#configuration).
+exact IDs to one tab, a list of tabs or `"*"` in [ratspace.toml](./#configuration).
 
 ```toml
 [window_groups]
 firefox = 2
-discord = 2
+discord = [1, 3]
+spotify = "*"
 ```
 
-Run `ratspace reload`, then launch Firefox and Discord from separate shells.
-Both panes move to tab 2. Rules apply to the first window opened from each
-shell. An explicit `--tab` takes priority.
+Run `ratspace reload`. Firefox opens on tab 2, Discord shares tabs 1 and 3, and Spotify follows you everywhere. Rules apply to the first window opened from each shell. An explicit `--tab` takes priority.
 
 ## Native components
 

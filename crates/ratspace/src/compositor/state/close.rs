@@ -19,11 +19,14 @@ impl State {
     }
 
     pub(super) fn close_active_tab(&mut self) -> Result<()> {
-        let panes = self
+        let (panes, changed) = self
             .multiplexer
-            .as_ref()
-            .map(Multiplexer::active_tab_pane_ids)
+            .as_mut()
+            .map(Multiplexer::release_active_tab)
             .unwrap_or_default();
+        if changed {
+            self.refresh_membership()?;
+        }
         for pane in panes {
             self.request_close_pane(pane)?;
         }

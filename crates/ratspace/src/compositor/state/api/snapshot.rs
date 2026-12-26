@@ -56,10 +56,13 @@ impl State {
         } else {
             self.terminal_size()
         };
-        let arrangements = mux.space_tabs(ratatui::layout::Rect::new(0, 0, cols, rows));
+        let arrangements = mux.tab_arrangements(ratatui::layout::Rect::new(0, 0, cols, rows));
         let mut geometry = FxHashMap::default();
-        for (_, panes) in arrangements {
+        for (i, panes) in arrangements {
             for (id, rect) in panes {
+                if i != active_tab && geometry.contains_key(&id) {
+                    continue;
+                }
                 geometry.insert(
                     id,
                     json!({
@@ -88,10 +91,12 @@ impl State {
                 }
             }
         }
-        let pane_tabs: FxHashMap<_, _> = info
-            .iter()
-            .flat_map(|tab| tab.panes.iter().map(move |pane| (*pane, tab)))
-            .collect();
+        let mut pane_tabs = FxHashMap::default();
+        for tab in &info {
+            for id in &tab.panes {
+                pane_tabs.entry(*id).or_insert_with(Vec::new).push(tab);
+            }
+        }
         let included = |pane: PaneId| source.is_none_or(|ids| ids.contains(&pane));
         let tabs: Vec<_> = info
             .iter()
@@ -109,7 +114,8 @@ impl State {
             .panes()
             .filter(|(pane, _)| included(*pane))
             .map(|(pane, owner)| {
-                let tab = pane_tabs.get(&pane);
+                let memberships = pane_tabs.get(&pane).map(Vec::as_slice).unwrap_or_default();
+                let tab = memberships.iter().find(|t| t.index == active_tab).or_else(|| memberships.first());
                 let records = owner
                     .statuses()
                     .records()
@@ -126,7 +132,7 @@ impl State {
                     && self.app_focus.is_none()
                     && (!self.space.visible || self.space.focus == Some(Target::Terminal(pane)));
                 let mut value = json!({
-                    "id": pane.external(), "tab": tab.map(|tab| &tab.id), "focused": focused,
+                    "id": pane.external(), "tab": tab.map(|tab| &tab.id), "tabs":memberships.iter().map(|t|&t.id).collect::<Vec<_>>(), "pinned_all":owner.pin_all, "focused": focused,
                     "active": pane == active_pane, "pid": owner.process_id(),
                     "title":owner.label.as_deref().unwrap_or(owner.title()),"label": owner.label, "command": owner.command, "open": owner.is_open(), "component": owner.component_name(),
                     "dialog": owner.is_dialog(), "source_pane": owner.source().map(|id| id.external()),

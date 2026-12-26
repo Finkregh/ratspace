@@ -27,6 +27,8 @@ struct SavedPane {
     id: PaneId,
     cwd: Option<PathBuf>,
     font_scale: f32,
+    #[serde(default)]
+    pin_all: bool,
     label: Option<String>,
     component: Option<SavedComponent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -77,6 +79,7 @@ impl Multiplexer {
                 cwd: pane.resume.as_ref().map(|r| r.cwd.clone()),
                 label: pane.label.clone(),
                 font_scale: pane.font_scale,
+                pin_all: pane.pin_all,
                 resume: pane.resume.as_ref().map(|r| r.argv.clone()),
                 pid: pane.process_id(),
                 foreground: pane.foreground_pid(),
@@ -140,7 +143,9 @@ impl Layout {
         // Only the active tab gets a regular resize pass. Initialize the
         // others at their actual split sizes before their first frame.
         let area = Rect::new(0, 0, cols, rows);
-        let areas: FxHashMap<_, _> = self.tabs.iter().flat_map(|tab| tab.arrange(area)).collect();
+        let mut areas: FxHashMap<_, _> =
+            self.tabs.iter().flat_map(|tab| tab.arrange(area)).collect();
+        areas.extend(self.tabs[self.active_tab].arrange(area));
         let last = self
             .panes
             .iter()
@@ -186,6 +191,7 @@ impl Layout {
                 Pane::spawn(cols, rows, host, id, Some(&spec))?
             };
             pane.font_scale = saved.font_scale;
+            pane.pin_all = saved.pin_all;
             panes.insert(id, pane);
         }
         Ok(Multiplexer {

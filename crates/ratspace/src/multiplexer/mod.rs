@@ -7,6 +7,8 @@ mod host;
 mod layout;
 mod movement;
 mod pane;
+mod pinning;
+pub(crate) use pinning::Membership;
 pub(crate) mod snapshot;
 
 use std::collections::BTreeMap;
@@ -36,6 +38,7 @@ pub(crate) enum MultiplexerAction {
     Detach,
     /// Switch between the multiplexer and the space overview.
     ToggleSpace,
+    TogglePin,
     /// Reset the space camera to the current pane.
     ResetView,
     /// Toggle the full space view.
@@ -332,18 +335,30 @@ impl Multiplexer {
         self.active_tab().arrange(area)
     }
 
-    /// Return the layout of every tab without changing the active tab.
-    pub(crate) fn space_tabs(&self, area: Rect) -> Vec<(usize, Vec<(PaneId, Rect)>)> {
+    pub(crate) fn tab_arrangements(
+        &self,
+        area: Rect,
+    ) -> impl Iterator<Item = (usize, Vec<(PaneId, Rect)>)> + '_ {
         self.tabs
             .iter()
             .enumerate()
-            .map(|(index, tab)| (index, tab.arrange(area)))
+            .map(move |(i, tab)| (i, tab.arrange(area)))
+    }
+
+    /// Show each shared pane once, in its first tab in Space.
+    pub(crate) fn space_tabs(&self, area: Rect) -> Vec<(usize, Vec<(PaneId, Rect)>)> {
+        let mut seen = FxHashSet::default();
+        self.tab_arrangements(area)
+            .map(|(index, mut cells)| {
+                cells.retain(|(id, _)| seen.insert(*id));
+                (index, cells)
+            })
             .collect()
     }
 
     /// Select a pane in any tab.
     pub(crate) fn select_pane_anywhere(&mut self, pane: PaneId) -> bool {
-        let Some(index) = self.tabs.iter().position(|tab| tab.layout.contains(pane)) else {
+        let Some(index) = self.tab_for_pane(pane) else {
             return false;
         };
         if self.pane(pane).is_none() {
@@ -361,7 +376,10 @@ impl Multiplexer {
         destination: Option<PaneId>,
         positions: &[(PaneId, f64, f64)],
     ) {
-        if let Some(target) = destination {
+        if let Some(target) = destination
+            && !self.pinned(source)
+            && !self.pinned(target)
+        {
             self.move_beside(source, target, SplitAxis::LeftRight);
         }
         for tab in &mut self.tabs {
@@ -424,7 +442,11 @@ impl Multiplexer {
     }
 
     pub(crate) fn tab_for_pane(&self, pane: PaneId) -> Option<usize> {
-        self.tabs.iter().position(|tab| tab.layout.contains(pane))
+        if self.pane_is_visible(pane) {
+            Some(self.active_tab)
+        } else {
+            self.tabs.iter().position(|tab| tab.layout.contains(pane))
+        }
     }
 
     /// Returns whether a pane is part of the active tab.
@@ -495,7 +517,8 @@ impl Multiplexer {
         pane_id
     }
 
-    fn insert_tab(&mut self, tab: Tab, number: usize) {
+    fn insert_tab(&mut self, mut tab: Tab, number: usize) {
+        self.include_pinned(&mut tab);
         let position = self
             .tabs
             .iter()
@@ -696,6 +719,12 @@ impl Multiplexer {
 
     /// Removes a pane, whether its shell has exited or is still running.
     pub(crate) fn remove_pane(&mut self, id: PaneId) -> Option<(Pane, Option<PaneId>)> {
+        let preferred = self.tabs[self.tab_for_pane(id)?].id;
+        for i in (0..self.tabs.len()).rev() {
+            if self.tabs[i].id != preferred && self.tabs[i].layout.contains(id) {
+                self.detach_pane(id, i);
+            }
+        }
         let tab_index = self.tab_for_pane(id)?;
         let replacement = self.detach_pane(id, tab_index);
         Some((self.panes.remove(&id)?, replacement))
@@ -742,8 +771,13 @@ impl Multiplexer {
     ) -> Option<PaneId> {
         let ids = if across_tabs {
             let mut ids = Vec::with_capacity(self.panes.len());
+            let mut seen = FxHashSet::default();
             for tab in &self.tabs {
-                tab.layout.for_each_pane(|id| ids.push(id));
+                tab.layout.for_each_pane(|id| {
+                    if seen.insert(id) {
+                        ids.push(id)
+                    }
+                });
             }
             ids
         } else {

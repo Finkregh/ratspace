@@ -1578,3 +1578,27 @@ fn sessions_picker_renames_the_attached_desktop_in_place() {
     press(36);
     until(|| home.run(&["pane", "list"]).as_array().unwrap().len() == 1);
 }
+
+#[test]
+fn closing_a_tab_keeps_its_shared_shell_alive() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let peer = Viewer::attach(&info);
+    let state = || home.run(&["workspace", "snapshot"]);
+    let pid = state()["panes"][0]["pid"].clone();
+    let shortcut = |key| {
+        peer.key(SUPER_L, true);
+        peer.key(key, true);
+        peer.key(key, false);
+        peer.key(SUPER_L, false);
+    };
+    shortcut(33); // Super+P
+    until(|| state()["panes"][0]["pinned_all"] == true);
+    shortcut(28); // Super+T
+    until(|| state()["panes"][0]["tabs"].as_array().unwrap().len() == 2);
+    shortcut(53); // Super+X
+    until(|| state()["tabs"].as_array().unwrap().len() == 1);
+    assert_eq!(state()["panes"][0]["pid"], pid);
+    shortcut(33);
+    until(|| state()["panes"][0]["pinned_all"] == false);
+}

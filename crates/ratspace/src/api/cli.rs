@@ -128,6 +128,21 @@ pub(crate) enum Command {
         #[arg(long)]
         tab: std::num::NonZeroUsize,
     },
+    /// Share a pane across selected tabs or all current and future tabs.
+    Pin {
+        id: String,
+        #[arg(
+            long,
+            value_delimiter = ',',
+            required_unless_present = "all",
+            conflicts_with = "all"
+        )]
+        tabs: Vec<std::num::NonZeroUsize>,
+        #[arg(long)]
+        all: bool,
+    },
+    /// Keep a shared pane only in the current tab.
+    Unpin { id: String },
     /// Close a pane by ID or label.
     Close { id: String },
     /// Change the desktop view.
@@ -372,6 +387,11 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             };
             (method.into(), Some(id))
         }
+        Command::Pin { id, tabs, all } => {
+            params["tabs"] = if all { json!("*") } else { json!(tabs) };
+            ("pane.pin".into(), Some(id))
+        }
+        Command::Unpin { id } => ("pane.unpin".into(), Some(id)),
         Command::Close { id } => ("pane.close".into(), Some(id)),
         Command::Mode { mode, fit } => {
             params = json!({"mode":mode,"fit":fit});
@@ -603,8 +623,8 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                 println!("{}", result["id"].as_str().unwrap_or_default());
                 return Ok(());
             }
-            "app.move" | "pane.move" | "pane.send" | "pane.close" | "workspace.mode"
-            | "session.detach" | "session.switch" => {
+            "pane.pin" | "pane.unpin" | "app.move" | "pane.move" | "pane.send" | "pane.close"
+            | "workspace.mode" | "session.detach" | "session.switch" => {
                 return Ok(());
             }
             _ => {}

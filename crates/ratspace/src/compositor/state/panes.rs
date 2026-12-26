@@ -554,6 +554,42 @@ impl State {
         Ok(true)
     }
 
+    pub(super) fn refresh_membership(&mut self) -> Result<()> {
+        self.schedule_save();
+        self.sync_space_layout();
+        self.set_app_focus(self.focused_window_for_active_pane());
+        if self.space.visible {
+            self.sync_space_focus();
+        }
+        self.resize_terminal()?;
+        self.request_redraw();
+        Ok(())
+    }
+
+    pub(super) fn pin_pane(
+        &mut self,
+        id: PaneId,
+        rule: Option<crate::multiplexer::Membership>,
+    ) -> Result<()> {
+        use crate::multiplexer::Membership;
+        let grid = if self.space.visible {
+            self.space.layout_size
+        } else {
+            self.terminal_size()
+        };
+        let mux = self.multiplexer.as_mut().context("no workspace")?;
+        let i = mux.tab_for_pane(id).context("no such pane")?;
+        let rule = rule.unwrap_or_else(|| {
+            Membership::Tabs(vec![mux.tabs().nth(i).unwrap().1.parse().unwrap()])
+        });
+        anyhow::ensure!(
+            mux.set_membership(id, &rule, grid, self.output_size),
+            "cannot pin a dialog"
+        );
+        mux.pane_mut(id).unwrap().explicit_tab = true;
+        self.refresh_membership()
+    }
+
     pub(super) fn move_pane_to_tab(&mut self, number: usize) -> Result<()> {
         if self.space.transition.is_some() {
             self.finish_space_animations()?;

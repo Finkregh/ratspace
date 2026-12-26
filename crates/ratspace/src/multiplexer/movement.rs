@@ -50,6 +50,9 @@ impl Multiplexer {
         let Some(source) = self.tab_for_pane(pane) else {
             return false;
         };
+        if self.pinned(pane) {
+            return self.set_membership(pane, &super::Membership::Tabs(vec![number]), grid, output);
+        }
         let focused = self.active_pane_id();
         if let Some(index) = self.numbered_tab(number) {
             if index == source {

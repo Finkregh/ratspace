@@ -514,3 +514,35 @@ fn rename_preserves_live_endpoints_and_moves_the_saved_layout() {
     home.run(&["open", "launch"]);
     assert_eq!(home.run(&["pane", "list"])[1]["component"], "explorer");
 }
+
+#[test]
+fn sticky_panes_share_one_process_and_restore_membership() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let state = || home.run(&["workspace", "snapshot"]);
+    let original = state()["panes"][0]["pid"].clone();
+    home.fails(&["pin", "pane-1", "--tabs", "0"]);
+    home.run(&["pin", "pane-1", "--tabs", "1,3,3"]);
+    assert_eq!(state()["tabs"].as_array().unwrap().len(), 2);
+    home.run(&["tab", "focus", "3"]);
+    assert_eq!(state()["panes"][0]["tab"], state()["tabs"][1]["id"]);
+    assert_eq!(state()["panes"][0]["pid"], original);
+    home.run(&["pin", "pane-1", "--all"]);
+    home.run(&["run", "--tab", "4", "--", "sh"]);
+    let before = state();
+    assert_eq!(before["tabs"][2]["panes"].as_array().unwrap().len(), 2);
+    assert_eq!(before["panes"].as_array().unwrap().len(), 2);
+    home.run(&["session", "stop", "work"]);
+    home.run(&["open", "work"]);
+    assert_eq!(state()["tabs"], before["tabs"]);
+    home.run(&["tab", "focus", "3"]);
+    home.run(&["unpin", "pane-1"]);
+    assert_eq!(
+        state()["panes"][0]["tabs"],
+        json!([before["tabs"][1]["id"]])
+    );
+    home.run(&["pin", "pane-1", "--all"]);
+    home.run(&["close", "pane-1"]);
+    until(|| state()["panes"].as_array().unwrap().len() == 1);
+    assert_eq!(state()["tabs"].as_array().unwrap().len(), 1);
+}

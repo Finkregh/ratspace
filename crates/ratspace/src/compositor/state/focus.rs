@@ -573,6 +573,26 @@ impl State {
                     self.stop_with_error(error.context("move space camera"));
                 }
             }
+            Some(MultiplexerAction::TogglePin) => {
+                if let Some(mux) = &self.multiplexer
+                    && mux.active_pane().is_some()
+                {
+                    let pane = mux.active_pane_id();
+                    let pin = !mux.pinned(pane);
+                    let result =
+                        self.pin_pane(pane, pin.then_some(crate::multiplexer::Membership::All));
+                    self.notice = Some((
+                        std::time::Instant::now(),
+                        if result.is_err() {
+                            "Cannot pin pane"
+                        } else if pin {
+                            "Pinned to all tabs"
+                        } else {
+                            "Unpinned"
+                        },
+                    ));
+                }
+            }
             Some(MultiplexerAction::ResetView) => {
                 if self.space.visible
                     && let Err(error) = self.reset_space_camera(false)

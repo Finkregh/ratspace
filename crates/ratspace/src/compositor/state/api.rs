@@ -210,6 +210,8 @@ impl State {
                 | "pane.focus"
                 | "app.focus"
                 | "component.open"
+                | "pane.pin"
+                | "pane.unpin"
                 | "pane.move"
                 | "app.move"
                 | "pane.run"
@@ -237,6 +239,8 @@ impl State {
             "tab.focus"
                 | "pane.focus"
                 | "app.focus"
+                | "pane.pin"
+                | "pane.unpin"
                 | "pane.move"
                 | "app.move"
                 | "pane.run"
@@ -311,6 +315,8 @@ impl State {
                 {"method":"tab.focus", "description":"Focus a tab"},
                 {"method":"pane.dismiss","description":"Discard the restart command in a restored pane"},
                 {"method":"pane.run","description":"Launch argv in a new pane, optionally in a numbered tab"},
+                {"method":"pane.pin","description":"Share a pane across tabs"},
+                {"method":"pane.unpin","description":"Keep a pane in a single tab"},
                 {"method":"pane.move","description":"Move a pane to a numbered tab"},
                 {"method":"app.move","description":"Move an app and its pane to a numbered tab"},
                 {"method":"pane.screenshot","description":"Save one visible terminal grid as a PNG"},
@@ -406,8 +412,10 @@ impl State {
                 self.request_redraw();
                 Ok(json!({"focused": true}))
             }
-            "pane.move" | "app.move" | "pane.run" | "pane.dismiss" | "pane.capture"
-            | "pane.send" | "pane.wait" | "pane.close" | "workspace.mode" => self.control(request),
+            "pane.pin" | "pane.unpin" | "pane.move" | "app.move" | "pane.run" | "pane.dismiss"
+            | "pane.capture" | "pane.send" | "pane.wait" | "pane.close" | "workspace.mode" => {
+                self.control(request)
+            }
             "component.ports" | "component.register" | "component.emit" => self.api_ports(request),
             "component.connect"
             | "component.disconnect"

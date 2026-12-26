@@ -28,6 +28,7 @@ pub(crate) struct Pane {
     pub font_scale: f32,
     /// An explicit CLI destination takes precedence over app placement rules.
     pub explicit_tab: bool,
+    pub pin_all: bool,
     pub label: Option<String>,
     pub command: Option<String>,
     pub resume: Option<Resume>,
@@ -61,6 +62,7 @@ impl Pane {
         Self {
             font_scale: 1.0,
             explicit_tab: false,
+            pin_all: false,
             title: "Dialog".into(),
             label: None,
             sources: vec![parent],
@@ -90,6 +92,7 @@ impl Pane {
         Ok(Self {
             font_scale: 1.0,
             explicit_tab: false,
+            pin_all: false,
             title: match spec {
                 Some(spec) => spec.label.clone().unwrap_or_else(|| {
                     title::shell(spec.argv.first().map(String::as_str), &spec.cwd)
@@ -126,6 +129,7 @@ impl Pane {
         Ok(Self {
             font_scale: 1.0,
             explicit_tab: false,
+            pin_all: false,
             title: format!(
                 "{} • {}",
                 title::component(launch.name),

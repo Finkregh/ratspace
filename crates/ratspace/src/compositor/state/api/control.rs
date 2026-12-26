@@ -131,6 +131,25 @@ impl State {
                     .ok_or_else(|| RpcError::invalid("tab must be a positive number"))
             })
             .transpose()?;
+        if matches!(req.method.as_str(), "pane.pin" | "pane.unpin") {
+            let id = if req.selector()?.is_some_and(|s| s.starts_with("app-")) {
+                self.app_target(req)?.0
+            } else {
+                PaneId::from_external(req.numeric_id("pane")?)
+                    .ok_or_else(|| RpcError::invalid("invalid pane id"))?
+            };
+            let rule = if req.method == "pane.pin" {
+                Some(
+                    serde_json::from_value(req.params["tabs"].clone()).map_err(|_| {
+                        RpcError::invalid("tabs must be '*' or 1 to 32 positive numbers")
+                    })?,
+                )
+            } else {
+                None
+            };
+            self.pin_pane(id, rule)?;
+            return Ok(json!({"id":id.external()}));
+        }
         if matches!(req.method.as_str(), "pane.move" | "app.move") {
             let number = tab.ok_or_else(|| RpcError::invalid("tab is required"))?;
             let (id, surface) = if req.method == "app.move" {

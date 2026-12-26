@@ -35,7 +35,11 @@ impl State {
 
     /// Only a new app with a known launching process can move a pane. A fallback
     /// association with the focused terminal is insufficient for a placement rule.
-    fn window_group(&self, surface: &ToplevelSurface, owner: PaneId) -> Option<usize> {
+    fn window_group(
+        &self,
+        surface: &ToplevelSurface,
+        owner: PaneId,
+    ) -> Option<crate::multiplexer::Membership> {
         if self.window_groups.is_empty()
             || surface.parent().is_some()
             || self.multiplexer.as_ref()?.pane(owner)?.explicit_tab
@@ -49,7 +53,7 @@ impl State {
                 .get::<XdgToplevelSurfaceData>()?
                 .lock()
                 .ok()?;
-            Some(self.window_groups.get(data.app_id.as_ref()?)?.get())
+            self.window_groups.get(data.app_id.as_ref()?).cloned()
         })
     }
 
@@ -133,9 +137,12 @@ impl State {
             } else {
                 self.terminal_size()
             };
-            self.multiplexer
-                .as_mut()
-                .is_some_and(|mux| mux.move_to_tab(id, number, grid, self.output_size))
+            self.multiplexer.as_mut().is_some_and(|mux| match &number {
+                crate::multiplexer::Membership::Tabs(tabs) if tabs.len() == 1 => {
+                    mux.move_to_tab(id, tabs[0], grid, self.output_size)
+                }
+                _ => mux.set_membership(id, &number, grid, self.output_size),
+            })
         });
         let layout_changed = dialog.is_some() || grouped;
         let pane_id = dialog.or(owner).or(parent).or_else(|| {

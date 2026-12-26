@@ -87,7 +87,7 @@ const SPLASH_FADE_DURATION: Duration = Duration::from_millis(300);
 /// Holds Wayland protocol state and the terminal panes shown on the output.
 pub(crate) struct State {
     pub(super) host: PaneHost,
-    window_groups: std::collections::HashMap<String, std::num::NonZeroUsize>,
+    window_groups: std::collections::HashMap<String, crate::multiplexer::Membership>,
     pub(in crate::compositor) viewer: Option<view::Viewer>,
     attachment: Option<view::Attachment>,
     render_node: Option<u64>,

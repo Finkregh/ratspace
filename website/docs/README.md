@@ -68,6 +68,7 @@ under `[bindings.multiplexer]` and in any other modes you use.
 | <kbd>Q</kbd> or <kbd>Shift</kbd> + <kbd>Q</kbd> | Close the focused pane |
 | <kbd>H</kbd> / <kbd>L</kbd> | Focus the previous or next pane. In Space, cycle through all tabs. |
 | <kbd>M</kbd> / <kbd>R</kbd> | Move or resize a pane |
+| <kbd>P</kbd> | [Pin or unpin a pane across tabs](api.md#sticky-panes) |
 | <kbd>T</kbd> / <kbd>X</kbd> | Open or close a tab |
 | <kbd>1</kbd> to <kbd>9</kbd> | Switch to a tab or create it |
 | <kbd>Shift</kbd> + <kbd>1</kbd> to <kbd>9</kbd> | Move the focused pane to a tab and follow it |
