@@ -490,6 +490,14 @@ impl TerminalRenderer {
                 continue;
             }
             let Some(terminal) = pane.terminal() else {
+                self.draw_image(
+                    *id,
+                    pane,
+                    Rectangle::new(
+                        (x + i32::from(inset_x), y + i32::from(inset_y)).into(),
+                        (i32::from(content_width), i32::from(content_height)).into(),
+                    ),
+                );
                 draw_component(
                     pane,
                     (x + i32::from(inset_x), y + i32::from(inset_y)),

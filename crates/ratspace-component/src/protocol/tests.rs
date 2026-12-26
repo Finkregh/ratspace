@@ -85,3 +85,38 @@ fn delta_cannot_be_applied_to_an_unknown_or_wrong_sized_frame() {
         assert!(delta.apply(&mut baseline).is_err());
     }
 }
+
+#[test]
+fn raster_updates_are_bounded_and_only_sent_on_change() {
+    let mut encoder = Encoder::default();
+    let frame = Buffer::empty(Rect::new(0, 0, 10, 5));
+    let image = Image {
+        area: Rect::new(1, 1, 8, 3),
+        width: 2,
+        height: 1,
+        pixels: vec![255; 8].into(),
+    };
+    let mut bytes = Vec::new();
+    draw_image(image.clone());
+    encoder.send(&mut bytes, &mut frame.clone()).unwrap();
+    let decoded = read_frame(&mut &bytes[..], &mut vec![])
+        .unwrap()
+        .image
+        .unwrap()
+        .unwrap();
+    assert_eq!(decoded.pixels, image.pixels);
+    bytes.clear();
+    draw_image(image.clone());
+    encoder.send(&mut bytes, &mut frame.clone()).unwrap();
+    assert!(bytes.is_empty());
+    encoder.send(&mut bytes, &mut frame.clone()).unwrap();
+    assert!(
+        read_frame(&mut &bytes[..], &mut vec![])
+            .unwrap()
+            .image
+            .unwrap()
+            .is_none()
+    );
+    draw_image(Image { width: 3, ..image });
+    assert!(encoder.send(&mut bytes, &mut frame.clone()).is_err());
+}

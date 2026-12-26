@@ -31,6 +31,7 @@ pub(super) struct Component {
     inbox: Inbox,
     output: Receiver<protocol::Update>,
     pub frame: Option<Buffer>,
+    pub image: Option<protocol::Image>,
     pub statuses: Statuses,
     pub size: (u16, u16),
     sent_size: Option<(u16, u16)>,
@@ -106,6 +107,7 @@ impl Component {
             inbox: inbox.clone(),
             output,
             frame: None,
+            image: None,
             statuses: Statuses::default(),
             size: (1, 1),
             sent_size: None,
@@ -226,7 +228,10 @@ impl Component {
         let mut output = OutputPoll::Empty;
         for _ in 0..FRAME_QUEUE {
             match self.output.try_recv() {
-                Ok(update) => {
+                Ok(mut update) => {
+                    if let Some(image) = update.image.take() {
+                        self.image = image;
+                    }
                     let visible_size = update.size() == self.size;
                     if update.apply(&mut self.frame).is_err() {
                         return OutputPoll::Closed;

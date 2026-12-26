@@ -79,9 +79,40 @@ fn read_color(data: &mut &[u8]) -> io::Result<Color> {
 }
 
 /// Reuse both the encoded packet and the last rendered buffer between draws.
+/// A bounded, premultiplied RGBA image placed inside a component's own grid.
+/// The image is independent of text deltas. Only changes cross the pipe.
+#[derive(Clone)]
+pub struct Image {
+    pub area: Rect,
+    pub width: u16,
+    pub height: u16,
+    pub pixels: std::sync::Arc<[u8]>,
+}
+
+thread_local! {
+    static IMAGE: std::cell::RefCell<Option<Image>>=const{std::cell::RefCell::new(None)};
+}
+
+/// Call once per render to show an image. Omitting it clears the previous image.
+pub fn draw_image(image: Image) {
+    IMAGE.with(|slot| slot.replace(Some(image)));
+}
+
+impl Image {
+    fn valid(&self, grid: Rect) -> bool {
+        !self.area.is_empty()
+            && self.area.intersection(grid) == self.area
+            && self.width > 0
+            && self.height > 0
+            && self.pixels.len() <= 6 * 1024 * 1024
+            && self.pixels.len() as u64 == u64::from(self.width) * u64::from(self.height) * 4
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Encoder {
     previous: Buffer,
+    image: Option<Image>,
     bytes: Vec<u8>,
 }
 
@@ -99,7 +130,44 @@ impl Encoder {
         packet.clear();
         packet.extend(width.to_le_bytes());
         packet.extend(height.to_le_bytes());
-        packet.push(u8::from(reset));
+        let image = IMAGE.with(|slot| slot.take());
+        let changed_image = match (&self.image, &image) {
+            (None, None) => false,
+            (Some(a), Some(b)) => {
+                reset
+                    || a.area != b.area
+                    || a.width != b.width
+                    || a.height != b.height
+                    || !std::sync::Arc::ptr_eq(&a.pixels, &b.pixels)
+            }
+            _ => true,
+        };
+        // Bit 0 resets cells, bit 1 replaces the image, bit 2 clears it.
+        let flag = match (&image, changed_image) {
+            (_, false) => 0,
+            (None, true) => 4,
+            _ => 2,
+        };
+        packet.push(u8::from(reset) | flag);
+        if flag == 2
+            && let Some(im) = &image
+        {
+            if !im.valid(next.area) {
+                return Err(ErrorKind::InvalidInput.into());
+            }
+            for n in [
+                im.area.x,
+                im.area.y,
+                im.area.width,
+                im.area.height,
+                im.width,
+                im.height,
+            ] {
+                packet.extend(n.to_le_bytes());
+            }
+            packet.extend_from_slice(&im.pixels);
+        }
+        self.image = image;
         let mut i = 0;
         while i < next.content.len() {
             if !changed(i) {
@@ -136,7 +204,7 @@ impl Encoder {
             }
             packet[count..count + 4].copy_from_slice(&((i - start) as u32).to_le_bytes());
         }
-        if !reset && packet.len() == 5 {
+        if !reset && !changed_image && packet.len() == 5 {
             return Ok(());
         }
         if packet.len() > MAX_FRAME {
@@ -152,6 +220,7 @@ impl Encoder {
 
 /// Decoded off the compositor thread. A delta only allocates cells it changes.
 pub struct Update {
+    pub image: Option<Option<Image>>,
     area: Rect,
     full: Option<Buffer>,
     cells: Vec<(usize, Cell)>,
@@ -193,11 +262,35 @@ pub fn read_frame(reader: &mut impl Read, scratch: &mut Vec<u8>) -> io::Result<U
         u16::from_le_bytes(take(&mut data)?),
     )?;
     // Build complete frames here so resize allocation stays off the compositor thread.
-    let mut full = match take::<1>(&mut data)? {
-        [0] => None,
-        [1] => Some(Buffer::empty(area)),
+    let [flags] = take::<1>(&mut data)?;
+    let image = match flags & !1 {
+        0 => None,
+        4 => Some(None),
+        2 => {
+            let mut field = || take::<2>(&mut data).map(u16::from_le_bytes);
+            let rect = Rect::new(field()?, field()?, field()?, field()?);
+            let (width, height) = (field()?, field()?);
+            let len = u64::from(width) * u64::from(height) * 4;
+            if len > 6 * 1024 * 1024 {
+                return Err(ErrorKind::InvalidData.into());
+            }
+            let pixels = data
+                .split_off(..len as usize)
+                .ok_or(ErrorKind::InvalidData)?;
+            let im = Image {
+                area: rect,
+                width,
+                height,
+                pixels: pixels.into(),
+            };
+            if !im.valid(area) {
+                return Err(ErrorKind::InvalidData.into());
+            }
+            Some(Some(im))
+        }
         _ => return Err(ErrorKind::InvalidData.into()),
     };
+    let mut full = (flags & 1 != 0).then(|| Buffer::empty(area));
     let mut cells = Vec::new();
     let mut end = 0;
     while !data.is_empty() {
@@ -234,7 +327,12 @@ pub fn read_frame(reader: &mut impl Read, scratch: &mut Vec<u8>) -> io::Result<U
             }
         }
     }
-    Ok(Update { area, full, cells })
+    Ok(Update {
+        area,
+        full,
+        cells,
+        image,
+    })
 }
 
 #[cfg(test)]

@@ -201,6 +201,13 @@ impl Pane {
         }
     }
 
+    pub(crate) fn component_image(&self) -> Option<&ratspace_component::protocol::Image> {
+        match &self.content {
+            Content::Component(c) if self.component_frame().is_some() => c.image.as_ref(),
+            _ => None,
+        }
+    }
+
     pub(crate) fn component_frame(&self) -> Option<&Buffer> {
         match &self.content {
             Content::Component(c) => c
