@@ -125,6 +125,10 @@ impl State {
                                 .send(state.api_subscribe(request, subscription));
                             return;
                         }
+                        server::Transport::Notifications(settings) => {
+                            state.configure_notifications(settings);
+                            Ok(json!(settings))
+                        }
                         server::Transport::Reload(config) => {
                             let Some(handle) = handle.upgrade() else {
                                 return;
@@ -196,6 +200,21 @@ impl State {
         }
     }
 
+    pub(super) fn workspace_focus_blocked(&self) -> bool {
+        self.layer_focus.is_some()
+            || self.pane_mode.is_some()
+            || self.resize_drag.is_some()
+            || self.dragged_pane.is_some()
+            || self.terminal_grabbed()
+            || self.space.snapshots.is_some()
+            || self.space.drag.is_some()
+            || self
+                .seat
+                .get_pointer()
+                .is_some_and(|pointer| pointer.is_grabbed())
+            || self.space.transition.is_some()
+    }
+
     fn api_request(&mut self, request: &mut Request) -> Result<Value, RpcError> {
         if (request.method.starts_with("pane.")
             || request.method.starts_with("cost.")
@@ -223,18 +242,7 @@ impl State {
                 | "pane.run"
                 | "pane.close"
                 | "workspace.mode"
-        ) && (self.layer_focus.is_some()
-            || self.pane_mode.is_some()
-            || self.resize_drag.is_some()
-            || self.dragged_pane.is_some()
-            || self.terminal_grabbed()
-            || self.space.snapshots.is_some()
-            || self.space.drag.is_some()
-            || self
-                .seat
-                .get_pointer()
-                .is_some_and(|pointer| pointer.is_grabbed())
-            || self.space.transition.is_some())
+        ) && self.workspace_focus_blocked()
         {
             return Err(RpcError::new(
                 -32000,
@@ -341,6 +349,11 @@ impl State {
                 {"method":"pane.cwd", "description":"Read the working directory of a pane"},
                 {"method":"cost.report","description":"Replace the running totals for a pane session"},
                 {"method":"cost.list","description":"Read reported session costs, optionally filtered by pane"},
+                {"method":"notification.settings","description":"Get current desktop banner settings"},
+                {"method":"notification.configure","description":"Save and apply desktop banner settings"},
+                {"method":"notification.list","description":"List desktop notifications, newest first"},
+                {"method":"notification.dismiss","description":"Dismiss a desktop notification by id and revision"},
+                {"method":"notification.invoke","description":"Invoke an action by id, revision and zero-based action index"},
                 {"method":"timeline.list","description":"Read recent events, optionally filtered by pane"},
                 {"method":"component.ports","description":"Inspect typed inputs, outputs and retained state"},
                 {"method":"component.register","description":"Declare component ports on startup"},
@@ -453,6 +466,10 @@ impl State {
                 self.api.costs.report(id.external(), &request.params)?;
                 Ok(json!({"reported":true}))
             }
+            "notification.settings" => Ok(json!(self.inbox.settings)),
+            "notification.list" | "notification.dismiss" | "notification.invoke" => {
+                self.notification_request(request)
+            }
             "timeline.list" => Ok(self.api.timeline.list(request.selector()?)),
             "component.list" => Ok(json!(crate::components::Builtin::catalog())),
             "component.get" => self.api_get_component(request),
@@ -547,7 +564,7 @@ impl State {
         Ok((pane, surface))
     }
 
-    fn api_focus_target(
+    pub(super) fn api_focus_target(
         &mut self,
         pane: PaneId,
         surface: Option<WlSurface>,

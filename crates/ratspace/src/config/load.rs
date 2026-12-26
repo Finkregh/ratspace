@@ -6,19 +6,22 @@ use toml::{Table, Value};
 use super::Config;
 
 const DEFAULT_CONFIG: &str = include_str!("../../config/ratspace.toml");
-const CONFIG_FILE: &str = "ratspace/ratspace.toml";
+pub(super) const CONFIG_FILE: &str = "ratspace/ratspace.toml";
 
 impl Config {
     /// Use the first config in XDG search order, with built-in defaults for missing settings.
     pub(crate) fn load() -> Result<Self> {
+        Self::load_from(Self::search_dirs())
+    }
+
+    pub(super) fn search_dirs() -> impl Iterator<Item = PathBuf> {
         let system = env::var_os("XDG_CONFIG_DIRS")
             .filter(|dirs| !dirs.is_empty())
             .unwrap_or_else(|| "/etc/xdg".into());
-        Self::load_from(
-            dirs::config_dir()
-                .into_iter()
-                .chain(env::split_paths(&system)),
-        )
+        dirs::config_dir()
+            .into_iter()
+            .chain(env::split_paths(&system).collect::<Vec<_>>())
+            .filter(|dir| dir.is_absolute())
     }
 
     #[optimize(size)]
@@ -65,6 +68,7 @@ impl Config {
 
     #[optimize(size)]
     fn validate(&self) -> Result<()> {
+        self.notifications.validate()?;
         if let Some(opacity) = self.theme.pane_opacity {
             anyhow::ensure!(
                 (0.0..=1.0).contains(&opacity),

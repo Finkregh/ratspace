@@ -43,6 +43,7 @@ pub(crate) enum Transport {
     Capture(CaptureReply),
     Subscribe(Subscriber),
     Switch(UnixStream),
+    Notifications(crate::config::NotificationConfig),
     Reload(Box<crate::compositor::state::Reload>),
     Checkpoint(mpsc::SyncSender<Result<()>>),
 }
@@ -243,6 +244,23 @@ fn dispatch(
                 subscription::channel(request.method == "component.watch")?;
             *events = Some(receiver);
             Transport::Subscribe(subscriber)
+        }
+        "notification.configure" => {
+            let settings: crate::config::NotificationConfig =
+                match serde_json::from_value(request.params.clone()) {
+                    Ok(settings) => settings,
+                    Err(error) => {
+                        return Ok(Response::error(request.id, -32602, error.to_string()));
+                    }
+                };
+            if let Err(error) = settings.save() {
+                return Ok(Response::error(
+                    request.id,
+                    -32000,
+                    format!("save notification settings: {error:#}"),
+                ));
+            }
+            Transport::Notifications(settings)
         }
         // Read the host's XDG config off the compositor thread. The caller
         // can request a reload but cannot supply a path or remote settings.

@@ -43,6 +43,7 @@ impl Workspace {
             .env("XDG_SESSION_TYPE", "tty")
             .env_remove("XDG_RUNTIME_DIR")
             .env_remove("DISPLAY")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("WAYLAND_SOCKET")
             .stdin(Stdio::null())

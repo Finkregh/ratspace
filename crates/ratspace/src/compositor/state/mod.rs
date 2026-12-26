@@ -55,6 +55,7 @@ mod handlers;
 mod host_keyboard;
 mod layer_shell;
 mod meteor;
+mod notifications;
 mod overlay_input;
 mod pane_geometry;
 mod pane_mode;
@@ -143,6 +144,7 @@ pub(crate) struct State {
     /// Associates each application window with the pane active when it opened.
     window_panes: Vec<(WlSurface, PaneId)>,
     api: api::WorkspaceApi,
+    inbox: crate::notifications::Inbox,
     pub(super) checkpoints: Option<crate::session::store::Writer>,
     pub(super) lease: Option<crate::session::Lease>,
     pub(super) automatic_session: bool,
@@ -425,6 +427,7 @@ impl State {
             desktop: Space::default(),
             window_panes: Vec::new(),
             api: api::WorkspaceApi::default(),
+            inbox: crate::notifications::Inbox::new(config.notifications),
             checkpoints: None,
             lease: None,
             automatic_session: false,
@@ -516,6 +519,14 @@ impl State {
             self.finish_space_animations()?;
         }
         self.output_size = (width.max(1), height.max(1));
+        self.inbox.hide_banners();
+        if let Some(toasts) = self
+            .terminal_renderer
+            .as_mut()
+            .and_then(|r| r.toasts.as_mut())
+        {
+            toasts.groups.clear();
+        }
         if let Some(viewer) = &mut self.viewer {
             viewer.resize(
                 self.output_size,

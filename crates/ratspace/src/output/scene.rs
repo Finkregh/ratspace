@@ -161,6 +161,29 @@ where
             .map(OutputElement::Layer),
         );
     }
+    for banner in state.notification_overlays() {
+        let scale = output.current_scale().fractional_scale();
+        for (pixels, rect) in banner
+            .pulse
+            .into_iter()
+            .chain([(banner.pixels, banner.rect)])
+        {
+            elements.push(OutputElement::Terminal(
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    rect.loc.to_f64(),
+                    pixels,
+                    Some(banner.alpha),
+                    Some(Rectangle::from_size(
+                        (f64::from(rect.size.w), f64::from(rect.size.h)).into(),
+                    )),
+                    Some(rect.size.to_f64().to_logical(scale).to_i32_ceil()),
+                    Kind::Unspecified,
+                )
+                .context("upload desktop notification")?,
+            ));
+        }
+    }
     if let Some((pixels, x, w, h)) = state.snapshot_panel() {
         let scale = output.current_scale().fractional_scale();
         let size = (

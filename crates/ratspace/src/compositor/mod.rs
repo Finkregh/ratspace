@@ -132,6 +132,7 @@ impl Compositor {
         state.checkpoints = Some(writer);
         headless::init(&event_loop, &mut state, size)?;
         state.start_api(&mut event_loop, &lease.info)?;
+        state.start_notifications(&event_loop)?;
         state.lease = Some(lease);
         state.set_output_size(size.width, size.height, 1.0)?;
         state.terminal_renderer = Some(TerminalRenderer::new(
@@ -190,10 +191,14 @@ impl Compositor {
                     self.state.tick_desktop(now)?;
                     self.state.animate_panes()?;
                     self.state.animate_splash()?;
+                    self.state.animate_notifications(now);
                     self.state.publish_api_events();
                     next_tick = now + Duration::from_millis(8);
                 }
                 next = Some(panes.map_or(next_tick, |due| due.min(next_tick)));
+            }
+            if let Some(due) = self.state.notification_deadline(now) {
+                next = Some(next.map_or(due, |n| n.min(due)));
             }
             if let Some(due) = self.state.checkpoint_due()? {
                 next = Some(next.map_or(due, |n| n.min(due)));

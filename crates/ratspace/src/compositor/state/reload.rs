@@ -130,6 +130,7 @@ impl State {
             // restores the correct grid even if the font changed too.
             self.finish_space_animations()?;
         }
+        self.configure_notifications(config.notifications);
         if self.pane_mode.is_none() && !self.detached() {
             let now = Instant::now();
             self.tab_notice = Some(now);

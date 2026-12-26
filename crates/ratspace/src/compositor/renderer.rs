@@ -1,6 +1,7 @@
 mod connectors;
 mod header;
 mod pane_fonts;
+pub(super) mod toast;
 pub(super) use pane_fonts::FontLayer;
 
 use crate::ui::{self, LOGO, UiPalette, color, draw_space_stars};
@@ -240,6 +241,7 @@ pub(super) struct TerminalRenderer {
     pub(super) connections: Vec<super::state::space::links::Connection>,
     pane_fonts: pane_fonts::PaneFonts,
     tab_renderer: RatatuiSmithay,
+    pub(super) toasts: Option<toast::Toasts>,
     splash_renderer: Option<RatatuiSmithay>,
     font_family: String,
     tab_cache: Option<TabCache>,
@@ -588,6 +590,7 @@ impl TerminalRenderer {
             transfers: super::transfers::Transfers::new(config.compositor.animations.transfer),
             pane_fonts: Default::default(),
             tab_renderer,
+            toasts: None,
             splash_renderer: None,
             font_family: font.family.clone(),
             tab_cache: None,
@@ -998,6 +1001,10 @@ impl TerminalRenderer {
 
     pub(super) fn tab_cell_width(&self) -> usize {
         self.tab_renderer.cell_pixel_size().0
+    }
+
+    pub(super) fn tab_cell_height(&self) -> usize {
+        self.tab_renderer.cell_pixel_size().1
     }
 
     pub(super) fn tab_pixels(&self) -> (&MemoryRenderBuffer, (usize, usize)) {

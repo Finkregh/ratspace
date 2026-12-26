@@ -44,6 +44,7 @@ impl Home {
             .env_remove("CLAUDE_CONFIG_DIR")
             .env_remove("RATSPACE_SOCKET")
             .env_remove("RATSPACE_PANE")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("DISPLAY")
             .arg("--json")

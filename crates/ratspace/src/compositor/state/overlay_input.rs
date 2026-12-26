@@ -91,6 +91,13 @@ impl State {
                     return None;
                 }
                 let point = self.pointer_location.unwrap_or((0.0, 0.0));
+                if event.state() == ButtonState::Pressed
+                    && matches!(event.button(), Some(MouseButton::Left | MouseButton::Right))
+                    && self.notification_click(point, event.button() == Some(MouseButton::Right))
+                {
+                    self.overlay_pointer_buttons.insert(code);
+                    return None;
+                }
                 if event.state() == ButtonState::Pressed && self.leader_pressed_at.is_some() {
                     let button = match event.button() {
                         Some(MouseButton::Left) => 1,

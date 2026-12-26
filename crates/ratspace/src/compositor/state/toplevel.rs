@@ -12,7 +12,7 @@ use smithay::{
 
 impl State {
     /// Find the shell that launched a Wayland client by walking its process ancestry.
-    fn pane_for_process(&self, mut pid: u32) -> Option<PaneId> {
+    pub(super) fn pane_for_process(&self, mut pid: u32) -> Option<PaneId> {
         let mux = self.multiplexer.as_ref()?;
         while pid > 1 {
             if let Some(pane) = mux

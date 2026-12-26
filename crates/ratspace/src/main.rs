@@ -4,6 +4,7 @@ mod components;
 mod compositor;
 mod config;
 mod multiplexer;
+mod notifications;
 mod output;
 mod session;
 mod terminal;

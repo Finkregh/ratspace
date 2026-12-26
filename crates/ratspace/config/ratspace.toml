@@ -32,6 +32,14 @@ position = "top" # top or bottom
 font_size = 22.0
 status_colors = "provider" # theme or provider
 
+[notifications]
+enabled = true
+position = "top-right" # top-left, top-right, bottom-left or bottom-right
+timeout = 5 # seconds
+width = 46 # columns
+margin = 12 # pixels
+max_visible = 3
+
 [bindings.terminal]
 keys = [
   { key = "c", with = "ctrl|shift", action = "Copy" },

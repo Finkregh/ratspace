@@ -6,6 +6,8 @@ use crate::multiplexer::MultiplexerAction;
 
 mod animations;
 mod load;
+mod notifications;
+pub(crate) use notifications::NotificationConfig;
 
 pub(crate) use animations::Animations;
 
@@ -43,6 +45,8 @@ pub(crate) struct Config {
     /// Command providing status blocks for the leader overlay.
     #[serde(default)]
     pub(crate) bar: BarConfig,
+    #[serde(default)]
+    pub(crate) notifications: NotificationConfig,
 }
 
 #[derive(Debug, Deserialize)]
