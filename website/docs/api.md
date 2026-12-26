@@ -104,6 +104,8 @@ ratspace component connect pane-2 pane-3
 
 Select a modified file in Explorer to see its patch in Diff. Replace `connect` with `disconnect` to unlink them.
 
+To [paste output](components.md#paste-into-a-terminal-or-app), use the same order. For example, `ratspace component connect pane-2 pane-1` sends Explorer's selection to the original terminal when you press <kbd>Ctrl</kbd>+<kbd>Y</kbd>.
+
 ### Test on save
 
 Run these in a project terminal.

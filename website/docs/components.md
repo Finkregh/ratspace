@@ -14,7 +14,7 @@ Press <kbd>Super</kbd>+<kbd>C</kbd>. Browse with the arrows or search with <kbd>
 
 ## Connect panes
 
-In Space, drag **⊕** to a component. Yellow dots show updates. Click **⊖** to move a link. Click empty space to disconnect.
+In Space, drag **⊕** from the sender to the receiver. Yellow dots show updates. Click **⊖** to move a link. Click empty space to disconnect.
 
 </section>
 </div>
@@ -26,17 +26,27 @@ In Space, drag **⊕** to a component. Yellow dots show updates. Click **⊖** t
 - **Streams** deliver continuous output, such as test logs.
 - **Workspace** includes every pane in the session. In Notifications, Processes and Costs, <kbd>Tab</kbd> switches between connected panes and the workspace.
 
+### Paste into a terminal or app
+
+Drag from a component to the destination pane. **Window Capture** sends its current image immediately. **Prompt Builder** waits for review. In **Explorer**, **Diff**, **Runner** or **Watcher**, press <kbd>Ctrl</kbd>+<kbd>Y</kbd> to send the selection, patch, latest output or watched directory.
+
+Terminals get a draft with file paths. Apps get text or the file through a private paste. If the app can't take focus, press <kbd>Ctrl</kbd>+<kbd>V</kbd> there.
+
 <div id="component-picker"></div>
 
 ## Automate a project
 
 ### Watcher
 
+**In** Project directory → **Out** Watched root · changed files (signal)
+
 Try `**/*.rs !**/generated/**` to watch Rust files outside generated directories. <kbd>Enter</kbd> starts or pauses watching. Watcher respects `.gitignore` and `.ignore`.
 
 <div class="component-demo" data-example="watcher"></div>
 
 ### Runner
+
+**In** Root · file changes · run signal → **Out** Logs (streams) · latest output · errors · exit signal
 
 Open Runner from Watcher. Type `cargo test` or pick a preset with <kbd>Tab</kbd>. <kbd>Enter</kbd> runs it once.
 
@@ -48,6 +58,8 @@ For **auto-run on the next save**, press <kbd>Ctrl</kbd>+<kbd>A</kbd> while edit
 
 ### Window Capture
 
+**In** App or terminal · capture, change or exit signal → **Out** PNG screenshot
+
 Connect a pane for an instant screenshot. <kbd>Tab</kbd> switches targets, <kbd>Enter</kbd> captures again and <kbd>a</kbd> captures changes.
 
 <div class="component-demo" data-example="window-capture"></div>
@@ -56,19 +68,25 @@ Press <kbd>r</kbd> to crop. Move with the arrows and hold <kbd>Shift</kbd> to re
 
 ### Prompt Builder
 
+**In** Files · screenshots · diffs · text · logs → **Out** Reviewed prompt
+
 Connect an agent terminal and Window Capture. Type `Explain {{screenshot}}`. Review opens when all inputs are ready. Press <kbd>?</kbd> for examples or <kbd>Ctrl</kbd>+<kbd>T</kbd> for templates.
 
 <div class="component-demo" data-example="prompt-builder"></div>
 
-Choose a target with <kbd>Tab</kbd>. In review, <kbd>Enter</kbd> pastes a draft. **<kbd>Ctrl</kbd>+<kbd>P</kbd> submits once** when ready. Check the target first. A shell may execute the prompt.
+An output link takes priority. Use <kbd>Tab</kbd> to cycle targets or publish only. In review, <kbd>Enter</kbd> pastes a draft. **<kbd>Ctrl</kbd>+<kbd>P</kbd> submits once** to a terminal when ready. Check the target first. A shell may execute the prompt.
 
 ### Notifications
+
+**In** Desktop alerts · program reports · approvals → **Out** Dismissals and replies
 
 Review messages and [approvals](api.md#ask-for-approval) with <kbd>Enter</kbd>. Press <kbd>s</kbd> for [banner settings](notifications.md#visibility).
 
 <div class="component-demo" data-example="notifications"></div>
 
 ### Diff
+
+**In** Git changes · files · text · screenshots → **Out** Patch or image comparison
 
 Review Git changes or compare two files, text sources or screenshots. <kbd>b</kbd> pins a baseline. <kbd>g</kbd> returns to Git.
 
@@ -78,11 +96,15 @@ Review Git changes or compare two files, text sources or screenshots. <kbd>b</kb
 
 ### Explorer
 
+**In** Directory · file · screenshot · diff · refresh signal → **Out** Selected file · refresh signal
+
 Browse the terminal's directory. <kbd>Enter</kbd> previews text, Markdown and images. <kbd>Esc</kbd> goes back. Use <kbd>c</kbd> for Git changes and <kbd>d</kbd> for a diff.
 
 <div class="component-demo" data-example="explorer"></div>
 
 ### Worktrees
+
+**In** Git repository → **Out** Terminal in the selected worktree
 
 Press <kbd>Enter</kbd> to open a terminal in the selected Git worktree.
 
@@ -92,11 +114,15 @@ Press <kbd>Enter</kbd> to open a terminal in the selected Git worktree.
 
 ### Processes and ports
 
+**In** Connected panes or workspace → **Out** Processes and listening ports
+
 Check memory use. Press <kbd>p</kbd> to see which processes own each port.
 
 <div class="component-demo" data-example="processes-and-ports"></div>
 
 ### Costs
+
+**In** Session usage reports → **Out** Token counts and estimated costs
 
 Track Codex and Claude Code token usage, estimated costs and [reported totals](api.md#session-costs).
 

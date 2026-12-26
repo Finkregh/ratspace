@@ -127,9 +127,9 @@ Set `visible: true` on `pane.capture` or `pane.send` to reject a hidden terminal
 | `component.get` | `id`, optional `text` | Metadata, readiness and up to 64 KiB of text |
 | `component.scope` | `id`, `scope` | Set the component's lifetime |
 | `component.received` | Destination `id`, array of `sources` | Animate updates read outside the port stream |
-| `component.connect`, `component.disconnect` | Destination `id`, `source` | Add or remove one input |
+| `component.connect`, `component.disconnect` | Destination `id`, `source` | Link or unlink an input or paste destination |
 | `component.inputs` | `id` | Source IDs, visible `app` IDs, titles, directories, legacy `data` and named `state` values |
-| `component.ports` | Source `id` | Inputs, outputs and retained state |
+| `component.ports` | Source `id` | Inputs, outputs, retained state and optional paste `destination` |
 | `component.register` | Component `id`, `pid`, `ports` | Declare ports once per process |
 | `component.emit` | Source `id`, `name`, `kind`, `data`, optional `type`, `pid`, `batch` | Last sequence, accepted and dropped pane deliveries |
 | `component.watch` | Source `id`, output `name` | Port, latest state and live notifications |
@@ -147,9 +147,11 @@ source in the same tab replaces its process. The API returns at launch.
 The CLI also waits for `component.get` to report the new PID and `ready: true`.
 
 `source_panes` lists live inputs in order. `source_pane` is the first or
-`null`. Links can't form cycles. Disconnecting the last input keeps the
+`null`. Input links can't form cycles. Disconnecting the last input keeps the
 component open with its current scope. Closing the last connected source
 also closes a `pane`-scoped component. A `workspace` component stays open.
+
+A component can also send to one terminal or app. Its `destination` holds the pane ID and the visible app ID, if any. This live link is separate from `source_panes` and is not restored from snapshots.
 
 ### Component ports
 
