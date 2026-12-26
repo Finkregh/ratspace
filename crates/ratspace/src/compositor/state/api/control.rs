@@ -251,6 +251,7 @@ impl State {
                 Ok(json!({"id":id.external(),"requested":true}))
             }
             "pane.send" => {
+                let source = self.check_output(&req.params, id, None)?;
                 let send: Send = serde_json::from_value(req.params.clone())
                     .map_err(|_| RpcError::invalid("expected text or key and optional submit"))?;
                 let key = send.key_event()?;
@@ -285,6 +286,7 @@ impl State {
                         return Err(RpcError::new(-32000, "terminal input queue full"));
                     }
                     pane.write_to_shell(&bytes)?;
+                    self.output_pulse(source, id);
                 } else {
                     if send.text.is_some() {
                         return Err(RpcError::invalid("use a named key for component input"));

@@ -10,10 +10,10 @@ use std::{
 
 #[derive(Subcommand)]
 pub(crate) enum ComponentCommand {
-    /// Connect a source pane to an existing component.
-    Connect { source: String, component: String },
-    /// Remove an input from a component.
-    Disconnect { source: String, component: String },
+    /// Connect a source to a component, or a component output to a receiving pane.
+    Connect { source: String, destination: String },
+    /// Disconnect a source from its destination.
+    Disconnect { source: String, destination: String },
     /// Read a component's input panes and their published data.
     Inputs { component: String },
     /// Inspect input and output contracts and current state.

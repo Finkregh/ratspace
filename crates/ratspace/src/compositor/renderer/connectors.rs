@@ -308,19 +308,26 @@ pub(super) fn draw_space(
             continue;
         };
         let Some(pane) = mux.pane(id) else { continue };
-        for &source in &pane.sources {
+        for (source, target) in pane.links(id) {
+            let outbound = source == id;
+            let Some(other) = space.item(&Target::Terminal(if outbound { target } else { source }))
+            else {
+                continue;
+            };
+            let (parent, item) = if outbound {
+                (item, other)
+            } else {
+                (other, item)
+            };
             if space
                 .wire
-                .is_some_and(|wire| wire.original == Some((source, id)))
+                .is_some_and(|wire| wire.original == Some((source, target)))
             {
                 continue;
             }
             if (hidden.contains(&id) && !pane.is_dialog()) || mux.pane(source).is_none() {
                 continue;
             }
-            let Some(parent) = space.item(&Target::Terminal(source)) else {
-                continue;
-            };
             let focused = space.focus.as_ref().or(space.selected.as_ref());
             let color = if focused == Some(&item.target) || focused == Some(&parent.target) {
                 ui.muted
@@ -328,20 +335,22 @@ pub(super) fn draw_space(
                 let [r, g, b] = ui.star_medium;
                 Color::Rgb(r, g, b)
             };
-            if let Some(mut ends) =
-                route(bounds(parent), bounds(item), Some((cells, color, framed)))
-            {
+            if let Some(mut ends) = route(
+                bounds(parent),
+                bounds(item),
+                Some((cells, color, framed && !hidden.contains(&target))),
+            ) {
                 let [a, b] = &ends;
                 let offset = (space.x.floor() as i64, space.y.floor() as i64);
                 if !pane.is_dialog() {
                     renderer.connections.push(Connection::new(
                         (source, (a.x + offset.0, a.y + offset.1)),
-                        (id, (b.x + offset.0, b.y + offset.1)),
+                        (target, (b.x + offset.0, b.y + offset.1)),
                         a.vertical,
                     ));
                 }
                 let length = ends[0].distance(&ends[1]);
-                if let Some(step) = renderer.transfers.step(source, id, now, length) {
+                if let Some(step) = renderer.transfers.step(source, target, now, length) {
                     // The title strip covers the destination port. Keep the final
                     // flash on the visible arrow just outside it.
                     let step = if length > 1 {
@@ -354,7 +363,7 @@ pub(super) fn draw_space(
                     }
                 }
                 let [a, b] = ends;
-                ports.0.extend([(source, a), (id, b)]);
+                ports.0.extend([(source, a), (target, b)]);
             }
         }
     }
@@ -423,13 +432,18 @@ pub(super) fn join_tiled(
     let framed =
         |id, area| style.has_border(area) && !floating.contains(&id) && !hidden.contains(&id);
     for &(id, pane, area) in panes {
-        for &source in &pane.sources {
+        for (source, target) in pane.links(id) {
+            let other = if source == id { target } else { source };
             if framed(id, area)
-                && let Some(&(_, _, parent)) = panes.iter().find(|(other, _, _)| *other == source)
-                && framed(source, parent)
-                && let Some(mut ports) = route(parent.into(), area.into(), None)
+                && let Some(&(_, _, peer)) = panes.iter().find(|(p, _, _)| *p == other)
+                && framed(other, peer)
+                && let Some(mut ports) = if source == id {
+                    route(area.into(), peer.into(), None)
+                } else {
+                    route(peer.into(), area.into(), None)
+                }
             {
-                if let Some(step) = renderer.transfers.step(source, id, now, 1) {
+                if let Some(step) = renderer.transfers.step(source, target, now, 1) {
                     ports[step as usize].highlight = Some(yellow);
                 }
                 for port in ports {

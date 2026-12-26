@@ -2189,3 +2189,96 @@ fn hidden_windows_resume_frame_callbacks_when_revealed() {
         },
     );
 }
+
+#[test]
+fn dragging_capture_to_a_terminal_pastes_the_png_path() {
+    use std::os::unix::fs::FileExt;
+    let home = Home::new();
+    home.config(
+        "compositor.animations.enabled = false\nnotifications.enabled = false\nfont.size = 18.0",
+    );
+    let peer = Viewer::connect(&home.run(&["open", "work", "--size", "1280x720"]));
+    assert_eq!(peer.receive().0, json!({"Hello":1}));
+    peer.send(json!({"Resize":{"width":1280,"height":720,"scale":1.0}}));
+    let file = peer.receive().1.unwrap();
+    home.run(&["component", "run", "window-capture", "--pane", "pane-1"]);
+    home.run(&["run", "--tab", "1", "--", "cat"]);
+    home.run(&["mode", "space", "--fit"]);
+    until(|| home.run(&["component", "ports", "pane-2"])["state"]["screenshot"].is_string());
+
+    peer.send(json!("Ready"));
+    while !peer.receive().0["Frame"].is_object() {}
+    let mut pixels = vec![0; 1280 * 720 * 4];
+    file.read_exact_at(&mut pixels, 0).unwrap();
+    // Find the lower edge of the top-right pane using its actual rendered bounds.
+    let (x, y) = pixels.as_chunks::<4>().0.as_chunks::<1280>().0[..360]
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(y, row)| {
+            let mut start = 640;
+            for (end, pixel) in row.iter().enumerate().skip(640) {
+                if pixel[0] < 35 {
+                    if end - start > 240 {
+                        return Some(((start + end) / 2, y));
+                    }
+                    start = end + 1;
+                }
+            }
+            None
+        })
+        .expect("Capture bottom border");
+    let motion = |y: usize| {
+        peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x as f64/1280.,y as f64/720.]}}}))
+    };
+    let button = |pressed: bool| {
+        peer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}))
+    };
+    motion(y + 10);
+    button(true);
+    motion(540);
+    button(false);
+    let screenshot = home.run(&["component", "ports", "pane-2"])["state"]["screenshot"].clone();
+    until(|| {
+        home.run(&["capture", "-b", "pane-3"])["text"]
+            .as_str()
+            .unwrap_or_default()
+            .replace('\n', "")
+            == screenshot.as_str().unwrap()
+    });
+}
+
+#[test]
+fn capture_pastes_the_png_once_into_the_connected_app() {
+    let home = Home::new();
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let mut viewer = None;
+    let mut expected = Vec::new();
+    let mut pastes = client::exercise_paste(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        |roundtrip| {
+            let peer = viewer.insert(Viewer::attach(&info));
+            let capture = home.run(&["component", "run", "window-capture", "--pane", "pane-1"]);
+            let id = capture["id"].as_str().unwrap();
+            let image = || home.run(&["component", "ports", id])["state"]["screenshot"].clone();
+            until(|| image().is_string());
+            expected = std::fs::read(image().as_str().unwrap()).unwrap();
+            home.run(&["pane", "focus", id]);
+            home.run(&["component", "connect", id, "pane-1"]);
+            until(|| roundtrip() == 1);
+            roundtrip();
+            peer.key(37, true);
+            peer.key(55, true);
+            peer.key(55, false);
+            peer.key(37, false);
+            peer.shortcut(25, false);
+        },
+    );
+    assert_eq!(pastes.len(), 1);
+    let mut received = Vec::new();
+    pastes[0]
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    pastes[0].read_to_end(&mut received).unwrap();
+    assert!(received == expected);
+}

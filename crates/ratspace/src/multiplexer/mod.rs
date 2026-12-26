@@ -23,7 +23,7 @@ use crate::terminal::status::State as ProgramState;
 pub(crate) use host::{OutputSender, PaneHost};
 pub(crate) use layout::SplitAxis;
 pub(crate) use movement::PaneMove;
-pub(crate) use pane::Pane;
+pub(crate) use pane::{Destination, Pane};
 
 /// Actions available to multiplexer key bindings.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -765,6 +765,11 @@ impl Multiplexer {
         let tab_index = self.tab_for_pane(id)?;
         let replacement = self.detach_pane(id, tab_index);
         let pane = self.panes.remove(&id)?;
+        for other in self.panes.values_mut() {
+            if other.destination.is_some_and(|d| d.pane == id) {
+                other.destination = None;
+            }
+        }
         if self.panes.is_empty() {
             // The empty-session splash starts a new desktop on Enter.
             self.tabs.truncate(1);

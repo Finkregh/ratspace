@@ -213,8 +213,9 @@ impl State {
             return None;
         }
         let mux = self.multiplexer.as_ref()?;
-        let dest = mux.pane(pane)?;
-        if !wire.moving_source() && dest.scope().is_none() {
+        let (source, target) = wire.link(pane);
+        let dest = mux.pane(target)?;
+        if dest.scope().is_none() && (dest.is_dialog() || !mux.pane(source)?.can_paste()) {
             return None;
         }
         // Snap to the closest port facing the source, keeping the draft off the contents.
@@ -308,6 +309,12 @@ impl State {
             .as_ref()
             .and_then(|m| m.pane(target))
             .is_some_and(|p| p.sources.contains(&source))
+            || self
+                .multiplexer
+                .as_ref()
+                .and_then(|m| m.pane(source))
+                .and_then(|p| p.destination)
+                .is_some_and(|d| d.pane == target)
     }
 
     fn edit_connection(&mut self, old: Link, new: Option<Link>) {
@@ -330,6 +337,13 @@ impl State {
                     return;
                 }
             }
+        }
+        // Replacing a single paste destination already removed its old edge.
+        if let Some((source, target)) = new
+            && !self.connected(old.0, old.1)
+        {
+            self.notify_connection("Reconnected", source, target);
+            return;
         }
         match self.update_link(old.0, old.1, false) {
             Ok(true) => {

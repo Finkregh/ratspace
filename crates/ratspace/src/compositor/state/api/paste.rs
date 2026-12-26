@@ -8,6 +8,50 @@ use smithay::{
 };
 
 impl State {
+    // Revalidate after the worker finishes reading a file. A rewire, closed
+    // app or newly hidden terminal must never redirect an in-flight paste.
+    pub(super) fn check_output(
+        &self,
+        params: &Value,
+        pane: PaneId,
+        app: Option<u64>,
+    ) -> Result<Option<PaneId>, RpcError> {
+        let Some(origin) = params.get("output_from") else {
+            return Ok(None);
+        };
+        let source = origin
+            .as_str()
+            .and_then(|s| s.strip_prefix("pane-"))
+            .and_then(|n| n.parse().ok())
+            .and_then(PaneId::from_external)
+            .ok_or_else(|| RpcError::invalid("invalid output source"))?;
+        let dest = self
+            .multiplexer
+            .as_ref()
+            .and_then(|m| m.pane(source))
+            .filter(|p| p.is_open())
+            .and_then(|p| p.destination);
+        if self.closing_panes.contains(&source)
+            || self.closing_panes.contains(&pane)
+            || dest != Some(crate::multiplexer::Destination { pane, app })
+            || self.visible_app(pane).map(|s| self.api.app_number(s)) != app
+        {
+            return Err(RpcError::invalid(
+                "Output changed. Reconnect the destination",
+            ));
+        }
+        Ok(Some(source))
+    }
+
+    pub(super) fn output_pulse(&mut self, source: Option<PaneId>, target: PaneId) {
+        if let Some(source) = source
+            && let Some(renderer) = &mut self.terminal_renderer
+        {
+            renderer.transfers.delivery(source, target);
+            self.queue_terminal_redraw();
+        }
+    }
+
     pub(super) fn api_stage_paste(
         &mut self,
         request: &Request,
@@ -23,12 +67,18 @@ impl State {
                 .as_bool()
                 .ok_or_else(|| RpcError::invalid("auto_paste must be a boolean"))?,
         };
-        self.stage_paste(self.api.app_number(&surface), paste)?;
-        let requested = auto && self.try_paste_app(pane, surface);
+        let app = self.api.app_number(&surface);
+        let source = self.check_output(&request.params, pane, Some(app))?;
+        self.stage_paste(app, paste)?;
+        self.output_pulse(source, pane);
+        let handoff = request.params["handoff"] == true
+            && source.is_some()
+            && self.focused_pane_id() == source;
+        let requested = auto && self.try_paste_app(pane, surface, handoff);
         Ok(json!({"staged": true, "paste_requested": requested}))
     }
 
-    fn try_paste_app(&mut self, pane: PaneId, surface: WlSurface) -> bool {
+    fn try_paste_app(&mut self, pane: PaneId, surface: WlSurface, handoff: bool) -> bool {
         if self.detached()
             || self.workspace_focus_blocked()
             || self.splash.is_some()
@@ -44,8 +94,17 @@ impl State {
         if keyboard.is_grabbed() || !held_modifiers(&keyboard.modifier_state()).is_empty() {
             return false;
         }
-        if self.app_focus.as_ref() != Some(&surface)
-            || keyboard.with_pressed_keysyms(|keys| !keys.is_empty())
+        let moving = self.app_focus.as_ref() != Some(&surface);
+        if (moving && !handoff)
+            || keyboard.with_pressed_keysyms(|keys| {
+                keys.iter().any(|key| {
+                    !moving
+                        || !matches!(
+                            key.raw_syms().first(),
+                            Some(&Keysym::Return | &Keysym::KP_Enter)
+                        )
+                })
+            })
         {
             return false;
         }
@@ -62,6 +121,9 @@ impl State {
         let Some((ctrl, v)) = shortcut else {
             return false;
         };
+        if moving && self.api_focus_target(pane, Some(surface.clone())).is_err() {
+            return false;
+        }
         if keyboard.current_focus().as_ref() != Some(&surface)
             || self.app_focus.as_ref() != Some(&surface)
             || !self.offer_staged_paste()

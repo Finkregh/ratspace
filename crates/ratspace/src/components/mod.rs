@@ -7,6 +7,7 @@ mod explorer;
 mod images;
 mod monitor;
 mod notifications;
+mod output;
 mod picker;
 mod ports;
 mod processes;

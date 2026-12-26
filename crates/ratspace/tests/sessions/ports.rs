@@ -827,3 +827,43 @@ fn program_ports_replay_state_and_deliver_one_shot_attention() {
     assert_eq!(next(&mut attention)["params"]["data"]["state"], "error");
     assert_eq!(next(&mut done)["params"]["sequence"], 2);
 }
+
+#[test]
+fn output_links_are_not_inputs_and_rewiring_revokes_the_previous_target() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let capture = home.run(&["component", "run", "window-capture", "--pane", "pane-1"]);
+    let id = capture["id"].as_str().unwrap();
+    for _ in 0..2 {
+        home.run(&["run", "--tab", "1", "--", "cat"]);
+    }
+    let route = || home.run(&["component", "ports", id])["destination"].clone();
+    let text = |pane: &str| {
+        home.run(&["capture", "-b", pane])["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    for pane in ["pane-3", "pane-4"] {
+        home.run(&["component", "connect", id, pane]);
+        assert_eq!(route()["pane"], pane);
+        until(|| text(pane).contains(".png"));
+        let inputs = home.run(&["component", "inputs", id]);
+        assert_eq!(inputs.as_array().unwrap().len(), 1);
+        assert_eq!(inputs[0]["id"], "pane-1");
+    }
+    let old = text("pane-3");
+    let send = |pane: &str| {
+        request(
+            UnixStream::connect(info["socket"].as_str().unwrap()).unwrap(),
+            "pane.send",
+            &json!({"id":pane,"output_from":id,"paste":true,"text":"stale"}),
+        )
+    };
+    assert!(send("pane-3").is_err());
+    home.run(&["component", "disconnect", id, "pane-4"]);
+    assert!(route().is_null());
+    assert!(send("pane-4").is_err());
+    assert_eq!(text("pane-3"), old);
+    home.fails(&["component", "connect", "pane-1", "pane-4"]);
+}

@@ -23,6 +23,8 @@ struct Capture {
     windows: Vec<(String, String)>,
     index: usize,
     initial: bool,
+    destination: Option<super::output::Destination>,
+    path: Option<String>,
     revision: Option<u64>,
     image: Option<images::Image>,
     status: String,
@@ -48,6 +50,18 @@ impl Capture {
             self.reset();
             return changed;
         };
+        let route = if Scope::current() == Scope::Workspace {
+            let id = std::env::var("RATSPACE_PANE").unwrap_or_default();
+            value["panes"]
+                .as_array()
+                .and_then(|panes| panes.iter().find(|p| p["id"] == id))
+                .and_then(|p| p.get("destination"))
+        } else {
+            value.get("destination")
+        };
+        let destination = route.and_then(|d| serde_json::from_value(d.clone()).ok());
+        let rerouted = self.destination != destination;
+        self.destination = destination;
         let current = self.windows.get(self.index).map(|w| &w.0);
         self.revision = current.and_then(|id| {
             ["panes", "apps"]
@@ -91,7 +105,7 @@ impl Capture {
             .chain(terminals)
             .collect();
         if windows == self.windows {
-            return false;
+            return rerouted;
         }
         let current = self.windows.get(self.index).map(|w| &w.0);
         self.index = windows
@@ -120,13 +134,37 @@ impl Capture {
         self.revision = None;
         self.auto_capture = false;
         self.crop = None;
+        self.path = None;
         self.image = None;
         self.status.clear();
     }
-    fn publish(&mut self, path: String, image: image::DynamicImage) -> anyhow::Result<()> {
+    fn forward(&mut self, manual: bool) {
+        if let (Some(dest), Some(path)) = (&self.destination, &self.path) {
+            // An auto-capture must not feed its own changes back into the source.
+            if !manual
+                && self
+                    .windows
+                    .get(self.index)
+                    .is_some_and(|(id, _)| id == &dest.pane || Some(id) == dest.app.as_ref())
+            {
+                return;
+            }
+            self.status = dest
+                .paste(path, true, manual)
+                .unwrap_or_else(|e| e.to_string());
+        }
+    }
+    fn publish(
+        &mut self,
+        path: String,
+        image: image::DynamicImage,
+        manual: bool,
+    ) -> anyhow::Result<()> {
         SCREENSHOT.send(&path)?;
         self.status = format!("{} × {}  {}", image.width(), image.height(), path);
         self.image = Some(images::prepare(&image, None));
+        self.path = Some(path);
+        self.forward(manual);
         Ok(())
     }
     fn grab(&mut self, trigger: Trigger) -> anyhow::Result<()> {
@@ -141,7 +179,7 @@ impl Capture {
         if let Some((image, r)) = self.crop.take() {
             let (x, y, w, h) = r.bounds(image.width(), image.height());
             let cut = image.crop_imm(x, y, w, h);
-            return self.publish(images::save(cut.to_rgba8())?, cut);
+            return self.publish(images::save(cut.to_rgba8())?, cut, true);
         }
         let result = workspace::call(
             if id.starts_with("pane-") {
@@ -165,7 +203,7 @@ impl Capture {
             self.status = "Choose the area to share".into();
             Ok(())
         } else {
-            self.publish(path, image?)
+            self.publish(path, image?, matches!(trigger, Trigger::Manual))
         }
     }
 }
@@ -202,9 +240,18 @@ impl Component for Capture {
         true
     }
     fn tick(&mut self) -> bool {
+        let previous = self.destination.clone();
         let before = self.revision;
         let changed = self.refresh();
         if self.first_frame() {
+            return true;
+        }
+        if previous != self.destination && self.crop.is_none() {
+            if self.destination.is_some() {
+                self.forward(true);
+            } else {
+                self.status = self.path.clone().unwrap_or_default();
+            }
             return true;
         }
         if self.auto_capture && before.is_some() && self.revision != before {

@@ -424,16 +424,24 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         }
 
         Command::Component {
-            command: ComponentCommand::Connect { source, component },
+            command:
+                ComponentCommand::Connect {
+                    source,
+                    destination,
+                },
         } => {
             params["source"] = json!(source);
-            ("component.connect".into(), Some(component))
+            ("component.connect".into(), Some(destination))
         }
         Command::Component {
-            command: ComponentCommand::Disconnect { source, component },
+            command:
+                ComponentCommand::Disconnect {
+                    source,
+                    destination,
+                },
         } => {
             params["source"] = json!(source);
-            ("component.disconnect".into(), Some(component))
+            ("component.disconnect".into(), Some(destination))
         }
         Command::Component {
             command: ComponentCommand::Inputs { component },

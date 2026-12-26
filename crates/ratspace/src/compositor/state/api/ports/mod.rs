@@ -55,7 +55,7 @@ impl State {
                 let ports = router.describe(id, terminal);
                 Ok(
                     json!({"id":id.external(), "inputs":ports.inputs, "outputs":ports.outputs,
-                    "state":router.state(id)}),
+                    "destination":pane.destination.map(|d|d.json()),"state":router.state(id)}),
                 )
             }
             "component.register" => {

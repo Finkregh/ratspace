@@ -23,6 +23,19 @@ pub(crate) struct Resume {
     pub(super) cwd: PathBuf,
 }
 
+/// Live paste links bind to the exact app, never its underlying shell.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Destination {
+    pub pane: PaneId,
+    pub app: Option<u64>,
+}
+
+impl Destination {
+    pub fn json(self) -> serde_json::Value {
+        serde_json::json!({"pane": self.pane.external(), "app": self.app.map(|n| format!("app-{n}"))})
+    }
+}
+
 /// A layout leaf owns a shell, a component or a transient app dialog.
 pub(crate) struct Pane {
     /// Text scale relative to the workspace grid, independent of the Space camera.
@@ -33,6 +46,7 @@ pub(crate) struct Pane {
     pub label: Option<String>,
     pub command: Option<String>,
     pub resume: Option<Resume>,
+    pub destination: Option<Destination>,
     pub sources: Vec<PaneId>,
     pub output: serde_json::Value,
     title: String,
@@ -67,6 +81,7 @@ impl Pane {
             pin_all: false,
             title: "Dialog".into(),
             label: None,
+            destination: None,
             sources: vec![parent],
             output: serde_json::Value::Null,
             resume: None,
@@ -105,6 +120,7 @@ impl Pane {
                     .unwrap_or_default(),
             },
             label: spec.and_then(|s| s.label.clone()),
+            destination: None,
             sources: vec![],
             output: serde_json::Value::Null,
             resume: spec.filter(|s| s.resume).map(|s| Resume {
@@ -142,6 +158,7 @@ impl Pane {
             label: None,
             command: None,
             resume: None,
+            destination: None,
             sources: source.into_iter().collect(),
             output: serde_json::Value::Null,
             content: Content::Component(Box::new(component)),
@@ -226,6 +243,20 @@ impl Pane {
             Content::Component(c) => Some(&c.name),
             _ => None,
         }
+    }
+
+    pub(crate) fn can_paste(&self) -> bool {
+        matches!(
+            self.component_name(),
+            Some("window-capture" | "explorer" | "prompt-builder" | "runner" | "diff" | "watcher")
+        )
+    }
+
+    pub(crate) fn links(&self, id: PaneId) -> impl Iterator<Item = (PaneId, PaneId)> + '_ {
+        self.sources
+            .iter()
+            .map(move |&source| (source, id))
+            .chain(self.destination.map(|d| (id, d.pane)))
     }
 
     pub(crate) fn component_image(&self) -> Option<&ratspace_component::protocol::Image> {
