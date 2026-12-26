@@ -1,5 +1,6 @@
 //! Borderless notification text. Rasterize only when a group changes, then
 //! composite the cached rows and a tiny Braille sprite independently.
+mod contrast;
 mod preview;
 use super::{RatatuiBuffer, RatatuiSmithay, TerminalRenderer};
 use crate::{
@@ -38,6 +39,7 @@ pub(in crate::compositor) struct Group {
     pub pulse_frame: usize,
     pub pixels: MemoryRenderBuffer,
     pub size: (i32, i32),
+    available: (u16, usize),
     ink: Vec<std::ops::Range<i32>>,
     // Each end is exclusive and includes any wrapped lines of the message.
     targets: Vec<(i32, u64)>,
@@ -104,7 +106,7 @@ impl TerminalRenderer {
         for messages in grouped(inbox) {
             let (first, start) = messages[0];
             if let Some(i) = cached.iter().position(|g| {
-                g.size.0 == i32::from(cols) * w as i32
+                g.available == (cols, max_rows)
                     && g.targets
                         .iter()
                         .map(|t| t.1)
@@ -122,11 +124,17 @@ impl TerminalRenderer {
                 toasts.cache_sprite(kind)?;
             }
             let size = (
-                i32::from(cols) * w as i32,
+                i32::from(buffer.area.width) * w as i32,
                 i32::from(buffer.area.height) * h as i32,
             );
             let mut pixels = raster(&mut toasts.renderer, &buffer)?;
-            shade(&mut pixels, size, (w, h), self.palette.background_rgb());
+            contrast::backdrop(
+                &mut pixels,
+                size,
+                (w, h),
+                kind.is_some(),
+                self.palette.background_rgb(),
+            );
             toasts.groups.push(Group {
                 pane: first
                     .pane
@@ -139,6 +147,7 @@ impl TerminalRenderer {
                 pulse_frame: 0,
                 pixels,
                 size,
+                available: (cols, max_rows),
                 ink: ink_ranges(&buffer, w as i32),
                 targets: targets
                     .into_iter()
@@ -166,7 +175,10 @@ impl Toasts {
                         .fg(kind.color())
                         .render(row, &mut buf);
                 }
-                frames.push(raster(&mut self.renderer, &buf)?);
+                let mut pixels = raster(&mut self.renderer, &buf)?;
+                let (w, h) = self.renderer.cell_pixel_size();
+                contrast::outline(&mut pixels, usize::from(PULSE_WIDTH) * w, (w, h), 0);
+                frames.push(pixels);
             }
             slot.insert(frames);
         }
@@ -229,14 +241,52 @@ struct Banner {
     kind: Option<Kind>,
 }
 
+fn wrapped(buf: &mut Buffer, x: u16, y: u16, text: &str, style: Style, limit: u16) -> u16 {
+    let width = buf.area.width - x - 1;
+    let paragraph = Paragraph::new(text).style(style).wrap(Wrap { trim: true });
+    let count = paragraph.line_count(width);
+    let rows = count.clamp(1, usize::from(limit)) as u16;
+    paragraph.render(Rect::new(x, y, width, rows), buf);
+    if count > usize::from(limit) {
+        ellipsis(buf, x, y + rows - 1);
+    }
+    rows
+}
+
+// Keep the ellipsis beside the last word, including when a wide glyph ends the row.
+fn ellipsis(buf: &mut Buffer, start: u16, y: u16) {
+    let last = buf.area.width - 2;
+    let mut at = start;
+    for x in (start..=last).rev() {
+        let symbol = buf[(x, y)].symbol();
+        if symbol != " " {
+            let end = x + Span::raw(symbol).width() as u16;
+            at = if end > last { x } else { end };
+            break;
+        }
+    }
+    let style = buf[(start, y)].style();
+    buf[(at, y)].set_symbol("…").set_style(style);
+}
+
 fn lines(messages: &[Message<'_>], cols: u16, max_rows: usize, ui: &UiPalette) -> Banner {
     let indent = if cols >= MIN_SPRITE_COLS {
         PULSE_WIDTH + 2
     } else {
         1
     };
-    let width = cols - indent - 1;
-    let mut buf = RatatuiBuffer::empty(Rect::new(0, 0, cols, 2 + messages.len() as u16 * 4));
+    // Width is a ceiling. Keep short messages close to their screen edge.
+    let first = messages[0].0;
+    let header =
+        Line::from(first.app.as_str()).width() + 2 + Line::from(first.summary.as_str()).width();
+    let longest = messages
+        .iter()
+        .flat_map(|(msg, _)| [&msg.summary, &msg.body])
+        .map(|s| Line::from(s.as_str()).width())
+        .fold(header, usize::max);
+    let width = (cols - indent - 1).min(longest.max(12).min(u16::MAX as usize) as u16);
+    let cols = indent + width + 1;
+    let mut buf = RatatuiBuffer::empty(Rect::new(0, 0, cols, 3 + messages.len() as u16 * 6));
     let mut targets = Vec::new();
     let mut y = 1;
     let mut previous = None;
@@ -253,30 +303,40 @@ fn lines(messages: &[Message<'_>], cols: u16, max_rows: usize, ui: &UiPalette) -
                 header.push_span(msg.summary.as_str().fg(ui.text).bold());
                 summary = false;
             }
+            let clipped = header.width() > usize::from(width);
             header.render(Rect::new(indent, y, width, 1), &mut buf);
+            if clipped {
+                ellipsis(&mut buf, indent, y);
+            }
             y += 1;
         } else if previous == Some(msg.summary.as_str()) && !msg.body.is_empty() {
             summary = false;
         }
         if summary || (previous.is_some() && msg.body.is_empty()) {
             let text = if summary { &msg.summary } else { &msg.app };
-            Line::from(text.as_str())
-                .bold()
-                .fg(if msg.kind >= Kind::Warning {
-                    msg.kind.color()
-                } else {
-                    ui.text
-                })
-                .render(Rect::new(indent, y, width, 1), &mut buf);
-            y += 1;
+            let color = if msg.kind >= Kind::Warning {
+                msg.kind.color()
+            } else {
+                ui.text
+            };
+            y += wrapped(
+                &mut buf,
+                indent,
+                y,
+                text,
+                Style::default().fg(color).bold(),
+                if msg.body.is_empty() { 4 } else { 2 },
+            );
         }
         if !msg.body.is_empty() {
-            let body = Paragraph::new(msg.body.as_str())
-                .fg(ui.text)
-                .wrap(Wrap { trim: true });
-            let n = body.line_count(width).clamp(1, 2) as u16;
-            body.render(Rect::new(indent, y, width, n), &mut buf);
-            y += n;
+            y += wrapped(
+                &mut buf,
+                indent,
+                y,
+                &msg.body,
+                Style::default().fg(ui.text),
+                4,
+            );
         }
         targets.push((y, msg.revision));
         previous = Some(msg.summary.as_str());
@@ -288,6 +348,9 @@ fn lines(messages: &[Message<'_>], cols: u16, max_rows: usize, ui: &UiPalette) -
         y = targets.last().unwrap().0;
     }
     let rows = (usize::from(y) + 1).min(max_rows) as u16;
+    if y >= rows {
+        ellipsis(&mut buf, indent, rows - 2);
+    }
     buf.resize(Rect::new(0, 0, cols, rows));
     // The bottom fade must not contain text from the first clipped message.
     for cell in &mut buf.content[usize::from(rows - 1) * usize::from(cols)..] {
@@ -346,51 +409,37 @@ fn raster(
     Ok(renderer.snapshot())
 }
 
-// Composite a feathered backdrop *under* premultiplied glyphs. The edges
-// disappear into the desktop without reducing the opacity of the letters.
-fn shade(
-    pixels: &mut MemoryRenderBuffer,
-    size: (i32, i32),
-    cell: (usize, usize),
-    background: [u8; 3],
-) {
-    let (width, height) = (size.0 as usize, size.1 as usize);
-    let fade = |n: usize, extent: usize| {
-        let t = (n as f32 / extent as f32).min(1.0);
-        (255.0 * t * t * (3.0 - 2.0 * t)) as u32
-    };
-    // The three-row sprite uses the top margin, so fade closer to the
-    // edge there to keep the fine dots visible over busy terminal output.
-    let sprite_end = if width >= usize::from(MIN_SPRITE_COLS) * cell.0 {
-        (usize::from(PULSE_WIDTH) + 1) * cell.0
-    } else {
-        0
-    };
-    let horizontal: Vec<_> = (0..width)
-        .map(|x| fade(x, cell.0) * fade(width - 1 - x, cell.0 * 2) / 255)
-        .collect();
-    let _ = pixels.render().draw(|bytes| {
-        for (y, row) in bytes.chunks_exact_mut(4 * width).enumerate() {
-            let edge = y.min(height - 1 - y);
-            let a = fade(edge, cell.1) * 242 / 255;
-            let sprite = fade(edge, (cell.1 / 3).max(1)) * 242 / 255;
-            for (x, p) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                let opacity = if x < sprite_end { sprite } else { a };
-                let under = opacity * horizontal[x] * (255 - u32::from(p[3])) / (255 * 255);
-                for (channel, bg) in p[..3].iter_mut().zip(background) {
-                    *channel = channel.saturating_add((u32::from(bg) * under / 255) as u8);
-                }
-                p[3] += under as u8;
-            }
-        }
-        Ok::<_, std::convert::Infallible>(vec![smithay::utils::Rectangle::from_size(size.into())])
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{config::Config, notifications::Incoming};
+
+    #[test]
+    fn wraps_titles_and_marks_incomplete_bodies() {
+        let msg = Notification {
+            app: "Chat".into(),
+            summary: "Review the latest changes".into(),
+            body: "One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen".into(),
+            ..Default::default()
+        };
+        let ui = UiPalette::new(&Config::builtin().unwrap().theme).unwrap();
+        let render = |rows| lines(&[(&msg, Instant::now())], 26, rows, &ui).buffer;
+        let text = |b: &Buffer, y| {
+            b.area
+                .columns()
+                .map(|r| b[(r.x, y)].symbol())
+                .collect::<String>()
+                .trim()
+                .to_owned()
+        };
+        let full = render(20);
+        assert_eq!(text(&full, 2), "Review the");
+        assert_eq!(text(&full, 3), "latest changes");
+        assert!(text(&full, 7).ends_with('…'));
+        let small = render(5);
+        assert_eq!(text(&small, 3), "latest changes…");
+        assert_eq!(text(&small, 4), "");
+    }
 
     #[test]
     fn pulse_sweeps_in_repeats_and_reverses_without_motion_when_disabled() {

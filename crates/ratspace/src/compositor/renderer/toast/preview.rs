@@ -1,5 +1,5 @@
 //! Rasterize the draft locally in the component. No session or D-Bus traffic.
-use super::{Kind, Notification, RatatuiSmithay, UiPalette, lines, shade};
+use super::{Kind, Notification, RatatuiSmithay, UiPalette, contrast, lines};
 use crate::{
     compositor::palette::Palette,
     config::{Config, NotificationConfig},
@@ -18,7 +18,10 @@ pub(crate) struct NotificationPreview {
 
 impl NotificationPreview {
     pub fn new() -> anyhow::Result<Self> {
-        let config = Config::load().or_else(|_| Config::builtin())?;
+        Self::with_config(Config::load().or_else(|_| Config::builtin())?)
+    }
+
+    fn with_config(config: Config) -> anyhow::Result<Self> {
         let palette = Palette::new(&config.theme)?;
         let background = palette.background_rgb();
         let mut renderer = RatatuiSmithay::new(
@@ -102,10 +105,19 @@ impl NotificationPreview {
                 );
             }
         }
-        let w = usize::from(cols) * cw;
+        let w = usize::from(banner.buffer.area.width) * cw;
         let h = usize::from(banner.buffer.area.height) * ch;
         let mut pixels = super::raster(&mut self.renderer, &banner.buffer)?;
-        shade(&mut pixels, (w as i32, h as i32), (cw, ch), self.background);
+        contrast::backdrop(
+            &mut pixels,
+            (w as i32, h as i32),
+            (cw, ch),
+            banner.kind.is_some(),
+            self.background,
+        );
+        if banner.kind.is_some() {
+            contrast::outline(&mut pixels, w, (cw, ch), cw);
+        }
         // Keep the complete sample visible in short panes, even at the largest size.
         let width = width.max(w + 2 * margin);
         let height = height.max(h + 2 * margin);
@@ -130,4 +142,30 @@ impl NotificationPreview {
             pixels: rgba.into(),
         })
     }
+}
+
+#[test]
+fn artwork_floats_over_transparent_pixels() {
+    let mut preview = NotificationPreview::with_config(Config::builtin().unwrap()).unwrap();
+    let s = NotificationConfig {
+        margin: 0,
+        width: 30,
+        ..Default::default()
+    };
+    let image = preview.sample(s, Rect::new(0, 0, 50, 12)).unwrap();
+    let (cw, ch) = preview.renderer.cell_pixel_size();
+    let stride = image.width as usize;
+    let x = stride - (stride / cw).min(usize::from(s.width)) * cw;
+    let alpha = |col: usize, row: usize| image.pixels[(row * stride + x + col) * 4 + 3];
+    assert_eq!(alpha(cw / 2, ch), 0);
+    assert!(alpha(10 * cw, ch) >= 240);
+    let mut dots = 0;
+    for y in 0..3 * ch {
+        for col in cw..8 * cw {
+            if alpha(col, y) > 0 {
+                dots += 1;
+            }
+        }
+    }
+    assert!(dots > 0 && dots < 7 * cw * 3 * ch / 2);
 }
