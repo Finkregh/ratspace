@@ -109,6 +109,22 @@ mod tests {
     }
 
     #[test]
+    fn clipboard_history_over_the_limit_is_an_error() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join(CONFIG_FILE);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let load = |entries: usize| {
+            fs::write(&path, format!("clipboard.history_entries = {entries}")).unwrap();
+            Config::load_from([root.path().to_owned()])
+        };
+        assert_eq!(load(1000).unwrap().clipboard.history_entries, 1000);
+        let error = format!("{:#}", load(1001).unwrap_err());
+        assert!(error.contains(path.to_str().unwrap()));
+        assert!(error.contains("history_entries"));
+        assert!(error.contains("must be between 0 and 1000, got 1001"));
+    }
+
+    #[test]
     fn invalid_config_reports_its_path_instead_of_falling_back() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join(CONFIG_FILE);
