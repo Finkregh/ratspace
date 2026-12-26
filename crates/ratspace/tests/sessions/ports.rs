@@ -314,7 +314,7 @@ fn prompt_review_freezes_context_and_never_submits_the_draft() {
     assert!(home.run(&["component", "ports", id])["state"]["prompt"].is_null());
     fs::write(&path, "changed after review").unwrap();
     key("Enter");
-    until(|| shows("Pasted in pane-1"));
+    until(|| shows("Pasted in "));
     let state = home.run(&["component", "ports", id]);
     let text = state["state"]["prompt"].as_str().unwrap();
     assert!(text.contains("selected text") && !text.contains("changed after review"));
@@ -445,16 +445,12 @@ fn rust_saves_run_once_and_publish_output_and_activity() {
     until(|| shows(&activity, "Runner"));
     let prompt = launch("prompt-builder", &runner);
     key(&prompt, "ctrl+t");
-    key(&prompt, "ctrl+s");
-    until(|| shows(&prompt, "Template saved"));
-    key(&prompt, "Enter");
+    until(|| shows(&prompt, "Review"));
     for _ in 0..8 {
         key(&prompt, "Down");
     }
     until(|| shows(&prompt, "mismatch"));
     assert!(home.run(&["component", "ports", &prompt])["state"]["prompt"].is_null());
-    let saved = fs::read_to_string(root.join("state/ratspace/prompts.json")).unwrap();
-    assert!(saved.contains("{{errors}}") && !saved.contains("mismatch"));
     std::thread::sleep(std::time::Duration::from_millis(400));
     assert_eq!(fs::read_to_string(root.join("runs")).unwrap(), "ran\n");
 }
@@ -714,4 +710,30 @@ fn disconnected_costs_waits_for_a_source_after_restore() {
             .as_str()
             .is_some_and(|s| s.contains("$1.25"))
     });
+}
+
+#[test]
+fn prompt_auto_publish_waits_for_a_variable_and_submits_only_once() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let prompt = home.run(&["component", "run", "prompt-builder", "--pane", "pane-1"]);
+    let id = prompt["id"].as_str().unwrap();
+    let key = |key: &str| home.run(&["send", "-b", id, "--key", key]);
+    for c in "echo {{text}}".chars() {
+        let ch = c.to_string();
+        key(if c == ' ' { "Space" } else { &ch });
+    }
+    key("ctrl+p");
+    let publish = |s: &str| home.run(&["component", "state", "pane-1", "text", "--text", s]);
+    publish("one >> sent");
+    let sent = home.0.path().join("sent");
+    until(|| fs::read_to_string(&sent).is_ok_and(|s| s == "one\n"));
+    publish("two >> sent");
+    until(|| {
+        home.run(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap()
+            .contains("two")
+    });
+    assert_eq!(fs::read_to_string(sent).unwrap().lines().count(), 1);
 }

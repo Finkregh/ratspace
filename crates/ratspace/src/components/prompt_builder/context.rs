@@ -56,7 +56,7 @@ pub(super) fn compose(draft: &str, sources: &[Source]) -> Result<String> {
         let key = match source {
             Source::File(_) => "file",
             Source::Image(_) => "screenshot",
-            Source::Terminal(_) => "terminal",
+            Source::Terminal(..) => "terminal",
             Source::Text(name, _) => name,
         };
         if explicit && !draft.contains(&format!("{{{{{key}}}}}")) {
@@ -68,6 +68,12 @@ pub(super) fn compose(draft: &str, sources: &[Source]) -> Result<String> {
             &mut output
         };
         match source {
+            Source::Text("text", value) if explicit => {
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(&excerpt(value, false));
+            }
             Source::Text(name, value) => {
                 text.push_str(&format!(
                     "\n\n{name}:\n{}",
@@ -86,11 +92,11 @@ pub(super) fn compose(draft: &str, sources: &[Source]) -> Result<String> {
                 );
                 text.push_str(&format!("\n\nScreenshot: {path}"));
             }
-            Source::Terminal(id) => {
+            Source::Terminal(id, title) => {
                 let capture = workspace::call("pane.capture", &json!({"id":id}))?;
                 let output = capture["text"].as_str().unwrap_or_default().trim();
                 if !output.is_empty() {
-                    text.push_str(&format!("\n\nTerminal {id}:\n{}", excerpt(output, true)));
+                    text.push_str(&format!("\n\nTerminal {title}:\n{}", excerpt(output, true)));
                 }
             }
         }

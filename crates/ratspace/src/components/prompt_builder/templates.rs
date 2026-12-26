@@ -26,21 +26,6 @@ fn saved() -> Result<Vec<String>> {
     Ok(list)
 }
 
-pub(super) fn save(draft: &str) -> Result<()> {
-    ensure!(!draft.trim().is_empty(), "Write a template first");
-    let path = path()?;
-    let dir = path.parent().unwrap();
-    std::fs::create_dir_all(dir)?;
-    let mut list = saved()?;
-    list.retain(|t| t != draft);
-    list.insert(0, draft.into());
-    ensure!(list.len() <= 32, "Template limit reached");
-    let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(&mut file, &list)?;
-    file.persist(path)?;
-    Ok(())
-}
-
 pub(super) fn choices() -> Result<Vec<String>> {
     let mut list = saved()?;
     list.push("Fix these failures and rerun the tests.\n\n{{errors}}".into());

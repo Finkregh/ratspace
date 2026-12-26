@@ -1,6 +1,7 @@
-//! Assemble a draft, freeze it for inspection, then paste without submitting.
+//! Review connected inputs and optionally submit once to a chosen terminal.
 mod context;
 mod templates;
+mod view;
 use super::{
     DIFF, TEXT_INPUT,
     automation::{ERRORS, LATEST},
@@ -18,12 +19,14 @@ const PROMPT: Port<String> = Port::state("prompt");
 enum Source {
     File(String),
     Image(String),
-    Terminal(String),
+    Terminal(String, String),
     Text(&'static str, String),
 }
 
 #[derive(Default)]
 struct Builder {
+    help: bool,
+    auto_publish: bool,
     draft: String,
     original: Option<String>,
     template: usize,
@@ -53,7 +56,7 @@ impl Builder {
         for input in inputs {
             if input.component.is_none() && !input.dialog {
                 destinations.push(input.id.clone());
-                sources.push(Source::Terminal(input.id));
+                sources.push(Source::Terminal(input.id, input.title));
             }
             for key in ["errors", "diff", "latest", "text"] {
                 if let Some(value) = input
@@ -105,18 +108,46 @@ impl Builder {
                 .as_ref()
                 .is_some_and(|id| !destinations.contains(id))
         {
+            self.auto_publish = false;
             self.target = destinations.first().cloned();
         }
         self.sources = sources;
         self.destinations = destinations;
-        if self.review.take().is_some() {
-            self.feedback = "Inputs changed. Review again".into()
-        }
+        self.review = None;
+        self.resolve();
         true
     }
 
+    fn title(&self, id: &str) -> &str {
+        self.sources
+            .iter()
+            .find_map(|s| match s {
+                Source::Terminal(key, name) if key == id => Some(name.as_str()),
+                _ => None,
+            })
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Terminal")
+    }
+    fn resolve(&mut self) {
+        if self.help || !self.draft.contains("{{") || !view::complete(&self.draft) {
+            return;
+        }
+        match context::compose(&self.draft, &self.sources) {
+            Ok(text) => {
+                self.review = Some(text);
+                self.feedback.clear();
+                self.scroll = 0;
+                if self.auto_publish
+                    && let Err(e) = self.confirm()
+                {
+                    self.feedback = e.to_string();
+                }
+            }
+            Err(e) => self.feedback = e.to_string(),
+        }
+    }
     fn confirm(&mut self) -> anyhow::Result<()> {
-        self.refresh();
+        let submit = std::mem::take(&mut self.auto_publish);
         self.scroll = 0;
         if let Some(text) = &self.review {
             let inputs = workspace::inputs()?;
@@ -131,7 +162,12 @@ impl Builder {
             PROMPT.send(text)?;
             self.feedback = if let Some(id) = &self.target {
                 workspace::call("pane.send", &json!({"id":id,"text":text,"paste":true}))?;
-                format!("Pasted in {id} · review there to submit")
+                if submit {
+                    workspace::call("pane.send", &json!({"id":id,"key":"Enter"}))?;
+                    format!("Sent to {}", self.title(id))
+                } else {
+                    format!("Pasted in {}", self.title(id))
+                }
             } else {
                 "Published on prompt".into()
             };
@@ -166,6 +202,9 @@ impl Builder {
         self.template = 0;
         self.draft.insert_str(self.cursor, &clean);
         self.cursor += clean.len();
+        if clean.contains("}}") || clean.ends_with('}') {
+            self.resolve();
+        }
     }
 }
 
@@ -192,7 +231,7 @@ impl Component for Builder {
     fn event(&mut self, event: Event) -> bool {
         let key = match event {
             Event::FocusGained => return self.refresh(),
-            Event::Paste(text) if self.review.is_none() => {
+            Event::Paste(text) if self.review.is_none() && !self.help => {
                 self.insert(&text);
                 return true;
             }
@@ -212,8 +251,51 @@ impl Component for Builder {
             }
             _ => return false,
         };
+        if key.code == KeyCode::F(1)
+            || (key.code == KeyCode::Char('?')
+                && (self.help || self.draft.is_empty() || self.review.is_some()))
+            || (self.help && key.code == KeyCode::Esc)
+        {
+            self.help = !self.help;
+            self.scroll = 0;
+            self.auto_publish = false;
+            return true;
+        }
+        if self.help {
+            match key.code {
+                KeyCode::Down | KeyCode::Char('j') => self.scroll = self.scroll.saturating_add(1),
+                KeyCode::Up | KeyCode::Char('k') => self.scroll = self.scroll.saturating_sub(1),
+                _ => return false,
+            }
+            return true;
+        }
         self.feedback.clear();
         match key.code {
+            KeyCode::Char('p')
+                if key.modifiers.contains(KeyModifiers::CONTROL)
+                    && key.kind == crossterm::event::KeyEventKind::Press =>
+            {
+                if self.target.is_none() {
+                    self.feedback = "Connect a terminal first".into();
+                } else {
+                    self.auto_publish = !self.auto_publish;
+                    if self.auto_publish
+                        && self.review.is_some()
+                        && let Err(e) = self.confirm()
+                    {
+                        self.feedback = e.to_string();
+                    }
+                }
+            }
+            KeyCode::Char('t') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.review = None;
+                self.auto_publish = false;
+                if let Err(e) = self.cycle() {
+                    self.feedback = e.to_string()
+                } else {
+                    self.resolve()
+                }
+            }
             KeyCode::Enter
                 if key.modifiers.contains(KeyModifiers::SHIFT) && self.review.is_none() =>
             {
@@ -225,10 +307,12 @@ impl Component for Builder {
                 }
             }
             KeyCode::Esc => {
+                self.auto_publish = false;
                 self.review = None;
                 self.scroll = 0
             }
             KeyCode::Tab if !self.destinations.is_empty() => {
+                self.auto_publish = false;
                 let i = self
                     .destinations
                     .iter()
@@ -243,19 +327,6 @@ impl Component for Builder {
             KeyCode::Down => self.scroll = self.scroll.saturating_add(1),
             KeyCode::Up => self.scroll = self.scroll.saturating_sub(1),
             _ if self.review.is_some() => return false,
-            KeyCode::Char('t') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                if let Err(e) = self.cycle() {
-                    self.feedback = e.to_string()
-                }
-            }
-            KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.feedback = match templates::save(&self.draft) {
-                    Ok(()) => "Template saved".into(),
-                    Err(e) => e.to_string(),
-                };
-                self.original = None;
-                self.template = 0;
-            }
             KeyCode::Char(c)
                 if !key
                     .modifiers
@@ -297,20 +368,27 @@ impl Component for Builder {
             Constraint::Length(1),
         ])
         .areas(area);
+        if self.help {
+            view::help(buf, &mut self.scroll);
+            return;
+        }
         let reviewing = self.review.is_some();
         let label = if reviewing { "Review" } else { "Compose" };
         Line::from(format!(
             " {label} → {}",
-            self.target.as_deref().unwrap_or("publish only")
+            self.target
+                .as_deref()
+                .map(|id| self.title(id))
+                .unwrap_or("publish only")
         ))
         .bold()
         .fg(BLUE)
         .render(title, buf);
-        let labels = self
+        let mut labels = self
             .sources
             .iter()
             .map(|s| match s {
-                Source::Terminal(id) => id.clone(),
+                Source::Terminal(id, _) => self.title(id).to_owned(),
                 Source::Text(name, _) => name.to_string(),
                 Source::Image(_) => "PNG".to_owned(),
                 Source::File(path) => std::path::Path::new(path)
@@ -320,6 +398,7 @@ impl Component for Builder {
                     .replace(char::is_control, ""),
             })
             .collect::<Vec<_>>();
+        labels.sort_by_key(|s| s != "PNG");
         let summary = if labels.is_empty() {
             "Connect a terminal, file or capture".to_owned()
         } else {
@@ -336,7 +415,12 @@ impl Component for Builder {
             draft.insert(self.cursor, '▏');
             &draft
         };
-        let paragraph = Paragraph::new(text).wrap(widgets::Wrap { trim: false });
+        let paragraph = Paragraph::new(if reviewing {
+            Text::from(text)
+        } else {
+            view::highlight(text)
+        })
+        .wrap(widgets::Wrap { trim: false });
         if !body.is_empty() {
             let end = paragraph
                 .line_count(body.width)
@@ -346,15 +430,58 @@ impl Component for Builder {
             }
             self.scroll = self.scroll.min(end);
             paragraph.scroll((self.scroll, 0)).render(body, buf);
+            super::scrollbar(
+                buf,
+                body,
+                usize::from(end) + usize::from(body.height),
+                body.height.into(),
+                self.scroll.into(),
+            );
         }
-        Line::from(format!(" {}", self.feedback))
-            .fg(GREEN)
-            .render(feedback, buf);
-        let hint_text = match (reviewing, self.target.is_some()) {
-            (true, true) => " ↵ paste + publish   esc edit",
-            (true, false) => " ↵ publish   esc edit",
-            _ => " ↵ review   tab target   ctrl+t templates   ctrl+s save",
+        Line::from(format!(
+            " {}{}",
+            if self.auto_publish {
+                "Auto-publish once · "
+            } else {
+                ""
+            },
+            self.feedback
+        ))
+        .fg(GREEN)
+        .render(feedback, buf);
+        let hint_text = if reviewing {
+            if self.target.is_some() {
+                " ↵ paste  ctrl+p send  esc edit  ? help".to_owned()
+            } else {
+                " ↵ publish   esc edit   ? help".to_owned()
+            }
+        } else {
+            let help = if self.draft.is_empty() { "?" } else { "F1" };
+            let mut hint = format!(" {help} help  ctrl+t templates  ↵ review");
+            if area.width >= 68 {
+                hint.push_str("  Tab target  ctrl+p auto-publish");
+            }
+            hint
         };
         Line::from(hint_text).fg(MUTED).render(hint, buf);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn question_mark_is_punctuation_inside_a_draft() {
+        let mut builder = Builder::default();
+        let press = |key| Event::Key(KeyEvent::new(key, KeyModifiers::NONE));
+        builder.event(press(KeyCode::Char('?')));
+        assert!(builder.help);
+        builder.event(press(KeyCode::Esc));
+        builder.insert("Why");
+        builder.event(press(KeyCode::Char('?')));
+        assert_eq!(builder.draft, "Why?");
+        builder.event(press(KeyCode::F(1)));
+        assert!(builder.help);
     }
 }
