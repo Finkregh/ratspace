@@ -85,6 +85,11 @@ pub(in crate::compositor) struct SpaceItem {
 }
 
 pub(in crate::compositor) enum Drag {
+    Snapshot {
+        panes: Vec<PaneId>,
+        start: (f64, f64),
+        offset: (f64, f64),
+    },
     Pan {
         button: u32,
     },
@@ -110,6 +115,7 @@ pub(super) struct CameraAnimation {
 #[derive(Default)]
 pub(in crate::compositor) struct Space {
     pub(super) snapshots: Option<super::workflows::picker::Picker>,
+    pub(in crate::compositor) frames: Vec<crate::session::store::SnapshotFrame>,
     pub(in crate::compositor) handle: Option<links::Hover>,
     pub(in crate::compositor) wire: Option<links::Wire>,
     pub(in crate::compositor) items: Vec<SpaceItem>,
@@ -171,6 +177,10 @@ impl Space {
         self.items.retain(|item| &item.target != target);
         if let Target::Terminal(id) = target {
             self.saved.remove(id);
+            self.frames.retain_mut(|frame| {
+                frame.panes.retain(|pane| pane != id);
+                !frame.panes.is_empty()
+            });
             self.terminal_entrances.remove(id);
         }
         if self.focus.as_ref() == Some(target) {
@@ -303,14 +313,20 @@ impl State {
             Target::App(surface) => self.window_pane_id(surface),
         };
         let Some(pane) = pane else { return false };
+        self.move_space_panes(&[pane], (dx, dy))
+    }
+
+    /// Snapshot membership is sorted. Move app surfaces along with their
+    /// terminal without running the single-pane tab reassignment on drop.
+    pub(super) fn move_space_panes(&mut self, panes: &[PaneId], (dx, dy): (f64, f64)) -> bool {
         let mut changed = false;
         for item in &mut self.space.items {
             let belongs = match &item.target {
-                Target::Terminal(id) => *id == pane,
+                Target::Terminal(id) => panes.binary_search(id).is_ok(),
                 Target::App(surface) => self
                     .window_panes
                     .iter()
-                    .any(|(s, id)| s == surface && *id == pane),
+                    .any(|(s, id)| s == surface && panes.binary_search(id).is_ok()),
             };
             if belongs {
                 let before = (item.x.floor(), item.y.floor());

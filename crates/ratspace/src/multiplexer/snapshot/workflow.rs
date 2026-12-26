@@ -17,6 +17,14 @@ pub(crate) struct Workflow {
 }
 
 impl Workflow {
+    pub(crate) fn placements(&self) -> &[Placement] {
+        &self.placements
+    }
+
+    pub(crate) fn pane_ids(&self) -> impl Iterator<Item = PaneId> + '_ {
+        self.placements.iter().map(|p| p.id)
+    }
+
     pub(crate) fn capture(
         mux: &Multiplexer,
         mut placements: Vec<Placement>,

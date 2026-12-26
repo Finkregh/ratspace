@@ -1,0 +1,52 @@
+//! Saved workflow outlines sit behind the live panes and their connectors.
+use super::{RatatuiBuffer, Space, Style, UiPalette, draw_space_frame};
+use ratatui::symbols::border;
+
+pub(super) fn draw(cells: &mut RatatuiBuffer, space: &Space, ui: &UiPalette) {
+    if space.transition.is_some() {
+        return;
+    }
+    let dashed = border::Set {
+        horizontal_top: "╌",
+        horizontal_bottom: "╌",
+        vertical_left: "╎",
+        vertical_right: "╎",
+        ..border::PLAIN
+    };
+    let style = Style::new().fg(ui.muted);
+    for frame in &space.frames {
+        let Some(bounds) = space.snapshot_bounds(frame.panes.iter().copied()) else {
+            continue;
+        };
+        let (left, top, right, bottom) = (bounds.left, bounds.top, bounds.right, bounds.bottom);
+        if left >= i64::from(cells.area.width)
+            || top >= i64::from(cells.area.height)
+            || right < 0
+            || bottom < 0
+        {
+            continue;
+        }
+        draw_space_frame(cells, left, top, right, bottom, dashed, style);
+        // Pane frames reserve their top edge for a title strip. Snapshots get
+        // a dashed line with the saved name inset into it instead.
+        if (0..i64::from(cells.area.height)).contains(&top) {
+            let start = (left + 1).max(0);
+            let end = right.min(i64::from(cells.area.width));
+            for x in start..end {
+                cells[(x as u16, top as u16)]
+                    .set_symbol(dashed.horizontal_top)
+                    .set_style(style);
+            }
+            let x = start + 1;
+            if end - x >= 4 && (left >= 0 || end - x >= frame.name.as_str().len() as i64 + 5) {
+                cells.set_stringn(
+                    x as u16,
+                    top as u16,
+                    format!(" ✦ {} ", frame.name),
+                    (end - x - 1) as usize,
+                    Style::new().fg(ratatui::style::Color::Rgb(255, 201, 60)),
+                );
+            }
+        }
+    }
+}

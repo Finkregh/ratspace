@@ -325,6 +325,8 @@ impl State {
             .as_ref()
             .context("missing renderer")?
             .font_size();
+        // Fit the frame and its label as well as the restored panes.
+        let bounds = (bounds.0 - 3., bounds.1 - 2., bounds.2 + 3., bounds.3 + 2.);
         let size = self.fit_space_bounds(bounds, self.space.mux_font_size)?;
         self.terminal_renderer
             .as_mut()

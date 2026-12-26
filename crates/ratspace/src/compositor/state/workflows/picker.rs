@@ -6,20 +6,17 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use crossterm::event::KeyCode;
-use ratatui::{
-    buffer::Buffer,
-    layout::Rect,
-    style::{Style, Stylize},
-    text::Line,
-    widgets::Widget,
-};
+mod view;
 use ratatui_smithay::RatatuiSmithay;
-use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 
 type Point = (f64, f64);
 enum Page {
     Browse,
-    Name { draft: String, workflow: Workflow },
+    Name {
+        draft: String,
+        workflow: Workflow,
+        live: bool,
+    },
     Delete(Name),
 }
 
@@ -34,91 +31,6 @@ pub(in crate::compositor::state) struct Picker {
 }
 
 impl Picker {
-    fn draw(&mut self, output: (i32, i32)) -> Result<()> {
-        let (cw, ch) = self.renderer.cell_pixel_size();
-        let width = (output.0 as usize / cw).clamp(1, 54);
-        let rows = if matches!(self.page, Page::Browse) {
-            self.names.len().clamp(1, 6)
-        } else {
-            1
-        };
-        let height = (output.1 as usize / ch).clamp(1, rows + 4);
-        if self.renderer.cell_size() != (width as u16, height as u16) {
-            self.renderer
-                .resize((cw * width) as i32, (ch * height) as i32);
-        }
-        let area = Rect::new(0, 0, width as u16, height as u16);
-        let mut buf = Buffer::empty(area);
-        let body = area.height.saturating_sub(4).max(1) as usize;
-        self.offset = self
-            .offset
-            .min(self.selected)
-            .max((self.selected + 1).saturating_sub(body));
-        let mut line = |y: usize, l: Line| {
-            if y < height {
-                l.render(
-                    Rect::new(1, y as u16, area.width.saturating_sub(2), 1),
-                    &mut buf,
-                );
-            }
-        };
-        let accent = ratatui::style::Color::Rgb(255, 201, 60);
-        line(0, Line::from("✦ Snapshots").fg(accent).bold());
-        let hint = match &self.page {
-            Page::Browse => {
-                line(1, Line::from("Drag across pane centers to save a workflow"));
-                if self.names.is_empty() {
-                    line(2, Line::from("No snapshots yet").dark_gray());
-                }
-                for (i, name) in self.names.iter().enumerate().skip(self.offset).take(body) {
-                    let style = if self.selected == i {
-                        Style::new().fg(accent).bold()
-                    } else {
-                        Style::new()
-                    };
-                    line(
-                        2 + i - self.offset,
-                        Line::from(format!(
-                            "{} {name}",
-                            if self.selected == i { "›" } else { " " }
-                        ))
-                        .style(style),
-                    );
-                }
-                if self.names.is_empty() {
-                    "Esc cancel"
-                } else {
-                    "↑↓ select   Enter restore   d copy   Del   Esc"
-                }
-            }
-            Page::Name { draft, .. } => {
-                line(1, Line::from("Name this snapshot"));
-                line(2, Line::from(format!("{draft}▏")).fg(accent));
-                "Enter save   Esc cancel"
-            }
-            Page::Delete(name) => {
-                line(2, Line::from(format!("Delete {name}?")));
-                "y delete   Esc cancel"
-            }
-        };
-        if let Some(error) = &self.error {
-            line(
-                height.saturating_sub(2),
-                Line::from(error.as_str()).light_red(),
-            );
-        }
-        line(height - 1, Line::from(hint).fg(accent));
-        self.renderer
-            .draw(&buf, &(0..area.height).collect::<Vec<_>>(), None)
-    }
-
-    fn panel(&self, width: i32) -> (i32, i32, i32) {
-        let (w, h) = self.renderer.cell_size();
-        let (cw, ch) = self.renderer.cell_pixel_size();
-        let w = i32::from(w) * cw as i32;
-        ((width - w) / 2, w, i32::from(h) * ch as i32)
-    }
-
     fn key(&mut self, key: KeyCode, state: &mut State) -> Result<bool> {
         self.error = None;
         match &mut self.page {
@@ -136,6 +48,7 @@ impl Picker {
                     self.page = Page::Name {
                         draft: String::new(),
                         workflow: snapshots::load(&self.names[self.selected])?,
+                        live: false,
                     };
                 }
                 KeyCode::Delete if !self.names.is_empty() => {
@@ -143,7 +56,11 @@ impl Picker {
                 }
                 _ => {}
             },
-            Page::Name { draft, workflow } => match key {
+            Page::Name {
+                draft,
+                workflow,
+                live,
+            } => match key {
                 KeyCode::Esc => self.page = Page::Browse,
                 KeyCode::Backspace => {
                     draft.pop();
@@ -155,7 +72,28 @@ impl Picker {
                 }
                 KeyCode::Enter => {
                     let name = draft.parse::<Name>().map_err(anyhow::Error::msg)?;
-                    snapshots::save(&name, workflow)?;
+                    if *live {
+                        state.save_workflow(&name, workflow)?;
+                        // A selection may include panes extending past the viewport.
+                        // Leave the camera alone if the entire frame already fits.
+                        let (cols, rows) = state.terminal_size();
+                        if state
+                            .space
+                            .snapshot_bounds(workflow.pane_ids())
+                            .is_some_and(|b| {
+                                b.left < 0
+                                    || b.top < 0
+                                    || b.right >= i64::from(cols)
+                                    || b.bottom >= i64::from(rows)
+                            })
+                            && let Err(error) = state.frame_workflow(workflow.placements())
+                        {
+                            eprintln!("ratspace: fit snapshot: {error}");
+                        }
+                    } else {
+                        // A file copy has no live panes, even if its IDs happen to match.
+                        snapshots::save(&name, workflow)?;
+                    }
                     state.notice = Some((std::time::Instant::now(), "Snapshot saved"));
                     state.queue_terminal_redraw();
                     return Ok(true);
@@ -165,6 +103,9 @@ impl Picker {
             Page::Delete(name) => match key {
                 KeyCode::Char('y') => {
                     snapshots::remove(name)?;
+                    state.space.frames.retain(|frame| &frame.name != name);
+                    state.schedule_save();
+                    state.queue_terminal_redraw();
                     self.names.remove(self.selected);
                     self.selected = self.selected.min(self.names.len().saturating_sub(1));
                     self.page = Page::Browse;
@@ -200,9 +141,14 @@ impl State {
             .as_ref()
             .context("missing renderer")?
             .picker_renderer(self.output_size)?;
+        let names = snapshots::list()?;
+        // A snapshot can also be deleted from the CLI or another session.
+        self.space
+            .frames
+            .retain(|frame| names.contains(&frame.name));
         let mut picker = Picker {
             renderer,
-            names: snapshots::list()?,
+            names,
             selected: 0,
             offset: 0,
             page: Page::Browse,
@@ -211,7 +157,7 @@ impl State {
         };
         picker.draw(self.output_size)?;
         self.space.snapshots = Some(picker);
-        self.request_redraw();
+        self.queue_terminal_redraw();
         Ok(())
     }
 
@@ -304,6 +250,7 @@ impl State {
                     picker.page = Page::Name {
                         draft: String::new(),
                         workflow,
+                        live: true,
                     }
                 }
                 Err(e) => picker.error = Some(e.to_string()),
@@ -317,15 +264,5 @@ impl State {
             *end = point;
             self.request_redraw();
         }
-    }
-
-    pub(crate) fn snapshot_panel(&self) -> Option<(&MemoryRenderBuffer, i32, i32, i32)> {
-        let p = self.space.snapshots.as_ref()?;
-        let (x, w, h) = p.panel(self.output_size.0);
-        p.drag.is_none().then(|| (p.renderer.pixels(), x, w, h))
-    }
-
-    pub(crate) fn snapshot_drag(&self) -> Option<(Point, Point)> {
-        self.space.snapshots.as_ref()?.drag
     }
 }

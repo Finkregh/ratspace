@@ -28,7 +28,10 @@ impl State {
         &mut self,
         event: InputEvent<I>,
     ) -> Option<InputEvent<I>> {
-        let resizing = matches!(self.space.drag, Some(super::space::Drag::Resize { .. }));
+        let camera_locked = matches!(
+            self.space.drag,
+            Some(super::space::Drag::Resize { .. } | super::space::Drag::Snapshot { .. })
+        );
         match event {
             InputEvent::PointerMotionAbsolute { event } => {
                 if let Some(output) = self.output.as_ref()
@@ -82,12 +85,23 @@ impl State {
                     let ends_drag = match &self.space.drag {
                         Some(super::space::Drag::Pan { button }) => *button == event.button_code(),
                         Some(
-                            super::space::Drag::Item { .. } | super::space::Drag::Resize { .. },
+                            super::space::Drag::Item { .. }
+                            | super::space::Drag::Resize { .. }
+                            | super::space::Drag::Snapshot { .. },
                         ) => event.button() == Some(MouseButton::Left),
                         None => false,
                     };
                     if ends_drag {
                         match self.space.drag.take() {
+                            Some(super::space::Drag::Snapshot { panes, offset, .. }) => {
+                                if offset == (0., 0.) {
+                                    if let Err(error) = self.focus_snapshot(&panes) {
+                                        eprintln!("ratspace: focus snapshot: {error}");
+                                    }
+                                } else {
+                                    self.schedule_save();
+                                }
+                            }
                             Some(super::space::Drag::Item {
                                 target,
                                 changed: true,
@@ -114,7 +128,7 @@ impl State {
                     }
                     return None;
                 }
-                if self.space.transition.is_some() || resizing {
+                if self.space.transition.is_some() || camera_locked {
                     return None;
                 }
                 if event.button() == Some(MouseButton::Middle) {
@@ -176,6 +190,14 @@ impl State {
                         self.send_pointer_button(event.button_code(), event.state(), time);
                         self.space.pointer_to_app.insert(event.button_code());
                     }
+                } else if let Some(panes) = self.space.snapshot_header(world) {
+                    self.space.drag = Some(super::space::Drag::Snapshot {
+                        panes: panes.to_vec(),
+                        start: world,
+                        offset: (0., 0.),
+                    });
+                    self.space.pending_zoom = 0.;
+                    self.space.last_blank_click = None;
                 } else {
                     self.space_focus(None);
                     self.space.selected = None;
@@ -203,7 +225,7 @@ impl State {
             InputEvent::GesturePinchBegin { .. }
             | InputEvent::GesturePinchUpdate { .. }
             | InputEvent::PointerAxis { .. }
-                if resizing || self.space.snapshots.is_some() =>
+                if camera_locked || self.space.snapshots.is_some() =>
             {
                 None
             }
@@ -347,6 +369,22 @@ impl State {
             }
             let changed;
             self.space.drag = Some(match drag {
+                super::space::Drag::Snapshot {
+                    panes,
+                    start,
+                    offset,
+                } => {
+                    // Translate every member by the same whole cells, even if
+                    // their initial positions have different fractional parts.
+                    let next = ((after.0 - start.0).round(), (after.1 - start.1).round());
+                    changed = next != offset
+                        && self.move_space_panes(&panes, (next.0 - offset.0, next.1 - offset.1));
+                    super::space::Drag::Snapshot {
+                        panes,
+                        start,
+                        offset: next,
+                    }
+                }
                 super::space::Drag::Pan { button } => {
                     let before = (self.space.x.floor(), self.space.y.floor());
                     self.space.x -= delta.0;

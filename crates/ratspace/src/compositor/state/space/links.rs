@@ -284,6 +284,12 @@ impl State {
         if hover.connection.is_none() && !hover.handle.hit(x, y) {
             return false;
         }
+        // The extra hit area above a pane's top port can overlap the
+        // dashed group handle. Keep the handle draggable along its full width.
+        if hover.handle.point.1 != y.floor() as i64 && self.space.snapshot_header((x, y)).is_some()
+        {
+            return false;
+        }
         self.cancel_space_camera();
         self.space.last_blank_click = None;
         self.space.wire = Some(Wire::start(hover, location));

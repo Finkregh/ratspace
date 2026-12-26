@@ -3,7 +3,7 @@
 Save part of your Space and open a fresh copy whenever you need it.
 
 1. Enter Space with <kbd>Super</kbd>+<kbd>Space</kbd>. Press <kbd>Super</kbd>+<kbd>S</kbd>.
-2. Drag a rectangle over the **centers** of the panes you want. Type a name and press <kbd>Enter</kbd>.
+2. Drag a rectangle over the **centers** of the panes you want. Type a name on the top edge and press <kbd>Enter</kbd>.
 3. Press <kbd>Super</kbd>+<kbd>S</kbd> again. Click a snapshot or select it with the arrow keys and press <kbd>Enter</kbd>.
 
 <div id="walkthrough" data-demo="snapshots">
@@ -11,6 +11,8 @@ Save part of your Space and open a fresh copy whenever you need it.
 [Try the snapshot demo](https://ratspace.io/demo/snapshots.html)
 
 </div>
+
+**Drag the dashed top edge** to move the group. Click its name to fit the group on screen. Move or resize a single pane and the frame follows it. Your saved copy stays unchanged.
 
 Each restore opens a new tab. Your panes keep their sizes, relative positions and connections to other selected panes. If the original spot is busy, the copy appears to the right.
 

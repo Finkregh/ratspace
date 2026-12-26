@@ -46,8 +46,37 @@ impl State {
                 .ok_or_else(|| RpcError::not_found("workspace"))?
                 .active_tab_pane_ids();
         }
-        crate::session::snapshots::save(&name, &self.selected_workflow(&panes)?)?;
+        self.save_workflow(&name, &self.selected_workflow(&panes)?)?;
         Ok(json!({"name":name}))
+    }
+
+    fn save_workflow(&mut self, name: &Name, workflow: &Workflow) -> Result<()> {
+        snapshots::save(name, workflow)?;
+        self.space.track_snapshot(name.clone(), workflow.pane_ids());
+        self.schedule_save();
+        self.queue_terminal_redraw();
+        Ok(())
+    }
+
+    pub(super) fn focus_snapshot(&mut self, ids: &[PaneId]) -> Result<()> {
+        let places = self.workflow_placements(&ids.iter().copied().collect());
+        if let Some(first) = places.first() {
+            let pane = self
+                .multiplexer
+                .as_ref()
+                .map(|m| m.active_pane_id())
+                .filter(|id| ids.contains(id))
+                .unwrap_or(first.id);
+            let target = self
+                .focused_window_for_pane(pane)
+                .map(Target::App)
+                .unwrap_or(Target::Terminal(pane));
+            self.space.selected = Some(target.clone());
+            self.space_focus(Some(target));
+            self.frame_workflow(&places)?;
+            self.request_redraw();
+        }
+        Ok(())
     }
 
     pub(super) fn selected_workflow(&self, ids: &[PaneId]) -> Result<Workflow> {
@@ -68,8 +97,13 @@ impl State {
                 apps.insert(*id, exe);
             }
         }
-        let places = self
-            .space
+        let places = self.workflow_placements(&ids);
+        ensure!(places.len() == ids.len(), "unknown pane in selection");
+        Workflow::capture(mux, places, &apps)
+    }
+
+    fn workflow_placements(&self, ids: &FxHashSet<PaneId>) -> Vec<Placement> {
+        self.space
             .items
             .iter()
             .filter_map(|item| {
@@ -82,9 +116,7 @@ impl State {
                     size: (item.width, item.height),
                 })
             })
-            .collect::<Vec<_>>();
-        ensure!(places.len() == ids.len(), "unknown pane in selection");
-        Workflow::capture(mux, places, &apps)
+            .collect()
     }
 
     pub(super) fn restore_workflow(&mut self, name: &Name) -> Result<Vec<PaneId>> {
@@ -144,7 +176,10 @@ impl State {
         self.space.selected = Some(target.clone());
         self.space_focus(Some(target));
         self.update_space_placements(true)?;
+        self.space
+            .track_snapshot(name.clone(), places.iter().map(|p| p.id));
         self.frame_workflow(&places)?;
+        self.queue_terminal_redraw();
         self.schedule_save();
         self.request_redraw();
         Ok(places.into_iter().map(|p| p.id).collect())

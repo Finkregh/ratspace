@@ -1740,3 +1740,65 @@ fn vi_mode_searches_history_and_yanks_without_typing_into_the_shell() {
     assert!(live.contains("650\n"));
     assert!(!live.contains("vll"));
 }
+
+#[test]
+fn dragging_the_snapshot_title_translates_only_the_copy_and_keeps_its_tab() {
+    use std::os::unix::fs::FileExt;
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nbar.command = []");
+    let peer = Viewer::connect(&home.run(&["open", "work"]));
+    assert_eq!(peer.receive().0, json!({"Hello":1}));
+    peer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0}}));
+    let (_, file) = peer.receive();
+    let file = file.unwrap();
+    home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
+    home.run(&["mode", "space", "--fit"]);
+    home.run(&["snapshot", "save", "check"]);
+    home.run(&["snapshot", "restore", "check"]);
+    let state = || home.run(&["workspace", "snapshot"]);
+    let before = state();
+    // Hit the actual gold title in the viewer, independent of the chosen font.
+    let mut pixels = vec![0; 800 * 480 * 4];
+    let mut point = None;
+    for _ in 0..5 {
+        peer.send(json!("Ready"));
+        peer.receive();
+        file.read_exact_at(&mut pixels, 0).unwrap();
+        point = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .take(800 * 180)
+            .enumerate()
+            .filter(|(_, p)| p[0] > 220 && p[1] > 155 && p[2] < 105)
+            .max_by_key(|(i, _)| i % 800)
+            .map(|(i, _)| ((i % 800) as f64, (i / 800) as f64));
+        if point.is_some() {
+            break;
+        }
+    }
+    let (x, y) = point.expect("missing snapshot title");
+    let motion =
+        |x: f64, y: f64| peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x/800.,y/480.]}}}));
+    let button = |pressed: bool| {
+        peer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}))
+    };
+    motion(x, y);
+    button(true);
+    motion(x + 45., y + 40.);
+    button(false);
+    until(|| state()["panes"][2]["space"]["x"] != before["panes"][2]["space"]["x"]);
+    let after = state();
+    assert_eq!(before["tabs"], after["tabs"]);
+    for i in [0, 1] {
+        assert_eq!(before["panes"][i]["space"], after["panes"][i]["space"]);
+    }
+    for axis in ["x", "y"] {
+        let shift = |i: usize| {
+            after["panes"][i]["space"][axis].as_f64().unwrap()
+                - before["panes"][i]["space"][axis].as_f64().unwrap()
+        };
+        assert!(shift(2) > 0.);
+        assert_eq!(shift(2), shift(3));
+    }
+}

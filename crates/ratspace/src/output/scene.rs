@@ -184,35 +184,29 @@ where
             ));
         }
     }
-    if let Some((pixels, x, w, h)) = state.snapshot_panel() {
-        let scale = output.current_scale().fractional_scale();
-        let size = (
-            (f64::from(w) / scale).ceil() as i32,
-            (f64::from(h) / scale).ceil() as i32,
-        );
+    let scale = output.current_scale().fractional_scale();
+    if let Some(panel) = state.snapshot_panel() {
         elements.push(OutputElement::Terminal(
             MemoryRenderBufferRenderElement::from_buffer(
                 renderer,
-                (f64::from(x), 0.),
-                pixels,
+                panel.rect.loc.to_f64(),
+                panel.pixels,
                 None,
                 None,
-                Some(size.into()),
+                Some(panel.rect.size.to_f64().to_logical(scale).to_i32_ceil()),
                 Kind::Unspecified,
             )
             .context("upload snapshot picker")?,
         ));
     }
-    if let Some((a, b)) = state.snapshot_drag() {
+    if let Some(rect) = state.snapshot_outline(scale) {
         use smithay::backend::renderer::{
             element::{Id, solid::SolidColorRenderElement},
             utils::CommitCounter,
         };
-        let scale = output.current_scale().fractional_scale();
-        let px = |n: f64| (n * scale).round() as i32;
-        let (x, y) = (px(a.0.min(b.0)), px(a.1.min(b.1)));
-        let (w, h) = (px((a.0 - b.0).abs()).max(1), px((a.1 - b.1).abs()).max(1));
-        let t = px(2.).max(1);
+        let (x, y) = (rect.loc.x, rect.loc.y);
+        let (w, h) = (rect.size.w, rect.size.h);
+        let t = (2. * scale).round().max(1.) as i32;
         for (left, top, width, height) in [
             (x, y, w, t),
             (x, y, t, h),

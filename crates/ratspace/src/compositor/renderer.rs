@@ -1,6 +1,7 @@
 mod connectors;
 mod header;
 mod pane_fonts;
+mod snapshots;
 pub(super) mod toast;
 pub(super) use pane_fonts::FontLayer;
 
@@ -395,6 +396,7 @@ impl TerminalRenderer {
             self.ui.twinkle_strength,
         );
         let now = std::time::Instant::now();
+        snapshots::draw(&mut self.cells, space, &self.ui);
         let ports = connectors::draw_space(self, space, mux, hidden, now);
         for exit in &space.exits {
             let scale = exit.scale(now);

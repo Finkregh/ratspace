@@ -546,3 +546,30 @@ fn sticky_panes_share_one_process_and_restore_membership() {
     until(|| state()["panes"].as_array().unwrap().len() == 1);
     assert_eq!(state()["tabs"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn snapshot_frames_survive_restart_and_follow_distinct_restored_panes() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["mode", "space"]);
+    home.run(&["snapshot", "save", "review"]);
+    home.run(&["snapshot", "restore", "review"]);
+    let frames = || {
+        home.run(&["session", "save", "work"]);
+        let saved: Value = serde_json::from_slice(&fs::read(home.checkpoint()).unwrap()).unwrap();
+        saved["space"]["frames"].clone()
+    };
+    let before = frames();
+    assert_eq!(before.as_array().unwrap().len(), 2);
+    assert_eq!(before[0]["name"], "review");
+    assert_ne!(before[0]["panes"], before[1]["panes"]);
+    home.run(&["session", "stop", "work"]);
+    home.run(&["open", "work"]);
+    assert_eq!(frames(), before);
+    home.run(&["close", "pane-1"]);
+    assert_eq!(frames(), json!([before[1]]));
+    home.run(&["session", "stop", "work"]);
+    home.run(&["snapshot", "delete", "review"]);
+    home.run(&["open", "work"]);
+    assert_eq!(frames(), Value::Null);
+}

@@ -41,6 +41,15 @@ pub(crate) struct Space {
     pub grid_font: Option<f32>,
     pub camera: Option<((f64, f64), f32)>,
     pub panes: Vec<Placement>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<SnapshotFrame>,
+}
+
+/// A live instance of a saved workflow. Its bounds always follow its current panes.
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct SnapshotFrame {
+    pub name: Name,
+    pub panes: Vec<PaneId>,
 }
 
 #[derive(Serialize, Deserialize)]
