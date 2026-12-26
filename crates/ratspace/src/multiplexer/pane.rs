@@ -150,11 +150,7 @@ impl Pane {
             font_scale: 1.0,
             explicit_tab: false,
             pin_all: false,
-            title: format!(
-                "{} • {}",
-                title::component(launch.name),
-                cwd.to_string_lossy().replace(char::is_control, "")
-            ),
+            title: title::initial_component(launch.name, cwd),
             label: None,
             command: None,
             resume: None,

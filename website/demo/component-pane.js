@@ -23,7 +23,8 @@ export function pane(name, initial, actions, update, aliases = {}) {
   const grid = demo.querySelector('.sample-grid')
   const controls = demo.querySelector('.sample-actions')
   terminal.setAttribute('aria-label', title + ' demo')
-  terminal.firstElementChild.textContent = '⠿ ' + title + (['sessions', 'snapshots'].includes(id) ? '' : ' • ~/orbit')
+  const project = ['explorer', 'diff', 'watcher', 'runner', 'worktrees'].includes(id)
+  terminal.firstElementChild.textContent = '⠿ ' + title + (project ? ' • ~/orbit' : '')
   let state = initial
   let width
   let bindings = []
