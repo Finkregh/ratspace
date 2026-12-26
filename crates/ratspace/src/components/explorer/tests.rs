@@ -191,7 +191,7 @@ fn sorting_by_time_preserves_selection_and_does_not_move_directories_below_files
     }
     let mut app = Explorer::new(Project::new(dir.path()));
     app.tree.cursor = 1;
-    assert!(app.event(press(KeyCode::Char('m'))));
+    assert!(app.tree.entries[1].modified.is_none());
     assert!(app.event(press(KeyCode::Char('s'))));
     assert!(app.tree.entries[0].directory);
     assert_eq!(app.tree.entries[1].path, Path::new("b"));

@@ -143,35 +143,6 @@ impl Explorer {
                 .render(header, buffer);
             if content.height > 0 {
                 self.draw_tree(buffer, content);
-                if self.project.times && content.width > 18 {
-                    for (entry, row) in self
-                        .tree
-                        .entries
-                        .iter()
-                        .skip(self.tree.offset)
-                        .zip(content.rows())
-                    {
-                        if let Some(seconds) = entry
-                            .modified
-                            .and_then(|m| m.elapsed().ok())
-                            .map(|d| d.as_secs())
-                        {
-                            let age = match seconds {
-                                0..60 => format!("{seconds}s"),
-                                60..3600 => format!("{}m", seconds / 60),
-                                3600..86400 => format!("{}h", seconds / 3600),
-                                _ => format!("{}d", seconds / 86400),
-                            };
-                            buffer.set_stringn(
-                                row.right() - 11,
-                                row.y,
-                                format!(" {age:>5} ago"),
-                                10,
-                                MUTED,
-                            );
-                        }
-                    }
-                }
                 super::super::scrollbar(
                     buffer,
                     content,
@@ -182,11 +153,11 @@ impl Explorer {
             }
             if area.height > 1 {
                 let hint = if !self.project.git {
-                    " ↵ open   m times   s sort"
+                    " ↵ open   s sort"
                 } else if self.project.changed_only {
                     " c tree   d diff   ↵ open"
                 } else {
-                    " ↵ open   m times   s sort   c changes   d diff"
+                    " ↵ open   s sort   c changes   d diff"
                 };
                 Line::from(hint).fg(MUTED).render(footer, buffer);
             }

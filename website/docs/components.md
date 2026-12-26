@@ -88,7 +88,7 @@ Follow the terminal's directory. Open a file with <kbd>Enter</kbd> or <kbd>p</kb
 
 <div class="component-demo" data-example="explorer"></div>
 
-Toggle edit times with <kbd>m</kbd> and sort by name or newest first with <kbd>s</kbd>. Press <kbd>c</kbd> for Git changes and <kbd>d</kbd> for a diff.
+Use <kbd>s</kbd> to sort by name or newest first, <kbd>c</kbd> for Git changes and <kbd>d</kbd> for a diff.
 
 ### Worktrees
 

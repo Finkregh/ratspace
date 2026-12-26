@@ -30,7 +30,6 @@ pub(in crate::components) struct Project {
     pub expanded: HashSet<PathBuf>,
     pub changed_only: bool,
     pub recent: bool,
-    pub times: bool,
 }
 
 impl Project {
@@ -49,7 +48,6 @@ impl Project {
             expanded: HashSet::new(),
             changed_only: false,
             recent: false,
-            times: false,
         };
         project.refresh();
         project
@@ -83,7 +81,7 @@ impl Project {
     }
 
     fn modified(&self, path: &Path) -> Option<std::time::SystemTime> {
-        if !self.recent && !self.times {
+        if !self.recent {
             return None;
         }
         self.root
@@ -155,12 +153,7 @@ impl Project {
                 (p, item, time)
             })
             .collect();
-        children.sort_by_key(|(_, (dir, _), time)| {
-            (
-                !*dir,
-                std::cmp::Reverse(if self.recent { *time } else { None }),
-            )
-        });
+        children.sort_by_key(|(_, (dir, _), time)| (!*dir, std::cmp::Reverse(*time)));
         for (path, (directory, status), modified) in children {
             out.push(Entry {
                 path: path.clone(),

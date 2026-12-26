@@ -220,7 +220,6 @@ impl Explorer {
         let _ = workspace::set_title(&cwd.to_string_lossy());
         let mut project = Project::new(cwd);
         project.changed_only = self.project.changed_only && project.git;
-        project.times = self.project.times;
         project.recent = self.project.recent;
         // A preview and the retained list both refer to entries in the old directory.
         *self = Self::new(project);
@@ -308,14 +307,13 @@ impl Component for Explorer {
             .get(self.tree.cursor)
             .and_then(|e| e.path.to_str());
         serde_json::json!({
-            "recent": self.project.recent, "times": self.project.times,
+            "recent": self.project.recent,
             "changed_only": self.project.changed_only, "selected": path
         })
     }
 
     fn restore_config(&mut self, config: &serde_json::Value) {
         self.project.recent = config["recent"] == true;
-        self.project.times = config["times"] == true;
         self.project.changed_only = config["changed_only"] == true && self.project.git;
         self.reveal_file(config["selected"].as_str().map(Path::new));
     }
@@ -424,11 +422,6 @@ impl Component for Explorer {
             Event::Key(key) => match key.code {
                 KeyCode::Char('p') => {
                     self.open(self.tree.cursor, false);
-                    return true;
-                }
-                KeyCode::Char('m') => {
-                    self.project.times = !self.project.times;
-                    self.rebuild();
                     return true;
                 }
                 KeyCode::Char('s') => {
