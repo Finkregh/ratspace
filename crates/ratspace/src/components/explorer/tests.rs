@@ -29,9 +29,18 @@ fn tree_click_and_keyboard_preview_round_trip() {
             modifiers: KeyModifiers::NONE,
         }));
     }
-    assert_eq!(app.preview.as_ref().unwrap().lines, ["hello", "world"]);
+    assert_eq!(
+        app.document
+            .as_ref()
+            .unwrap()
+            .lines
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        ["hello", "world"]
+    );
     app.event(press(KeyCode::Esc));
-    assert!(app.preview.is_none());
+    assert!(app.document.is_none());
     assert_eq!(app.tree.cursor, 1);
     app.render(&mut Buffer::empty(Rect::new(0, 0, 1, 1)));
 }
@@ -104,12 +113,12 @@ fn preview_handles_tiny_panes_and_horizontal_scrolling() {
     let mut app = Explorer::new(Project::new(dir.path()));
     app.render(&mut Buffer::empty(Rect::new(0, 0, 20, 6)));
     app.event(press(KeyCode::Enter));
-    assert!(app.preview.is_some());
+    assert!(app.document.is_some());
     app.render(&mut Buffer::empty(Rect::new(0, 0, 1, 1)));
     app.event(press(KeyCode::Right));
     let mut buffer = Buffer::empty(Rect::new(0, 0, 20, 6));
     app.render(&mut buffer);
-    assert_eq!(buffer[(5, 1)].symbol(), "界");
+    assert_eq!(buffer[(1, 1)].symbol(), "界");
 }
 
 #[test]
@@ -125,12 +134,20 @@ fn follows_directory_changes_without_resetting_an_unchanged_preview() {
     app.open(0, false);
     assert!(!app.change_directory(&first));
     assert!(!app.change_directory(&dir.path().join("gone")));
-    assert!(app.preview.is_some());
+    assert!(app.document.is_some());
     assert!(app.change_directory(&second));
-    assert!(app.preview.is_none());
+    assert!(app.document.is_none());
     assert_eq!(app.tree.entries[0].path, Path::new("b"));
     app.open(0, false);
-    assert_eq!(app.preview.unwrap().lines, ["after"]);
+    assert_eq!(
+        app.document
+            .unwrap()
+            .lines
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        ["after"]
+    );
 }
 
 #[test]
@@ -161,4 +178,23 @@ fn follows_subdirectories_but_keeps_git_paths_relative_to_the_repository() {
     assert!(app.project.changed_only);
     app.filter();
     assert_eq!(app.tree.entries[0].path, Path::new("src"));
+}
+
+#[test]
+fn sorting_by_time_preserves_selection_and_does_not_move_directories_below_files() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("src")).unwrap();
+    for (name, secs) in [("a", 1), ("b", 60)] {
+        let file = fs::File::create(dir.path().join(name)).unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+            .unwrap();
+    }
+    let mut app = Explorer::new(Project::new(dir.path()));
+    app.tree.cursor = 1;
+    assert!(app.event(press(KeyCode::Char('m'))));
+    assert!(app.event(press(KeyCode::Char('s'))));
+    assert!(app.tree.entries[0].directory);
+    assert_eq!(app.tree.entries[1].path, Path::new("b"));
+    assert_eq!(app.tree.cursor, 2);
+    assert!(app.tree.entries[2].modified.is_some());
 }

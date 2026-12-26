@@ -39,6 +39,7 @@ struct Explorer {
     project: Project,
     tree: Tree,
     preview: Option<Preview>,
+    document: Option<super::document::Preview>,
     list: Ratcn<Tree, Message>,
     theme: Theme,
     rows: usize,
@@ -47,7 +48,10 @@ struct Explorer {
 
 pub(crate) fn run() -> anyhow::Result<()> {
     let cwd = std::env::current_dir()?;
-    ratspace_component::run(Explorer::new(Project::new(&cwd)))?;
+    let mut explorer = Explorer::new(Project::new(&cwd));
+    explorer.document = std::env::var_os("RATSPACE_PREVIEW_FILE")
+        .map(|path| super::document::Preview::new(path.into()));
+    ratspace_component::run(explorer)?;
     Ok(())
 }
 
@@ -75,6 +79,7 @@ impl Explorer {
             },
             list: Ratcn::new(),
             preview: None,
+            document: None,
             rows: 1,
             published: None,
             theme,
@@ -152,6 +157,13 @@ impl Explorer {
             self.rebuild();
         } else {
             let diff = self.project.git && (diff || entry.status == 'D');
+            if !diff {
+                self.preview = None;
+                self.document = Some(super::document::Preview::new(
+                    self.project.root.join(&entry.path),
+                ));
+                return;
+            }
             let text = self.project.preview(entry, diff);
             self.preview = Some(Preview {
                 diff,
@@ -176,6 +188,7 @@ impl Explorer {
         if cwd == self.project.cwd || !cwd.is_dir() {
             return false;
         }
+        let _ = workspace::set_title(&cwd.to_string_lossy());
         let mut project = Project::new(cwd);
         project.changed_only = self.project.changed_only && project.git;
         // A preview and the retained list both refer to entries in the old directory.
@@ -258,17 +271,27 @@ impl Explorer {
 
 impl Component for Explorer {
     fn ports(&self) -> Ports {
-        Ports::new().output(super::FILE).output(super::REFRESH)
+        Ports::new()
+            .input(super::FILE)
+            .input(super::REFRESH)
+            .input(super::SCREENSHOT)
+            .input(super::DIFF)
+            .output(super::FILE)
+            .output(super::REFRESH)
     }
 
     fn render(&mut self, buffer: &mut Buffer) {
-        self.draw(buffer);
-        let selected = self
-            .tree
-            .entries
-            .get(self.tree.cursor)
-            .filter(|e| !e.directory)
-            .map(|e| self.project.root.join(&e.path));
+        let selected = if let Some(doc) = &mut self.document {
+            doc.render(buffer);
+            doc.selected().map(Path::to_owned)
+        } else {
+            self.draw(buffer);
+            self.tree
+                .entries
+                .get(self.tree.cursor)
+                .filter(|e| !e.directory)
+                .map(|e| self.project.root.join(&e.path))
+        };
         if self.published.as_ref() != Some(&selected) {
             let path = selected.as_deref().and_then(Path::to_str);
             if super::FILE
@@ -280,6 +303,28 @@ impl Component for Explorer {
         }
     }
 
+    fn message(&mut self, msg: &PortMessage) -> bool {
+        if super::REFRESH.read(msg).ok().flatten().is_some() && self.document.is_none() {
+            return self.refresh(true);
+        }
+        self.preview = None;
+        let doc = self.document.get_or_insert_with(Default::default);
+        doc.message(msg);
+        if doc.empty() {
+            self.document = None;
+        }
+        true
+    }
+    fn disconnected(&mut self, id: &str) -> bool {
+        if let Some(doc) = &mut self.document {
+            doc.disconnected(id);
+            if doc.empty() {
+                self.document = None;
+            }
+            return true;
+        }
+        false
+    }
     fn event(&mut self, mut event: Event) -> bool {
         if matches!(
             event,
@@ -292,21 +337,53 @@ impl Component for Explorer {
         {
             return true;
         }
+        if let Some(doc) = &mut self.document {
+            match event {
+                Event::Key(KeyEvent {
+                    code: KeyCode::Esc | KeyCode::Backspace | KeyCode::Char('q'),
+                    ..
+                })
+                | Event::Mouse(MouseEvent {
+                    kind: MouseEventKind::Down(MouseButton::Left),
+                    row: 0,
+                    ..
+                }) => {
+                    self.document = None;
+                    return true;
+                }
+                Event::Key(KeyEvent {
+                    code: KeyCode::Char('d'),
+                    ..
+                }) if self.project.git => {
+                    let Some(index) = self.tree.entries.iter().position(|e| {
+                        doc.selected() == Some(self.project.root.join(&e.path).as_path())
+                    }) else {
+                        return false;
+                    };
+                    self.document = None;
+                    self.open(index, true);
+                    return true;
+                }
+                _ => return doc.event(event),
+            }
+        }
         if self.preview.is_some() {
             return self.preview_event(event);
         }
         match &mut event {
             Event::Key(key) => match key.code {
                 KeyCode::Char('p') => {
-                    if let Some(entry) = self
-                        .tree
-                        .entries
-                        .get(self.tree.cursor)
-                        .filter(|e| !e.directory)
-                        && let Some(file) = self.project.root.join(&entry.path).to_str()
-                    {
-                        let _ = super::preview::open(file);
-                    }
+                    self.open(self.tree.cursor, false);
+                    return true;
+                }
+                KeyCode::Char('m') => {
+                    self.project.times = !self.project.times;
+                    self.rebuild();
+                    return true;
+                }
+                KeyCode::Char('s') => {
+                    self.project.recent = !self.project.recent;
+                    self.rebuild();
                     return true;
                 }
                 KeyCode::Char('c') => {
@@ -364,7 +441,12 @@ impl Component for Explorer {
     }
 
     fn tick(&mut self) -> bool {
-        self.follow_source() || (self.preview.is_none() && self.refresh(false))
+        self.follow_source()
+            || if let Some(doc) = &mut self.document {
+                doc.tick()
+            } else {
+                self.preview.is_none() && self.refresh(false)
+            }
     }
 }
 

@@ -1,5 +1,5 @@
 //! Live, read-only rendering. Never execute project code or shell out to a pager.
-mod markdown;
+pub(super) mod markdown;
 
 use super::{
     explorer::project::{PREVIEW_BYTES, display},
@@ -12,33 +12,25 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(super) fn open(file: &str) -> anyhow::Result<()> {
-    let id = std::env::var("RATSPACE_PANE")?;
-    workspace::call(
-        "component.open",
-        &serde_json::json!({"id":id,"component":"preview","file":file}),
-    )?;
-    Ok(())
-}
-
-pub(super) fn run() -> anyhow::Result<()> {
-    let path = std::env::var_os("RATSPACE_PREVIEW_FILE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            ["README.md", "README", "Cargo.toml", "package.json"]
-                .into_iter()
-                .map(PathBuf::from)
-                .find(|p| p.is_file())
-                .unwrap_or_else(|| "README.md".into())
-        });
-    let mut preview = Preview {
-        fallback: path.clone(),
-        path,
-        ..Default::default()
-    };
-    preview.refresh();
-    ratspace_component::run(preview)?;
-    Ok(())
+impl Preview {
+    pub(super) fn new(path: PathBuf) -> Self {
+        let mut view = Self {
+            fallback: path.clone(),
+            path,
+            ..Self::default()
+        };
+        view.read_file();
+        view
+    }
+    pub(super) fn selected(&self) -> Option<&Path> {
+        self.patch
+            .is_none()
+            .then_some(self.path.as_path())
+            .filter(|p| p.is_absolute())
+    }
+    pub(super) fn empty(&self) -> bool {
+        self.path.as_os_str().is_empty()
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -48,14 +40,14 @@ enum Content {
 }
 
 #[derive(Default)]
-struct Preview {
+pub(super) struct Preview {
     path: PathBuf,
     inline_name: Option<String>,
     fallback: PathBuf,
     inputs: Vec<(String, Option<Content>)>,
     patch: Option<String>,
-    image: Option<image::DynamicImage>,
-    lines: Vec<Line<'static>>,
+    image: Option<super::images::Image>,
+    pub(super) lines: Vec<Line<'static>>,
     offset: usize,
     horizontal: u16,
     height: usize,
@@ -200,7 +192,7 @@ impl Preview {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .replace(char::is_control, "");
-            self.inline_name = workspace::set_title(&name).err().map(|_| name);
+            self.inline_name = Some(format!(" ‹ {name}"));
         }
         if let Some(patch) = &self.patch {
             if !self.lines.is_empty() {
@@ -231,14 +223,15 @@ impl Preview {
                 .fg(MUTED),
             ]
         } else {
-            if self
-                .path
-                .extension()
-                .is_some_and(|s| s.eq_ignore_ascii_case("png"))
-            {
-                match super::images::png(&self.path) {
+            if self.path.extension().is_some_and(|s| {
+                matches!(
+                    s.to_string_lossy().to_ascii_lowercase().as_str(),
+                    "png" | "jpg" | "jpeg" | "webp"
+                )
+            }) {
+                match super::images::decode(&self.path) {
                     Ok(image) => {
-                        self.image = Some(image.thumbnail(480, 360));
+                        self.image = Some(super::images::prepare(&image, None));
                         vec![]
                     }
                     Err(e) => vec![Line::from(e.to_string()).fg(MUTED)],
@@ -333,7 +326,7 @@ impl Component for Preview {
             body.height = body.height.saturating_sub(1);
         }
         if let Some(image) = &self.image {
-            super::images::draw(image, body, buf, None);
+            super::images::draw(image, body);
             return;
         }
         if self.width != body.width && body.width != 0 {
@@ -344,6 +337,17 @@ impl Component for Preview {
         }
         self.height = body.height as usize;
         self.offset = self.offset.min(self.end());
+        super::scrollbar(
+            buf,
+            Rect {
+                width: area.width,
+                x: area.x,
+                ..body
+            },
+            self.lines.len(),
+            self.height,
+            self.offset,
+        );
         for (line, row) in self.lines.iter().skip(self.offset).zip(body.rows()) {
             if self.horizontal == 0 {
                 line.render(row, buf);

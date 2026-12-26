@@ -30,7 +30,7 @@ fn restores_layout_directories_and_connected_components_without_replaying_comman
     home.send("pane-1", "cd project && echo $PWD; export SECRET=not-saved");
     until(|| home.captured("pane-1").contains(dir.to_str().unwrap()));
     home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
-    home.run(&["component", "run", "preview", "--pane", "pane-2"]);
+    home.run(&["component", "run", "diff", "--pane", "pane-2"]);
     home.run(&["component", "connect", "pane-1", "pane-3"]);
     home.run(&[
         "run",
@@ -336,7 +336,7 @@ fn a_cycle_in_saved_component_links_cannot_start_the_host() {
     let home = Home::new();
     home.run(&["open", "work"]);
     home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
-    home.run(&["component", "run", "preview", "--pane", "pane-2"]);
+    home.run(&["component", "run", "diff", "--pane", "pane-2"]);
     home.run(&["session", "stop", "work"]);
     let path = home.checkpoint();
     let mut data: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();

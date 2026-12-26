@@ -41,7 +41,7 @@ struct View {
     title: String,
     patch: String,
     lines: Vec<Line<'static>>,
-    image: Option<image::DynamicImage>,
+    image: Option<images::Image>,
 }
 impl View {
     fn note(text: String) -> Self {
@@ -118,7 +118,7 @@ impl Review {
         let image = if let Some(image) = result.image {
             title.push_str(&format!(" · {}", result.patch));
             let image = image::DynamicImage::ImageRgba8(image);
-            let small = image.thumbnail(480, 360);
+            let small = images::prepare(&image, None);
             path = images::save(image.into_rgba8())?;
             self.recent.remember(&path);
             Some(small)
@@ -254,8 +254,12 @@ impl Component for Review {
             .fg(BLUE)
             .render(title, buf);
         if let Some(image) = &view.image {
-            images::draw(image, body, buf, None)
+            images::draw(image, body)
         } else {
+            self.scroll = self
+                .scroll
+                .min(view.lines.len().saturating_sub(body.height.into()));
+            super::scrollbar(buf, body, view.lines.len(), body.height.into(), self.scroll);
             for (row, line) in body.rows().zip(view.lines.iter().skip(self.scroll)) {
                 line.render(row, buf)
             }

@@ -22,7 +22,7 @@ enum Trigger {
 struct Capture {
     windows: Vec<(String, String)>,
     index: usize,
-    image: Option<image::DynamicImage>,
+    image: Option<images::Image>,
     status: String,
     armed: bool,
     automatic: images::Recent,
@@ -52,9 +52,12 @@ impl Capture {
             .flatten()
             .filter(|p| p["component"].is_null() && p["dialog"] != true && p["pid"].is_number())
             .filter_map(|p| {
-                p["id"]
-                    .as_str()
-                    .map(|id| (id.to_owned(), format!("Terminal · {id}")))
+                p["id"].as_str().map(|id| {
+                    (
+                        id.to_owned(),
+                        p["title"].as_str().unwrap_or("Terminal").to_owned(),
+                    )
+                })
             })
             .collect::<Vec<_>>();
         let Ok(snapshot) = serde_json::from_value::<Snapshot>(value) else {
@@ -65,7 +68,12 @@ impl Capture {
             .into_iter()
             .filter(|a| a.pane.is_some())
             .map(|a| {
-                let label = format!("{} · {}", a.app_id.as_deref().unwrap_or("Window"), a.id)
+                let label = a
+                    .title
+                    .as_deref()
+                    .filter(|t| !t.is_empty())
+                    .or(a.app_id.as_deref())
+                    .unwrap_or("Window")
                     .replace(char::is_control, "");
                 (a.id, label)
             })
@@ -95,7 +103,7 @@ impl Capture {
     fn publish(&mut self, path: String, image: image::DynamicImage) -> anyhow::Result<()> {
         SCREENSHOT.send(&path)?;
         self.status = format!("{} × {}  {}", image.width(), image.height(), path);
-        self.image = Some(image.thumbnail(480, 360));
+        self.image = Some(images::prepare(&image, None));
         Ok(())
     }
     fn grab(&mut self, trigger: Trigger) -> anyhow::Result<()> {
@@ -129,7 +137,7 @@ impl Capture {
             std::fs::remove_file(&path)?;
             let image = image?;
             self.armed = false;
-            self.image = Some(image.thumbnail(480, 360));
+            self.image = Some(images::prepare(&image, Some(Region::default())));
             self.crop = Some((image, Region::default()));
             self.status = "Choose the area to share".into();
             Ok(())
@@ -177,10 +185,14 @@ impl Component for Capture {
             self.reset();
             return true;
         }
-        if let Some((_, r)) = &mut self.crop
+        if let Some((image, r)) = &mut self.crop
             && key.code != KeyCode::Enter
         {
-            return r.adjust(key.code, key.modifiers.contains(KeyModifiers::SHIFT));
+            if !r.adjust(key.code, key.modifiers.contains(KeyModifiers::SHIFT)) {
+                return false;
+            }
+            self.image = Some(images::prepare(image, Some(*r)));
+            return true;
         }
         let n = self.windows.len().max(1);
         let before = self.index;
@@ -247,13 +259,13 @@ impl Component for Capture {
             return;
         }
         let Some(image) = &self.image else {
-            Paragraph::new("Capture a PNG to share with Prompt Builder")
+            Paragraph::new("Capture a PNG")
                 .wrap(widgets::Wrap { trim: true })
                 .fg(MUTED)
                 .centered()
                 .render(body, buf);
             return;
         };
-        images::draw(image, body, buf, self.crop.as_ref().map(|(_, r)| *r));
+        images::draw(image, body);
     }
 }

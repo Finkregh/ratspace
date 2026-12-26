@@ -161,6 +161,7 @@ impl Layout {
                 .unwrap_or_else(|| PathBuf::from("/"));
             let mut pane = if let Some(c) = saved.component {
                 let name = match c.name.as_str() {
+                    "preview" | "artifacts" => "explorer",
                     "activity" => "notifications",
                     name => name,
                 };

@@ -98,7 +98,7 @@ impl State {
         let file = match request.params.get("file") {
             None => None,
             Some(Value::String(path))
-                if name == "preview"
+                if name == "explorer"
                     && std::path::Path::new(path).is_absolute()
                     && !path.contains('\0') =>
             {
@@ -106,7 +106,7 @@ impl State {
             }
             _ => {
                 return Err(RpcError::invalid(
-                    "file requires preview and an absolute path",
+                    "file requires explorer and an absolute path",
                 ));
             }
         };

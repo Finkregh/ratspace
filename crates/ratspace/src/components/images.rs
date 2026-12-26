@@ -15,9 +15,15 @@ pub(super) fn regular(path: &Path) -> Result<std::fs::File> {
     Ok(f)
 }
 pub(super) fn png(path: &Path) -> Result<DynamicImage> {
+    decode(path)
+}
+pub(super) fn decode(path: &Path) -> Result<DynamicImage> {
     let file = regular(path)?;
-    ensure!(file.metadata()?.len() <= 80 * 1024 * 1024, "PNG too large");
-    let mut reader = ImageReader::with_format(BufReader::new(file), image::ImageFormat::Png);
+    ensure!(
+        file.metadata()?.len() <= 80 * 1024 * 1024,
+        "Image too large"
+    );
+    let mut reader = ImageReader::new(BufReader::new(file)).with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16384);
     limits.max_image_height = Some(16384);
@@ -78,34 +84,44 @@ impl Region {
         true
     }
 }
-pub(super) fn draw(image: &DynamicImage, body: Rect, buf: &mut Buffer, region: Option<Region>) {
-    if body.is_empty() {
-        return;
-    }
-    let thumb = image
-        .thumbnail(body.width.into(), u32::from(body.height) * 2)
-        .into_rgba8();
-    let x0 = body.x + (body.width - thumb.width() as u16) / 2;
-    let y0 = body.y + (body.height - thumb.height().div_ceil(2) as u16) / 2;
-    let bounds = region.map(|r| r.bounds(thumb.width(), thumb.height()));
-    for y in (0..thumb.height()).step_by(2) {
-        for x in 0..thumb.width() {
-            let rgb = |row| {
-                let p = thumb.get_pixel(x, row);
-                let dim = if bounds
-                    .is_some_and(|(l, t, w, h)| x < l || x >= l + w || row < t || row >= t + h)
-                {
-                    4
-                } else {
-                    1
-                };
-                Color::Rgb(p[0] / dim, p[1] / dim, p[2] / dim)
-            };
-            buf[(x0 + x as u16, y0 + (y / 2) as u16)]
-                .set_symbol("▀")
-                .set_fg(rgb(y))
-                .set_bg(rgb((y + 1).min(thumb.height() - 1)));
+pub(super) use ratspace_component::protocol::Image;
+
+/// Keep a single reusable raster for ordinary draws. Crop editing uses a smaller
+/// copy so moving the selection never pushes a full screenshot through the pipe.
+pub(super) fn prepare(image: &DynamicImage, region: Option<Region>) -> Image {
+    let (width, height) = if region.is_some() {
+        (640, 400)
+    } else {
+        (1536, 1024)
+    };
+    let mut rgba = if image.width() > width || image.height() > height {
+        image.thumbnail(width, height).into_rgba8()
+    } else {
+        image.to_rgba8()
+    };
+    let bounds = region.map(|r| r.bounds(rgba.width(), rgba.height()));
+    for (x, y, p) in rgba.enumerate_pixels_mut() {
+        let dim = bounds.is_some_and(|(l, t, w, h)| x < l || x >= l + w || y < t || y >= t + h);
+        let alpha = u16::from(p[3]) / if dim { 4 } else { 1 };
+        if alpha != 255 {
+            for c in &mut p.0[..3] {
+                *c = ((u16::from(*c) * alpha + 127) / 255) as u8;
+            }
         }
+    }
+    Image {
+        area: Rect::default(),
+        width: rgba.width() as u16,
+        height: rgba.height() as u16,
+        pixels: rgba.into_raw().into(),
+    }
+}
+pub(super) fn draw(image: &Image, body: Rect) {
+    if !body.is_empty() {
+        ratspace_component::protocol::draw_image(Image {
+            area: body,
+            ..image.clone()
+        });
     }
 }
 

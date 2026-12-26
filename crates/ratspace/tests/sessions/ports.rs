@@ -48,7 +48,7 @@ fn state_replays_on_connect_and_reload_and_clears_on_disconnect() {
         home.run(&[
             "component",
             "run",
-            "preview",
+            "explorer",
             "--pane",
             "pane-1",
             "--scope",
@@ -82,7 +82,7 @@ fn state_replays_on_connect_and_reload_and_clears_on_disconnect() {
     let update = next(&mut watch);
     assert_eq!(update["params"]["sequence"], 2);
     assert_eq!(update["params"]["data"], "");
-    until(|| shows("Select a file"));
+    until(|| !shows("Selection from a port"));
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn repeated_signals_and_ordered_streams_are_never_replayed() {
     let info = home.run(&["open", "work"]);
     let refresh = || home.run(&["component", "signal", "pane-1", "refresh"]);
     assert_eq!(refresh()["delivered"], 0);
-    let preview = home.run(&["component", "run", "preview"]);
+    let preview = home.run(&["component", "run", "explorer"]);
     let id = preview["id"].as_str().unwrap();
     let ports = home.run(&["component", "ports", id]);
     assert!(
@@ -173,16 +173,15 @@ fn terminal_output_is_opt_in_and_preserves_binary_bytes() {
 }
 
 #[test]
-fn explorer_and_preview_exchange_selections_and_refresh_signals() {
+fn explorer_receives_selections_and_sends_refresh_signals() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);
-    let explorer = home.run(&["component", "run", "explorer"]);
-    let source = explorer["id"].as_str().unwrap();
-    let preview = home.run(&["component", "run", "preview", "--pane", source]);
-    let target = preview["id"].as_str().unwrap();
+    let source = "pane-1";
+    let explorer = home.run(&["component", "run", "explorer", "--pane", source]);
+    let target = explorer["id"].as_str().unwrap();
     let path = home.0.path().join("notes.md");
     fs::write(&path, "Live selection").unwrap();
-    let (initial, mut signals) = watch(&info, source, "refresh");
+    let (initial, mut signals) = watch(&info, target, "refresh");
     assert!(initial["latest"].is_null());
     home.run(&[
         "component",
@@ -198,10 +197,11 @@ fn explorer_and_preview_exchange_selections_and_refresh_signals() {
             .contains("Live selection")
     });
     assert_eq!(
-        home.run(&["component", "inputs", target])[0]["data"]["file"],
+        home.run(&["component", "inputs", target])[0]["state"]["file"],
         json!(path)
     );
-    home.run(&["send", "-b", source, "--key", "r"]);
+    home.run(&["send", "-b", target, "--key", "Esc"]);
+    home.run(&["send", "-b", target, "--key", "r"]);
     assert_eq!(next(&mut signals)["params"]["port"]["kind"], "signal");
 }
 
@@ -230,7 +230,7 @@ fn a_new_component_process_cannot_inherit_the_previous_channel() {
 fn only_matching_links_receive_state_and_events_stay_private() {
     let home = Home::new();
     home.run(&["open", "work"]);
-    let preview = home.run(&["component", "run", "preview", "--pane", "pane-1"]);
+    let preview = home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
     let id = preview["id"].as_str().unwrap();
     let other = home.run(&["run", "--label", "worker", "--", "sh"]);
     let path = home.0.path().join("unshared.md");
@@ -253,7 +253,7 @@ fn only_matching_links_receive_state_and_events_stay_private() {
             .to_owned()
     };
     assert!(!inspect().contains("Other pane"));
-    // The name matches Preview, but this port has an incompatible wire type.
+    // The name matches Explorer, but this port has an incompatible wire type.
     let wrong = home.run(&[
         "component",
         "state",
@@ -536,12 +536,12 @@ fn capture_signals_require_arming_and_region_is_shared_only_after_confirmation()
         image::image_dimensions(whole.as_str().unwrap()).unwrap().0
             > image::image_dimensions(crop.as_str().unwrap()).unwrap().0
     );
-    let preview = home.run(&["component", "run", "preview", "--pane", &id]);
+    let preview = home.run(&["component", "run", "explorer", "--pane", &id]);
     until(|| {
         home.run(&["component", "inspect", preview["id"].as_str().unwrap()])["text"]
             .as_str()
             .unwrap()
-            .contains('▀')
+            .contains(".png")
     });
 }
 
@@ -565,7 +565,7 @@ fn diff_pins_text_and_tracks_second_file_across_live_edits() {
     until(|| patch() == "No changes");
     state("pane-1", "text", "after");
     until(|| patch().contains("-before") && patch().contains("+after"));
-    let preview = home.run(&["component", "run", "preview", "--pane", id]);
+    let preview = home.run(&["component", "run", "explorer", "--pane", id]);
     until(|| {
         home.run(&["component", "inspect", preview["id"].as_str().unwrap()])["text"]
             .as_str()

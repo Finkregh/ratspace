@@ -81,11 +81,15 @@ impl Layout {
             }
             if let Some(c) = &pane.component {
                 ensure!(
-                    (Builtin::recognizes(&c.name)
+                    (matches!(c.name.as_str(), "preview" | "artifacts")
+                        || Builtin::recognizes(&c.name)
                         || (std::path::Path::new(&c.name).is_absolute()
                             && !c.name.chars().any(char::is_control)))
-                        && c.file.as_ref().is_none_or(|file| c.name == "preview"
-                            && std::path::Path::new(file).is_absolute()
+                        && c.file.as_ref().is_none_or(|file| matches!(
+                            c.name.as_str(),
+                            "preview" | "explorer"
+                        ) && std::path::Path::new(file)
+                            .is_absolute()
                             && !file.contains('\0'))
                         && c.sources.iter().collect::<FxHashSet<_>>().len() == c.sources.len()
                         && c.sources

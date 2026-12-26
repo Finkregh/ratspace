@@ -1,15 +1,14 @@
 //! Native components bundled with Ratspace.
-mod artifacts;
 mod automation;
 mod compare;
 mod costs;
+mod document;
 mod explorer;
 mod images;
 mod monitor;
 mod notifications;
 mod picker;
 mod ports;
-mod preview;
 mod processes;
 mod prompt_builder;
 mod runner;
@@ -59,7 +58,7 @@ impl Launch<'_> {
 
 #[derive(Clone, Copy, ValueEnum)]
 pub(crate) enum Builtin {
-    /// Browse files and Git changes
+    /// Browse and preview files
     Explorer,
     /// Compare files and changes
     Diff,
@@ -78,11 +77,7 @@ pub(crate) enum Builtin {
     Ports,
     /// Inspect tasks and ports
     Processes,
-    /// Preview documents, patches and images
-    Preview,
-    /// Find recent files and open a preview
-    Artifacts,
-    /// Open a shell in a Git worktree
+    /// Open a Git worktree
     Worktrees,
     /// Track spend and tokens
     Costs,
@@ -119,8 +114,6 @@ impl Builtin {
             Self::PromptBuilder => prompt_builder::run(),
             Self::WindowCapture => window_capture::run(),
             Self::Processes => monitor::system(false),
-            Self::Preview => preview::run(),
-            Self::Artifacts => monitor::project("No recent files", artifacts::rows, preview::open),
             Self::Worktrees => monitor::project("No worktrees", worktrees::rows, worktrees::open),
             Self::Costs => monitor::costs(),
             Self::Sessions => sessions::run(),

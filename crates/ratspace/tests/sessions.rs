@@ -164,15 +164,7 @@ fn concurrent_open_reuses_one_live_shell_and_component_graph() {
         "--pane",
         "pane-1",
     ]);
-    home.run(&[
-        "-s",
-        "work",
-        "component",
-        "run",
-        "preview",
-        "--pane",
-        "pane-2",
-    ]);
+    home.run(&["-s", "work", "component", "run", "diff", "--pane", "pane-2"]);
     home.run(&["-s", "work", "mode", "space", "--fit"]);
     let snapshot = || home.run(&["workspace", "snapshot", "--session", "work"]);
     let before = snapshot();

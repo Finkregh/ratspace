@@ -48,6 +48,7 @@ impl Diff {
 
     fn review(&mut self, index: usize) {
         let browser = &mut self.browser;
+        browser.document = None;
         browser.preview = None;
         browser.open(index, true);
         self.list = browser.preview.is_none() && !browser.tree.entries.is_empty();
@@ -160,6 +161,7 @@ impl Component for Diff {
                     if self.list {
                         self.browser.filter();
                     }
+                    self.browser.document = None;
                     self.browser.preview = None;
                     self.list = true;
                     self.browser.reveal();
