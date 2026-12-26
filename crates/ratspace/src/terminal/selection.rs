@@ -1,26 +1,35 @@
-//! Selection coordinates are relative to the visible terminal, including scrollback.
+//! Mouse selections use viewport rows. Vi selections span retained history as well.
 use super::Terminal;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Selection {
-    start: (u16, u16),
-    end: (u16, u16),
+    pub(super) start: (usize, u16),
+    pub(super) end: (usize, u16),
+    pub(super) block: bool,
 }
 
 impl Selection {
     pub fn new(anchor: (u16, u16), head: (u16, u16)) -> Self {
+        let anchor = (usize::from(anchor.0), anchor.1);
+        let head = (usize::from(head.0), head.1);
         Self {
+            block: false,
             start: anchor.min(head),
             end: anchor.max(head),
         }
     }
 
-    pub fn contains(self, row: u16, col: u16, wide: bool) -> bool {
+    pub fn contains(self, row: usize, col: u16, wide: bool) -> bool {
+        if self.block {
+            return (self.start.0..=self.end.0).contains(&row)
+                && col <= self.end.1
+                && col.saturating_add(u16::from(wide)) >= self.start.1;
+        }
         (row, col) <= self.end && (row, col.saturating_add(u16::from(wide))) >= self.start
     }
 }
 
-fn append_row(
+pub(super) fn append_row(
     text: &mut String,
     row: fux_vt::Row<'_>,
     cols: usize,
@@ -71,17 +80,22 @@ impl Terminal {
     }
 
     pub(crate) fn selected_text(&self) -> Option<String> {
-        let selection = self.selection?;
-        let mut text = String::new();
         let screen = self.screen();
-        let start = screen.history_len().saturating_sub(self.scroll_offset());
+        let (selection, start) = match self.vi.as_ref().and_then(|vi| vi.selection) {
+            Some(selection) => (selection, 0),
+            None => (
+                self.selection?,
+                screen.history_len().saturating_sub(self.scroll_offset()),
+            ),
+        };
+        let mut text = String::new();
         for (i, row) in screen
             .rows()
-            .skip(start + usize::from(selection.start.0))
-            .take(usize::from(selection.end.0 - selection.start.0) + 1)
+            .skip(start + selection.start.0)
+            .take(selection.end.0 - selection.start.0 + 1)
             .enumerate()
         {
-            let y = selection.start.0 + i as u16;
+            let y = selection.start.0 + i;
             let line_start = text.len();
             append_row(
                 &mut text,
@@ -89,7 +103,7 @@ impl Terminal {
                 usize::from(screen.window().cols()),
                 |x, wide| selection.contains(y, x as u16, wide),
             );
-            if !row.continues() || y == selection.end.0 {
+            if selection.block || !row.continues() || y == selection.end.0 {
                 text.truncate(line_start + text[line_start..].trim_end_matches(' ').len());
                 if y < selection.end.0 {
                     text.push('\n');

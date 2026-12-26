@@ -83,6 +83,8 @@ under `[bindings.multiplexer]` and in any other modes you use.
 New panes and tabs open in the focused pane's working directory. Add <kbd>Shift</kbd>
 to <kbd>Super</kbd>+<kbd>N</kbd> or <kbd>Super</kbd>+<kbd>T</kbd> to start in your home directory.
 
+Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> to [navigate, search and copy output in Vi mode](vi-mode.md).
+
 <kbd>Super</kbd>+<kbd>E</kbd> opens a temporary copy of your scrollback in `$EDITOR`, `$VISUAL` or an installed terminal editor.
 Save a copy elsewhere to keep it. Quit the editor or press <kbd>Super</kbd>+<kbd>Q</kbd> to return to your running shell.
 

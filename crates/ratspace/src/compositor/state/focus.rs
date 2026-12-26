@@ -45,6 +45,17 @@ impl State {
             return Ok(None);
         };
         if let Some(terminal) = pane.terminal_mut() {
+            if let Some(action) = terminal.vi_key(event) {
+                use crate::terminal::vi::Action;
+                let repeat = matches!(action, Action::Repeat);
+                match action {
+                    Action::Copy => self.copy_selection(),
+                    Action::Open(uri) => self.host.open_web_link(id, &uri),
+                    _ => {}
+                }
+                self.queue_terminal_redraw();
+                return Ok(repeat.then_some(id));
+            }
             let Some(bytes) = input::encode_key(event, terminal) else {
                 return Ok(None);
             };
@@ -446,9 +457,15 @@ impl State {
                             component = binding.component.clone();
                             binding.action
                         })
-                        .filter(|action| {
-                            !matches!(action, MultiplexerAction::Copy | MultiplexerAction::Paste)
-                                || state.focused_pane_id().is_some()
+                        .filter(|action| match action {
+                            MultiplexerAction::ToggleViMode => state
+                                .focused_pane_id()
+                                .and_then(|id| state.multiplexer.as_ref()?.pane(id)?.terminal())
+                                .is_some(),
+                            MultiplexerAction::Copy | MultiplexerAction::Paste => {
+                                state.focused_pane_id().is_some()
+                            }
+                            _ => true,
                         })
                 });
 
@@ -541,6 +558,17 @@ impl State {
             Some(MultiplexerAction::Detach) => {
                 self.detach_viewer();
                 return None;
+            }
+            Some(MultiplexerAction::ToggleViMode) => {
+                if let Some(terminal) = self
+                    .multiplexer
+                    .as_mut()
+                    .and_then(Multiplexer::active_pane_mut)
+                    .and_then(|pane| pane.terminal_mut())
+                {
+                    terminal.toggle_vi();
+                    self.queue_terminal_redraw();
+                }
             }
             Some(MultiplexerAction::Copy) => self.copy_selection(),
             Some(MultiplexerAction::Paste) => self.paste_selection(),

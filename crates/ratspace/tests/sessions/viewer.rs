@@ -1701,3 +1701,40 @@ fn snapshot_picker_saves_a_reverse_drag_and_opens_a_fresh_copy() {
     assert_eq!(panes[3]["source_panes"], json!([panes[2]["id"]]));
     assert_eq!(panes[1]["source_panes"], json!(["pane-1"]));
 }
+
+#[test]
+fn vi_mode_searches_history_and_yanks_without_typing_into_the_shell() {
+    let home = Home::new();
+    let viewer = Viewer::attach(&home.run(&["open", "work"]));
+    let press = |code| {
+        viewer.key(code, true);
+        viewer.key(code, false);
+    };
+    let shortcut = |code| {
+        viewer.key(37, true);
+        viewer.key(50, true);
+        press(code);
+        viewer.key(50, false);
+        viewer.key(37, false);
+    };
+    let capture = || {
+        home.run(&["capture", "-b", "pane-1"])["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    home.run(&["send", "-b", "pane-1", "--submit", "seq 501 650"]);
+    until(|| capture().contains("650\n"));
+    shortcut(65); // Ctrl+Shift+Space
+    for code in [42, 61, 14, 19, 11, 36, 55, 46, 46, 29] {
+        // g /502 Enter v l l y
+        press(code);
+    }
+    until(|| capture().contains("502\n"));
+    shortcut(65);
+    shortcut(55); // Ctrl+Shift+V
+    until(|| capture().trim_end().ends_with("502"));
+    let live = capture();
+    assert!(live.contains("650\n"));
+    assert!(!live.contains("vll"));
+}

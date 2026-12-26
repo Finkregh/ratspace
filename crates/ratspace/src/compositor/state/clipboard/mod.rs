@@ -178,6 +178,16 @@ impl State {
         else {
             return;
         };
+        if let Some(terminal) = self
+            .multiplexer
+            .as_mut()
+            .and_then(|mux| mux.pane_mut(id))
+            .and_then(|pane| pane.terminal_mut())
+            && terminal.vi_active()
+        {
+            terminal.clear_vi_selection();
+            self.queue_terminal_redraw();
+        }
         let text: Arc<str> = text.into();
         if self.clipboard.host_focused {
             self.clipboard
@@ -233,6 +243,10 @@ impl State {
             pane.component_event(crossterm::event::Event::Paste(text.to_owned()));
             return;
         };
+        if terminal.vi_paste(text) {
+            self.queue_terminal_redraw();
+            return;
+        }
         let mut bytes = Vec::with_capacity(text.len() + 12);
         let bracketed = terminal.screen().mode(fux_vt::Mode::BracketedPaste);
         fux_vt::keys::encode::paste(text, bracketed, &mut bytes);

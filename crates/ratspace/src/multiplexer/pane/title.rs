@@ -4,6 +4,12 @@ use std::{fs, path::Path};
 use super::{Content, Pane};
 
 impl Pane {
+    pub(crate) fn header_title(&self) -> &str {
+        self.terminal()
+            .and_then(|terminal| terminal.vi_title())
+            .unwrap_or_else(|| self.title())
+    }
+
     pub(crate) fn title(&self) -> &str {
         if self.editor.is_some() {
             "Scrollback"

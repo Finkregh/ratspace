@@ -36,6 +36,7 @@ status_colors = "provider" # theme or provider
 keys = [
   { key = "c", with = "ctrl|shift", action = "Copy" },
   { key = "v", with = "ctrl|shift", action = "Paste" },
+  { key = "Space", with = "ctrl|shift", action = "ToggleViMode" },
 ]
 
 [bindings.multiplexer]

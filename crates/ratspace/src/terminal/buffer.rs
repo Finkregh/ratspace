@@ -45,9 +45,21 @@ pub(crate) fn render_clipped(
                 cell.shown()
             };
             let selected = terminal.selection.is_some_and(|s| {
-                s.contains((dest_y - y) as u16, (dest_x - x) as u16, cell.is_wide())
+                s.contains((dest_y - y) as usize, (dest_x - x) as u16, cell.is_wide())
             });
             let mut style = cell_style(attributes, reverse ^ selected);
+            if let Some(vi) = terminal.vi.as_deref() {
+                let pos = (start + (dest_y - y) as usize, (dest_x - x) as u16);
+                let contains =
+                    |s: super::selection::Selection| s.contains(pos.0, pos.1, cell.is_wide());
+                if pos == vi.cursor {
+                    style = Style::default().fg(Color::Black).bg(Color::Yellow);
+                } else if vi.selection.is_some_and(contains) {
+                    style = cell_style(attributes, !reverse);
+                } else if vi.search.highlight.is_some_and(contains) {
+                    style = Style::default().fg(Color::Black).bg(Color::LightBlue);
+                }
+            }
             if row.has_links()
                 && !attributes.hidden()
                 && row

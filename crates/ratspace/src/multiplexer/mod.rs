@@ -40,6 +40,7 @@ pub(crate) enum MultiplexerAction {
     ToggleSpace,
     TogglePin,
     EditScrollback,
+    ToggleViMode,
     Snapshots,
     /// Reset the space camera to the current pane.
     ResetView,

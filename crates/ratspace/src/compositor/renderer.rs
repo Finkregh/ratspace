@@ -480,7 +480,7 @@ impl TerminalRenderer {
                 content_width,
                 inset_x != 0,
                 (focused, selected),
-                pane.title(),
+                pane.header_title(),
                 pane.statuses().indicator(),
             );
             if inset_x != 0 && width >= 3 && height >= 3 {
@@ -524,7 +524,11 @@ impl TerminalRenderer {
                 (content_width, content_height),
                 &mut self.cells,
             );
-            if focused && terminal.scroll_offset() == 0 && screen.mode(Mode::ShowCursor) {
+            if focused
+                && !terminal.vi_active()
+                && terminal.scroll_offset() == 0
+                && screen.mode(Mode::ShowCursor)
+            {
                 let (row, col) = screen.cursor_position();
                 let (sx, sy) = (
                     x + i32::from(inset_x) + i32::from(col),
@@ -760,7 +764,7 @@ impl TerminalRenderer {
                 .find(|(id, pane, _)| *id == active && pane.font_scale == 1.0)
                 .and_then(|(_, pane, pane_area)| {
                     let screen = pane.terminal()?;
-                    (screen.scroll_offset() == 0)
+                    (!screen.vi_active() && screen.scroll_offset() == 0)
                         .then(|| {
                             Self::visible_cursor(
                                 screen.screen(),

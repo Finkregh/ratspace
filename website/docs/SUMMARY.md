@@ -1,6 +1,7 @@
 # Summary
 
 - [Getting started](README.md)
+- [Vi mode](vi-mode.md)
 - [Sessions](sessions.md)
 - [Snapshots](snapshots.md)
 - [Components](components.md)

@@ -27,13 +27,10 @@ impl PaneHost {
     }
 
     /// Open with the desktop's handler, outside the shell and the compositor loop.
-    pub fn open_web_link(&self, id: super::PaneId, link: &fux_vt::Hyperlink) {
+    pub fn open_web_link(&self, id: super::PaneId, uri: &str) {
         let mut command = Command::new("xdg-open");
         self.set_pane_env(&mut command, id);
-        command
-            .arg(link.uri())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null());
+        command.arg(uri).stdin(Stdio::null()).stdout(Stdio::null());
         if let Err(error) = std::thread::Builder::new()
             .name("ratspace-open".into())
             .spawn(move || match command.status() {

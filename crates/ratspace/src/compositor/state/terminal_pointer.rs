@@ -66,7 +66,7 @@ impl State {
             && let Some(link) = terminal.web_link(row, col)
             && link.key() == key
         {
-            self.host.open_web_link(id, link);
+            self.host.open_web_link(id, link.uri());
         }
         true
     }
@@ -217,7 +217,11 @@ impl State {
             .as_ref()
             .and_then(|mux| mux.pane(id))
             .and_then(|pane| {
-                pane.terminal()?
+                let terminal = pane.terminal()?;
+                if terminal.vi_active() {
+                    return None;
+                }
+                terminal
                     .screen()
                     .encode_mouse(event, ScrollLines::new(3).unwrap())
             })
@@ -336,9 +340,10 @@ impl State {
                 .and_then(|pane| pane.terminal())
                 .is_some_and(|terminal| {
                     let screen = terminal.screen();
-                    screen.mouse_protocol_mode() == fux_vt::MouseProtocolMode::None
-                        && !(screen.mode(fux_vt::Mode::AlternateScroll)
-                            && screen.mode(fux_vt::Mode::AlternateScreenSaveCursor))
+                    terminal.vi_active()
+                        || screen.mouse_protocol_mode() == fux_vt::MouseProtocolMode::None
+                            && !(screen.mode(fux_vt::Mode::AlternateScroll)
+                                && screen.mode(fux_vt::Mode::AlternateScreenSaveCursor))
                 });
         // Scrollback can move one row at a time. TUIs and components consume
         // whole wheel events, each of which can move several rows.
