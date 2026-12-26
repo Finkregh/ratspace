@@ -27,7 +27,7 @@ Turn **Banners** off to stay focused. Ratspace keeps the latest **250 desktop me
 
 ## Configuration
 
-The settings panel saves to [ratspace.toml](./#configuration). If you edit the file by hand, run `ratspace reload`.
+The settings panel saves to [ratspace.toml](configuration.md). If you edit the file by hand, run `ratspace reload`.
 
 ```toml
 [notifications]
@@ -39,7 +39,7 @@ margin = 12            # pixels
 max_visible = 3
 ```
 
-`max_visible` counts messages, including those under a shared heading. An app can expire its message sooner. The symbols follow the [bar animation timings](./#animations).
+`max_visible` counts messages, including those under a shared heading. An app can expire its message sooner. The symbols follow the [bar animation timings](configuration.md#animations).
 
 ## Test a notification
 

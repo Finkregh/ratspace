@@ -12,7 +12,7 @@ Run `ratspace attach` and pick your session to return.
 
 Closing the window stops the session and its programs. To detach on close
 instead, set `detach_on_close = true` under `[compositor]` in your
-[configuration](./#configuration). Pressing <kbd>q</kbd> on the splash always quits.
+[configuration](configuration.md). Pressing <kbd>q</kbd> on the splash always quits.
 
 To choose your own name, run `ratspace open work`. Run it again to return to
 `work`. Only one window or console can show a session at a time.
@@ -26,7 +26,7 @@ window or console. The previous session keeps running in the background.
 
 [![Sessions with running and saved desktops](../components/sessions.png)](../components/sessions.png)
 
-Press <kbd>r</kbd> to reload a running session's [configuration](./#configuration).
+Press <kbd>r</kbd> to reload a running session's [configuration](configuration.md).
 In the Sessions component, press <kbd>n</kbd> to create a session. Type a name
 or press <kbd>Enter</kbd> for a random one.
 

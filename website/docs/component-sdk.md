@@ -186,7 +186,7 @@ The CLI waits up to five seconds for the first frame. If it times out, check
 
 ## Add a shortcut
 
-In [your config](./#configuration), add a binding to the `keys` array
+In [your config](configuration.md), add a binding to the `keys` array
 under `[bindings.multiplexer]`. If you don't have a `keys` array yet, copy it
 from the [default config](../../crates/ratspace/config/ratspace.toml) to keep
 the other shortcuts. Use the executable path from `component run --json`.

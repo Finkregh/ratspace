@@ -1,4 +1,4 @@
-# Workspace API and CLI
+# API and CLI
 
 Ratspace starts its API when you open the desktop. You can use the CLI from
 any shell on the same machine. To target a specific [session](sessions.md),
@@ -92,7 +92,7 @@ ratspace unpin pane-1
 ### Group apps automatically
 
 Find each app's Wayland `app_id` with `ratspace app list --json`. Map the
-exact IDs to one tab, a list of tabs or `"*"` in [ratspace.toml](./#configuration).
+exact IDs to one tab, a list of tabs or `"*"` in [ratspace.toml](configuration.md).
 
 ```toml
 [window_groups]
