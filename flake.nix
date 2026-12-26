@@ -104,12 +104,12 @@
             cargoArgs
             // {
               cargoArtifacts = craneLib.buildDepsOnly cargoArgs;
-              nativeBuildInputs = cargoArgs.nativeBuildInputs ++ [
-                pkgs.makeWrapper
-                pkgs.patchelf
-              ];
+              nativeBuildInputs = cargoArgs.nativeBuildInputs ++ [ pkgs.patchelf ];
               nativeCheckInputs = [ pkgs.gitMinimal ];
               postPatch = ''
+                # Keep bin/ratspace unwrapped so the $SHELL recursion guard sees the real executable.
+                substituteInPlace crates/ratspace/config/ratspace.toml \
+                  --replace-fail 'command = ["i3status"]' 'command = ["${lib.getExe statusCommand}"]'
                 # The recovery test runs sleep under the name "codex"; it needs a standalone binary.
                 substituteInPlace crates/ratspace/tests/sessions/recovery.rs \
                   --replace-fail '"/bin/sleep"' '"${pkgs.coreutils.override { singleBinary = false; }}/bin/sleep"' \
@@ -128,7 +128,6 @@
                 # Add dlopen paths after fixup prunes unused entries, without exporting
                 # library paths to the shells and apps Ratspace starts.
                 patchelf --add-rpath ${dlopenPath} "$out/bin/ratspace"
-                wrapProgram "$out/bin/ratspace" --suffix PATH : ${lib.makeBinPath [ statusCommand ]}
               '';
               meta = {
                 mainProgram = "ratspace";
