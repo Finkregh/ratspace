@@ -100,6 +100,7 @@ struct Monitor {
     visible: usize,
     first_row: u16,
     error: Option<String>,
+    watch: Option<super::worktrees::Changes>,
     review: Option<super::notifications::Review>,
 }
 
@@ -146,10 +147,22 @@ fn start(empty: &'static str, source: Source) -> anyhow::Result<()> {
         visible: 0,
         first_row: 1,
         error: None,
+        watch: None,
         review: None,
     };
-    monitor.refresh();
-    ratspace_component::run(monitor)?;
+    if matches!(monitor.source, Source::Project { .. }) {
+        ratspace_component::run_with_events(
+            |events| {
+                monitor.watch = Some(super::worktrees::Changes::new(events));
+                monitor.refresh();
+                monitor
+            },
+            |monitor, ()| monitor.refresh(),
+        )?;
+    } else {
+        monitor.refresh();
+        ratspace_component::run(monitor)?;
+    }
     Ok(())
 }
 
@@ -169,15 +182,18 @@ impl Monitor {
             if dirs.is_empty() {
                 dirs.push(std::env::current_dir()?);
             }
-            let context = if dirs.len() > 1 {
+            if let Some(watch) = &mut self.watch {
+                watch.follow(&dirs);
+            }
+            let title = if dirs.len() > 1 {
                 format!("{} folders", dirs.len())
             } else {
-                dirs[0]
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .replace(char::is_control, "")
+                dirs[0].to_string_lossy().into_owned()
             };
+            if self.context != title {
+                let _ = workspace::set_title(&title);
+            }
+            let context = title;
             let mut rows = vec![];
             let mut keys = rustc_hash::FxHashSet::default();
             for path in dirs {
@@ -400,7 +416,16 @@ impl Component for Monitor {
             Constraint::Length(if area.width > 20 { 8 } else { 0 }),
         ])
         .areas(header);
-        Line::from(vec![" ".into(), self.context.as_str().fg(BLUE)]).render(title, buf);
+        Line::from(vec![
+            " ".into(),
+            if matches!(self.source, Source::Project { .. }) {
+                "Git branches"
+            } else {
+                self.context.as_str()
+            }
+            .fg(BLUE),
+        ])
+        .render(title, buf);
         if area.width > 20 {
             Line::from(toggle)
                 .fg(MUTED)
