@@ -197,6 +197,9 @@ impl Component for Watcher {
         self.watch.is_none() && self.follow_directory()
     }
     fn event(&mut self, event: Event) -> bool {
+        if super::output::shortcut(&event, &["root"]) {
+            return true;
+        }
         if let Event::Mouse(mouse) = event {
             match mouse.kind {
                 MouseEventKind::ScrollDown => self.offset = self.offset.saturating_add(3),

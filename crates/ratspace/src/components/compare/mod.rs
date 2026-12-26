@@ -183,6 +183,9 @@ impl Component for Review {
         (self.view.is_none() && self.git.message(msg)) || updated
     }
     fn event(&mut self, event: Event) -> bool {
+        if super::output::shortcut(&event, &["screenshot", "diff", "file"]) {
+            return true;
+        }
         if matches!(event, Event::Resize(_, _)) && self.inputs.is_empty() {
             return self.update(false);
         }

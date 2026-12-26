@@ -374,6 +374,9 @@ impl Component for Explorer {
         false
     }
     fn event(&mut self, mut event: Event) -> bool {
+        if super::output::shortcut(&event, &["file"]) {
+            return true;
+        }
         if matches!(
             event,
             Event::FocusGained

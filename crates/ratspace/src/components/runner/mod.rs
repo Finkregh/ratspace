@@ -334,6 +334,9 @@ impl Component for Runner {
         true
     }
     fn event(&mut self, event: Event) -> bool {
+        if super::output::shortcut(&event, &["latest", "errors"]) {
+            return true;
+        }
         if let Event::Paste(ref text) = event
             && self.editing
         {

@@ -867,3 +867,32 @@ fn output_links_are_not_inputs_and_rewiring_revokes_the_previous_target() {
     assert_eq!(text("pane-3"), old);
     home.fails(&["component", "connect", "pane-1", "pane-4"]);
 }
+
+#[test]
+fn explorer_pastes_the_current_selection_only_on_request() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let path = home.0.path().join("notes.md");
+    fs::write(&path, "hello").unwrap();
+    home.run(&[
+        "component",
+        "state",
+        "pane-1",
+        "file",
+        "--text",
+        path.to_str().unwrap(),
+    ]);
+    home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
+    home.run(&["run", "--tab", "1", "--", "cat"]);
+    home.run(&["component", "connect", "pane-2", "pane-3"]);
+    until(|| home.run(&["component", "ports", "pane-2"])["state"]["file"] == json!(path));
+    let text = || {
+        home.run(&["capture", "-b", "pane-3"])["text"]
+            .as_str()
+            .unwrap()
+            .replace('\n', "")
+    };
+    assert!(text().is_empty());
+    home.run(&["send", "-b", "pane-2", "--key", "ctrl+y"]);
+    until(|| text() == path.to_str().unwrap());
+}
