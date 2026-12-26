@@ -29,7 +29,8 @@ ELECTRON_OZONE_PLATFORM_HINT = "wayland"
 # discord = 3
 
 [bar]
-command = ["i3status"]
+# Leave commented to use the packaged status provider.
+# command = ["i3status"]
 position = "top" # top or bottom
 font_size = 22.0
 status_colors = "provider" # theme or provider

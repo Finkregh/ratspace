@@ -111,7 +111,7 @@
               postPatch = ''
                 # Keep bin/ratspace unwrapped so the $SHELL recursion guard sees the real executable.
                 substituteInPlace crates/ratspace/config/ratspace.toml \
-                  --replace-fail 'command = ["i3status"]' 'command = ["${lib.getExe statusCommand}"]'
+                  --replace-fail '# command = ["i3status"]' 'command = ["${lib.getExe statusCommand}"]'
                 # Use a separate user scope for named sessions even without /usr/bin on NixOS.
                 substituteInPlace crates/ratspace/src/session/launch.rs \
                   --replace-fail '/usr/bin/systemd-run' '${systemdRun}'
