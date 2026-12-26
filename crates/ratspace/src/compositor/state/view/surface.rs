@@ -35,6 +35,24 @@ impl ViewSurface {
 }
 
 impl State {
+    pub(in crate::compositor::state) fn snapshot_region(
+        &self,
+        rect: smithay::utils::Rectangle<i32, smithay::utils::Physical>,
+    ) -> Option<super::super::MemoryRenderBuffer> {
+        let mut surface = self
+            .attachment
+            .as_ref()?
+            .surface
+            .as_ref()?
+            .try_borrow_mut()
+            .ok()?;
+        match &mut *surface {
+            ViewSurface::Software(s) => s.snapshot_region(rect),
+            ViewSurface::Direct(s) => s.snapshot_region(self.session_gpu.as_ref()?, rect),
+            ViewSurface::Readback(s) => s.snapshot_region(rect),
+        }
+    }
+
     pub(super) fn new_view_surface(
         &mut self,
         output: &Output,

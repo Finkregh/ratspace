@@ -69,6 +69,37 @@ pub(crate) struct Surface {
 }
 
 impl Surface {
+    pub(crate) fn snapshot_region(
+        &self,
+        rect: Rectangle<i32, smithay::utils::Physical>,
+    ) -> Option<MemoryRenderBuffer> {
+        if self.first
+            || rect.is_empty()
+            || !Rectangle::from_size(self.size.into()).contains_rect(rect)
+        {
+            return None;
+        }
+        let mut pixels = MemoryRenderBuffer::new(
+            FORMAT,
+            (rect.size.w, rect.size.h),
+            1,
+            Transform::Normal,
+            None,
+        );
+        let stride = self.size.0 as usize * 4;
+        let start = rect.loc.y as usize * stride + rect.loc.x as usize * 4;
+        let _ = pixels.render().draw(|bytes| {
+            for (i, dst) in bytes.chunks_exact_mut(rect.size.w as usize * 4).enumerate() {
+                let offset = start + i * stride;
+                dst.copy_from_slice(&self.mapping[offset..offset + dst.len()]);
+            }
+            Ok::<_, std::convert::Infallible>(vec![Rectangle::from_size(
+                (rect.size.w, rect.size.h).into(),
+            )])
+        });
+        Some(pixels)
+    }
+
     pub fn new(output: &Output, width: i32, height: i32) -> Result<Self> {
         check_size(width, height)?;
         let file = File::from(memfd_create(

@@ -12,6 +12,7 @@ impl State {
             return Ok(());
         }
         self.resize_drag = None;
+        self.floating_exit = None;
         self.tab_transition = None;
         self.space.drag = None;
         self.space.handle = None;

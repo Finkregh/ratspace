@@ -332,6 +332,9 @@ where
             .into_iter()
             .map(OutputElement::Layer),
     );
+    if let Some(exit) = state.floating_exit_element(renderer, scale)? {
+        elements.push(OutputElement::Terminal(exit));
+    }
     // Application surfaces render above their pane terminals.
     elements.extend(app_elements.into_iter().map(|element| {
         OutputElement::Window(RelocateRenderElement::from_element(

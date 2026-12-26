@@ -402,6 +402,7 @@ impl State {
         self.space.snapshots = None;
         self.pointer_location = None;
         self.pane_animations.clear();
+        self.floating_exit = None;
         self.tab_transition = None;
         self.window_fade = None;
         if self.space.visible

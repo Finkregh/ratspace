@@ -3,7 +3,7 @@
 mod viewer;
 pub(crate) use viewer::GpuFrame;
 
-use super::{Damage, FORMAT, Surface, check_size};
+use super::{Damage, FORMAT, MemoryRenderBuffer, Surface, check_size};
 use crate::{
     compositor::state::State,
     output,
@@ -26,7 +26,7 @@ use smithay::{
         },
     },
     output::Output,
-    utils::Rectangle,
+    utils::{Physical, Rectangle, Transform},
 };
 use std::{cell::RefCell, fs::File, os::unix::net::UnixStream, rc::Rc};
 
@@ -117,6 +117,43 @@ pub(crate) struct GpuSurface {
 }
 
 impl GpuSurface {
+    /// Read only the closing pane, once, before the front slot is reused.
+    pub(crate) fn snapshot_region(
+        &mut self,
+        gpu: &Gpu,
+        rect: Rectangle<i32, Physical>,
+    ) -> Option<MemoryRenderBuffer> {
+        let front = self.next ^ 1;
+        let buffer = &mut self.buffers[front];
+        if !self.sent[front]
+            || rect.is_empty()
+            || !Rectangle::from_size((buffer.size().w, buffer.size().h).into()).contains_rect(rect)
+        {
+            return None;
+        }
+        let mut renderer = gpu.renderer.try_borrow_mut().ok()?;
+        let target = renderer.bind(buffer).ok()?;
+        let mapping = renderer
+            .copy_framebuffer(
+                &target,
+                Rectangle::new(
+                    (rect.loc.x, rect.loc.y).into(),
+                    (rect.size.w, rect.size.h).into(),
+                ),
+                FORMAT,
+            )
+            .ok()?;
+        let bytes = renderer.map_texture(&mapping).ok()?;
+        Some(MemoryRenderBuffer::from_slice(
+            bytes,
+            FORMAT,
+            (rect.size.w, rect.size.h),
+            1,
+            Transform::Normal,
+            None,
+        ))
+    }
+
     pub fn present(
         &mut self,
         gpu: &Gpu,
@@ -168,6 +205,13 @@ pub(crate) struct Readback {
 }
 
 impl Readback {
+    pub(crate) fn snapshot_region(
+        &self,
+        rect: Rectangle<i32, Physical>,
+    ) -> Option<MemoryRenderBuffer> {
+        self.surface.snapshot_region(rect)
+    }
+
     pub fn new(gpu: &Gpu, output: &Output, size: (i32, i32)) -> Result<Self> {
         let surface = Surface::new(output, size.0, size.1)?;
         let target = gpu

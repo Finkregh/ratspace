@@ -144,6 +144,7 @@ impl State {
     }
 
     pub(super) fn forget_pane(&mut self, id: PaneId) -> Result<()> {
+        self.capture_floating_exit(id);
         // A shell may exit on its own while a drag or selection is in progress.
         self.schedule_save();
         self.closing_panes.remove(&id);

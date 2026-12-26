@@ -127,6 +127,7 @@ impl State {
             self.window_fade = None;
             self.pane_animations.clear();
             self.pending_pane_geometry = None;
+            self.floating_exit = None;
             self.tab_transition = None;
             // Complete the transition on the new renderer so exiting Space
             // restores the correct grid even if the font changed too.

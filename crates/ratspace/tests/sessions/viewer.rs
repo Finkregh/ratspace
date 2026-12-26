@@ -1094,6 +1094,45 @@ fn disconnected_viewer_does_not_leave_the_desktop_in_resize_mode() {
 }
 
 #[test]
+fn closing_float_releases_its_shell_before_the_last_frame_fades() {
+    use std::os::unix::fs::FileExt;
+    for enabled in [true, false] {
+        let home = Home::new();
+        home.config(&format!("bar.command = []\n[compositor.animations]\nenabled = {enabled}\npane_ms = 0\nclose_ms = 600"));
+        let peer = Viewer::connect(&home.run(&["open", "work"]));
+        assert_eq!(peer.receive().0, json!({"Hello":1}));
+        peer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0}}));
+        let (_, file) = peer.receive();
+        let file = file.unwrap();
+        let center = || {
+            peer.send(json!("Ready"));
+            assert!(peer.receive().0["Frame"].is_object());
+            let mut px = [0; 4];
+            file.read_exact_at(&mut px, (240 * 800 + 400) * 4).unwrap();
+            px[0]
+        };
+        peer.shortcut(57, false); // N
+        peer.shortcut(41, false); // F
+        until(|| home.run(&["pane", "list"])[1]["floating"] == true);
+        home.run(&[
+            "send",
+            "-b",
+            "pane-2",
+            "--submit",
+            r#"printf '\033[48;2;255;0;0m\033[2J'"#,
+        ]);
+        until(|| center() > 230);
+        home.run(&["close", "pane-2"]);
+        assert_eq!(home.run(&["pane", "list"]).as_array().unwrap().len(), 1);
+        if enabled {
+            assert!(center() > 150);
+            until(|| (60..200).contains(&center()));
+        }
+        until(|| center() < 60);
+    }
+}
+
+#[test]
 fn floating_pane_tracks_motion_before_release_without_animations() {
     use std::os::unix::fs::FileExt;
     let home = Home::new();

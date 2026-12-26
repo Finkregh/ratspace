@@ -50,6 +50,7 @@ mod bar;
 mod checkpoint;
 mod clipboard;
 mod close;
+mod floating_exit;
 mod focus;
 mod handlers;
 mod host_keyboard;
@@ -189,6 +190,7 @@ pub(crate) struct State {
     last_pane_animation_frame: Option<Instant>,
     /// Current pane geometry captured before a layout mutation.
     pending_pane_geometry: Option<FxHashMap<PaneId, ratatui::layout::Rect>>,
+    floating_exit: Option<floating_exit::FloatingExit>,
     tab_transition: Option<TabTransition>,
     pub(in crate::compositor) startup_splash: bool,
     splash: Option<Splash>,
@@ -461,6 +463,7 @@ impl State {
             pane_animations: FxHashMap::default(),
             last_pane_animation_frame: None,
             pending_pane_geometry: None,
+            floating_exit: None,
             tab_transition: None,
             startup_splash: false,
             splash: None,
@@ -559,6 +562,7 @@ impl State {
             ));
         }
         self.pane_animations.clear();
+        self.floating_exit = None;
         self.tab_transition = None;
         self.pending_pane_geometry = None;
         self.dragged_pane = None;
