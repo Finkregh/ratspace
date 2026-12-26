@@ -422,6 +422,13 @@ fn rust_saves_run_once_and_publish_output_and_activity() {
             .contains(needle)
     };
     let watch = launch("watcher", "pane-1");
+    until(|| shows(&watch, "**/*"));
+    key(&watch, "Backspace");
+    until(|| shows(&watch, "▏All files") && !shows(&watch, "**/*"));
+    key(&watch, "x");
+    until(|| shows(&watch, "x▏"));
+    key(&watch, "Backspace");
+    until(|| shows(&watch, "▏All files"));
     for c in ["*", "*", "/", "*", ".", "r", "s"] {
         key(&watch, c);
     }

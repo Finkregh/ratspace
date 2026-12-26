@@ -21,6 +21,7 @@ struct Watcher {
     watch: Option<watch::Handle>,
     root: PathBuf,
     pattern: String,
+    select_all: bool,
     offset: usize,
     tester: tester::Tester,
     history: VecDeque<String>,
@@ -37,9 +38,10 @@ pub(super) fn run() -> anyhow::Result<()> {
                 events,
                 watch: None,
                 generation: 0,
-                pattern: String::new(),
+                pattern: "**/*".into(),
+                select_all: true,
                 history: VecDeque::new(),
-                message: "Enter a pattern or leave blank for all files".into(),
+                message: String::new(),
             };
             watcher.test();
             watcher
@@ -75,6 +77,7 @@ impl Watcher {
             .send((self.generation, self.root.clone(), self.pattern.clone()));
     }
     fn start(&mut self) {
+        self.select_all = false;
         self.history.clear();
         self.offset = 0;
         self.generation += 1;
@@ -179,6 +182,7 @@ impl Component for Watcher {
             return;
         };
         self.pattern = pattern.into();
+        self.select_all = false;
         if config["watching"] == true {
             self.start();
         } else {
@@ -218,9 +222,6 @@ impl Component for Watcher {
                 return true;
             }
             _ if self.watch.is_some() => return false,
-            KeyCode::Backspace => {
-                self.pattern.pop();
-            }
             KeyCode::Up => {
                 self.offset = self.offset.saturating_sub(1);
                 return true;
@@ -229,12 +230,24 @@ impl Component for Watcher {
                 self.offset += 1;
                 return true;
             }
+            KeyCode::Backspace if self.select_all => self.pattern.clear(),
+            KeyCode::Backspace => {
+                if self.pattern.pop().is_none() {
+                    return false;
+                }
+            }
             KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.pattern.clear()
             }
-            KeyCode::Char(c) if self.pattern.len() < 512 => self.pattern.push(c),
+            KeyCode::Char(c) if self.pattern.len() + c.len_utf8() <= 512 => {
+                if self.select_all {
+                    self.pattern.clear();
+                }
+                self.pattern.push(c);
+            }
             _ => return false,
         }
+        self.select_all = false;
         self.test();
         true
     }
@@ -248,18 +261,19 @@ impl Component for Watcher {
             Constraint::Length(1),
         ])
         .areas(area);
-        Line::from(format!(
-            " {}{}",
+        let mut field = Line::from(" ");
+        if self.select_all {
+            field.push_span(self.pattern.as_str().bg(BLUE).fg(PANEL).bold());
+        } else {
+            field.push_span(self.pattern.as_str().fg(BLUE).bold());
+            if self.watch.is_none() {
+                field.push_span("▏".fg(BLUE).bold());
+            }
             if self.pattern.is_empty() {
-                "**/*"
-            } else {
-                &self.pattern
-            },
-            if self.watch.is_none() { "▏" } else { "" }
-        ))
-        .fg(BLUE)
-        .bold()
-        .render(pattern, buf);
+                field.push_span("All files".fg(MUTED));
+            }
+        }
+        field.render(pattern, buf);
         Line::from(format!(" {}", self.message))
             .fg(GREEN)
             .render(state, buf);
