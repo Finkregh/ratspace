@@ -300,10 +300,24 @@ impl State {
         }
     }
 
+    /// Leave a viewport of uninterrupted sky beyond the existing workspace.
+    pub(super) fn empty_tab_origin(&self) -> (f64, f64) {
+        let right = self.space_bounds(None).map_or(0., |bounds| bounds.2);
+        (right + 8., self.space.y)
+    }
+
     pub(in crate::compositor::state) fn pan_space_tab(&mut self) {
-        if let Some(bounds) =
-            self.space_bounds(self.multiplexer.as_ref().map(|mux| mux.active_tab_index()))
-        {
+        let Some(mux) = self.multiplexer.as_ref() else {
+            return;
+        };
+        let bounds = if mux.active_tab_empty() {
+            let (x, y) = self.empty_tab_origin();
+            let (cols, rows) = self.terminal_size();
+            Some((x, y, x + f64::from(cols), y + f64::from(rows)))
+        } else {
+            self.space_bounds(Some(mux.active_tab_index()))
+        };
+        if let Some(bounds) = bounds {
             let font = self.terminal_renderer.as_ref().unwrap().font_size();
             self.animate_space_camera(bounds, font, self.animations.tab);
         }

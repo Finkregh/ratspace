@@ -21,8 +21,8 @@
     [
       ['launch', 'firefox', 'Type the command', client],
       ['browser', 'Enter', 'Open Firefox', client],
-      ['terminal', 'Super+Enter', 'Show the shell', client],
-      ['restore', 'Super+Enter', 'Return to Firefox', client]
+      ['terminal', 'Super+Shift+Enter', 'Show the shell', client],
+      ['restore', 'Super+Shift+Enter', 'Return to Firefox', client]
     ],
     [
       ['split', 'Super+N', 'Split the pane', shell],

@@ -59,9 +59,11 @@ impl Multiplexer {
                 return false;
             }
             let (target, axis) = self.tab_split(index, grid, output);
-            if !self.move_beside(pane, target, axis) {
+            if !self.tabs[index].split(target, pane, axis) {
                 return false;
             }
+            self.active_tab = index;
+            self.finish_transfer(pane, source);
         } else {
             // The pane may have founded another tab that still exists. Reserve
             // a fresh API ID for this tab, independently of its first member.

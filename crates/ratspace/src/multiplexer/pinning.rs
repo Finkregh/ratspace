@@ -39,6 +39,17 @@ impl<'de> Deserialize<'de> for Membership {
     }
 }
 
+impl Tab {
+    fn add_pinned(&mut self, id: PaneId, axis: SplitAxis) {
+        let active = self.active_pane;
+        let empty = self.layout.is_empty();
+        self.split(active, id, axis);
+        if !empty {
+            self.active_pane = active;
+        }
+    }
+}
+
 impl Multiplexer {
     pub(crate) fn pinned(&self, id: PaneId) -> bool {
         self.pane(id).is_some_and(|p| p.pin_all)
@@ -75,9 +86,8 @@ impl Multiplexer {
         for &number in &numbers {
             if let Some(i) = self.numbered_tab(number) {
                 if !self.tabs[i].layout.contains(id) {
-                    let (target, axis) = self.tab_split(i, grid, output);
-                    self.tabs[i].split(target, id, axis);
-                    self.tabs[i].active_pane = target;
+                    let (_, axis) = self.tab_split(i, grid, output);
+                    self.tabs[i].add_pinned(id, axis);
                 }
             } else {
                 let mut tab = Tab::new(id, number);
@@ -108,17 +118,20 @@ impl Multiplexer {
     }
 
     pub(super) fn include_pinned(&self, tab: &mut Tab) {
-        let active = tab.active_pane;
         for (&id, pane) in &self.panes {
             if pane.pin_all && !tab.layout.contains(id) {
-                tab.split(active, id, SplitAxis::LeftRight);
+                tab.add_pinned(id, SplitAxis::LeftRight);
             }
         }
-        tab.active_pane = active;
     }
 
     /// Retire the tab's references first. Only request close on its exclusive panes.
     pub(crate) fn release_active_tab(&mut self) -> (Vec<PaneId>, bool) {
+        if self.active_tab_empty() && self.tabs.len() > 1 {
+            self.tabs.remove(self.active_tab);
+            self.active_tab = self.active_tab.min(self.tabs.len() - 1);
+            return (Vec::new(), true);
+        }
         let mut changed = false;
         let mut exclusive = Vec::new();
         for id in self.active_tab_pane_ids() {

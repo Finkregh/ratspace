@@ -58,7 +58,7 @@ impl SplitAxis {
 }
 
 /// Stores the recursive arrangement of panes.
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct PaneLayout {
     root: Option<Node>,
 }

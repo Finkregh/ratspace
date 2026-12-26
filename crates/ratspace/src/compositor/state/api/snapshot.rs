@@ -50,7 +50,10 @@ impl State {
             .context("multiplexer unavailable")?;
         let active_tab = mux.active_tab_index();
         let active_pane = mux.active_pane_id();
-        let info: Vec<_> = mux.tab_info().filter(|tab| !tab.panes.is_empty()).collect();
+        let info: Vec<_> = mux
+            .tab_info()
+            .filter(|tab| !tab.panes.is_empty() || !self.idle())
+            .collect();
         let (cols, rows) = if self.space.visible {
             self.space.layout_size
         } else {
@@ -100,7 +103,7 @@ impl State {
         let included = |pane: PaneId| source.is_none_or(|ids| ids.contains(&pane));
         let tabs: Vec<_> = info
             .iter()
-            .filter(|tab| tab.panes.iter().any(|id| included(*id)))
+            .filter(|tab| source.is_none() || tab.panes.iter().any(|id| included(*id)))
             .map(|tab| {
                 json!({
                     "id": tab.id, "number": tab.number, "focused": tab.index == active_tab,

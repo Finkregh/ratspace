@@ -20,7 +20,12 @@ impl State {
             self.queue_terminal_redraw();
             return Ok(());
         }
-        if let Some(pane) = self.multiplexer.as_ref().map(Multiplexer::active_pane_id) {
+        if let Some(pane) = self
+            .multiplexer
+            .as_ref()
+            .filter(|mux| !mux.active_tab_empty())
+            .map(Multiplexer::active_pane_id)
+        {
             self.request_close_pane(pane)?;
         }
         Ok(())
@@ -34,6 +39,9 @@ impl State {
             .unwrap_or_default();
         if changed {
             self.refresh_membership()?;
+            if self.space.visible {
+                self.pan_space_tab();
+            }
         }
         for pane in panes {
             self.request_close_pane(pane)?;
@@ -223,7 +231,11 @@ impl State {
     }
 
     pub(super) fn focus_after_close(&mut self, previous: Option<PaneId>) {
-        let active = self.multiplexer.as_ref().map(Multiplexer::active_pane_id);
+        let active = self
+            .multiplexer
+            .as_ref()
+            .filter(|mux| !mux.active_tab_empty())
+            .map(Multiplexer::active_pane_id);
         if previous != active || (self.space.visible && self.space.focus.is_none()) {
             let focused = self.focused_window_for_active_pane();
             if self.space.visible {
@@ -232,7 +244,9 @@ impl State {
                     .or_else(|| active.map(Target::Terminal));
                 self.space.selected = target.clone();
                 self.space_focus(target);
-                if previous != active
+                if active.is_none() {
+                    self.pan_space_tab();
+                } else if previous != active
                     && self.space.transition.is_none()
                     && active.is_some_and(|id| !self.space_pane_in_view(id))
                 {

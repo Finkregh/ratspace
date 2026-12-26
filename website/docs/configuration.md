@@ -16,7 +16,7 @@ under `[bindings.multiplexer]` and in any other modes you use.
 
 | Key | Action |
 | --- | --- |
-| <kbd>N</kbd> | Open a pane |
+| <kbd>N</kbd> or <kbd>Enter</kbd> | Open a terminal pane |
 | <kbd>Q</kbd> or <kbd>Shift</kbd> + <kbd>Q</kbd> | Close the focused pane |
 | <kbd>H</kbd> / <kbd>L</kbd> | Focus the previous or next pane. In Space, cycle through all tabs. |
 | <kbd>A</kbd> / <kbd>Shift</kbd> + <kbd>A</kbd> | Jump to a pane [requesting attention](api.md#program-status) / return to where you started |
@@ -26,7 +26,7 @@ under `[bindings.multiplexer]` and in any other modes you use.
 | <kbd>T</kbd> / <kbd>X</kbd> | Open or close a tab |
 | <kbd>1</kbd> to <kbd>9</kbd> | Switch to a tab or create it |
 | <kbd>Shift</kbd> + <kbd>1</kbd> to <kbd>9</kbd> | Move the focused pane to a tab and follow it |
-| <kbd>Enter</kbd> | Switch between an app and its shell |
+| <kbd>Shift</kbd> + <kbd>Enter</kbd> | Switch between an app and its shell |
 | <kbd>W</kbd> | Close the app window |
 | <kbd>C</kbd> | Open the [component picker](components.md#open-a-component) |
 | <kbd>Space</kbd> | Enter or leave Space |

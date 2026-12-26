@@ -82,6 +82,8 @@ pub(crate) enum MultiplexerAction {
     MovePaneToTab7,
     MovePaneToTab8,
     MovePaneToTab9,
+    /// Start a terminal in the current tab, splitting if occupied.
+    SpawnTerminal,
     /// Split the active pane, inheriting its working directory.
     NewPane,
     /// Split the active pane with a shell in the home directory.
@@ -272,7 +274,11 @@ impl Multiplexer {
         self.pane_mut(self.active_pane_id())
     }
 
-    /// Returns the active pane's stable identifier.
+    pub(crate) fn active_tab_empty(&self) -> bool {
+        self.active_tab().layout.is_empty()
+    }
+
+    /// The reserved tab ID is never a live pane while the tab is empty.
     pub(crate) fn active_pane_id(&self) -> PaneId {
         self.active_tab().active_pane
     }
@@ -479,6 +485,9 @@ impl Multiplexer {
 
     pub(crate) fn toggle_active_floating(&mut self) -> bool {
         let tab = self.active_tab_mut();
+        if tab.layout.is_empty() {
+            return false;
+        }
         tab.resized_layout = None;
         let pane = tab.active_pane;
         if !tab.floating.insert(pane) {
@@ -501,6 +510,13 @@ impl Multiplexer {
         };
         tab.floating_positions.insert(pane, (x, y));
         true
+    }
+
+    /// Reserve an identity for the tab without allocating a PTY or a pane.
+    pub(crate) fn add_empty_tab(&mut self, number: usize) {
+        let id = self.next_id;
+        self.next_id.0 += 1;
+        self.insert_tab(Tab::empty(id, number), number);
     }
 
     /// Creates a tab containing a newly allocated pane and selects it.
@@ -698,18 +714,18 @@ impl Multiplexer {
 
     /// Adds a pane along the selected axis and focuses it.
     pub(crate) fn split_active(&mut self, pane: Pane, axis: SplitAxis) -> Option<PaneId> {
-        self.split_beside(self.active_pane_id(), pane, axis)
+        self.split_tab(self.active_tab, pane, axis)
     }
 
-    pub(crate) fn split_beside(
+    pub(crate) fn split_tab(
         &mut self,
-        target: PaneId,
+        index: usize,
         pane: Pane,
         axis: SplitAxis,
     ) -> Option<PaneId> {
         let new_id = self.next_pane_id();
-        let tab = self.tab_for_pane(target)?;
-        if !self.tabs[tab].split(target, new_id, axis) {
+        let tab = self.tabs.get_mut(index)?;
+        if !tab.split(tab.active_pane, new_id, axis) {
             return None;
         }
         self.insert_pane(pane);
@@ -734,7 +750,13 @@ impl Multiplexer {
         }
         let tab_index = self.tab_for_pane(id)?;
         let replacement = self.detach_pane(id, tab_index);
-        Some((self.panes.remove(&id)?, replacement))
+        let pane = self.panes.remove(&id)?;
+        if self.panes.is_empty() {
+            // The empty-session splash starts a new desktop on Enter.
+            self.tabs.truncate(1);
+            self.active_tab = 0;
+        }
+        Some((pane, replacement))
     }
 
     /// Remove layout membership without closing the pane or its children.
@@ -779,7 +801,11 @@ impl Multiplexer {
         let ids = if across_tabs {
             let mut ids = Vec::with_capacity(self.panes.len());
             let mut seen = FxHashSet::default();
-            for tab in &self.tabs {
+            for (index, tab) in self.tabs.iter().enumerate() {
+                // Start traversal at the empty tab's position in the cycle.
+                if index == self.active_tab && tab.layout.is_empty() {
+                    ids.push(tab.active_pane);
+                }
                 tab.layout.for_each_pane(|id| {
                     if seen.insert(id) {
                         ids.push(id)
@@ -795,7 +821,7 @@ impl Multiplexer {
         let count = ids.len() as isize;
         (1..=count)
             .map(|step| ids[(start + step * direction).rem_euclid(count) as usize])
-            .find(|&id| !skip(id) && self.pane(id).is_some_and(Pane::is_open))
+            .find(|&id| self.pane(id).is_some_and(Pane::is_open) && !skip(id))
     }
 
     /// Returns whether every pane's shell has exited.
@@ -814,9 +840,16 @@ impl Multiplexer {
 impl Tab {
     fn new(id: PaneId, number: usize) -> Self {
         Self {
+            layout: PaneLayout::new(id),
+            ..Self::empty(id, number)
+        }
+    }
+
+    fn empty(id: PaneId, number: usize) -> Self {
+        Self {
             id,
             name: number.to_string(),
-            layout: PaneLayout::new(id),
+            layout: PaneLayout::default(),
             resized_layout: None,
             scrolling_width: 2.0 / 3.0,
             active_pane: id,
@@ -844,7 +877,9 @@ impl Tab {
     }
 
     fn split(&mut self, target: PaneId, new_id: PaneId, axis: SplitAxis) -> bool {
-        if !self.layout.split(target, new_id, axis) {
+        if self.layout.is_empty() {
+            self.layout = PaneLayout::new(new_id);
+        } else if !self.layout.split(target, new_id, axis) {
             return false;
         }
         if let Some(layout) = &mut self.resized_layout

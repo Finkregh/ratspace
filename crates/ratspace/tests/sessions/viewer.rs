@@ -802,7 +802,9 @@ fn pane_shortcuts_cross_tabs_only_in_space_and_follow_the_visible_app() {
             const L: u32 = 46;
             // Create tab 3 before tab 2 so creation order differs from layout order.
             leader(12); // 3
+            leader(36); // Enter
             leader(11); // 2
+            leader(36); // Enter
             leader(57); // N
             until(|| snapshot()["panes"][3]["focused"] == true);
             leader(L);
@@ -1095,6 +1097,14 @@ fn wallpaper_blends_once_across_panes_and_stays_out_of_space() {
         peer.send(json!("Ready"));
         assert!(peer.receive().0["Frame"].is_object());
     };
+    assert_eq!(pixel(200), [40, 30, 20, 255]);
+    peer.shortcut(11, false); // An empty tab shows the wallpaper without pane opacity.
+    until(|| home.run(&["tab", "list"])[1]["focused"] == true);
+    next_frame();
+    assert_eq!(pixel(200), [200, 150, 100, 255]);
+    peer.shortcut(53, false);
+    until(|| home.run(&["tab", "list"]).as_array().unwrap().len() == 1);
+    next_frame();
     assert_eq!(pixel(200), [40, 30, 20, 255]);
     home.config(&format!("{config}\npane_opacity = 0.5"));
     home.run(&["reload"]);
@@ -1945,7 +1955,7 @@ fn attention_crosses_tabs_by_priority_and_returns_in_both_views() {
     let peer = Viewer::attach(&info);
     let focused = |id: &str| home.run(&["pane", "inspect", id])["focused"] == true;
     for n in 2..=5 {
-        peer.shortcut(9 + n, false);
+        peer.shortcut(28, false); // T creates a tab with a terminal.
         until(|| focused(&format!("pane-{n}")));
     }
     for mode in ["multiplexer", "space"] {
@@ -1999,9 +2009,13 @@ fn attention_returns_to_the_visible_graphical_window() {
         || {
             let peer = Viewer::attach(&info);
             let app = || home.run(&["workspace", "snapshot"])["apps"][0].clone();
-            peer.shortcut(11, false);
+            peer.shortcut(28, false); // T
             until(|| home.run(&["pane", "list"]).as_array().unwrap().len() == 2);
             peer.shortcut(10, false);
+            until(|| app()["focused"] == true);
+            peer.shortcut(36, true); // Shift+Enter reveals the shell.
+            until(|| app()["hidden_by_terminal"] == true);
+            peer.shortcut(36, true);
             until(|| app()["focused"] == true);
             home.run(&["status", "--pane", "pane-2", "blocked", "Needs input"]);
             for mode in ["multiplexer", "space"] {
@@ -2015,4 +2029,80 @@ fn attention_returns_to_the_visible_graphical_window() {
             home.run(&["close", "pane-1"]);
         },
     );
+}
+
+#[test]
+fn numbered_tabs_wait_for_a_terminal_in_both_views() {
+    use std::os::unix::fs::FileExt;
+    for mode in ["multiplexer", "space"] {
+        let home = Home::new();
+        home.config("compositor.animations.enabled = false\nbar.command = []");
+        let peer = Viewer::connect(&home.run(&["open", "work"]));
+        assert_eq!(peer.receive().0, json!({"Hello":1}));
+        peer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0}}));
+        let (_, file) = peer.receive();
+        let file = file.unwrap();
+        home.run(&["mode", mode]);
+        let state = || home.run(&["workspace", "snapshot"]);
+        peer.shortcut(13, false); // 4
+        until(|| state()["tabs"][1]["focused"] == true);
+        let empty = state();
+        let tab = &empty["tabs"][1];
+        assert_eq!(tab["number"], "4");
+        assert_eq!(tab["panes"], json!([]));
+        assert_eq!(empty["panes"].as_array().unwrap().len(), 1);
+        assert_eq!(empty["panes"][0]["focused"], false);
+        assert_eq!(empty["mode"], mode);
+        peer.send(json!("Ready"));
+        assert!(peer.receive().0["Frame"].is_object());
+        let mut pixels = vec![0; 800 * 480 * 4];
+        file.read_exact_at(&mut pixels, 0).unwrap();
+        let sky = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[..3] == [17, 24, 39])
+            .count();
+        assert!((350_000..384_000).contains(&sky), "{mode} {sky}");
+        peer.shortcut(53, false); // X closes an empty tab.
+        until(|| state()["tabs"].as_array().unwrap().len() == 1);
+        assert_eq!(state()["panes"][0]["focused"], true);
+        peer.shortcut(13, false);
+        until(|| state()["tabs"][1]["focused"] == true);
+        let tab = &state()["tabs"][1];
+        peer.shortcut(36, false); // Enter starts the first terminal.
+        until(|| state()["panes"][1]["focused"] == true);
+        assert_eq!(state()["panes"][1]["tab"], tab["id"]);
+        peer.shortcut(36, false); // A second Enter splits it.
+        until(|| state()["panes"][2]["focused"] == true);
+        peer.shortcut(57, false); // N still splits.
+        until(|| state()["panes"][3]["focused"] == true);
+        peer.shortcut(10, false); // 1
+        until(|| state()["panes"][0]["focused"] == true);
+        peer.shortcut(13, false);
+        until(|| state()["panes"][3]["focused"] == true);
+        assert_eq!(state()["panes"].as_array().unwrap().len(), 4);
+    }
+}
+
+#[test]
+fn move_to_empty_tab_and_pin_without_spawning() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let peer = Viewer::attach(&home.run(&["open", "work"]));
+    let state = || home.run(&["workspace", "snapshot"]);
+    peer.shortcut(12, false);
+    until(|| state()["tabs"][1]["panes"] == json!([]));
+    peer.shortcut(10, false);
+    peer.shortcut(57, false);
+    until(|| state()["panes"][1]["focused"] == true);
+    peer.move_to_tab(3);
+    until(|| state()["tabs"][1]["focused"] == true);
+    assert_eq!(state()["tabs"][1]["panes"].as_array().unwrap().len(), 1);
+    peer.shortcut(33, false); // P
+    until(|| state()["panes"][1]["pinned_all"] == true);
+    peer.shortcut(14, false); // 5
+    until(|| state()["tabs"][2]["focused"] == true);
+    assert_eq!(state()["panes"][1]["focused"], true);
+    assert_eq!(state()["panes"].as_array().unwrap().len(), 2);
 }

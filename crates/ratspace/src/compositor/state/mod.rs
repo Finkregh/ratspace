@@ -723,6 +723,16 @@ impl State {
         location
     }
 
+    fn empty_tab_sky(&self) -> bool {
+        !self.space.visible
+            && self.splash.is_none()
+            && self.wallpaper.image.is_none()
+            && self
+                .multiplexer
+                .as_ref()
+                .is_some_and(Multiplexer::active_tab_empty)
+    }
+
     pub(crate) fn wallpaper(&self) -> Option<&crate::output::wallpaper::WallpaperImage> {
         if self.space.visible {
             None
@@ -779,7 +789,7 @@ impl State {
             return self
                 .multiplexer
                 .as_ref()
-                .is_some_and(|mux| mux.active_pane().is_none());
+                .is_some_and(Multiplexer::all_panes_closed);
         }
         self.splash.as_ref().is_some_and(|s| s.idle)
     }

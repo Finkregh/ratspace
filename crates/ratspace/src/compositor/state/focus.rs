@@ -549,6 +549,10 @@ impl State {
         }
         // Both directory choices use the same layout, focus and camera transitions.
         let (binding_action, shell) = match binding_action {
+            Some(MultiplexerAction::SpawnTerminal) => (
+                Some(MultiplexerAction::NewPane),
+                self.shell_in_active_directory(),
+            ),
             Some(MultiplexerAction::NewPaneHome) => (Some(MultiplexerAction::NewPane), None),
             Some(MultiplexerAction::NewTabHome) => (Some(MultiplexerAction::NewTab), None),
             Some(MultiplexerAction::NewPane | MultiplexerAction::NewTab) => {
@@ -865,7 +869,11 @@ impl State {
 
     /// Keep Space selection and keyboard focus aligned after multiplexer navigation.
     pub(super) fn sync_space_focus(&mut self) {
-        let active_pane = self.multiplexer.as_ref().map(|mux| mux.active_pane_id());
+        let active_pane = self
+            .multiplexer
+            .as_ref()
+            .filter(|mux| !mux.active_tab_empty())
+            .map(|mux| mux.active_pane_id());
         let target = self
             .app_focus
             .as_ref()
@@ -879,11 +887,7 @@ impl State {
                     .flatten()
             })
             .map(super::space::Target::App)
-            .or_else(|| {
-                self.multiplexer
-                    .as_ref()
-                    .map(|mux| super::space::Target::Terminal(mux.active_pane_id()))
-            });
+            .or_else(|| active_pane.map(super::space::Target::Terminal));
         self.space.selected = target.clone();
         self.space_focus(target);
     }

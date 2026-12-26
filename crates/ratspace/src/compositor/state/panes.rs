@@ -165,6 +165,18 @@ impl State {
                 .context("terminal renderer not initialized")?
                 .draw_space(&self.space, multiplexer, &hidden);
         }
+        if multiplexer.active_tab_empty() {
+            let stars = self
+                .wallpaper
+                .image
+                .is_none()
+                .then_some(self.space.star_tick);
+            return self
+                .terminal_renderer
+                .as_mut()
+                .context("terminal renderer not initialized")?
+                .draw_empty_tab(stars);
+        }
         let pane_areas = self.pane_arrangement();
         let panes: Vec<_> = pane_areas
             .into_iter()
@@ -392,17 +404,30 @@ impl State {
 
     /// Splits the active pane along its longer pixel dimension.
     pub(super) fn split_active_pane(&mut self, split: Split<'_>) -> Result<()> {
+        if self.space.visible
+            && self
+                .multiplexer
+                .as_ref()
+                .is_some_and(Multiplexer::active_tab_empty)
+        {
+            self.finish_space_animations()?;
+        }
         let (cols, rows) = self.terminal_size();
         let area = Rect::new(0, 0, cols, rows);
         let Some(multiplexer) = &self.multiplexer else {
             return Ok(());
         };
         let active_id = multiplexer.active_pane_id();
-        let Some((_, active_area)) = multiplexer
+        let empty = multiplexer.active_tab_empty();
+        let active_area = if empty {
+            area
+        } else if let Some((_, rect)) = multiplexer
             .arrange(area)
             .into_iter()
-            .find(|(pane_id, _)| *pane_id == active_id)
-        else {
+            .find(|(id, _)| *id == active_id)
+        {
+            rect
+        } else {
             return Ok(());
         };
         let axis = SplitAxis::for_pane(active_area, self.output_size, (cols, rows));
@@ -410,11 +435,15 @@ impl State {
             SplitAxis::LeftRight => active_area.width,
             SplitAxis::TopBottom => active_area.height,
         };
-        if !self.space.visible && dimension < 2 {
+        if !empty && !self.space.visible && dimension < 2 {
             return Ok(());
         }
 
-        let (existing_pane_area, new_pane_area) = axis.divide(active_area);
+        let (existing_pane_area, new_pane_area) = if empty {
+            (area, area)
+        } else {
+            axis.divide(active_area)
+        };
         let existing_content_area = self.pane_style.inner_area(existing_pane_area);
         let new_content_area = self.pane_style.inner_area(new_pane_area);
         if !self.space.visible
@@ -430,7 +459,7 @@ impl State {
             Split::Component(launch) => {
                 let cwd = launch
                     .directory(multiplexer.active_pane().and_then(Pane::working_directory))?;
-                Pane::component(launch, &cwd, &self.host, id, Some(active_id))?
+                Pane::component(launch, &cwd, &self.host, id, (!empty).then_some(active_id))?
             }
             Split::Shell(spec) => Pane::spawn(
                 new_content_area.width.max(1),
@@ -454,7 +483,11 @@ impl State {
         }
         if let Split::Component(launch) = split {
             crate::components::remember(launch.name);
-            self.api.record(active_id, "Component opened", launch.name);
+            self.api.record(
+                if empty { id } else { active_id },
+                "Component opened",
+                launch.name,
+            );
         } else {
             self.api.record(id, "Terminal opened", "Split pane");
         }
@@ -514,8 +547,8 @@ impl State {
             } else {
                 (cols, rows)
             };
-            let (target, axis) = mux.tab_split(index, grid, self.output_size);
-            mux.split_beside(target, pane, axis)
+            let (_, axis) = mux.tab_split(index, grid, self.output_size);
+            mux.split_tab(index, pane, axis)
                 .context("split destination tab")?;
             mux.select_tab(index);
         } else if let Some(number) = number {
@@ -555,7 +588,13 @@ impl State {
             }
             self.select_tab(index)?;
         } else {
-            self.spawn_tab(Some(number), None)?;
+            let previous = mux.active_tab_number();
+            self.capture_tab_transition();
+            self.multiplexer.as_mut().unwrap().add_empty_tab(number);
+            self.finish_tab_animation(if number < previous { -1 } else { 1 });
+            self.set_app_focus(self.focused_window_for_active_pane());
+            self.resize_terminal()?;
+            self.request_redraw();
         }
         Ok(true)
     }

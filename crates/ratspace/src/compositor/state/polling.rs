@@ -34,19 +34,17 @@ impl State {
         if self.space.visible {
             self.update_space_zoom()?;
             self.animate_space()?;
-            if self.space.visible
-                && self.space.transition.is_none()
-                && self.animations.enabled
-                && let Some(interval) = self.star_interval
-            {
-                let now = Instant::now();
-                let last = self.space.last_star_update.get_or_insert(now);
-                if now.duration_since(*last) >= interval {
-                    *last = now;
-                    self.space.star_tick = self.space.star_tick.wrapping_add(1);
-                    self.redraw_terminal()?;
-                    self.request_redraw();
-                }
+        }
+        if (self.space.visible || self.empty_tab_sky())
+            && self.space.transition.is_none()
+            && self.animations.enabled
+            && let Some(interval) = self.star_interval
+        {
+            let last = self.space.last_star_update.get_or_insert(now);
+            if now.saturating_duration_since(*last) >= interval {
+                *last = now;
+                self.space.star_tick = self.space.star_tick.wrapping_add(1);
+                self.queue_terminal_redraw();
             }
         }
         let focused = self.focused_pane_id().filter(|_| self.pane_mode.is_none());

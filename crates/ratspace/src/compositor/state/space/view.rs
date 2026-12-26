@@ -67,6 +67,7 @@ impl State {
                 .into_iter()
                 .collect::<rustc_hash::FxHashSet<_>>();
             let active_pane = mux.active_pane_id();
+            let empty = mux.active_tab_empty();
             let mut active_bounds = None;
             let mut tab_bounds: Option<(f64, f64, f64, f64)> = None;
             for (tab, panes) in &tabs {
@@ -215,8 +216,12 @@ impl State {
                 .or_else(|| self.focused_window_for_active_pane())
                 .map(Target::App)
                 .unwrap_or(Target::Terminal(active_pane));
-            self.space.selected = Some(target.clone());
-            self.space_focus(Some(target));
+            let target = (!empty).then_some(target);
+            self.space.selected = target.clone();
+            self.space_focus(target);
+            if empty {
+                (self.space.x, self.space.y) = self.empty_tab_origin();
+            }
             self.space.transition =
                 Some((Animation::new(Instant::now(), self.animations.space), false));
         } else {

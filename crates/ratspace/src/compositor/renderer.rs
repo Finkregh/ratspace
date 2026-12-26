@@ -366,6 +366,21 @@ impl TerminalRenderer {
     pub(super) fn end_splash(&mut self) {
         self.splash_renderer = None;
     }
+    /// Empty numbered tabs show the wallpaper unobscured, or just the sky.
+    pub(super) fn draw_empty_tab(&mut self, stars: Option<u8>) -> Result<()> {
+        self.pane_fonts.begin(false);
+        let area = self.clear_cells();
+        self.renderer
+            .set_background_alpha(if stars.is_some() { 255 } else { 0 });
+        if let Some(tick) = stars {
+            self.renderer
+                .set_bottom_margin_color(self.ui.space_background);
+            self.ui.sky(&mut self.cells, tick);
+        }
+        self.renderer
+            .draw(&self.cells, &(0..area.height).collect::<Vec<_>>(), None)
+    }
+
     /// Draw the space and all live terminal screens in world coordinates.
     pub(super) fn draw_space(
         &mut self,
