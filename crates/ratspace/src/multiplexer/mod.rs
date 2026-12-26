@@ -377,7 +377,7 @@ impl Multiplexer {
         if self.pane(pane).is_none() {
             return false;
         }
-        self.active_tab = index;
+        self.select_tab(index);
         self.active_tab_mut().active_pane = pane;
         true
     }
@@ -516,28 +516,37 @@ impl Multiplexer {
     pub(crate) fn add_empty_tab(&mut self, number: usize) {
         let id = self.next_id;
         self.next_id.0 += 1;
-        self.insert_tab(Tab::empty(id, number), number);
+        self.open_tab(Tab::empty(id, number), number);
+    }
+
+    fn next_tab_number(&self) -> usize {
+        (1..)
+            .find(|&n| {
+                self.numbered_tab(n)
+                    .is_none_or(|i| self.tabs[i].layout.is_empty())
+            })
+            .unwrap()
     }
 
     /// Creates a tab containing a newly allocated pane and selects it.
     pub(crate) fn add_tab(&mut self, pane: Pane) -> PaneId {
-        if self.tabs.len() == 1 && self.active_pane().is_none() {
-            self.tabs.clear();
-        }
-        let number = (1..)
-            .find(|number| !self.tabs.iter().any(|tab| tab.name == number.to_string()))
-            .unwrap();
-        self.add_named_tab(pane, number)
+        self.add_named_tab(pane, self.next_tab_number())
     }
 
     pub(crate) fn add_named_tab(&mut self, pane: Pane, number: usize) -> PaneId {
-        if self.tabs.len() == 1 && self.active_tab().layout.is_empty() {
-            self.tabs.clear();
-        }
         let pane_id = self.next_pane_id();
         self.insert_pane(pane);
-        self.insert_tab(Tab::new(pane_id, number), number);
+        self.open_tab(Tab::new(pane_id, number), number);
         pane_id
+    }
+
+    /// An empty numbered tab is only reserved while the user is looking at it.
+    /// Background moves and pinning use insert_tab directly to preserve focus.
+    fn open_tab(&mut self, tab: Tab, number: usize) {
+        if self.active_tab_empty() {
+            self.tabs.remove(self.active_tab);
+        }
+        self.insert_tab(tab, number);
     }
 
     fn insert_tab(&mut self, mut tab: Tab, number: usize) {
@@ -556,17 +565,22 @@ impl Multiplexer {
         if self.tabs.len() < 2 {
             return false;
         }
-        let old = self.active_tab;
-        self.active_tab =
-            (self.active_tab as isize + direction).rem_euclid(self.tabs.len() as isize) as usize;
-        old != self.active_tab
+        let index = (self.active_tab as isize + direction).rem_euclid(self.tabs.len() as isize);
+        self.select_tab(index as usize)
     }
 
     pub(crate) fn select_tab(&mut self, index: usize) -> bool {
         if index >= self.tabs.len() || index == self.active_tab {
             return false;
         }
+        let previous = self.active_tab;
         self.active_tab = index;
+        if self.tabs[previous].layout.is_empty() {
+            self.tabs.remove(previous);
+            if previous < index {
+                self.active_tab -= 1;
+            }
+        }
         true
     }
 

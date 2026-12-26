@@ -2086,6 +2086,41 @@ fn numbered_tabs_wait_for_a_terminal_in_both_views() {
 }
 
 #[test]
+fn leaving_an_unused_numbered_tab_discards_it_in_both_views() {
+    for mode in ["multiplexer", "space"] {
+        let home = Home::new();
+        home.config("compositor.animations.enabled = false");
+        let peer = Viewer::attach(&home.run(&["open", "work"]));
+        home.run(&["mode", mode]);
+        let state = || home.run(&["workspace", "snapshot"]);
+        let first = state()["tabs"][0]["id"].clone();
+
+        peer.shortcut(11, false); // 2
+        until(|| state()["tabs"][1]["panes"] == json!([]));
+        peer.shortcut(10, false); // 1
+        until(|| state()["tabs"][0]["focused"] == true);
+        assert_eq!(state()["tabs"].as_array().unwrap().len(), 1);
+        assert_eq!(state()["tabs"][0]["id"], first);
+
+        peer.shortcut(13, false); // 4
+        until(|| state()["tabs"][1]["number"] == "4");
+        peer.shortcut(11, false); // 2 replaces the unused 4
+        until(|| state()["tabs"][1]["number"] == "2");
+        assert_eq!(state()["tabs"].as_array().unwrap().len(), 2);
+        peer.shortcut(36, false); // Enter keeps 2 alive
+        until(|| state()["panes"][1]["focused"] == true);
+        let second = state()["tabs"][1]["id"].clone();
+        peer.shortcut(12, false); // 3
+        until(|| state()["tabs"][2]["panes"] == json!([]));
+        peer.shortcut(35, false); // ] wraps to the first tab
+        until(|| state()["tabs"][0]["focused"] == true);
+        let workspace = state();
+        assert_eq!(workspace["tabs"].as_array().unwrap().len(), 2);
+        assert_eq!(workspace["tabs"][1]["id"], second);
+    }
+}
+
+#[test]
 fn move_to_empty_tab_and_pin_without_spawning() {
     let home = Home::new();
     home.config("compositor.animations.enabled = false");

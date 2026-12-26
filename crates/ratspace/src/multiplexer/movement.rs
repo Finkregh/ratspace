@@ -54,6 +54,7 @@ impl Multiplexer {
             return self.set_membership(pane, &super::Membership::Tabs(vec![number]), grid, output);
         }
         let focused = self.active_pane_id();
+        let empty = self.active_tab_empty().then(|| self.active_tab().id);
         if let Some(index) = self.numbered_tab(number) {
             if index == source {
                 return false;
@@ -73,7 +74,11 @@ impl Multiplexer {
             self.insert_tab(tab, number);
             self.finish_transfer(pane, source + usize::from(self.active_tab <= source));
         }
-        if focused != pane {
+        if let Some(id) = empty {
+            // A background app can move while the user is on an empty tab.
+            // Its reserved ID has no pane to focus.
+            self.active_tab = self.tabs.iter().position(|tab| tab.id == id).unwrap();
+        } else if focused != pane {
             self.select_pane_anywhere(focused);
         }
         true
@@ -196,6 +201,18 @@ mod tests {
             tabs: vec![tab],
             active_tab: 0,
         }
+    }
+
+    #[test]
+    fn background_move_preserves_the_empty_tab_until_the_user_leaves() {
+        let mut mux = three_panes();
+        mux.add_empty_tab(2);
+        assert!(mux.move_to_tab(PaneId(0), 3, (120, 40), (1200, 800)));
+        assert_eq!(mux.active_tab_number(), 2);
+        assert!(mux.active_tab_empty());
+        assert!(mux.switch_tab(1));
+        assert_eq!(mux.active_tab_number(), 3);
+        assert_eq!(mux.tabs().collect::<Vec<_>>(), [(0, "1"), (1, "3")]);
     }
 
     #[test]

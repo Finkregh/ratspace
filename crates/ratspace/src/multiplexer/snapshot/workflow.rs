@@ -130,7 +130,7 @@ impl Workflow {
     ) -> Result<Vec<Placement>> {
         self.validate()?;
         ensure!(self.panes.len() + mux.panes.len() <= 512, "too many panes");
-        let number = (1..).find(|n| mux.numbered_tab(*n).is_none()).unwrap();
+        let number = mux.next_tab_number();
         let mut ids = FxHashMap::default();
         for p in &self.panes {
             ids.insert(p.id, mux.next_id);
@@ -173,7 +173,7 @@ impl Workflow {
             pane.explicit_tab = true;
         }
         mux.panes.append(&mut restored.panes);
-        mux.insert_tab(restored.tabs.remove(0), number);
+        mux.open_tab(restored.tabs.remove(0), number);
         Ok(self.placements)
     }
 }
