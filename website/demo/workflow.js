@@ -8,7 +8,7 @@
   const scenes = [
     ['The booking button cuts off its label.', 'shop', 1750],
     ['Choose Window Capture from the component picker.', 'picker', 2550],
-    ['Capture the browser window.', 'shot', 1850],
+    ['Window Capture takes the first screenshot.', 'shot', 1850],
     ['Connect the screenshot to Prompt Builder.', 'builder', 2100],
     ['Send the prompt and screenshot to Codex.', 'command', 2200],
     ['Codex removes the fixed button width.', 'command', 1850],
@@ -55,7 +55,7 @@
     reveal('.builder', step >= 3)
     reveal('#image-wire', step >= 3)
     reveal('#prompt-wire', step >= 4)
-    find('.builder b').textContent = step < 4 ? 'Paste into Codex' : '✓ Sent to Codex'
+    find('.builder b').textContent = step < 4 ? 'Ctrl+P  Paste + Enter' : '✓ Sent to Codex'
     find('.task').textContent = step < 4 ? 'Waiting for a prompt' : 'Fix the clipped booking button.'
     find('.outcome').textContent = step < 4 ? '' : step === 4 ? 'Reading tour.png…' :
       step === 5 ? 'Editing tour.css…' : '✓ 12 tests passed'

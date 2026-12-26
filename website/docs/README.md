@@ -37,7 +37,7 @@ Hold <kbd>Super</kbd> (the Windows key) for shortcuts. You can [change this key]
 
 1. Run `firefox`. Press <kbd>Super</kbd>+<kbd>Enter</kbd> to switch between Firefox and its shell.
 2. Split with <kbd>Super</kbd>+<kbd>N</kbd>. Move between panes with <kbd>Super</kbd>+<kbd>H</kbd> and <kbd>Super</kbd>+<kbd>L</kbd>.
-3. Open Explorer with <kbd>Super</kbd>+<kbd>E</kbd>. Select `README.md` and press <kbd>p</kbd> to preview it.
+3. Press <kbd>Super</kbd>+<kbd>C</kbd> and choose Explorer. Select `README.md` and press <kbd>p</kbd> to preview it.
 4. Press <kbd>Super</kbd>+<kbd>Space</kbd> to drag panes around. Press it again to tile them.
 
 <div id="walkthrough">
