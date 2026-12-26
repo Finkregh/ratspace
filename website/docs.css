@@ -111,3 +111,11 @@ main:has(#component-picker) :is(h2,h3) { scroll-margin-top: calc(var(--menu-bar-
 #component-picker ~ h2 + h3 { margin-top: .9em }
 #component-picker ~ h3 + p { margin-top: 0 }
 @media print { .component-demo:not(:empty), #component-picker { display: none } }
+
+#component-ports summary { cursor: pointer; color: var(--links) }
+#component-ports table { width: 100%; text-align: left; line-height: 1.4 }
+#component-ports :is(th, td) { padding: .5em .65em }
+@media (max-width: 520px) {
+  #component-ports table { table-layout: fixed; font-size: 1.4rem; overflow-wrap: anywhere }
+  #component-ports :is(th, td) { padding: .5em .35em }
+}
