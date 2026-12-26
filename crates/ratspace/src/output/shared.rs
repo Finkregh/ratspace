@@ -1,7 +1,10 @@
 //! Local session frames. GPU viewers exchange DMA-BUFs. Software viewers
 //! copy damage from one sealed shared image before acknowledging it.
+mod damage;
 pub(crate) mod gpu;
 mod thumbnail;
+
+use damage::Damage;
 
 use crate::{
     compositor::state::State,
@@ -123,23 +126,21 @@ impl Surface {
             &elements,
             state.output_clear_color(),
         )?;
-        let Some(area) = rendered
-            .damage
-            .and_then(|rects| rects.iter().copied().reduce(Rectangle::merge))
-        else {
+        let Some(damage) = rendered.damage.and_then(|rects| Damage::from_rects(rects)) else {
             return Ok(false);
         };
-        self.publish(socket, [area.loc.x, area.loc.y, area.size.w, area.size.h])
+        self.publish(socket, damage)
     }
 
-    fn publish(&mut self, socket: &UnixStream, damage: [i32; 4]) -> Result<bool> {
+    fn publish(&mut self, socket: &UnixStream, damage: Damage) -> Result<bool> {
         let (width, height) = self.size;
         wire::send(
             socket,
             &Reply::Frame {
                 width,
                 height,
-                damage,
+                damage: damage.bounds,
+                regions: damage.regions,
             },
             self.first.then(|| self.file.as_fd()),
         )?;
@@ -183,39 +184,43 @@ impl Frame {
         })
     }
 
-    pub fn update(&mut self, size: (i32, i32), [x, y, w, h]: [i32; 4]) -> Result<()> {
+    pub fn update(&mut self, size: (i32, i32), regions: &[[i32; 4]]) -> Result<()> {
         let (width, _) = size;
         ensure!(self.size == size, "viewer frame size changed");
-        check_damage(size, [x, y, w, h])?;
+        damage::validate(size, regions)?;
         self.pixels.render().draw(|bytes| -> io::Result<_> {
             assert_eq!(bytes.len(), self.source.len());
             let stride = width as usize * 4;
-            let start = y as usize * stride;
-            let rows = &mut bytes[start..start + h as usize * stride];
-            let copy = |dst: &mut [u8], offset: usize| {
-                // SAFETY: the sealed mapping spans the validated frame, and the
-                // damage check bounds each copy. The host waits for Ready before
-                // writing again. Never borrow shared bytes as a Rust slice.
-                unsafe {
-                    std::ptr::copy_nonoverlapping(
-                        self.source.as_ptr().add(offset),
-                        dst.as_mut_ptr(),
-                        dst.len(),
-                    );
+            let mut damage = Vec::with_capacity(regions.len());
+            for &[x, y, w, h] in regions {
+                let start = y as usize * stride;
+                let rows = &mut bytes[start..start + h as usize * stride];
+                let copy = |dst: &mut [u8], offset: usize| {
+                    // SAFETY: the sealed mapping spans the validated frame, and the
+                    // damage check bounds each copy. The host waits for Ready before
+                    // writing again. Never borrow shared bytes as a Rust slice.
+                    unsafe {
+                        std::ptr::copy_nonoverlapping(
+                            self.source.as_ptr().add(offset),
+                            dst.as_mut_ptr(),
+                            dst.len(),
+                        );
+                    }
+                };
+                if w == width {
+                    copy(rows, start);
+                } else {
+                    let left = x as usize * 4;
+                    for (n, row) in rows.chunks_exact_mut(stride).enumerate() {
+                        copy(
+                            &mut row[left..left + w as usize * 4],
+                            start + stride * n + left,
+                        );
+                    }
                 }
-            };
-            if w == width {
-                copy(rows, start);
-            } else {
-                let left = x as usize * 4;
-                for (n, row) in rows.chunks_exact_mut(stride).enumerate() {
-                    copy(
-                        &mut row[left..left + w as usize * 4],
-                        start + stride * n + left,
-                    );
-                }
+                damage.push(Rectangle::new((x, y).into(), (w, h).into()));
             }
-            Ok(vec![Rectangle::new((x, y).into(), (w, h).into())])
+            Ok(damage)
         })?;
         Ok(())
     }
@@ -234,9 +239,9 @@ mod tests {
         fcntl_add_seals(&file, FRAME_SEALS).unwrap();
         let mut frame = Frame::new(file.into(), 4, 3).unwrap();
         host.fill(1);
-        frame.update((4, 3), [0, 0, 4, 3]).unwrap();
+        frame.update((4, 3), &[[0, 0, 4, 3]]).unwrap();
         host.fill(2);
-        frame.update((4, 3), [2, 1, 2, 2]).unwrap();
+        frame.update((4, 3), &[[2, 1, 2, 2]]).unwrap();
         frame
             .pixels
             .render()
@@ -252,6 +257,30 @@ mod tests {
     }
 
     #[test]
+    fn distant_updates_skip_the_gap_and_validate_before_copying() {
+        let file = File::from(memfd_create(c"sparse", MemfdFlags::ALLOW_SEALING).unwrap());
+        file.set_len(64).unwrap();
+        // SAFETY: this test is the sole writer and updates synchronously.
+        let mut host = unsafe { MmapMut::map_mut(&file).unwrap() };
+        fcntl_add_seals(&file, FRAME_SEALS).unwrap();
+        let mut frame = Frame::new(file.into(), 4, 4).unwrap();
+        host.fill(5);
+        frame.update((4, 4), &[[0, 0, 1, 1], [3, 3, 1, 1]]).unwrap();
+        host.fill(9);
+        assert!(frame.update((4, 4), &[[0, 0, 1, 1], [4, 4, 1, 1]]).is_err());
+        frame
+            .pixels
+            .render()
+            .draw(|bytes| -> io::Result<_> {
+                assert_eq!(bytes[..4], [5; 4]);
+                assert_eq!(bytes[4..60], [0; 56]);
+                assert_eq!(bytes[60..], [5; 4]);
+                Ok(Vec::new())
+            })
+            .unwrap();
+    }
+
+    #[test]
     fn validate_before_reading_shared_frames() {
         assert!(check_size(8192, 8192).is_err());
         let file = File::from(memfd_create(c"test", MemfdFlags::ALLOW_SEALING).unwrap());
@@ -260,11 +289,11 @@ mod tests {
         fcntl_add_seals(&file, FRAME_SEALS).unwrap();
         assert!(Frame::new(file.try_clone().unwrap().into(), 8, 9).is_err());
         let mut frame = Frame::new(file.into(), 8, 8).unwrap();
-        frame.update((8, 8), [2, 2, 1, 1]).unwrap();
-        frame.update((8, 8), [0, 0, 8, 8]).unwrap();
-        assert!(frame.update((8, 8), [7, 0, 2, 2]).is_err());
-        assert!(frame.update((8, 8), [0, 0, -1, 2]).is_err());
-        assert!(frame.update((9, 9), [0, 0, 1, 1]).is_err());
-        assert!(frame.update((8, 8), [i32::MAX, 0, 1, 1]).is_err());
+        frame.update((8, 8), &[[2, 2, 1, 1]]).unwrap();
+        frame.update((8, 8), &[[0, 0, 8, 8]]).unwrap();
+        assert!(frame.update((8, 8), &[[7, 0, 2, 2]]).is_err());
+        assert!(frame.update((8, 8), &[[0, 0, -1, 2]]).is_err());
+        assert!(frame.update((9, 9), &[[0, 0, 1, 1]]).is_err());
+        assert!(frame.update((8, 8), &[[i32::MAX, 0, 1, 1]]).is_err());
     }
 }

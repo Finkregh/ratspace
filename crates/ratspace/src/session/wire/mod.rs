@@ -64,6 +64,8 @@ pub enum Reply {
         width: i32,
         height: i32,
         damage: [i32; 4],
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        regions: Vec<[i32; 4]>,
     },
     /// Two alternating linear ABGR8888 buffers. Only the first use of each
     /// slot carries a descriptor and stride. Ready releases the previous slot.
@@ -71,6 +73,8 @@ pub enum Reply {
         width: i32,
         height: i32,
         damage: [i32; 4],
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        regions: Vec<[i32; 4]>,
         slot: usize,
         stride: Option<u32>,
     },

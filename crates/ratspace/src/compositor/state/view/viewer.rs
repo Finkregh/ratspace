@@ -166,6 +166,7 @@ impl State {
                 width,
                 height,
                 damage,
+                regions,
             } => {
                 let resized = fd.is_some();
                 if let Some(fd) = fd {
@@ -175,13 +176,19 @@ impl State {
                 let Some(ViewFrame::Memory(frame)) = &mut viewer.frame else {
                     bail!("missing initial shared frame")
                 };
-                frame.update((width, height), damage)?;
+                let changes = if regions.is_empty() {
+                    std::slice::from_ref(&damage)
+                } else {
+                    &regions
+                };
+                frame.update((width, height), changes)?;
                 self.accept_view_frame(resized)?;
             }
             Reply::GpuFrame {
                 width,
                 height,
                 damage,
+                regions,
                 slot,
                 stride,
             } => {
@@ -191,7 +198,12 @@ impl State {
                 let Some(ViewFrame::Gpu(frame)) = fresh.as_mut().or(viewer.frame.as_mut()) else {
                     bail!("missing initial GPU frame")
                 };
-                if !frame.update(size, damage, slot, stride, fd, |buffer| {
+                let changes = if regions.is_empty() {
+                    std::slice::from_ref(&damage)
+                } else {
+                    &regions
+                };
+                if !frame.update(size, changes, slot, stride, fd, |buffer| {
                     self.dmabuf_importer
                         .as_ref()
                         .is_some_and(|import| import(buffer))

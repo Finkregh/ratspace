@@ -3,7 +3,7 @@
 mod viewer;
 pub(crate) use viewer::GpuFrame;
 
-use super::{FORMAT, Surface, check_size};
+use super::{Damage, FORMAT, Surface, check_size};
 use crate::{
     compositor::state::State,
     output,
@@ -137,10 +137,7 @@ impl GpuSurface {
             &elements,
             state.output_clear_color(),
         )?;
-        let Some(area) = result
-            .damage
-            .and_then(|d| d.iter().copied().reduce(Rectangle::merge))
-        else {
+        let Some(damage) = result.damage.and_then(|d| Damage::from_rects(d)) else {
             return Ok(false);
         };
         drop(target);
@@ -150,7 +147,8 @@ impl GpuSurface {
             &Reply::GpuFrame {
                 width: buffer.size().w,
                 height: buffer.size().h,
-                damage: [area.loc.x, area.loc.y, area.size.w, area.size.h],
+                damage: damage.bounds,
+                regions: damage.regions,
                 slot,
                 stride: first.then(|| buffer.strides().next().unwrap()),
             },
@@ -197,13 +195,11 @@ impl Readback {
             &elements,
             state.output_clear_color(),
         )?;
-        let Some(area) = result
-            .damage
-            .and_then(|d| d.iter().copied().reduce(Rectangle::merge))
-        else {
+        let Some(damage) = result.damage.and_then(|d| Damage::from_rects(d)) else {
             return Ok(false);
         };
-        let (x, y, w, h) = (area.loc.x, area.loc.y, area.size.w, area.size.h);
+        // Keep a single GPU synchronization point even for scattered changes.
+        let [x, y, w, h] = damage.bounds;
         let mapping = renderer.copy_framebuffer(
             &target,
             Rectangle::new((x, y).into(), (w, h).into()),
@@ -215,6 +211,6 @@ impl Readback {
             let start = (y as usize + row) * stride + x as usize * 4;
             surface.mapping[start..start + data.len()].copy_from_slice(data);
         }
-        surface.publish(socket, [x, y, w, h])
+        surface.publish(socket, damage)
     }
 }

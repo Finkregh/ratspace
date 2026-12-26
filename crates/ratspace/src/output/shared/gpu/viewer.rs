@@ -1,5 +1,5 @@
 //! Retain both imported buffers and a single damage history across swaps.
-use super::super::{FORMAT, check_damage, check_size};
+use super::super::{FORMAT, check_size, damage};
 use anyhow::{Context, Result, ensure};
 use smithay::{
     backend::{
@@ -35,14 +35,14 @@ impl GpuFrame {
     pub fn update(
         &mut self,
         size: (i32, i32),
-        damage: [i32; 4],
+        regions: &[[i32; 4]],
         slot: usize,
         stride: Option<u32>,
         fd: Option<OwnedFd>,
         import: impl FnOnce(&Dmabuf) -> bool,
     ) -> Result<bool> {
         check_size(size.0, size.1)?;
-        check_damage(size, damage)?;
+        damage::validate(size, regions)?;
         ensure!(
             size == self.size && slot == (self.current ^ 1),
             "unexpected GPU frame slot"
@@ -65,9 +65,11 @@ impl GpuFrame {
             (None, None) if self.buffers[slot].is_some() => {}
             _ => anyhow::bail!("missing or unexpected GPU descriptor"),
         }
-        let [x, y, w, h] = damage;
-        self.damage
-            .add([Rectangle::new((x, y).into(), (w, h).into())]);
+        self.damage.add(
+            regions
+                .iter()
+                .map(|&[x, y, w, h]| Rectangle::new((x, y).into(), (w, h).into())),
+        );
         self.current = slot;
         Ok(true)
     }
@@ -96,7 +98,7 @@ mod tests {
                 frame
                     .update(
                         size,
-                        [0, 0, 800, 480],
+                        &[[0, 0, 800, 480]],
                         slot,
                         Some(3200),
                         descriptor(),
@@ -108,7 +110,7 @@ mod tests {
         let previous = frame.damage.current_commit();
         assert!(
             frame
-                .update(size, [4, 5, 6, 7], 0, None, None, |_| panic!(
+                .update(size, &[[4, 5, 6, 7]], 0, None, None, |_| panic!(
                     "unexpected import"
                 ))
                 .unwrap()
@@ -129,22 +131,26 @@ mod tests {
         ] {
             assert!(
                 frame
-                    .update(size, area, slot, Some(stride), descriptor(), |_| panic!(
+                    .update(size, &[area], slot, Some(stride), descriptor(), |_| panic!(
                         "invalid buffer was imported"
                     ))
                     .is_err()
             );
         }
-        assert!(frame.update(size, damage, 0, None, None, |_| true).is_err());
         assert!(
             frame
-                .update(size, damage, 0, Some(3200), descriptor(), |_| true)
+                .update(size, &[damage], 0, None, None, |_| true)
+                .is_err()
+        );
+        assert!(
+            frame
+                .update(size, &[damage], 0, Some(3200), descriptor(), |_| true)
                 .unwrap()
         );
         let previous = frame.buffer().clone();
         assert!(
             !frame
-                .update(size, damage, 1, Some(3200), descriptor(), |_| false)
+                .update(size, &[damage], 1, Some(3200), descriptor(), |_| false)
                 .unwrap()
         );
         assert_eq!(frame.buffer(), &previous);
