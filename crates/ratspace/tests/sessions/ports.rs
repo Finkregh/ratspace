@@ -419,7 +419,10 @@ fn rust_saves_run_once_and_publish_output_and_activity() {
             .contains(needle)
     };
     let watch = launch("watcher", "pane-1");
-    key(&watch, "Tab");
+    for c in ["*", "*", "/", "*", ".", "r", "s"] {
+        key(&watch, c);
+    }
+    until(|| shows(&watch, "matches"));
     key(&watch, "Enter");
     until(|| shows(&watch, "Watching"));
     let runner = launch("runner", &watch);
@@ -602,7 +605,10 @@ fn watcher_follows_shell_and_runner_requires_confirmation_in_new_directory() {
             .unwrap()
             .contains(needle)
     };
-    key(&watch, "Tab");
+    for c in ["*", "*", "/", "*", ".", "r", "s"] {
+        key(&watch, c);
+    }
+    until(|| shows(&watch, "matches"));
     key(&watch, "Enter");
     until(|| shows(&watch, "Watching"));
     let runner = home.run(&["component", "run", "runner", "--pane", &watch])["id"]

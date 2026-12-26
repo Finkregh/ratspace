@@ -1,4 +1,5 @@
 //! An editor save can involve several renames. Emit a single batch per burst.
+mod tester;
 mod watch;
 use super::{
     automation::{CHANGED, ROOT, directory, status},
@@ -8,6 +9,7 @@ use ratspace_component::{EventSender, prelude::*};
 use std::{collections::VecDeque, path::PathBuf};
 
 enum Wake {
+    Matches(Result<VecDeque<String>, String>),
     Ready,
     CheckDirectory,
     Saved(Vec<PathBuf>),
@@ -19,20 +21,28 @@ struct Watcher {
     watch: Option<watch::Handle>,
     root: PathBuf,
     pattern: String,
+    offset: usize,
+    tester: tester::Tester,
     history: VecDeque<String>,
     message: String,
 }
 pub(super) fn run() -> anyhow::Result<()> {
     let root = directory().unwrap_or(std::env::current_dir()?);
     ratspace_component::run_with_events(
-        |events| Watcher {
-            root,
-            events,
-            watch: None,
-            generation: 0,
-            pattern: String::new(),
-            history: VecDeque::new(),
-            message: "Enter a pattern or leave blank for all files".into(),
+        |events| {
+            let mut watcher = Watcher {
+                tester: tester::start(events.clone()),
+                offset: 0,
+                root,
+                events,
+                watch: None,
+                generation: 0,
+                pattern: String::new(),
+                history: VecDeque::new(),
+                message: "Enter a pattern or leave blank for all files".into(),
+            };
+            watcher.test();
+            watcher
         },
         Watcher::wake,
     )?;
@@ -43,16 +53,30 @@ impl Watcher {
         if let Some(root) = directory()
             && root != self.root
         {
+            let _ = workspace::set_title(&root.to_string_lossy());
             self.root = root;
             self.history.clear();
             if self.watch.is_some() {
-                self.start()
+                self.start();
+            } else {
+                self.test()
             }
             return true;
         }
         false
     }
+    fn test(&mut self) {
+        self.offset = 0;
+        self.generation += 1;
+        self.history.clear();
+        self.message = "Matching…".into();
+        let _ = self
+            .tester
+            .send((self.generation, self.root.clone(), self.pattern.clone()));
+    }
     fn start(&mut self) {
+        self.history.clear();
+        self.offset = 0;
         self.generation += 1;
         self.watch = None;
         match watch::start(
@@ -69,13 +93,26 @@ impl Watcher {
         }
     }
     fn wake(&mut self, (generation, event): (u64, Wake)) -> bool {
-        if generation != self.generation || self.watch.is_none() {
+        if generation != self.generation
+            || (self.watch.is_none() && !matches!(event, Wake::Matches(_)))
+        {
             return false;
         }
         if matches!(event, Wake::CheckDirectory | Wake::Saved(_)) && self.follow_directory() {
             return true;
         }
         match event {
+            Wake::Matches(result) => match result {
+                Ok(matches) => {
+                    self.message = format!(
+                        "{}{} matches",
+                        matches.len(),
+                        if matches.len() == 100 { "+" } else { "" }
+                    );
+                    self.history = matches;
+                }
+                Err(e) => self.message = e,
+            },
             Wake::CheckDirectory => return false,
             Wake::Ready => {
                 self.message = match ROOT.send(&self.root.to_string_lossy().into_owned()) {
@@ -137,6 +174,14 @@ impl Component for Watcher {
         self.watch.is_none() && self.follow_directory()
     }
     fn event(&mut self, event: Event) -> bool {
+        if let Event::Mouse(mouse) = event {
+            match mouse.kind {
+                MouseEventKind::ScrollDown => self.offset = self.offset.saturating_add(3),
+                MouseEventKind::ScrollUp => self.offset = self.offset.saturating_sub(3),
+                _ => return false,
+            }
+            return true;
+        }
         let Event::Key(key) = event else { return false };
         if key.kind == crossterm::event::KeyEventKind::Release {
             return false;
@@ -145,39 +190,45 @@ impl Component for Watcher {
             KeyCode::Esc | KeyCode::Enter if self.watch.is_some() => {
                 self.watch = None;
                 status("Watcher", "clear", "");
-                self.message = "Paused · edit the pattern".into();
+                self.test();
+                return true;
             }
             KeyCode::Enter => {
                 self.tick();
-                self.start()
+                self.start();
+                return true;
             }
             _ if self.watch.is_some() => return false,
             KeyCode::Backspace => {
                 self.pattern.pop();
             }
-            KeyCode::Tab => self.pattern = "**/*.rs".into(),
+            KeyCode::Up => {
+                self.offset = self.offset.saturating_sub(1);
+                return true;
+            }
+            KeyCode::Down => {
+                self.offset += 1;
+                return true;
+            }
             KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.pattern.clear()
             }
             KeyCode::Char(c) if self.pattern.len() < 512 => self.pattern.push(c),
             _ => return false,
         }
+        self.test();
         true
     }
     fn render(&mut self, buf: &mut Buffer) {
         let area = buf.area;
         buf.set_style(area, Style::default().bg(PANEL).fg(TEXT));
-        let [title, pattern, state, body, keys] = Layout::vertical([
-            Constraint::Length(1),
+        let [pattern, state, body, keys] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Fill(1),
             Constraint::Length(1),
         ])
         .areas(area);
-        Line::from(format!(" {}", self.root.display()))
-            .fg(MUTED)
-            .render(title, buf);
         Line::from(format!(
             " {}{}",
             if self.pattern.is_empty() {
@@ -193,17 +244,29 @@ impl Component for Watcher {
         Line::from(format!(" {}", self.message))
             .fg(GREEN)
             .render(state, buf);
+        self.offset = self
+            .offset
+            .min(self.history.len().saturating_sub(body.height.into()));
         Paragraph::new(
             self.history
                 .iter()
+                .skip(self.offset)
+                .take(body.height.into())
                 .map(|s| Line::from(format!(" {s}")))
                 .collect::<Vec<_>>(),
         )
         .render(body, buf);
+        super::scrollbar(
+            buf,
+            body,
+            self.history.len(),
+            body.height.into(),
+            self.offset,
+        );
         Line::from(if self.watch.is_some() {
             " ↵ pause and edit"
         } else {
-            " ↵ watch   tab Rust files   ctrl+u clear   ! exclude"
+            " ↵ watch   ctrl+u clear   ! exclude"
         })
         .fg(MUTED)
         .render(keys, buf);

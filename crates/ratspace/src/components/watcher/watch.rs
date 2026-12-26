@@ -23,12 +23,12 @@ impl Drop for Handle {
     }
 }
 
-struct Filter {
+pub(super) struct Filter {
     include: GlobSet,
     exclude: GlobSet,
 }
 impl Filter {
-    fn new(pattern: &str) -> anyhow::Result<Self> {
+    pub(super) fn new(pattern: &str) -> anyhow::Result<Self> {
         let mut yes = GlobSetBuilder::new();
         let mut no = GlobSetBuilder::new();
         for word in pattern.split_whitespace() {
@@ -43,7 +43,7 @@ impl Filter {
             exclude: no.build()?,
         })
     }
-    fn matches(&self, path: &Path) -> bool {
+    pub(super) fn matches(&self, path: &Path) -> bool {
         (self.include.is_empty() || self.include.is_match(path)) && !self.exclude.is_match(path)
     }
 }
