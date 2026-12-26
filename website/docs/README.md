@@ -83,7 +83,7 @@ under `[bindings.multiplexer]` and in any other modes you use.
 New panes and tabs open in the focused pane's working directory. Add <kbd>Shift</kbd>
 to <kbd>Super</kbd>+<kbd>N</kbd> or <kbd>Super</kbd>+<kbd>T</kbd> to start in your home directory.
 
-<kbd>Ctrl</kbd>+click an underlined web link (OSC 8) to open it with `xdg-open`.
+<kbd>Ctrl</kbd>+click a file path like `src/main.rs:42:7` to jump to the line and column in [Explorer](components.md#explorer). Relative paths use the terminal's current directory. Underlined web links (OSC 8) open with `xdg-open`.
 
 When moving or resizing, use the arrow keys and press <kbd>Enter</kbd> to finish.
 You can also [group windows by tab](api.md#group-windows-by-tab) with scripts or app rules.

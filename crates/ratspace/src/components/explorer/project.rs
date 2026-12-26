@@ -224,12 +224,21 @@ impl Project {
 }
 
 pub(in crate::components) fn display(bytes: &[u8]) -> String {
+    let text = source_text(bytes);
+    if text.contains('\t') {
+        text.replace('\t', "    ")
+    } else {
+        text
+    }
+}
+
+/// Keep tabs until diagnostic columns have been resolved in the source.
+pub(in crate::components) fn source_text(bytes: &[u8]) -> String {
     if bytes.contains(&0) {
         return "Binary file".into();
     }
-    let mut text =
-        String::from_utf8_lossy(&bytes[..bytes.len().min(PREVIEW_BYTES)]).replace('\t', "    ");
-    text.retain(|c| c == '\n' || !c.is_control());
+    let mut text = String::from_utf8_lossy(&bytes[..bytes.len().min(PREVIEW_BYTES)]).into_owned();
+    text.retain(|c| matches!(c, '\n' | '\t') || !c.is_control());
     if bytes.len() > PREVIEW_BYTES {
         text.push_str("\n… preview truncated");
     }

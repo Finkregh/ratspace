@@ -1,7 +1,7 @@
 pub(crate) mod buffer;
 
 pub mod input;
-mod links;
+pub(crate) mod links;
 pub mod pty;
 pub(crate) mod selection;
 pub(crate) mod status;

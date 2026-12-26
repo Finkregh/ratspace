@@ -180,6 +180,7 @@ impl Layout {
                     confirm: !Builtin::recognizes(name),
                     scope: c.scope,
                     file: c.file.as_deref(),
+                    position: None,
                 };
                 let mut pane = Pane::component(launch, &cwd, host, id, c.sources.first().copied())?;
                 pane.restore_component_config(c.config)?;

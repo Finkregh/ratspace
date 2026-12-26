@@ -2,9 +2,10 @@
 pub(super) mod markdown;
 
 use super::{
-    explorer::project::{PREVIEW_BYTES, display},
+    explorer::project::{PREVIEW_BYTES, display, source_text},
     monitor::{BLUE, GREEN, MUTED, PANEL, TEXT},
 };
+use crate::terminal::links::FilePosition;
 use ratspace_component::prelude::*;
 use std::{
     fs,
@@ -14,7 +15,13 @@ use std::{
 
 impl Preview {
     pub(super) fn new(path: PathBuf) -> Self {
+        Self::at(path, None)
+    }
+
+    pub(super) fn at(path: PathBuf, position: Option<FilePosition>) -> Self {
         let mut view = Self {
+            position,
+            jump: position.is_some(),
             fallback: path.clone(),
             path,
             ..Self::default()
@@ -44,6 +51,9 @@ pub(super) struct Preview {
     path: PathBuf,
     inline_name: Option<String>,
     fallback: PathBuf,
+    position: Option<FilePosition>,
+    jump: bool,
+    column_offset: usize,
     inputs: Vec<(String, Option<Content>)>,
     patch: Option<String>,
     image: Option<super::images::Image>,
@@ -57,12 +67,15 @@ pub(super) struct Preview {
     stamp: Option<(u64, u64, i64, i64)>,
 }
 
-fn read(path: &Path) -> anyhow::Result<String> {
+fn read(path: &Path, source: bool) -> anyhow::Result<String> {
     let file = super::images::regular(path)?;
     anyhow::ensure!(file.metadata()?.is_file(), "Not a regular file");
     let mut bytes = Vec::new();
     file.take(PREVIEW_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
+    if source {
+        return Ok(source_text(&bytes));
+    }
     if bytes.len() <= PREVIEW_BYTES
         && path
             .extension()
@@ -86,6 +99,32 @@ fn limited(lines: impl Iterator<Item = Line<'static>>) -> Vec<Line<'static>> {
 
 impl Preview {
     fn format(&mut self, text: String) -> Vec<Line<'static>> {
+        // Diagnostic coordinates refer to the raw source, before Markdown
+        // rendering or JSON pretty-printing can change line numbers.
+        if let Some(position) = self.position {
+            let expand = |text: &str| text.replace('\t', "    ");
+            return limited(text.lines().enumerate().map(|(index, line)| {
+                if index + 1 != position.line {
+                    return Line::from(expand(line));
+                }
+                let Some((start, ch)) = position
+                    .column
+                    .and_then(|n| line.char_indices().nth(n.saturating_sub(1)))
+                else {
+                    return Line::from(expand(line)).yellow().bold();
+                };
+                let end = start + ch.len_utf8();
+                let prefix = Span::raw(expand(&line[..start]));
+                self.column_offset = prefix.width();
+                Line::from(vec![
+                    prefix,
+                    expand(&line[start..end]).reversed(),
+                    Span::raw(expand(&line[end..])),
+                ])
+                .yellow()
+                .bold()
+            }));
+        }
         let ext = self
             .path
             .extension()
@@ -133,6 +172,8 @@ impl Preview {
         };
         self.inputs = inputs;
         if path != self.path || patch != self.patch {
+            self.position = None;
+            self.jump = false;
             self.path = path;
             self.patch = patch;
             self.image = None;
@@ -192,7 +233,14 @@ impl Preview {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .replace(char::is_control, "");
-            self.inline_name = Some(format!(" ‹ {name}"));
+            let mut title = format!(" ‹ {name}");
+            if let Some(position) = self.position {
+                title.push_str(&format!(":{}", position.line));
+                if let Some(column) = position.column {
+                    title.push_str(&format!(":{column}"));
+                }
+            }
+            self.inline_name = Some(title);
         }
         if let Some(patch) = &self.patch {
             if !self.lines.is_empty() {
@@ -237,7 +285,7 @@ impl Preview {
                     Err(e) => vec![Line::from(e.to_string()).fg(MUTED)],
                 }
             } else {
-                match read(&self.path) {
+                match read(&self.path, self.position.is_some()) {
                     Ok(text) if text.is_empty() => vec![Line::from("Empty file").fg(MUTED)],
                     Ok(text) => self.format(text),
                     Err(error) => vec![Line::from(error.to_string()).fg(MUTED)],
@@ -336,6 +384,20 @@ impl Component for Preview {
             }
         }
         self.height = body.height as usize;
+        if self.jump
+            && !body.is_empty()
+            && let Some(position) = self.position
+        {
+            self.jump = false;
+            let index = position.line.saturating_sub(1);
+            self.offset = index.saturating_sub(self.height / 2);
+            if self.column_offset >= usize::from(body.width) {
+                self.horizontal = self
+                    .column_offset
+                    .saturating_sub(usize::from(body.width / 2))
+                    .min(u16::MAX as usize) as u16;
+            }
+        }
         self.offset = self.offset.min(self.end());
         super::scrollbar(
             buf,
@@ -348,7 +410,18 @@ impl Component for Preview {
             self.height,
             self.offset,
         );
-        for (line, row) in self.lines.iter().skip(self.offset).zip(body.rows()) {
+        for (i, (line, row)) in self
+            .lines
+            .iter()
+            .skip(self.offset)
+            .zip(body.rows())
+            .enumerate()
+        {
+            if self.position.is_some_and(|p| p.line == self.offset + i + 1) && row.x > 0 {
+                buf[(row.x - 1, row.y)]
+                    .set_symbol("›")
+                    .set_fg(Color::Yellow);
+            }
             if self.horizontal == 0 {
                 line.render(row, buf);
             } else {
@@ -363,6 +436,26 @@ impl Component for Preview {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnostic_coordinates_use_raw_lines_and_source_columns() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.md");
+        fs::write(&path, "# Title\n\n\t界POINT\n").unwrap();
+        let mut view = Preview::at(
+            path,
+            Some(FilePosition {
+                line: 3,
+                column: Some(3),
+            }),
+        );
+        assert_eq!(view.lines[0].to_string(), "# Title");
+        assert_eq!(view.lines[2].spans[1].content, "P");
+        assert_eq!(view.column_offset, 6);
+        view.render(&mut Buffer::empty(Rect::new(0, 0, 8, 2)));
+        assert_eq!(view.offset, 2);
+        assert!(view.horizontal > 0);
+    }
 
     #[test]
     fn inline_styles_are_preserved_and_plain_text_is_literal() {

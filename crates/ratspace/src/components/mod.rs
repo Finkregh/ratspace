@@ -35,6 +35,7 @@ pub(crate) struct Launch<'a> {
     pub confirm: bool,
     pub scope: Scope,
     pub file: Option<&'a str>,
+    pub position: Option<crate::terminal::links::FilePosition>,
 }
 
 impl Launch<'_> {

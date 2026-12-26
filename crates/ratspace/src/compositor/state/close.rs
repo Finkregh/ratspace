@@ -116,7 +116,7 @@ impl State {
         {
             self.resize_drag = None;
         }
-        if self.selecting.is_some_and(|drag| drag.id == id) {
+        if self.selecting.as_ref().is_some_and(|drag| drag.id == id) {
             self.selecting = None;
         }
         if self

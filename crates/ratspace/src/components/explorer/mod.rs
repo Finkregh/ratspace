@@ -49,8 +49,13 @@ struct Explorer {
 pub(crate) fn run() -> anyhow::Result<()> {
     let cwd = std::env::current_dir()?;
     let mut explorer = Explorer::new(Project::new(&cwd));
-    explorer.document = std::env::var_os("RATSPACE_PREVIEW_FILE")
-        .map(|path| super::document::Preview::new(path.into()));
+    if let Some(path) = std::env::var_os("RATSPACE_PREVIEW_FILE") {
+        let position = std::env::var("RATSPACE_PREVIEW_POSITION")
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok());
+        explorer.document = Some(super::document::Preview::at(path.into(), position));
+        explorer.reveal_file(None);
+    }
     ratspace_component::run(explorer)?;
     Ok(())
 }

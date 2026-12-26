@@ -52,6 +52,7 @@ impl Component {
             name,
             scope,
             file,
+            position,
             confirm,
         } = launch;
         let mut command = if confirm || crate::components::Builtin::recognizes(name) {
@@ -71,6 +72,13 @@ impl Component {
             Command::new(name)
         };
         host.set_pane_env(&mut command, id);
+        command.env_remove("RATSPACE_PREVIEW_POSITION");
+        if let Some(position) = position {
+            command.env(
+                "RATSPACE_PREVIEW_POSITION",
+                serde_json::to_string(&position)?,
+            );
+        }
         command.env_remove("RATSPACE_PREVIEW_FILE");
         if let Some(file) = file {
             command.env("RATSPACE_PREVIEW_FILE", file);

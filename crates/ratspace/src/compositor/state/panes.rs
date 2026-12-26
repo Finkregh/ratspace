@@ -336,6 +336,7 @@ impl State {
             scope: ratspace_component::workspace::Scope::Workspace,
             confirm: false,
             file: None,
+            position: None,
         };
         let cwd = launch.directory(std::env::current_dir().ok())?;
         let pane = Pane::component(launch, &cwd, &self.host, mux.next_pane_id(), None)?;
@@ -365,6 +366,7 @@ impl State {
             scope: Default::default(),
             confirm: false,
             file: None,
+            position: None,
         }))
     }
 

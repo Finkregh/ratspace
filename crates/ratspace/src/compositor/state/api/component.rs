@@ -114,18 +114,32 @@ impl State {
             name,
             scope,
             file,
+            position: None,
             confirm: false,
         };
+        let target = match request.selector()? {
+            Some(_) => PaneId::from_external(request.numeric_id("pane")?)
+                .ok_or_else(|| RpcError::invalid("invalid pane id"))?,
+            None => self
+                .multiplexer
+                .as_ref()
+                .context("multiplexer unavailable")?
+                .active_pane_id(),
+        };
+        self.open_component_for_pane(launch, target)
+    }
+
+    pub(in crate::compositor::state) fn open_component_for_pane(
+        &mut self,
+        launch: crate::components::Launch<'_>,
+        target: PaneId,
+    ) -> Result<Value, RpcError> {
+        let name = launch.name;
         let mux = self
             .multiplexer
             .as_ref()
             .context("multiplexer unavailable")?;
         let active = mux.active_pane_id();
-        let target = match request.selector()? {
-            Some(_) => PaneId::from_external(request.numeric_id("pane")?)
-                .ok_or_else(|| RpcError::invalid("invalid pane id"))?,
-            None => active,
-        };
         let target_pane = mux
             .pane(target)
             .ok_or_else(|| RpcError::not_found("pane"))?;

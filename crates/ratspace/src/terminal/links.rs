@@ -1,5 +1,7 @@
-//! OSC 8 destinations come from terminal output. Only open web links.
+//! Web links and local file references in the terminal viewport.
+mod files;
 use super::Terminal;
+pub(crate) use files::{FilePosition, FileReference};
 use fux_vt::Hyperlink;
 
 pub(super) fn is_web_link(link: &Hyperlink) -> bool {

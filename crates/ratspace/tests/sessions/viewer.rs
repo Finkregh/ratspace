@@ -1802,3 +1802,56 @@ fn dragging_the_snapshot_title_translates_only_the_copy_and_keeps_its_tab() {
         assert_eq!(shift(2), shift(3));
     }
 }
+
+#[test]
+fn ctrl_click_opens_a_diagnostic_in_explorer_in_both_views() {
+    for mode in ["multiplexer", "space"] {
+        let home = Home::new();
+        home.config("compositor.animations.enabled = false");
+        let project = home.0.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let path = project.join("main.rs");
+        std::fs::write(&path, format!("{}needle\n", "before\n".repeat(41))).unwrap();
+        let viewer = Viewer::attach(&home.run(&["open", "work"]));
+        home.run(&["mode", mode]);
+        home.run(&["send","-b","pane-1","--submit",r#"cd project; set -- $(stty size); i=0; while [ "$i" -lt "$1" ]; do printf '%*s\n' "$((($2+12)/2))" 'main.rs:42:3'; i=$((i+1)); done; echo DONE"#]);
+        until(|| {
+            home.run(&["capture", "-b", "pane-1"])["text"]
+                .as_str()
+                .unwrap()
+                .contains("\nDONE")
+        });
+        let motion = |x: f64| viewer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x,0.5]}}}));
+        let click = |pressed: bool| {
+            viewer.send(
+                json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}),
+            )
+        };
+        motion(0.5);
+        viewer.key(37, true);
+        click(true);
+        motion(0.65);
+        motion(0.5);
+        click(false);
+        assert_eq!(home.run(&["pane", "list"]).as_array().unwrap().len(), 1);
+        click(true);
+        click(false);
+        viewer.key(37, false);
+        until(|| home.run(&["pane", "list"])[1]["component_ready"] == true);
+        let view = home.run(&["component", "inspect", "pane-2"]);
+        assert_eq!(view["component"], "explorer");
+        assert_eq!(view["source_pane"], "pane-1");
+        let text = view["text"].as_str().unwrap();
+        assert!(
+            text.contains("main.rs:42:3") && text.contains("›needle"),
+            "{mode} {text}"
+        );
+        home.run(&["send", "-b", "pane-2", "--key", "Esc"]);
+        until(|| {
+            home.run(&["component", "inspect", "pane-2"])["text"]
+                .as_str()
+                .unwrap()
+                .contains("main.rs")
+        });
+    }
+}
