@@ -257,6 +257,7 @@ impl State {
         let mut binding_action = None;
         let mut vt_switch = None;
         let mut splash_key = None;
+        let mut snapshot_key = None;
         keyboard.input::<(), _>(
             self,
             key_code,
@@ -389,6 +390,10 @@ impl State {
                     binding_action = Some(MultiplexerAction::Detach);
                     return FilterResult::Intercept(());
                 }
+                if state.space.snapshots.is_some() {
+                    snapshot_key = compositor_input::crossterm_key(symbol);
+                    return FilterResult::Intercept(());
+                }
                 if state.splash.is_some() {
                     let key = sym
                         .raw_latin_sym_or_raw_current_sym()
@@ -489,6 +494,10 @@ impl State {
             },
         );
 
+        if let Some(key) = snapshot_key {
+            self.snapshot_key(key);
+            return vt_switch;
+        }
         if self.splash.is_some() && binding_action.is_none() {
             match splash_key {
                 Some(KeyCode::Enter) if self.idle() => {
@@ -571,6 +580,15 @@ impl State {
                     && let Err(error) = self.control_space_camera(action)
                 {
                     self.stop_with_error(error.context("move space camera"));
+                }
+            }
+            Some(MultiplexerAction::Snapshots) => {
+                if self.space.visible
+                    && let Err(e) = self.open_snapshots()
+                {
+                    eprintln!("ratspace: snapshots: {e:#}");
+                    self.notice = Some((std::time::Instant::now(), "Snapshots unavailable"));
+                    self.queue_terminal_redraw();
                 }
             }
             Some(MultiplexerAction::TogglePin) => {

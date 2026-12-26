@@ -4,6 +4,7 @@ mod names;
 pub(crate) mod picker;
 mod registry;
 pub(crate) mod resume;
+pub(crate) mod snapshots;
 pub(crate) mod store;
 mod target;
 pub(crate) mod wire;

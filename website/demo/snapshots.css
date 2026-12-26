@@ -1,0 +1,29 @@
+body { display: grid; min-height: 100svh; justify-items: center; align-items: center; grid-template-columns: minmax(0,1fr) }
+.demo { max-width: 860px }
+.cue, nav { display:flex; align-items:center; height:50px; font-size:clamp(13px,2.4cqw,17px) }
+.cue { justify-content:center }
+nav { justify-content:space-between; padding-inline:4px }
+nav button { color:var(--dim); min-height:38px }
+.next { color:var(--gold); font-weight:600 }
+.desktop { aspect-ratio:100/68; box-shadow:none; touch-action:none }
+.group { position:absolute; inset:0; transition:transform .65s ease }
+.desktop .pane { --w:39%; --h:50%; --y:31%; font-size:2.55cqw; pointer-events:none }
+.terminal { --x:6% }
+.files { --x:55% }
+.cable { position:absolute; left:45%; top:56%; width:10%; height:2px; background:#a5bdd6 }
+.cable::after { content:''; position:absolute; top:1px; right:0; transform:translateY(-50%); border-block:.8cqw solid transparent; border-left:1.2cqw solid #a5bdd6 }
+.picker { position:absolute; top:0; left:50%; transform:translateX(-50%); background:var(--bg); width:74%; padding:.5em 1em; font-size:2.35cqw; line-height:1.42; border-bottom:1px solid #344561 }
+.picker b,.picker button,.picker input { color:var(--gold); font:inherit }
+.picker input { width:100%; padding:0; background:transparent; border:none; outline:none; caret-color:var(--gold) }
+.box { position:absolute; display:none; border:2px solid #ffca43; pointer-events:none }
+.desktop[data-step=select] { cursor:crosshair }
+.dragging .box { display:block }
+.dragging .picker, [data-step=copy] .picker { display:none }
+[data-step=copy] .group { transform:translate(-25%, -4%) scale(.54) }
+[data-step=copy] .duplicate { transform:translate(25%, -4%) scale(.54); animation:arrive .65s ease }
+@keyframes arrive { from { opacity:0; transform:translate(50%, -4%) scale(.54) } }
+@media (prefers-reduced-motion: reduce) { .group { transition:none; animation:none !important } }
+@media (max-width: 520px) {
+  [data-step=copy] .group { transform:translateY(-28%) scale(.87) }
+  [data-step=copy] .duplicate { transform:translateY(20%) scale(.87); animation:none }
+}

@@ -1,5 +1,7 @@
 //! Durable layout and launch data. Live PTYs, buffers and process IDs never go on disk.
 mod validate;
+mod workflow;
+pub(crate) use workflow::Workflow;
 
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
@@ -22,7 +24,7 @@ pub(crate) struct Layout {
     panes: Vec<SavedPane>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 struct SavedPane {
     id: PaneId,
     cwd: Option<PathBuf>,
@@ -40,7 +42,7 @@ struct SavedPane {
     foreground: Option<u32>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 struct SavedComponent {
     name: String,
     scope: Scope,

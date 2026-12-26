@@ -2,6 +2,7 @@
 
 - [Getting started](README.md)
 - [Sessions](sessions.md)
+- [Snapshots](snapshots.md)
 - [Components](components.md)
 - [Workspace CLI](api.md)
 - [Comparison](comparison.md)

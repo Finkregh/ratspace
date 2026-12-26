@@ -109,6 +109,7 @@ pub(super) struct CameraAnimation {
 
 #[derive(Default)]
 pub(in crate::compositor) struct Space {
+    pub(super) snapshots: Option<super::workflows::picker::Picker>,
     pub(in crate::compositor) handle: Option<links::Hover>,
     pub(in crate::compositor) wire: Option<links::Wire>,
     pub(in crate::compositor) items: Vec<SpaceItem>,

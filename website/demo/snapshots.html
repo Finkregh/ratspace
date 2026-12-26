@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Try Snapshots in Space</title>
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="desktop.css">
+  <link rel="stylesheet" href="snapshots.css">
+  <script defer src="snapshots.js"></script>
+</head>
+<body>
+  <main class="demo">
+    <div class="cue" aria-live="polite"></div>
+    <div class="desktop">
+      <svg class="deck-sky" viewBox="0 0 900 540" preserveAspectRatio="none">
+        <use href="../architecture/desktop.svg#skyline"/>
+      </svg>
+      <div class="group">
+        <div class="pane terminal">
+          <div class="strip">⠿<span>Terminal • ~/orbit</span></div>
+          <div class="body"><strong>~/orbit</strong> on <b>main</b><br><b>❯</b> cargo test<br><br><b>✓ 12 passed</b><br><b>❯</b> <i class="caret"></i></div>
+        </div>
+        <div class="cable"></div>
+        <div class="pane files">
+          <div class="strip">⠿<span>Explorer • ~/orbit</span></div>
+          <div class="body">▾ src<br>　 <strong>main.rs</strong><br>　 lib.rs<br>　 Cargo.toml<br>　 README.md</div>
+        </div>
+      </div>
+      <div class="box"></div>
+      <div class="picker"><b>✦ Snapshots</b><div class="contents"></div></div>
+    </div>
+    <nav><button class="back">↺ Replay</button><button class="next"></button></nav>
+  </main>
+</body>
+</html>

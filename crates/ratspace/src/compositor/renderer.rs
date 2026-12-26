@@ -273,6 +273,17 @@ impl TerminalRenderer {
         ]
     }
 
+    pub(super) fn picker_renderer(&self, (width, height): (i32, i32)) -> Result<RatatuiSmithay> {
+        RatatuiSmithay::new(
+            width,
+            height,
+            self.bar_font_size.min(width as f32 / 30.).max(10.),
+            &self.font_family,
+            self.palette.foreground_rgb(),
+            self.ui.space_background,
+        )
+    }
+
     pub(super) fn snapshot(&self) -> MemoryRenderBuffer {
         self.renderer.snapshot()
     }

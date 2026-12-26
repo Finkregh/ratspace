@@ -21,9 +21,10 @@
     const guide = document.getElementById('walkthrough')
     if (guide) {
         const frame = document.createElement('iframe')
-        frame.title = 'Try Ratspace in four steps'
+        const snapshots = guide.dataset.demo === 'snapshots'
+        frame.title = snapshots ? 'Save and restore a workflow in Space' : 'Try Ratspace in four steps'
         frame.loading = 'lazy'
-        frame.src = '{{path_to_root}}../demo/guide.html'
+        frame.src = '{{path_to_root}}../demo/' + (snapshots ? 'snapshots.html' : 'guide.html')
         guide.replaceChildren(frame)
     }
 </script>

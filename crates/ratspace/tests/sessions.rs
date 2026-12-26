@@ -5,6 +5,8 @@ mod client;
 mod ports;
 #[path = "sessions/recovery.rs"]
 mod recovery;
+#[path = "sessions/snapshots.rs"]
+mod snapshots;
 #[path = "sessions/viewer.rs"]
 mod viewer;
 

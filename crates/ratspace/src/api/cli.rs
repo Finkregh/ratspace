@@ -2,6 +2,7 @@
 mod component;
 mod picker;
 mod session;
+mod snapshots;
 use session::SessionCommand;
 
 use component::ComponentCommand;
@@ -53,6 +54,11 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
+    /// Save, restore and share Space workflows.
+    Snapshot {
+        #[command(subcommand)]
+        action: snapshots::Action,
+    },
     #[command(hide = true)]
     Builtin { name: crate::components::Builtin },
     #[command(hide = true)]
@@ -288,6 +294,17 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     let mut params = json!({});
     let mut wait_timeout = None;
     let (method, target) = match command {
+        Command::Snapshot { action } => match action {
+            snapshots::Action::Save { name, panes } => {
+                params = json!({"name":name,"panes":panes});
+                ("snapshot.save".into(), None)
+            }
+            snapshots::Action::Restore { name } => {
+                params = json!({"name":name});
+                ("snapshot.restore".into(), None)
+            }
+            other => return other.local(json_output),
+        },
         Command::ResumeComponent { name } => return crate::session::resume::component(name),
         Command::ResumePane { argv } => return crate::session::resume::confirm(argv),
         Command::Host(host) => return host.run(),

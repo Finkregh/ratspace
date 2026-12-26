@@ -103,6 +103,18 @@ spotify = "*"
 
 Run `ratspace reload`. Firefox opens on tab 2, Discord shares tabs 1 and 3, and Spotify follows you everywhere. Rules apply to the first window opened from each shell. An explicit `--tab` takes priority.
 
+## Snapshots
+
+In Space, [save a workflow](snapshots.md) from the current tab or choose pane IDs.
+
+```sh
+ratspace snapshot save review --panes pane-1,pane-2
+ratspace snapshot list
+ratspace snapshot duplicate review second
+ratspace snapshot restore second
+ratspace snapshot delete second
+```
+
 ## Native components
 
 Open [Explorer and Diff](components.md#explore-a-project) beside the same pane.

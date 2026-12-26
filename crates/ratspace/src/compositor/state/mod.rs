@@ -63,6 +63,7 @@ mod pointer;
 mod polling;
 mod popups;
 mod reload;
+mod workflows;
 pub(crate) use reload::Reload;
 pub(super) mod space;
 mod space_input;

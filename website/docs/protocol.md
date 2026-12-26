@@ -48,6 +48,8 @@ works for `tab.focus`. Raw API calls don't read the caller's environment.
 | `api.list` | None | Methods and descriptions |
 | `config.reload` | None | Reload the connected desktop's config and return `{"reloaded":true}` |
 | `workspace.snapshot` | Optional pane `id` | View, output, tabs, panes and apps |
+| `snapshot.save` | `name`, optional `panes` list | Save selected pane IDs in Space. Defaults to the active tab |
+| `snapshot.restore` | `name` | Open a fresh tab and return the new pane IDs |
 | `workspace.mode` | `mode`, optional `fit` | Switch to `multiplexer` or `space` |
 | `tab.list`, `pane.list`, `app.list` | None | All matching objects |
 | `tab.get`, `pane.get`, `app.get` | Optional `id` | Selected object by default |

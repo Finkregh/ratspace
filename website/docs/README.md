@@ -76,6 +76,7 @@ under `[bindings.multiplexer]` and in any other modes you use.
 | <kbd>W</kbd> | Close the app window |
 | <kbd>C</kbd> | Open the [component picker](components.md#open-a-component) |
 | <kbd>Space</kbd> | Enter or leave Space |
+| <kbd>S</kbd> in Space | [Save or restore a snapshot](snapshots.md) |
 | <kbd>D</kbd> | Detach from your [session](sessions.md) |
 
 New panes and tabs open in the focused pane's working directory. Add <kbd>Shift</kbd>

@@ -1602,3 +1602,45 @@ fn closing_a_tab_keeps_its_shared_shell_alive() {
     shortcut(33);
     until(|| state()["panes"][0]["pinned_all"] == false);
 }
+
+#[test]
+fn snapshot_picker_saves_a_reverse_drag_and_opens_a_fresh_copy() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let peer = Viewer::attach(&info);
+    home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
+    home.run(&["mode", "space", "--fit"]);
+    let tap = |key| {
+        peer.key(key, true);
+        peer.key(key, false)
+    };
+    let picker = || {
+        peer.key(SUPER_L, true);
+        tap(39); // S
+        peer.key(SUPER_L, false);
+    };
+    let motion = |x: f64, y: f64| peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x,y]}}}));
+    let button = |pressed: bool| {
+        peer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}))
+    };
+    picker();
+    motion(0.99, 0.99);
+    button(true);
+    motion(0.01, 0.01);
+    button(false);
+    tap(27); // r
+    tap(36); // Enter
+    until(|| home.run(&["snapshot", "list"]) == json!(["r"]));
+    picker();
+    tap(40); // d
+    tap(54); // c
+    tap(36);
+    until(|| home.run(&["snapshot", "list"]) == json!(["c", "r"]));
+    picker();
+    tap(36);
+    let list = || home.run(&["pane", "list"]);
+    until(|| list().as_array().unwrap().len() == 4);
+    let panes = list();
+    assert_eq!(panes[3]["source_panes"], json!([panes[2]["id"]]));
+    assert_eq!(panes[1]["source_panes"], json!(["pane-1"]));
+}

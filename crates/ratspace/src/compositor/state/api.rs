@@ -55,6 +55,10 @@ pub(super) struct WorkspaceApi {
 }
 
 impl WorkspaceApi {
+    pub(super) fn window_pid(&self, surface: &WlSurface) -> Option<u32> {
+        self.apps.get(surface)?.pid
+    }
+
     pub(super) fn register_app(&mut self, surface: WlSurface, pid: Option<u32>) {
         self.app_names_dirty = true;
         self.next_app_id += 1;
@@ -210,6 +214,8 @@ impl State {
                 | "pane.focus"
                 | "app.focus"
                 | "component.open"
+                | "snapshot.save"
+                | "snapshot.restore"
                 | "pane.pin"
                 | "pane.unpin"
                 | "pane.move"
@@ -222,6 +228,7 @@ impl State {
             || self.resize_drag.is_some()
             || self.dragged_pane.is_some()
             || self.terminal_grabbed()
+            || self.space.snapshots.is_some()
             || self.space.drag.is_some()
             || self
                 .seat
@@ -239,6 +246,8 @@ impl State {
             "tab.focus"
                 | "pane.focus"
                 | "app.focus"
+                | "snapshot.save"
+                | "snapshot.restore"
                 | "pane.pin"
                 | "pane.unpin"
                 | "pane.move"
@@ -309,6 +318,8 @@ impl State {
                 {"method":"session.delete", "description":"Stop this session and discard its checkpoint"},
                 {"method":"session.rename", "description":"Rename this running session and its checkpoint (name, new_name)"},
                 {"method":"session.get", "description":"Inspect this session"},
+                {"method":"snapshot.save","description":"Save a selection of Space panes"},
+                {"method":"snapshot.restore","description":"Restore a fresh copy of a workflow"},
                 {"method":"workspace.snapshot", "description":"Read the workspace"},
                 {"method":"tab.list", "description":"List tabs"},
                 {"method":"tab.get", "description":"Inspect a tab"},
@@ -356,6 +367,7 @@ impl State {
                 {"method":"app.focus", "description":"Focus a graphical app"},
                 {"method":"events.subscribe", "description":"Subscribe to workspace snapshots"}
             ])),
+            "snapshot.save" | "snapshot.restore" => self.workflow_request(request),
             "workspace.snapshot" => {
                 let source = if request.params.get("id").is_some() {
                     Some(

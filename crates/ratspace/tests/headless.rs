@@ -413,3 +413,42 @@ fn window_capture_shares_only_a_path_with_prompt_builder() {
     });
     host.shutdown();
 }
+
+#[test]
+fn snapshot_remembers_a_wayland_executable_without_its_arguments() {
+    if std::env::var_os("RATSPACE_SNAPSHOT_CLIENT").is_some() {
+        let socket = UnixStream::connect(std::env::var_os("WAYLAND_DISPLAY").unwrap()).unwrap();
+        client::exercise(socket, || {});
+        return;
+    }
+    let host = Workspace::start();
+    let exe = std::env::current_exe().unwrap();
+    let pane = host.cli(&[
+        "run",
+        "--",
+        "env",
+        "RATSPACE_SNAPSHOT_CLIENT=1",
+        exe.to_str().unwrap(),
+        "--exact",
+        "snapshot_remembers_a_wayland_executable_without_its_arguments",
+    ]);
+    until(|| host.cli(&["app", "list"])[0]["pane"] == pane["id"]);
+    host.cli(&["mode", "space"]);
+    host.cli(&[
+        "snapshot",
+        "save",
+        "gui",
+        "--panes",
+        pane["id"].as_str().unwrap(),
+    ]);
+    let saved = fs::read(host.home.path().join("ratspace/snapshots/gui.json")).unwrap();
+    let snapshot: Value = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(snapshot["panes"][0]["resume"], json!([exe]));
+    let restored = host.cli(&["snapshot", "restore", "gui"]);
+    until(|| {
+        host.cli(&["capture", "-b", restored["panes"][0].as_str().unwrap()])["text"]
+            .as_str()
+            .unwrap()
+            .contains("Run again?")
+    });
+}

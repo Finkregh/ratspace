@@ -349,6 +349,7 @@ impl State {
         self.drag_target_pane = None;
         self.resize_drag = None;
         self.cancel_link();
+        self.space.snapshots = None;
         self.pointer_location = None;
         self.pane_animations.clear();
         self.tab_transition = None;

@@ -161,6 +161,50 @@ where
             .map(OutputElement::Layer),
         );
     }
+    if let Some((pixels, x, w, h)) = state.snapshot_panel() {
+        let scale = output.current_scale().fractional_scale();
+        let size = (
+            (f64::from(w) / scale).ceil() as i32,
+            (f64::from(h) / scale).ceil() as i32,
+        );
+        elements.push(OutputElement::Terminal(
+            MemoryRenderBufferRenderElement::from_buffer(
+                renderer,
+                (f64::from(x), 0.),
+                pixels,
+                None,
+                None,
+                Some(size.into()),
+                Kind::Unspecified,
+            )
+            .context("upload snapshot picker")?,
+        ));
+    }
+    if let Some((a, b)) = state.snapshot_drag() {
+        use smithay::backend::renderer::{
+            element::{Id, solid::SolidColorRenderElement},
+            utils::CommitCounter,
+        };
+        let scale = output.current_scale().fractional_scale();
+        let px = |n: f64| (n * scale).round() as i32;
+        let (x, y) = (px(a.0.min(b.0)), px(a.1.min(b.1)));
+        let (w, h) = (px((a.0 - b.0).abs()).max(1), px((a.1 - b.1).abs()).max(1));
+        let t = px(2.).max(1);
+        for (left, top, width, height) in [
+            (x, y, w, t),
+            (x, y, t, h),
+            (x + w, y, t, h + t),
+            (x, y + h, w, t),
+        ] {
+            elements.push(OutputElement::Beam(SolidColorRenderElement::new(
+                Id::new(),
+                Rectangle::new((left, top).into(), (width, height).into()),
+                CommitCounter::default(),
+                [1., 0.78, 0.22, 1.],
+                Kind::Unspecified,
+            )));
+        }
+    }
     let mut meteor = state
         .render_meteor(renderer, output)
         .context("upload shooting star")?

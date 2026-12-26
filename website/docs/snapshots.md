@@ -1,0 +1,33 @@
+# Snapshots
+
+Save part of your Space and open a fresh copy whenever you need it.
+
+1. Enter Space with <kbd>Super</kbd>+<kbd>Space</kbd>. Press <kbd>Super</kbd>+<kbd>S</kbd>.
+2. Drag a rectangle over the **centers** of the panes you want. Type a name and press <kbd>Enter</kbd>.
+3. Press <kbd>Super</kbd>+<kbd>S</kbd> again. Click a snapshot or select it with the arrow keys and press <kbd>Enter</kbd>.
+
+<div id="walkthrough" data-demo="snapshots">
+
+[Try the snapshot demo](https://ratspace.io/demo/snapshots.html)
+
+</div>
+
+Each restore opens a new tab. Your panes keep their sizes, relative positions and connections to other selected panes. If the original spot is busy, the copy appears to the right.
+
+In the picker, press <kbd>d</kbd> to copy a saved snapshot under another name, <kbd>Delete</kbd> to remove it or <kbd>Esc</kbd> to cancel.
+
+## What comes back?
+
+Shells start in their saved directories. Components reopen and reconnect. Ratspace asks before relaunching a detected app, a saved agent or a command started with `ratspace run --resume`. A missing directory falls back to a fresh shell.
+
+For the same running processes, open your [session](sessions.md). Snapshots don't contain terminal history, browser tabs or unsaved edits.
+
+## Share a workflow
+
+```sh
+ratspace snapshot export review review.json
+ratspace snapshot import review.json team-review
+ratspace snapshot restore team-review
+```
+
+Check the JSON before sharing. It can include local paths, agent IDs and saved command arguments. Importing only adds the snapshot to your picker.

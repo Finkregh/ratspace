@@ -308,6 +308,33 @@ impl State {
             self.animate_space_camera(bounds, font, self.animations.tab);
         }
     }
+    pub(in crate::compositor::state) fn frame_workflow(
+        &mut self,
+        places: &[crate::session::store::Placement],
+    ) -> Result<()> {
+        let bounds = places
+            .iter()
+            .map(|p| {
+                let (x, y) = p.position;
+                (x, y, x + f64::from(p.size.0), y + f64::from(p.size.1))
+            })
+            .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
+            .context("no snapshot panes")?;
+        let current = self
+            .terminal_renderer
+            .as_ref()
+            .context("missing renderer")?
+            .font_size();
+        let size = self.fit_space_bounds(bounds, self.space.mux_font_size)?;
+        self.terminal_renderer
+            .as_mut()
+            .unwrap()
+            .set_space_font_size(current)?;
+        self.space.before_fullscreen = None;
+        self.space.pending_zoom = 0.;
+        self.animate_space_camera(bounds, size, self.animations.camera);
+        Ok(())
+    }
 }
 
 #[cfg(test)]

@@ -39,6 +39,7 @@ pub(crate) enum MultiplexerAction {
     /// Switch between the multiplexer and the space overview.
     ToggleSpace,
     TogglePin,
+    Snapshots,
     /// Reset the space camera to the current pane.
     ResetView,
     /// Toggle the full space view.

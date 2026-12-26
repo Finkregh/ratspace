@@ -1,0 +1,152 @@
+//! Bridge between the Space canvas, the picker and portable workflows.
+pub(super) mod picker;
+use super::{State, space::Target};
+use crate::{
+    multiplexer::{PaneId, snapshot::Workflow},
+    session::{Name, snapshots, store::Placement},
+};
+use anyhow::{Context, Result, ensure};
+use rustc_hash::{FxHashMap, FxHashSet};
+
+impl State {
+    pub(super) fn workflow_request(
+        &mut self,
+        request: &crate::api::Request,
+    ) -> Result<serde_json::Value, crate::api::RpcError> {
+        use crate::api::RpcError;
+        use serde_json::json;
+
+        let name = serde_json::from_value(request.params["name"].clone())
+            .map_err(|_| RpcError::invalid("invalid snapshot name"))?;
+        if request.method == "snapshot.restore" {
+            let panes = self.restore_workflow(&name)?;
+            return Ok(
+                json!({"name":name,"panes":panes.iter().map(|id|id.external()).collect::<Vec<_>>()}),
+            );
+        }
+        let mut panes = Vec::new();
+        if let Some(value) = request.params.get("panes") {
+            for id in value
+                .as_array()
+                .ok_or_else(|| RpcError::invalid("expected pane IDs"))?
+            {
+                panes.push(
+                    id.as_str()
+                        .and_then(|s| s.strip_prefix("pane-"))
+                        .and_then(|n| n.parse().ok())
+                        .and_then(PaneId::from_external)
+                        .ok_or_else(|| RpcError::invalid("invalid pane ID"))?,
+                );
+            }
+        }
+        if panes.is_empty() {
+            panes = self
+                .multiplexer
+                .as_ref()
+                .ok_or_else(|| RpcError::not_found("workspace"))?
+                .active_tab_pane_ids();
+        }
+        crate::session::snapshots::save(&name, &self.selected_workflow(&panes)?)?;
+        Ok(json!({"name":name}))
+    }
+
+    pub(super) fn selected_workflow(&self, ids: &[PaneId]) -> Result<Workflow> {
+        ensure!(
+            self.space.visible,
+            "switch to Space before saving a snapshot"
+        );
+        let mux = self.multiplexer.as_ref().context("missing workspace")?;
+        let ids = ids.iter().copied().collect::<FxHashSet<_>>();
+        let mut apps = FxHashMap::default();
+        for (window, id) in &self.window_panes {
+            if ids.contains(id)
+                && let Some(pid) = self.api.window_pid(window)
+                && let Ok(exe) = std::fs::read_link(format!("/proc/{pid}/exe"))
+                && exe.is_absolute()
+                && exe.is_file()
+            {
+                apps.insert(*id, exe);
+            }
+        }
+        let places = self
+            .space
+            .items
+            .iter()
+            .filter_map(|item| {
+                let Target::Terminal(id) = item.target else {
+                    return None;
+                };
+                ids.contains(&id).then_some(Placement {
+                    id,
+                    position: (item.x, item.y),
+                    size: (item.width, item.height),
+                })
+            })
+            .collect::<Vec<_>>();
+        ensure!(places.len() == ids.len(), "unknown pane in selection");
+        Workflow::capture(mux, places, &apps)
+    }
+
+    pub(super) fn restore_workflow(&mut self, name: &Name) -> Result<Vec<PaneId>> {
+        let workflow = snapshots::load(name)?;
+        ensure!(!self.idle(), "start a terminal before restoring a snapshot");
+        if !self.space.visible {
+            self.toggle_space(false)?;
+        }
+        self.finish_space_animations()?;
+        let mux = self.multiplexer.as_mut().context("missing workspace")?;
+        let mut places = workflow.restore(mux, &self.host, self.space.layout_size, |area| {
+            self.pane_style.inner_area(area)
+        })?;
+        // Never place a copy over live work. Shift the entire group together.
+        let mut right = f64::NEG_INFINITY;
+        let mut overlaps = false;
+        for item in &mut self.space.items {
+            item.moved = true;
+            if !matches!(item.target, Target::Terminal(_)) {
+                continue;
+            }
+            let edge = item.x + f64::from(item.width);
+            right = right.max(edge);
+            overlaps |= places.iter().any(|p| {
+                let (x, y) = p.position;
+                x < edge
+                    && x + f64::from(p.size.0) > item.x
+                    && y < item.y + f64::from(item.height)
+                    && y + f64::from(p.size.1) > item.y
+            });
+        }
+        if overlaps {
+            let left = places
+                .iter()
+                .map(|p| p.position.0)
+                .fold(f64::INFINITY, f64::min);
+            for p in &mut places {
+                p.position.0 += right + 8. - left;
+            }
+        }
+        let active = mux.active_pane_id();
+        self.sync_space_layout();
+        for p in &places {
+            if let Some(item) = self
+                .space
+                .items
+                .iter_mut()
+                .find(|i| i.target == Target::Terminal(p.id))
+            {
+                (item.x, item.y) = p.position;
+                (item.width, item.height) = p.size;
+                item.from = (item.x, item.y, item.width, item.height);
+                item.moved = true;
+            }
+        }
+        let target = Target::Terminal(active);
+        self.space.selected = Some(target.clone());
+        self.space_focus(Some(target));
+        self.update_space_placements(true)?;
+        self.frame_workflow(&places)?;
+        self.schedule_save();
+        self.request_redraw();
+        Ok(places.into_iter().map(|p| p.id).collect())
+    }
+}

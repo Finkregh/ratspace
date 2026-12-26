@@ -92,6 +92,7 @@ keys = [
 [bindings.space]
 leader = "super"
 keys = [
+  { key = "s", action = "Snapshots" },
   { key = "0", with = "ctrl", action = "ResetView" },
   { key = "f", action = "ToggleFullscreen" },
   { key = "Left", action = "PanLeft" },

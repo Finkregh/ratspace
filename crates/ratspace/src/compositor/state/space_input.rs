@@ -60,6 +60,14 @@ impl State {
             InputEvent::PointerButton { event } => {
                 let location = self.pointer_location.unwrap_or((0.0, 0.0));
                 let time = Event::time(&event) as u32;
+                if self.space.snapshots.is_some() {
+                    if event.button() == Some(MouseButton::Left) {
+                        self.snapshot_button(location, event.state() == ButtonState::Pressed);
+                    } else if event.state() == ButtonState::Pressed {
+                        self.snapshot_key(crossterm::event::KeyCode::Esc);
+                    }
+                    return None;
+                }
                 if self.space.drag.is_none()
                     && self.space.pointer_to_app.is_empty()
                     && self.link_button(
@@ -195,7 +203,7 @@ impl State {
             InputEvent::GesturePinchBegin { .. }
             | InputEvent::GesturePinchUpdate { .. }
             | InputEvent::PointerAxis { .. }
-                if resizing =>
+                if resizing || self.space.snapshots.is_some() =>
             {
                 None
             }
@@ -320,6 +328,10 @@ impl State {
     fn space_motion(&mut self, location: (f64, f64), time: u32) {
         let old = self.pointer_location.unwrap_or(location);
         self.set_pointer_location(location);
+        if self.space.snapshots.is_some() {
+            self.snapshot_motion(location);
+            return;
+        }
         if self.space.drag.is_none()
             && self.space.pointer_to_app.is_empty()
             && self.link_motion(location)
