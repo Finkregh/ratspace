@@ -90,6 +90,7 @@ pub(super) struct Log {
     previous: Tokens,
     thread_totals: bool,
     pub model: String,
+    pub title: Option<String>,
     pub tokens: Tokens,
     pub micros: Option<f64>,
 }
@@ -99,7 +100,10 @@ pub(super) struct Log {
 fn relevant(line: &[u8]) -> bool {
     let head = &line[..line.len().min(256)];
     let has = |needle: &[u8]| memchr::memmem::find(head, needle).is_some();
-    has(br#""token_usage_record""#)
+    has(br#""custom-title""#)
+        || has(br#""thread_name_updated""#)
+        || has(br#""session_meta""#)
+        || has(br#""token_usage_record""#)
         || has(br#""token_count""#)
         || has(br#""turn_context""#)
         || (!has(br#""payload""#) && memchr::memmem::find(line, br#""usage""#).is_some())
@@ -169,6 +173,15 @@ impl Log {
 
     fn record(&mut self, event: &Value) {
         let p = &event["payload"];
+        let title = match event["type"].as_str() {
+            Some("custom-title") => event["customTitle"].as_str(),
+            Some("session_meta") => p["name"].as_str(),
+            Some("event_msg") if p["type"] == "thread_name_updated" => p["thread_name"].as_str(),
+            _ => None,
+        };
+        if let Some(title) = title.filter(|t| !t.trim().is_empty()) {
+            self.title = Some(title.chars().filter(|c| !c.is_control()).take(96).collect());
+        }
         let tokens = match event["type"].as_str() {
             Some("turn_context") => {
                 if let Some(model) = p["model"].as_str() {

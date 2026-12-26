@@ -92,7 +92,10 @@ impl Tracker {
                 sessions.push(Session {
                     pane: pane.into(),
                     name: s["session"].as_str().unwrap_or_default().into(),
-                    model: s["model"].as_str().unwrap_or(pane).into(),
+                    model: s["model"]
+                        .as_str()
+                        .unwrap_or_else(|| snapshot.title(pane))
+                        .into(),
                     micros: s["usd_micros"].as_u64(),
                     estimated: false,
                     input: s["input_tokens"].as_u64().unwrap_or_default(),
@@ -145,7 +148,11 @@ impl Tracker {
                 .collect();
             sessions.push(Session {
                 pane: t.pane.clone(),
-                name: format!("{} · {short}", t.agent.name()),
+                name: format!(
+                    "{} · {}",
+                    t.agent.name(),
+                    t.log.title.as_deref().unwrap_or(&short)
+                ),
                 model: t.log.model.clone(),
                 micros: t.log.micros.map(|m| m.round() as u64),
                 estimated: true,

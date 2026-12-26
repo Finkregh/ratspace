@@ -13,6 +13,7 @@ pub(super) const TEXT: Color = Color::Rgb(213, 223, 236);
 
 #[derive(Deserialize)]
 pub(super) struct Snapshot {
+    pub session: Option<String>,
     pub panes: Vec<Pane>,
     pub apps: Vec<App>,
 }
@@ -212,7 +213,12 @@ impl Monitor {
                 context = format!("Ports · {context}   p processes");
                 super::ports::rows(&snapshot, self.scope)?
             }
-            Source::Costs(tracker) => tracker.rows(&snapshot, self.scope)?,
+            Source::Costs(tracker) => {
+                if let Some(session) = &snapshot.session {
+                    context = format!("{session} · {context}");
+                }
+                tracker.rows(&snapshot, self.scope)?
+            }
             Source::Project { .. } => unreachable!(),
         };
         Ok((context, rows))
