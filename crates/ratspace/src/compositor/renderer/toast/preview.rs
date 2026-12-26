@@ -115,9 +115,6 @@ impl NotificationPreview {
             banner.kind.is_some(),
             self.background,
         );
-        if banner.kind.is_some() {
-            contrast::outline(&mut pixels, w, (cw, ch), cw);
-        }
         // Keep the complete sample visible in short panes, even at the largest size.
         let width = width.max(w + 2 * margin);
         let height = height.max(h + 2 * margin);
@@ -145,7 +142,7 @@ impl NotificationPreview {
 }
 
 #[test]
-fn artwork_floats_over_transparent_pixels() {
+fn artwork_and_text_share_a_feathered_backdrop() {
     let mut preview = NotificationPreview::with_config(Config::builtin().unwrap()).unwrap();
     let s = NotificationConfig {
         margin: 0,
@@ -157,15 +154,8 @@ fn artwork_floats_over_transparent_pixels() {
     let stride = image.width as usize;
     let x = stride - (stride / cw).min(usize::from(s.width)) * cw;
     let alpha = |col: usize, row: usize| image.pixels[(row * stride + x + col) * 4 + 3];
-    assert_eq!(alpha(cw / 2, ch), 0);
+    assert_eq!(alpha(0, ch), 0);
+    assert!(alpha(4 * cw, ch / 2) >= 240);
     assert!(alpha(10 * cw, ch) >= 240);
-    let mut dots = 0;
-    for y in 0..3 * ch {
-        for col in cw..8 * cw {
-            if alpha(col, y) > 0 {
-                dots += 1;
-            }
-        }
-    }
-    assert!(dots > 0 && dots < 7 * cw * 3 * ch / 2);
+    assert!((cw..8 * cw).all(|x| alpha(x, ch) >= 240));
 }

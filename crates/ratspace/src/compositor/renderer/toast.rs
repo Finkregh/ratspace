@@ -175,10 +175,7 @@ impl Toasts {
                         .fg(kind.color())
                         .render(row, &mut buf);
                 }
-                let mut pixels = raster(&mut self.renderer, &buf)?;
-                let (w, h) = self.renderer.cell_pixel_size();
-                contrast::outline(&mut pixels, usize::from(PULSE_WIDTH) * w, (w, h), 0);
-                frames.push(pixels);
+                frames.push(raster(&mut self.renderer, &buf)?);
             }
             slot.insert(frames);
         }
