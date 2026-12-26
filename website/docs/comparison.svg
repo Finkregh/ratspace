@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 356" width="640" role="img" aria-labelledby="title description">
+  <title id="title">Where Ratspace fits</title>
+  <desc id="description">Ratspace sits at the intersection of terminal workspaces and Wayland desktops.</desc>
+  <defs>
+    <circle id="circle" r="170" cy="178" cx="220"/>
+    <clipPath id="left"><use href="#circle"/></clipPath>
+  </defs>
+  <rect width="640" height="356" rx="18" fill="#101727"/>
+  <g stroke-width="2">
+    <use href="#circle" stroke="#88bcf3" fill="#192d48"/>
+    <use href="#circle" x="200" stroke="#9acca4" fill="#173135"/>
+    <g clip-path="url(#left)">
+      <use href="#circle" x="200" fill="#453523"/>
+    </g>
+    <path d="M320 40.52a170 170 0 0 1 0 274.96 170 170 0 0 1 0-274.96Z" fill="none" stroke="#ffca76"/>
+  </g>
+  <g font-family="system-ui,sans-serif" text-anchor="middle" font-size="22" fill="#d3dfea">
+    <g font-weight="700" font-size="24">
+      <text x="150" y="106" fill="#9dcafb">Terminal<tspan x="150" dy="28">workspaces</tspan></text>
+      <text x="490" y="106" fill="#a5debc">Wayland<tspan x="490" dy="28">desktops</tspan></text>
+    </g>
+    <text x="150" y="182">tmux<tspan x="150" dy="33">Zellij</tspan><tspan x="150" dy="33">Rex</tspan></text>
+    <text x="490" y="182">Sway<tspan x="490" dy="33">Hyprland</tspan><tspan x="490" dy="33">niri</tspan></text>
+    <text x="320" y="186" font-weight="700" fill="#ffca76">Ratspace</text>
+  </g>
+</svg>

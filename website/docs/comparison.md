@@ -2,6 +2,8 @@
 
 Ratspace combines a terminal multiplexer and a Wayland desktop for Linux.
 
+![Ratspace combines terminal workspaces like tmux, Zellij and Rex with a Wayland desktop like Sway, Hyprland and niri.](comparison.svg)
+
 ## Terminal workspaces
 
 | Tool | Pane contents | Reattach |
