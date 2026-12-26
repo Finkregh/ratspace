@@ -1,6 +1,6 @@
 # Components
 
-Components are native [Ratatui](https://ratatui.rs/) panes. Connect them to a terminal, an app or another component. The demos below use sample data.
+Components are native [Ratatui](https://ratatui.rs/) panes. Connect them to a terminal, an app or another component. Try the controls below each pane with sample data.
 
 <div class="component-start">
 <section>

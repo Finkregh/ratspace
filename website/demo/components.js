@@ -1,4 +1,6 @@
-// Local examples only. No desktop access or external requests.
+// All actions affect only the example data in this page.
+import { pane } from './component-pane.js'
+
 const examples = document.querySelectorAll('.component-demo')
 const picker = document.querySelector('#component-picker')
 const jump = document.createElement('select')
@@ -19,238 +21,292 @@ jump.onchange = () => {
 }
 picker.prepend(jump)
 
-function pair(name, left, right, controls) {
-  const demo = document.querySelector(`[data-example="${name}"]`)
-  demo.innerHTML = `
-    <svg class="sample-sky" viewBox="0 0 900 540" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-      <use href="../architecture/desktop.svg#skyline"/>
-    </svg>
-    <div class="sample-pane">
-      <div class="sample-title">${left}</div>
-      <div class="sample-body">${controls}</div>
-    </div>
-    <div class="sample-wire" aria-hidden="true"></div>
-    <div class="sample-pane">
-      <div class="sample-title">${right}</div>
-      <div class="sample-body" aria-live="polite" aria-atomic="true"></div>
-    </div>`
-  const find = selector => demo.querySelector(selector)
-  const output = find('.sample-pane:last-child .sample-body')
-  const wire = find('.sample-wire')
-  function pulse() {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const vertical = wire.clientHeight > wire.clientWidth
-    wire.getAnimations().forEach(animation => animation.cancel())
-    wire.animate([
-      { backgroundPosition: '0% 0%, center' },
-      { backgroundPosition: vertical ? '0% 100%, center' : '100% 0%, center' }
-    ], { duration: 390, easing: 'ease-in-out' })
-  }
-  return { demo, find, output, pulse }
+function navigate(items, state) {
+  const at = items.indexOf(state)
+  return [
+    ['ArrowUp', 'Previous', items.at(at - 1)],
+    ['ArrowDown', 'Next', items[(at + 1) % items.length]]
+  ]
 }
 
-// Choice labels and markup are fixed fixtures. User edits always use textContent.
-function choices(name, left, right, rows) {
-  const { demo, output, pulse } = pair(name, left, right, rows.map(([label]) =>
-    `<button class="sample-row" type="button">${label}</button>`).join(''))
-  const buttons = demo.querySelectorAll('button')
-  function select(index) {
-    buttons.forEach((button, i) => button.setAttribute('aria-pressed', i === index))
-    output.innerHTML = rows[index][1]
-  }
-  buttons.forEach((button, i) => button.onclick = () => {
-    select(i)
-    pulse()
+function clickable(line, action) {
+  line.className = 'selectable'
+  line.onclick = action
+}
+
+pane('costs', 'pane', state => state === 'pane'
+  ? [['Tab', 'Show workspace', 'workspace']]
+  : [['Tab', 'Show connected pane', 'pane']])
+
+pane('processes-and-ports', 'tasks', state => state === 'tasks'
+  ? [['p', 'Show ports', 'ports']]
+  : [['p', 'Show processes', 'tasks']])
+
+const branches = ['main', 'fix', 'review']
+pane('worktrees', 'fix', state => navigate(branches, state), (lines, state, draw) => {
+  branches.forEach((branch, i) => {
+    for (const row of [1, 2]) clickable(lines[i * 2 + row], () => draw(branch))
   })
-  select(0)
-}
-
-const capture = pair('window-capture', 'Linked windows', 'Window Capture • ~/orbit', `
-  <select aria-label="Window to capture"><option>Firefox · Moon tour</option><option>Terminal · Tests</option></select>
-  <div class="sample-window"></div>
-  <button type="button" class="primary">Capture PNG</button>`)
-
-const prompt = pair('prompt-builder', 'Prompt Builder • ~/orbit', 'Review → Codex', `
-  <textarea rows="3" maxlength="400" aria-label="Prompt">Fix the button in {{screenshot}} using {{file}}</textarea>
-  <div class="actions"><button type="button" class="sample-row">{{errors}}</button>
-    <button type="button" class="sample-row">{{diff}}</button></div>
-  <label><input type="checkbox"> Ctrl+P · Auto-publish once</label>
-  <button class="primary" type="button">Paste into Codex</button>`)
-const draft = prompt.find('textarea')
-const paste = prompt.find('.primary')
-const submit = prompt.find('input')
-let screenshot
-function review() {
-  const values = {
-    file: '/orbit/tour.css\n.book { width: 60px; }',
-    screenshot: '/captures/' + screenshot,
-    errors: 'FAIL · Button too narrow',
-    diff: '- width: 60px;\n+ width: auto;',
-    latest: '11 passed, 1 failed', terminal: '$ npm test', text: 'Moon tour'
-  }
-  prompt.output.textContent = draft.value.replace(/{{(\w+)}}/g,
-    (match, key) => Object.hasOwn(values, key) ? values[key] : match)
-  prompt.output.previousElementSibling.textContent = 'Review → Codex'
-  paste.textContent = submit.checked ? 'Paste + Enter' : 'Paste into Codex'
-  paste.disabled = !draft.value.trim()
-}
-for (const token of prompt.demo.querySelectorAll('.sample-row')) {
-  token.onclick = () => {
-    draft.value += '\n' + token.textContent
-    review()
-  }
-}
-prompt.demo.oninput = review
-paste.onclick = () => {
-  prompt.output.previousElementSibling.textContent = submit.checked ? 'Codex • Sent' : 'Codex • Unsent draft'
-  paste.textContent = submit.checked ? '✓ Sent' : '✓ Pasted'
-  submit.checked = false
-  paste.disabled = true
-  prompt.pulse()
-}
-
-const source = capture.find('.sample-window')
-const windowChoice = capture.find('select')
-function showWindow() {
-  source.innerHTML = windowChoice.selectedIndex
-    ? '<div>$ npm test<br><span class="minus">✗ Button too narrow</span></div>'
-    : '<div class="moon"><i></i><div>Moon tour<span>Book a seat</span></div></div>'
-}
-let sequence = 0
-function snap() {
-  const title = windowChoice.selectedIndex ? 'tests' : 'tour'
-  screenshot = sequence ? `${title}-${sequence}.png` : `${title}.png`
-  sequence++
-  capture.output.replaceChildren(source.cloneNode(true))
-  const path = document.createElement('strong')
-  path.textContent = '/captures/' + screenshot
-  const link = document.createElement('a')
-  link.href = '#prompt-builder'
-  link.textContent = 'View in Prompt Builder ↓'
-  capture.output.append(path, link)
-  review()
-}
-windowChoice.onchange = showWindow
-capture.find('button').onclick = () => {
-  snap()
-  capture.pulse()
-}
-showWindow()
-snap()
-
-const notifications = pair('notifications', 'Notifications • ~/orbit', 'Terminal • ~/orbit', `
-  <strong>Run the UI tests?</strong>
-  <span>npm test</span>
-  <div class="actions"><button type="button" class="primary">Approve</button>
-    <button type="button">Deny</button></div>
-  <button type="button" hidden>New request</button>`)
-const [approve, deny, retry] = notifications.demo.querySelectorAll('button')
-function decide(accepted) {
-  const waiting = accepted === undefined
-  notifications.find('.actions').hidden = !waiting
-  retry.hidden = waiting
-  notifications.find('strong').textContent = waiting ? 'Run the UI tests?' : accepted ? 'Approved' : 'Denied'
-  notifications.output.innerHTML = waiting ? '✓ Edited tour.css<br><strong>Waiting for approval</strong>'
-    : accepted ? '$ npm test<br><span class="plus">✓ 12 tests passed</span>' : 'Request denied<br>Tests skipped'
-}
-approve.onclick = () => decide(true)
-deny.onclick = () => decide(false)
-retry.onclick = () => decide()
-notifications.demo.addEventListener('click', event => {
-  if (event.target.tagName !== 'BUTTON') return
-  notifications.pulse()
-  const next = retry.hidden ? approve : retry
-  next.focus({ preventScroll: true })
 })
-decide()
 
-choices('diff', 'Explorer • ~/orbit', 'Diff • ~/orbit', [
-  ['tour.css <small>+1 −1</small>', '.book {<br><del>−  width: 60px;</del><ins>+  width: auto;</ins>}'],
-  ['tour.html <small>+1 −1</small>', '&lt;button&gt;<del>−  Book</del><ins>+  Book a seat</ins>&lt;/button&gt;'],
-  ['tour.test.js <small>+2</small>', '<ins>+ const btn = getButton()</ins><ins>+ expect(btn).toFit()</ins>']
-])
-
-const files = [
-  ['README.md', 12, '<strong>Moon tour</strong>Book a flight to the moon.<br>✓ 12 tests passed'],
-  ['tour.css', 1, '<strong>.book {</strong>  width: auto;<br>  padding: 8px;<br>}'],
-  ['package.json', 35, '{<br>  "name": "orbit",<br>  "version": "1.2.0"<br>}']
-]
-const browser = pair('explorer', 'Terminal • ~/orbit', 'Explorer • ~/orbit', `
-  <span>$ git status --short</span><span class="plus"> M tour.css</span>
-  <span>Choose a file in Explorer.</span>`)
-let recent = false, times = true
-function tree() {
-  browser.output.replaceChildren()
-  function action(label, click) {
-    const button = document.createElement('button')
-    button.className = 'sample-row'
-    button.textContent = label
-    button.onclick = click
-    browser.output.append(button)
+const sessions = ['list', 'next', 'saved']
+const names = new Map()
+const fields = { rename: 'lunar-lab', 'rename-next': 'stardust', new: 'cheese-orbit' }
+let sessionName
+pane('sessions', 'list', state => {
+  if (!sessions.includes(state)) {
+    const back = state === 'rename-next' ? 'next' : 'list'
+    return [
+      ['Enter', state === 'new' ? 'Create' : 'Save', () => {
+        const name = sessionName.value.trim()
+        if (name || state === 'new') names.set(fields[state], name || 'star-tail')
+        return back
+      }],
+      ['Escape', 'Cancel', back]
+    ]
   }
-  for (const [file, age, body] of [...files].sort((a,b) => recent ? a[1]-b[1] : a[0].localeCompare(b[0]))) {
-    action(file + (times ? '   ' + age + 'm ago' : ''), () => {
-      browser.output.replaceChildren()
-      action('‹ ' + file, tree)
-      const text = document.createElement('div')
-      text.innerHTML = body
-      browser.output.append(text)
-      browser.pulse()
+  const actions = [...navigate(sessions, state), ['n', 'New session', 'new']]
+  if (state !== 'saved') actions.push(['F2', 'Rename', state === 'next' ? 'rename-next' : 'rename'])
+  return actions
+}, (lines, state, draw) => {
+  if (!sessions.includes(state)) {
+    const field = lines.flatMap(line => [...line.children]).find(run => run.textContent.includes('▌'))
+    const input = document.createElement('input')
+    input.setAttribute('aria-label', 'Session name')
+    input.maxLength = 11
+    input.placeholder = 'Name or Enter for random'
+    input.value = state === 'new' ? '' : names.get(fields[state]) || fields[state]
+    sessionName = input
+    field.className = 'session-name'
+    field.replaceChildren(input)
+    if (field.closest('.component-demo').contains(document.activeElement)) {
+      input.focus({ preventScroll: true })
+      input.select()
+    }
+    return
+  }
+  const first = lines.findIndex(line => line.textContent.includes('lunar-lab'))
+  for (const line of lines.slice(first - 1, first + 2)) {
+    for (const run of line.children) {
+      const original = run.textContent.trim()
+      if (!names.has(original)) continue
+      run.textContent = run.textContent.replace(original, names.get(original))
+      run.className = 'session-name'
+    }
+  }
+  sessions.forEach((session, i) => clickable(lines[first + i], () => draw(session)))
+  clickable(lines[first + sessions.length], () => draw('new'))
+})
+
+let decision
+pane('notifications', 'list', state => {
+  if (state === 'list') return [['Enter', 'Review request', 'review'], ['ArrowDown', 'Discord message', 'selected'], ['s', 'Settings', 'settings']]
+  if (state === 'settings' || state === 'muted') return [
+    ['ArrowRight', state === 'settings' ? 'Hide banners' : 'Show banners', state === 'settings' ? 'muted' : 'settings'],
+    ['Enter', 'Save', 'list'], ['Escape', 'Cancel', 'list']
+  ]
+  if (state === 'selected') return [['Enter', 'Read message', 'desktop'], ['ArrowUp', 'Approval request', 'list']]
+  if (state === 'review') {
+    const decide = result => () => { decision = result; return 'accepted' }
+    return [['y', 'Approve', decide('Approved')], ['n', 'Deny', decide('Denied')], ['Escape', 'Back', 'list']]
+  }
+  if (state === 'desktop' || state === 'second') {
+    const first = state === 'desktop'
+    return [
+      [first ? 'ArrowRight' : 'ArrowLeft', first ? 'Next action' : 'Previous action', first ? 'second' : 'desktop'],
+      ['Enter', first ? 'Open' : 'Mark as read', 'dismissed'],
+      ['d', 'Dismiss', 'dismissed'], ['Escape', 'Back', 'selected']
+    ]
+  }
+  return [['', state === 'accepted' ? decision + ' · Try again' : 'Try again', 'list']]
+}, (lines, state, draw) => {
+  if (state !== 'list' && state !== 'selected') return
+  for (const i of [1, 2]) clickable(lines[i], () => draw('review'))
+  for (const i of [3, 4]) clickable(lines[i], () => draw('desktop'))
+})
+
+pane('diff', 'patch', state => {
+  if (state === 'tree' || state === 'second') return [
+    ...navigate(['tree', 'second'], state), ['d', 'Show patch', state === 'tree' ? 'patch' : 'next']
+  ]
+  return [['c', 'Files', state === 'patch' ? 'tree' : 'second'],
+    state === 'patch' ? [']', 'Next file', 'next'] : ['[', 'Previous file', 'patch']]
+}, (lines, state, draw) => {
+  if (state === 'tree' || state === 'second') {
+    clickable(lines[1], () => draw('patch'))
+    clickable(lines[2], () => draw('next'))
+  }
+})
+
+const files = ['files', 'next', 'readme']
+const views = ['src', 'cargo', 'preview']
+pane('explorer', 'readme', state => {
+  if (views.includes(state)) return [['Escape', 'Back to files', files[views.indexOf(state)]]]
+  const timed = state === 'times' || state === 'sort'
+  const recent = state === 'recent' || state === 'sort'
+  const selected = files.includes(state) ? state : 'readme'
+  return [
+    ...navigate(files, selected),
+    ['Enter', 'Open', views[files.indexOf(selected)]],
+    ['m', timed ? 'Hide times' : 'Show times', recent ? (timed ? 'recent' : 'sort') : (timed ? 'readme' : 'times')],
+    ['s', recent ? 'Sort by name' : 'Newest first', timed ? (recent ? 'times' : 'sort') : (recent ? 'readme' : 'recent')]
+  ]
+}, (lines, state, draw) => {
+  if (views.includes(state)) {
+    clickable(lines[state === 'src' ? 1 : 0], () => draw(files[views.indexOf(state)]))
+    return
+  }
+  for (const line of lines.slice(1, 4)) {
+    const view = line.textContent.includes('src') ? 'src' : line.textContent.includes('Cargo') ? 'cargo' : 'preview'
+    clickable(line, () => draw(view))
+  }
+})
+
+let crop = [25, 25, 50, 50]
+pane('window-capture', 'capture', state => {
+  if (state === 'region') return [['Enter', 'Preview crop', 'cropped'], ['Escape', 'Cancel', 'capture']]
+  if (state === 'cropped') return [['Enter', 'Capture full window', 'capture']]
+  return [
+    ['r', 'Crop', () => { crop = [25, 25, 50, 50]; return 'region' }],
+    ['a', state === 'capture' ? 'Auto-capture' : 'Stop auto-capture', state === 'capture' ? 'auto' : 'capture']
+  ]
+}, (lines, state) => {
+  const grid = lines[0].parentNode
+  const image = grid.querySelector('img')
+  grid.closest('.component-demo').onkeydown = null
+  if (state === 'cropped') {
+    const [x, y, w, h] = crop
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(1280 * w / 100)
+    canvas.height = Math.round(640 * h / 100)
+    canvas.style.cssText = image.style.cssText
+    image.decode().then(() => {
+      canvas.getContext('2d').drawImage(image, 12.8 * x, 6.4 * y, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height)
+      image.replaceWith(canvas)
     })
+    lines.at(-2).firstChild.textContent = ` ${canvas.width} × ${canvas.height}  ../region.png`
+    variables.screenshot = '../region.png'
+    return
   }
-  action(recent ? 's  Sort by name' : 's  Newest first', () => { recent = !recent; tree() })
-  action(times ? 'm  Hide times' : 'm  Show times', () => { times = !times; tree() })
+  variables.screenshot = '../orbit.png'
+  if (state !== 'region') return
+  // The PNG is 2:1. Clip the pixels, excluding the letterbox margins.
+  image.style.width = 'min(100%, 24lh)'
+  image.style.height = 'auto'
+  image.style.left = '50%'
+  image.style.top = '7lh'
+  image.style.transform = 'translate(-50%, -50%)'
+  const overlay = image.cloneNode()
+  overlay.alt = ''
+  grid.append(overlay)
+  image.style.opacity = '.25'
+  const move = () => {
+    const [x, y, w, h] = crop
+    overlay.style.clipPath = `inset(${y}% ${100-x-w}% ${100-y-h}% ${x}%)`
+  }
+  move()
+  overlay.onpointerdown = event => {
+    grid.parentNode.focus({ preventScroll: true })
+    overlay.setPointerCapture(event.pointerId)
+    event.preventDefault()
+  }
+  overlay.onpointermove = event => {
+    if (!overlay.hasPointerCapture(event.pointerId)) return
+    const scale = 100 / overlay.clientWidth
+    crop[0] = Math.max(0, Math.min(100 - crop[2], crop[0] + event.movementX * scale))
+    crop[1] = Math.max(0, Math.min(100 - crop[3], crop[1] + event.movementY * scale * 2))
+    move()
+  }
+  overlay.style.touchAction = 'none'
+  overlay.style.cursor = 'move'
+  grid.closest('.component-demo').onkeydown = event => {
+    if (!overlay.isConnected || !event.key.startsWith('Arrow')) return
+    event.preventDefault()
+    event.stopPropagation()
+    const axis = ['ArrowUp', 'ArrowDown'].includes(event.key) ? 1 : 0
+    const i = event.shiftKey ? axis + 2 : axis
+    const delta = ['ArrowDown', 'ArrowRight'].includes(event.key) ? 5 : -5
+    crop[i] = Math.max(event.shiftKey ? 5 : 0, Math.min(100 - crop[(i + 2) % 4], crop[i] + delta))
+    move()
+  }
+}, { cropped: 'capture' })
+
+const initialDraft = 'Fix this failing test. {{errors}}'
+let draft = initialDraft
+const variables = {
+  errors: 'errors:\ntest expired failed: expected false, got true',
+  diff: 'diff:\n-    now <= expiry\n+    now < expiry',
+  screenshot: '../orbit.png', file: 'src/session.rs', terminal: '$ cargo test'
 }
-tree()
+pane('prompt-builder', 'edit', state => {
+  if (state === 'help' || state === 'more') return [
+    state === 'help' ? ['ArrowDown', 'More', 'more'] : ['ArrowUp', 'Previous', 'help'],
+    ['Escape', 'Back', 'edit']
+  ]
+  if (state === 'review') return [
+    ['Enter', 'Paste in Codex', 'paste'], ['Ctrl+P', 'Send', 'sent'], ['Escape', 'Edit', 'edit']
+  ]
+  return [
+    ['Enter', 'Review', 'review'],
+    ['', 'Use capture', () => { draft = 'Explain {{screenshot}}'; return 'review' }],
+    ['', 'Use diff', () => { draft = 'Review this patch. {{diff}}'; return 'edit' }],
+    ['', 'Use errors', () => { draft = initialDraft; return 'edit' }],
+    ['F1', 'Help', 'help']
+  ]
+}, (lines, state) => {
+  if (state === 'help' || state === 'more') return
+  if (state === 'sent') lines.at(-2).firstChild.textContent = ' Sent to Codex'
+  if (state === 'review' && draft === initialDraft) return
+  const content = document.createElement('div')
+  content.className = 'sample-draft'
+  lines[2].replaceChildren(content)
+  if (state === 'review') {
+    for (const line of lines.slice(3, -2)) line.replaceChildren()
+    content.textContent = draft.replace(/{{(\w+)}}/g, (token, key) => Object.hasOwn(variables, key) ? variables[key] : token)
+    return
+  }
+  const input = document.createElement('textarea')
+  input.setAttribute('aria-label', 'Prompt template')
+  input.maxLength = 200
+  input.value = draft
+  const highlight = () => {
+    draft = input.value
+    content.replaceChildren()
+    for (const part of draft.split(/({{\w+}})/)) {
+      const span = document.createElement('span')
+      if (part.startsWith('{{')) span.className = 'sample-variable'
+      span.textContent = part
+      content.append(span)
+    }
+    content.append('▏')
+  }
+  input.oninput = highlight
+  highlight()
+  lines[2].append(input)
+}, { sent: 'paste' })
 
-choices('worktrees', 'Worktrees • ~/orbit', 'Terminal', [
-  ['main', '<strong>~/orbit</strong>$ git branch --show-current<br>main'],
-  ['fix/button', '<strong>~/orbit-fix</strong>$ git branch --show-current<br>fix/button'],
-  ['docs', '<strong>~/orbit-docs</strong>$ git branch --show-current<br>docs']
-])
+let preset = 0
+const commands = ['cargo test', 'npm test', 'go test ./...']
+const runner = pane('runner', 'failed', state => {
+  if (state === 'history') return [['h', 'Output', 'passed']]
+  const auto = ['auto', 'passed'].includes(state)
+  const failed = ['failed', 'auto', 'edit'].includes(state)
+  return [
+    ['Enter', state === 'edit' ? 'Run' : 'Run again', failed ? (auto ? 'passed' : 'success') : (auto ? 'auto' : 'failed')],
+    ['a', auto ? 'Stop auto-run' : 'Auto-run on save', failed ? (auto ? 'failed' : 'auto') : (auto ? 'success' : 'passed')],
+    ['Tab', 'Preset', () => { preset = (preset + 1) % commands.length; return 'edit' }],
+    ...(state === 'passed' ? [['h', 'History', 'history']] : [])
+  ]
+}, lines => {
+  for (const line of lines) for (const run of line.children) {
+    run.textContent = run.textContent.replace('cargo test', commands[preset])
+  }
+})
 
-choices('processes-and-ports', 'Processes • ~/orbit', 'Pane inspection', [
-  ['Processes', '<strong>PID    Command     RSS</strong>8410   npm       48 MB<br>8422   node      92 MB'],
-  ['Ports', '<strong>Port   Owner     State</strong>:5173  node      LISTEN<br><span class="plus">TCP · 127.0.0.1:5173</span>']
-])
-
-choices('costs', 'Costs • ~/orbit', 'cheese-orbit · Estimate', [
-  ['Linked pane', '<div class="usage"><i style="--share:100%"></i><div><strong>≈ $0.24</strong>Codex · 18k tokens</div></div>'],
-  ['Workspace', '<div class="usage"><i style="--share:60%"></i><div><strong>≈ $0.40</strong>Codex · 18k<br><span class="plus">Claude Code · 12k</span></div></div>']
-])
-
-choices('sessions', 'Sessions', 'Desktop', [
-  ['cheese-orbit <small>detached</small>', '<strong>cheese-orbit · attached</strong>~/orbit $ npm run dev<br><span class="plus">Ready on :5173</span>'],
-  ['rat-nova <small>saved</small>', '<strong>rat-nova · restored</strong>~/docs $<br>Explorer • ~/docs']
-])
-
-const watcher = pair('watcher', 'Editor · orbit', 'Watcher • ~/orbit', `
-  <label>Glob <input class="glob" value="**/*.rs" maxlength="80"></label>
-  <button class="sample-row" type="button">Save src/lib.rs</button>
-  <button class="sample-row" type="button">Save README.md</button>
-  <button class="sample-row" type="button">Save target/build.rs</button>`)
-const runner = pair('runner', 'Runner • ~/orbit', 'Notifications • ~/orbit', `
-  <select aria-label="Preset"><option>cargo test</option><option>npm test</option><option>go test ./...</option></select>
-  <label><input type="checkbox" checked> Auto-run on save</label>
-  <button class="primary" type="button">Run tests</button>
-  <span>Last run · exit 1</span>`)
-let runCount = 0
-function runTests() {
-  const success = runCount++ % 2 === 1
-  runner.find('.sample-body span').textContent = success ? 'Exit 0 · 0.28s' : 'Exit 1 · 0.31s'
-  runner.output.innerHTML = success
-    ? '<strong>Runner · cargo test</strong><span class="plus">✓ 12 tests passed</span>'
-    : '<strong>Runner · cargo test</strong><span class="minus">✗ Session did not expire</span>'
-  runner.output.querySelector('strong').textContent = 'Runner · ' + runner.find('select').value
-  runner.pulse()
-}
-runner.find('button').onclick = runTests
-runTests()
-const glob = watcher.find('.glob')
-const saves = [...watcher.demo.querySelectorAll('button')]
+let pattern = '**/*.rs'
+const paths = ['Cargo.toml', 'README.md', 'src/main.rs', 'src/session.rs', 'src/tests.rs']
 function matches(path) {
-  if (path.startsWith('target/')) return false
-  const words = glob.value.trim().split(/\s+/).filter(Boolean)
+  const words = pattern.trim().split(/\s+/).filter(Boolean)
   const match = pattern => {
     // Match the sample's tiny set of paths without building a regex from user input.
     const cache = new Map()
@@ -271,26 +327,48 @@ function matches(path) {
   const include = words.filter(word => !word.startsWith('!'))
   return (!include.length || include.some(match)) && !words.some(word => word.startsWith('!') && match(word.slice(1)))
 }
-glob.oninput = () => {
-  const files = saves.map(button => button.textContent.slice(5)).filter(matches)
-  watcher.output.textContent = files.length + (files.length === 1 ? ' match' : ' matches') + '\n' + files.join('\n')
-}
-glob.oninput()
-for (const button of saves) {
-  button.onclick = () => {
-    const file = button.textContent.slice(5)
-    if (!matches(file)) {
-      watcher.output.textContent = 'Skipped · ' + file + (file.startsWith('target/') ? ' is ignored by Git' : ' does not match')
-      return
-    }
-    watcher.output.textContent = 'Watching · 1 changed\n' + file
-    if (runner.find('input').checked) {
-      runTests()
-      const link = document.createElement('a')
-      link.href = '#runner'
-      link.textContent = 'View test result ↓'
-      watcher.output.append(link)
-    }
-    watcher.pulse()
+let saved = []
+pane('watcher', 'edit', state => {
+  if (state === 'edit') return [['Enter', 'Watch', () => { saved = []; return 'watch' }]]
+  return [
+    ['Enter', 'Edit pattern', 'edit'],
+    ...paths.filter(matches).slice(0, 3).map(path => ['', 'Save ' + path, () => {
+      saved.unshift(path)
+      if (runner.state === 'auto') runner.draw('passed')
+      else if (runner.state === 'passed') runner.draw('auto')
+      return 'watch'
+    }])
+  ]
+}, (lines, state) => {
+  const message = lines[1].firstChild
+  function list(files) {
+    for (const [i, line] of lines.slice(2, -1).entries()) line.textContent = files[i] ? ' ' + files[i] : ''
   }
+  if (state === 'watch') {
+    lines[0].firstChild.textContent = ' ' + (pattern || '**/*')
+    if (saved.length) message.textContent = ' Watching · 1 changed'
+    list(saved)
+    return
+  }
+  const glob = document.createElement('input')
+  glob.setAttribute('aria-label', 'File pattern')
+  glob.maxLength = 32
+  glob.value = pattern
+  glob.placeholder = '**/*'
+  glob.oninput = () => {
+    pattern = glob.value
+    const files = paths.filter(matches)
+    message.textContent = ' ' + files.length + ' matches'
+    list(files)
+  }
+  lines[0].replaceChildren(glob)
+  glob.oninput()
+})
+
+// The browser can follow a chapter fragment before the grids have their heights.
+const target = document.querySelector('main :target')
+if (target) {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (target.matches(':target')) target.scrollIntoView()
+  }))
 }
