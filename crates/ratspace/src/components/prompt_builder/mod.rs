@@ -35,6 +35,7 @@ struct Builder {
     destinations: Vec<String>,
     target: Option<String>,
     review: Option<String>,
+    waiting: Option<&'static str>,
     scroll: u16,
     feedback: String,
 }
@@ -132,20 +133,29 @@ impl Builder {
         if self.help || !self.draft.contains("{{") || !view::complete(&self.draft) {
             return;
         }
-        match context::compose(&self.draft, &self.sources) {
-            Ok(text) => {
-                self.review = Some(text);
-                self.feedback.clear();
-                self.scroll = 0;
-                if self.auto_publish
-                    && let Err(e) = self.confirm()
-                {
-                    self.feedback = e.to_string();
-                }
-            }
-            Err(e) => self.feedback = e.to_string(),
+        if let Err(e) = self.prepare_review() {
+            self.feedback = e.to_string();
+            return;
+        }
+        if self.auto_publish
+            && self.review.is_some()
+            && let Err(e) = self.confirm()
+        {
+            self.feedback = e.to_string();
         }
     }
+
+    fn prepare_review(&mut self) -> anyhow::Result<()> {
+        self.feedback.clear();
+        self.waiting = None;
+        self.scroll = 0;
+        match context::compose(&self.draft, &self.sources)? {
+            context::Composition::Ready(text) => self.review = Some(text),
+            context::Composition::Waiting(input) => self.waiting = Some(input),
+        }
+        Ok(())
+    }
+
     fn confirm(&mut self) -> anyhow::Result<()> {
         let submit = std::mem::take(&mut self.auto_publish);
         self.scroll = 0;
@@ -173,8 +183,7 @@ impl Builder {
             };
             self.review = None;
         } else {
-            self.review = Some(context::compose(&self.draft, &self.sources)?);
-            self.feedback.clear();
+            self.prepare_review()?;
         }
         Ok(())
     }
@@ -182,6 +191,7 @@ impl Builder {
     fn cycle(&mut self) -> anyhow::Result<()> {
         let choices = templates::choices()?;
         let original = self.original.get_or_insert_with(|| self.draft.clone());
+        self.waiting = None;
         self.draft = choices.get(self.template).unwrap_or(original).clone();
         self.cursor = self.draft.len();
         self.scroll = 0;
@@ -201,6 +211,9 @@ impl Builder {
         self.original = None;
         self.template = 0;
         self.draft.insert_str(self.cursor, &clean);
+        if self.waiting.is_some() && !view::complete(&self.draft) {
+            self.waiting = None;
+        }
         self.cursor += clean.len();
         if clean.contains("}}") || clean.ends_with('}') {
             self.resolve();
@@ -358,9 +371,11 @@ impl Component for Builder {
             KeyCode::Backspace if self.cursor > 0 => {
                 self.cursor = self.draft.floor_char_boundary(self.cursor - 1);
                 self.draft.remove(self.cursor);
+                self.waiting = None;
             }
             KeyCode::Delete if self.cursor < self.draft.len() => {
                 self.draft.remove(self.cursor);
+                self.waiting = None;
             }
             _ => return false,
         }
@@ -448,17 +463,21 @@ impl Component for Builder {
                 self.scroll.into(),
             );
         }
-        Line::from(format!(
-            " {}{}",
-            if self.auto_publish {
-                "Auto-publish once · "
-            } else {
-                ""
-            },
-            self.feedback
-        ))
-        .fg(GREEN)
-        .render(feedback, buf);
+        let mut status = Line::from(" ");
+        if self.auto_publish {
+            status.push_span("Auto-publish once".fg(GREEN));
+            if self.waiting.is_some() || !self.feedback.is_empty() {
+                status.push_span(" · ".fg(MUTED));
+            }
+        }
+        if self.feedback.is_empty()
+            && let Some(input) = self.waiting
+        {
+            status.push_span(format!("Waiting for {input}").fg(MUTED));
+        } else {
+            status.push_span(self.feedback.as_str().fg(GREEN));
+        }
+        status.render(feedback, buf);
         let hint_text = if reviewing {
             if self.target.is_some() {
                 " ↵ paste  ctrl+p send  esc edit  ? help".to_owned()

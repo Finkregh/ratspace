@@ -19,17 +19,13 @@ Fix {{errors}} and review {{diff}}.
 
 Explain {{file}} using {{terminal}}.
 
-Tab selects the destination. Enter pastes the review. Ctrl+P sends it with Enter, or auto-publishes once when missing inputs arrive. Esc cancels.
+Tab selects the destination. Enter pastes the review. Ctrl+P sends it with Enter, or auto-publishes once when all inputs are ready. Esc cancels.
 "#;
 
 pub(super) fn complete(draft: &str) -> bool {
     draft.split("{{").skip(1).all(|part| {
-        part.split_once("}}").is_some_and(|(key, _)| {
-            matches!(
-                key,
-                "terminal" | "screenshot" | "text" | "file" | "errors" | "latest" | "diff"
-            )
-        })
+        part.split_once("}}")
+            .is_some_and(|(key, _)| context::input_label(key).is_some())
     })
 }
 pub(super) fn highlight(text: &str) -> Text<'_> {

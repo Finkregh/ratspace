@@ -64,7 +64,7 @@ Connect an agent terminal and a source like Window Capture. Press <kbd>?</kbd> f
 
 Use <kbd>Tab</kbd> to pick the destination. <kbd>Enter</kbd> reviews a plain draft, then pastes the review without submitting. <kbd>Esc</kbd> returns to editing.
 
-**Auto-publish** with <kbd>Ctrl</kbd>+<kbd>P</kbd> pastes and presses Enter once, immediately from review or when missing inputs arrive. Check the target first. A shell may execute the text as commands.
+**Auto-publish** with <kbd>Ctrl</kbd>+<kbd>P</kbd> pastes and presses Enter once, immediately from review or when all inputs are ready. Check the target first. A shell may execute the text as commands.
 
 ### Notifications
 

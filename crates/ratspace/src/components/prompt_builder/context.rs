@@ -35,21 +35,32 @@ fn file_text(path: &Path) -> Result<String> {
     ))
 }
 
-pub(super) fn compose(draft: &str, sources: &[Source]) -> Result<String> {
+#[derive(Debug, PartialEq)]
+pub(super) enum Composition {
+    Ready(String),
+    Waiting(&'static str),
+}
+
+pub(super) fn input_label(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "file" => "a file",
+        "screenshot" => "a screenshot",
+        "terminal" => "terminal output",
+        "errors" => "failed command output",
+        "latest" => "command output",
+        "text" => "text",
+        "diff" => "a diff",
+        _ => return None,
+    })
+}
+
+pub(super) fn compose(draft: &str, sources: &[Source]) -> Result<Composition> {
     ensure!(!draft.trim().is_empty(), "Describe your task first");
-    let names = [
-        "file",
-        "screenshot",
-        "terminal",
-        "errors",
-        "latest",
-        "text",
-        "diff",
-    ];
     let draft = draft.trim();
-    let explicit = names
-        .iter()
-        .any(|n| draft.contains(&format!("{{{{{n}}}}}")));
+    let explicit = draft.split("{{").skip(1).any(|part| {
+        part.split_once("}}")
+            .is_some_and(|(key, _)| input_label(key).is_some())
+    });
     let mut groups = std::collections::BTreeMap::<&str, String>::new();
     let mut output = String::new();
     for source in sources {
@@ -108,10 +119,12 @@ pub(super) fn compose(draft: &str, sources: &[Source]) -> Result<String> {
     while let Some((before, after)) = rest.split_once("{{") {
         text.push_str(before);
         if let Some((name, suffix)) = after.split_once("}}")
-            && names.contains(&name)
+            && let Some(label) = input_label(name)
         {
             let value = groups.get(name).map(|s| s.trim()).unwrap_or_default();
-            ensure!(!value.is_empty(), "Missing input: {name}");
+            if value.is_empty() {
+                return Ok(Composition::Waiting(label));
+            }
             text.push_str(value);
             rest = suffix;
         } else {
@@ -130,7 +143,7 @@ pub(super) fn compose(draft: &str, sources: &[Source]) -> Result<String> {
         serde_json::to_string(&text)?.len() <= 8192,
         "Prompt exceeds 8 KiB. Shorten it or disconnect a source"
     );
-    Ok(text)
+    Ok(Composition::Ready(text))
 }
 
 #[test]
@@ -139,7 +152,9 @@ fn context_is_bounded_and_does_not_follow_links() {
     let file = dir.path().join("hello.rs");
     std::fs::write(&file, "🐀".repeat(900)).unwrap();
     let source = Source::File(file.display().to_string());
-    let text = compose("Review", &[source]).unwrap();
+    let Composition::Ready(text) = compose("Review", &[source]).unwrap() else {
+        panic!("file is available")
+    };
     assert!(text.ends_with("🐀…") && text.len() < 1700);
     let link = dir.path().join("alias");
     std::os::unix::fs::symlink(&file, &link).unwrap();
@@ -155,7 +170,10 @@ fn placeholders_only_expand_requested_inputs_once() {
     ];
     assert_eq!(
         compose("Fix {{errors}}", &sources).unwrap(),
-        "Fix errors:\nunexpected {{diff}}"
+        Composition::Ready("Fix errors:\nunexpected {{diff}}".into())
     );
-    assert!(compose("Fix {{diff}}", &sources).is_err());
+    assert_eq!(
+        compose("Fix {{diff}}", &sources).unwrap(),
+        Composition::Waiting("a diff")
+    );
 }

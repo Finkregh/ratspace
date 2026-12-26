@@ -735,6 +735,15 @@ fn prompt_auto_publish_waits_for_a_variable_and_submits_only_once() {
         let ch = c.to_string();
         key(if c == ' ' { "Space" } else { &ch });
     }
+    let waiting = || {
+        home.run(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap()
+            .contains("Waiting for text")
+    };
+    until(waiting);
+    key("Enter");
+    until(waiting);
     key("ctrl+p");
     let publish = |s: &str| home.run(&["component", "state", "pane-1", "text", "--text", s]);
     publish("one >> sent");
