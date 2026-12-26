@@ -311,6 +311,10 @@ impl State {
         let attachment = self.attachment.take().unwrap();
         let _ = attachment.socket.shutdown(Shutdown::Both);
         drop(attachment);
+        // Let the next attached session receive desktop messages. History
+        // belongs to this host and survives the viewer going away.
+        self.inbox.signals = None;
+        self.inbox.hide_banners();
         self.status_provider = None;
         self.status_blocks.clear();
         self.status_ready_at = None;
@@ -410,6 +414,8 @@ impl State {
                 }
                 peer.surface = Some(RefCell::new(surface));
                 if first {
+                    let tty = peer.tty;
+                    self.activate_notifications(tty);
                     self.wallpaper.load_or_warn();
                 }
                 self.set_output_size(width, height, scale)?;

@@ -2843,6 +2843,7 @@ dependencies = [
  "copypasta",
  "crossterm",
  "dirs",
+ "enumflags2",
  "fastrand",
  "fux-vt",
  "globset",

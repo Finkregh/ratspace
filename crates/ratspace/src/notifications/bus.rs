@@ -148,10 +148,12 @@ type Outgoing = (String, u32, Signal);
 fn serve(
     requests: channel::SyncSender<Request>,
     signals: mpsc::Receiver<Outgoing>,
+    tty: bool,
 ) -> zbus::Result<()> {
     let conn = Connection::session()?;
-    // A nested desktop may have an activation file for a daemon that is asleep.
-    if (std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some())
+    // The viewer determines the desktop, even for a host originally launched
+    // under another compositor. Leave nested desktops' activation policy alone.
+    if !tty
         && zbus::blocking::fdo::DBusProxy::new(&conn)?
             .list_activatable_names()?
             .iter()
@@ -160,8 +162,14 @@ fn serve(
         return Ok(());
     }
     conn.object_server().at(PATH, Service(requests))?;
-    // The default zbus flags would allow replacing another desktop's daemon.
-    conn.request_name_with_flags(NAME, fdo::RequestNameFlags::DoNotQueue.into())?;
+    // Queue behind an existing daemon on the TTY. D-Bus transfers ownership
+    // atomically when it exits, without polling or replacing a live daemon.
+    let flags = if tty {
+        enumflags2::BitFlags::empty()
+    } else {
+        fdo::RequestNameFlags::DoNotQueue.into()
+    };
+    conn.request_name_with_flags(NAME, flags)?;
     for (sender, id, signal) in signals {
         let to = Some(sender.as_str());
         let reason = match signal {
@@ -176,17 +184,20 @@ fn serve(
         };
         let _ = conn.emit_signal(to, PATH, NAME, "NotificationClosed", &(id, reason as u32));
     }
+    // Cancel a queued request as well as an acquired name on detach.
+    conn.release_name(NAME)?;
     Ok(())
 }
 
 pub(crate) fn start(
     requests: channel::SyncSender<Request>,
+    tty: bool,
 ) -> std::io::Result<mpsc::SyncSender<Outgoing>> {
     let (tx, rx) = mpsc::sync_channel(256);
     thread::Builder::new()
         .name("ratspace-notifications".into())
         .spawn(move || {
-            if let Err(e) = serve(requests, rx)
+            if let Err(e) = serve(requests, rx, tty)
                 && !matches!(e, zbus::Error::NameTaken)
             {
                 eprintln!("ratspace: desktop notifications unavailable: {e}");

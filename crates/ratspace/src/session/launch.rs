@@ -10,7 +10,11 @@ use anyhow::{Context, Result, bail, ensure};
 use smithay::reexports::rustix::process::setsid;
 
 use super::{Info, Name, registry};
-use crate::{compositor::Compositor, config::Config, output::headless::VirtualSize};
+use crate::{
+    compositor::{Compositor, SessionStart},
+    config::Config,
+    output::headless::VirtualSize,
+};
 
 const START_TIMEOUT: Duration = Duration::from_secs(4);
 
@@ -113,7 +117,7 @@ impl Host {
     pub fn run(self) -> Result<()> {
         let run = || -> Result<()> {
             setsid().context("detach from the launching terminal")?;
-            Compositor::run_headless(&Config::load()?, self, true)
+            Compositor::run_headless(&Config::load()?, self, SessionStart::Background)
         };
         if let Err(error) = run() {
             let _ = writeln!(

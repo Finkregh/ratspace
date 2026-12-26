@@ -30,7 +30,7 @@ impl State {
             return Ok(());
         }
         let (sender, receiver) = channel::sync_channel(64);
-        self.inbox.signals = Some(bus::start(sender)?);
+        self.notification_requests = Some(sender);
         event_loop
             .handle()
             .insert_source(receiver, |event, _, state| {
@@ -47,15 +47,27 @@ impl State {
                             return;
                         }
                     }
-                    channel::Event::Closed => {
-                        state.inbox.signals = None;
-                        return;
-                    }
+                    channel::Event::Closed => return,
                 }
                 state.notifications_changed();
             })
             .map_err(|error| anyhow::anyhow!("register notifications: {}", error.error))?;
         Ok(())
+    }
+
+    pub(in crate::compositor) fn activate_notifications(&mut self, tty: bool) {
+        // A foreground --headless host may already hold the name. A nested
+        // viewer uses the same policy and must not race its own registration.
+        if !tty && self.inbox.signals.is_some() {
+            return;
+        }
+        let Some(sender) = &self.notification_requests else {
+            return;
+        };
+        match bus::start(sender.clone(), tty) {
+            Ok(signals) => self.inbox.signals = Some(signals),
+            Err(error) => eprintln!("ratspace: start notifications: {error}"),
+        }
     }
 
     fn associate_notification(&self, message: &mut Incoming) {

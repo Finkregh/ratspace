@@ -33,7 +33,7 @@ fn main() -> anyhow::Result<()> {
                 size: cli.size,
                 ..Default::default()
             },
-            cli.json,
+            compositor::SessionStart::Foreground { json: cli.json },
         );
     }
     if cli.session.is_some() {

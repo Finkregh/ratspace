@@ -27,6 +27,8 @@ impl Drop for Bus {
 fn bus(home: &Home) -> Option<(Bus, Connection)> {
     let mut child = match Command::new("dbus-daemon")
         .args(["--session", "--nofork", "--print-address=1"])
+        .env("XDG_DATA_HOME", home.0.path())
+        .env("XDG_DATA_DIRS", home.0.path())
         .arg(format!(
             "--address=unix:path={}/bus",
             home.0.path().display()
@@ -44,6 +46,14 @@ fn bus(home: &Home) -> Option<(Bus, Connection)> {
         .unwrap();
     let conn = Builder::address(address.trim()).unwrap().build().unwrap();
     Some((child, conn))
+}
+
+fn attach_tty(info: &Value) -> Viewer {
+    let viewer = Viewer::connect(info);
+    assert_eq!(viewer.receive().0, json!({"Hello":1}));
+    viewer.send(json!({"Resize":{"width":1280,"height":720,"scale":1.0,"tty":true}}));
+    assert!(viewer.receive().0["Frame"].is_object());
+    viewer
 }
 
 fn notify(proxy: &Proxy<'_>, replaces: u32, body: &str, timeout: i32) -> u32 {
@@ -140,6 +150,7 @@ fn desktop_notifications_survive_closed_component_and_deliver_actions() {
         return;
     };
     let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let viewer = attach_tty(&info);
     let proxy = Proxy::new(&conn, NAME, PATH, NAME).unwrap();
     until(|| {
         proxy
@@ -217,7 +228,9 @@ fn desktop_notifications_survive_closed_component_and_deliver_actions() {
             home.run(&["close", app["pane"].as_str().unwrap()]);
         },
     );
-    let viewer = Viewer::attach(&info);
+    viewer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0,"tty":true}}));
+    viewer.send(json!("Ready"));
+    assert!(viewer.receive().0["Frame"].is_object());
     viewer.send(json!("Ready"));
     let banner = notify(&proxy, 0, "Overlay", -1);
     viewer.send(json!({"Pointer":{"Motion":{"time":1,"data":[0.44,0.16]}}}));
@@ -249,6 +262,62 @@ fn desktop_notifications_survive_closed_component_and_deliver_actions() {
 }
 
 #[test]
+fn tty_takes_over_after_daemon_exit_and_follows_the_attached_session() {
+    let home = Home::new();
+    let dir = home.0.path().join("dbus-1/services");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(format!("{NAME}.service")),
+        format!("[D-BUS Service]\nName={NAME}\nExec=/missing/runst\n"),
+    )
+    .unwrap();
+    let Some((_bus, conn)) = bus(&home) else {
+        return;
+    };
+    let dbus = zbus::blocking::fdo::DBusProxy::new(&conn).unwrap();
+    assert!(
+        dbus.list_activatable_names()
+            .unwrap()
+            .iter()
+            .any(|n| n.as_str() == NAME)
+    );
+    conn.request_name(NAME).unwrap();
+    // A session started nested can later be attached from a real TTY.
+    let output = home
+        .command(&["open", "first"])
+        .env("WAYLAND_DISPLAY", "wayland-1")
+        .output()
+        .unwrap();
+    let first: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let second = home.run(&["open", "second"]);
+    let owners = || {
+        dbus.list_queued_owners(NAME.try_into().unwrap())
+            .unwrap_or_default()
+    };
+    let viewer = attach_tty(&first);
+    until(|| owners().len() == 2);
+    assert_eq!(owners()[0], *conn.unique_name().unwrap());
+    conn.release_name(NAME).unwrap();
+    let proxy = Proxy::new(&conn, NAME, PATH, NAME).unwrap();
+    notify(&proxy, 0, "First session", -1);
+    assert_eq!(list(&first)[0]["body"], "First session");
+
+    let other = attach_tty(&second);
+    until(|| owners().len() == 2);
+    drop(viewer);
+    until(|| owners().len() == 1);
+    notify(&proxy, 0, "Second session", -1);
+    assert_eq!(list(&second)[0]["body"], "Second session");
+    assert_eq!(list(&first).as_array().unwrap().len(), 1);
+    drop(other);
+    until(|| !dbus.name_has_owner(NAME.try_into().unwrap()).unwrap());
+    let _viewer = attach_tty(&first);
+    until(|| owners().len() == 1);
+    notify(&proxy, 0, "Reattached", -1);
+    assert_eq!(list(&first)[0]["body"], "Reattached");
+}
+
+#[test]
 fn existing_daemon_is_never_replaced() {
     let home = Home::new();
     let Some((_bus, conn)) = bus(&home) else {
@@ -256,6 +325,7 @@ fn existing_daemon_is_never_replaced() {
     };
     conn.request_name(NAME).unwrap();
     let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let _viewer = Viewer::attach(&info);
     home.run(&["component", "run", "notifications"]);
     assert_eq!(list(&info), json!([]));
     let dbus = zbus::blocking::fdo::DBusProxy::new(&conn).unwrap();

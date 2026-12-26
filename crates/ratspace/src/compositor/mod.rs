@@ -25,6 +25,11 @@ use crate::output::TtyOutput;
 
 use self::{renderer::TerminalRenderer, state::State};
 
+pub(crate) enum SessionStart {
+    Foreground { json: bool },
+    Background,
+}
+
 /// Owns Ratspace's Wayland server, shell, and selected display backend.
 pub struct Compositor {
     // Drop the host keyboard and clipboard before winit disconnects its Wayland display.
@@ -84,8 +89,8 @@ impl Compositor {
         state.failure.take().map_or(Ok(()), Err)
     }
 
-    /// Start a foreground workspace with no physical display or parent compositor.
-    pub(crate) fn run_headless(config: &Config, host: Host, json: bool) -> Result<()> {
+    /// Start the session host independently of its display.
+    pub(crate) fn run_headless(config: &Config, host: Host, start: SessionStart) -> Result<()> {
         let Host {
             name,
             size,
@@ -101,6 +106,15 @@ impl Compositor {
             .unwrap_or_default();
         (lease.info.width, lease.info.height) = (size.width, size.height);
         let mut compositor = Self::initialize(config, lease, writer, size)?;
+        // A standalone --headless server can collect notifications immediately.
+        // Background sessions wait for a viewer so they cannot claim another desktop's inbox.
+        let json = match start {
+            SessionStart::Foreground { json } => {
+                compositor.state.activate_notifications(false);
+                json
+            }
+            SessionStart::Background => true,
+        };
         let restored = match saved {
             Some(desktop) => compositor.state.restore_desktop(desktop)?,
             None => false,

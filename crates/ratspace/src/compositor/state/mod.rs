@@ -15,7 +15,7 @@ use smithay::{
     input::{Seat, SeatState},
     output::Output,
     reexports::{
-        calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic},
+        calloop::{EventLoop, Interest, Mode, PostAction, channel, generic::Generic},
         wayland_server::{
             Display, DisplayHandle, ListeningSocket, protocol::wl_surface::WlSurface,
         },
@@ -145,6 +145,7 @@ pub(crate) struct State {
     window_panes: Vec<(WlSurface, PaneId)>,
     api: api::WorkspaceApi,
     inbox: crate::notifications::Inbox,
+    notification_requests: Option<channel::SyncSender<crate::notifications::bus::Request>>,
     pub(super) checkpoints: Option<crate::session::store::Writer>,
     pub(super) lease: Option<crate::session::Lease>,
     pub(super) automatic_session: bool,
@@ -428,6 +429,7 @@ impl State {
             window_panes: Vec::new(),
             api: api::WorkspaceApi::default(),
             inbox: crate::notifications::Inbox::new(config.notifications),
+            notification_requests: None,
             checkpoints: None,
             lease: None,
             automatic_session: false,
