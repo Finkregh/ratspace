@@ -982,6 +982,11 @@ impl State {
             }
         }
         for window in self.desktop.elements() {
+            if let Some(top) = window.toplevel()
+                && !self.window_needs_frame(top.wl_surface(), output)
+            {
+                continue;
+            }
             window.send_frame(
                 output,
                 self.start_time.elapsed(),

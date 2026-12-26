@@ -2373,3 +2373,30 @@ fn dragging_from_wormhole_selects_a_terminal_destination() {
             .contains("hello-from-wormhole")
     });
 }
+
+#[test]
+fn hidden_windows_resume_frame_callbacks_when_revealed() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let peer = Viewer::connect(&info);
+    peer.receive();
+    peer.send(json!({"Resize":{"width":1280,"height":720,"scale":1.0}}));
+    peer.receive();
+    client::exercise_frames(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        |frames| {
+            peer.shortcut(11, false); // Super+2
+            until(|| home.run(&["app", "list"])[0]["focused"] == false);
+            assert_eq!(frames(true), 2);
+            std::thread::sleep(Duration::from_millis(100));
+            assert_eq!(frames(false), 2);
+            home.run(&["screenshot", "app-1"]);
+            until(|| frames(false) == 3);
+            assert_eq!(frames(true), 3);
+            peer.shortcut(10, false);
+            until(|| frames(false) == 4);
+            home.run(&["close", "pane-1"]);
+        },
+    );
+}

@@ -63,8 +63,14 @@ impl CompositorHandler for State {
             self.map_toplevel(toplevel);
         }
         self.commit_window(surface);
-        // send_frame_callbacks refreshes the desktop once per presented frame.
-        self.request_redraw();
+        // A tab switch or camera movement will redraw the latest hidden buffer.
+        if self
+            .output
+            .as_ref()
+            .is_none_or(|output| self.window_needs_frame(surface, output))
+        {
+            self.request_redraw();
+        }
     }
 }
 

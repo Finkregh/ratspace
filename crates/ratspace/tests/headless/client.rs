@@ -101,7 +101,7 @@ pub(super) fn exercise_with_buffer(
     inspect: impl FnOnce(&mut dyn FnMut() -> (i32, i32)),
 ) -> Vec<u32> {
     exercise_client(socket, (width, height), false, |roundtrip| {
-        inspect(&mut || roundtrip().window_size)
+        inspect(&mut || roundtrip(false).window_size)
     })
     .keys
 }
@@ -112,14 +112,25 @@ pub(super) fn exercise_paste(
     inspect: impl FnOnce(&mut dyn FnMut() -> usize),
 ) -> Vec<UnixStream> {
     let client = exercise_client(socket, (64, 64), true, |roundtrip| {
-        inspect(&mut || roundtrip().pastes)
+        inspect(&mut || roundtrip(false).pastes)
     });
     // Both the transfer and the user's next paste must release Ctrl and V.
     assert_eq!(&client.keys[..8], &[29, 47, 47, 29, 29, 47, 47, 29]);
     client.pasted
 }
 
+#[allow(dead_code)]
+pub(super) fn exercise_frames(
+    socket: UnixStream,
+    inspect: impl FnOnce(&mut dyn FnMut(bool) -> u32),
+) {
+    exercise_client(socket, (64, 64), false, |roundtrip| {
+        inspect(&mut |request| roundtrip(request).frames)
+    });
+}
+
 struct Progress {
+    frames: u32,
     window_size: (i32, i32),
     pastes: usize,
 }
@@ -128,7 +139,7 @@ fn exercise_client(
     socket: UnixStream,
     (width, height): (i32, i32),
     clipboard: bool,
-    inspect: impl FnOnce(&mut dyn FnMut() -> Progress),
+    inspect: impl FnOnce(&mut dyn FnMut(bool) -> Progress),
 ) -> Client {
     let connection = Connection::from_socket(socket).unwrap();
     let (registry, mut queue) = registry_queue_init::<Client>(&connection).unwrap();
@@ -177,9 +188,14 @@ fn exercise_client(
         surface.commit();
         wait_for(&mut queue, &mut client, |c| c.frames == expected);
     }
-    inspect(&mut || {
+    inspect(&mut |request| {
+        if request {
+            surface.frame(&handle, ());
+            surface.commit();
+        }
         queue.roundtrip(&mut client).unwrap();
         Progress {
+            frames: client.frames,
             window_size: client.window_size,
             pastes: client.pasted.len(),
         }

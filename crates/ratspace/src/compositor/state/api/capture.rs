@@ -103,12 +103,8 @@ impl State {
             .find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == surface))
             .context("window closed")?;
         let geometry = window.geometry();
-        let scale = self
-            .output
-            .as_ref()
-            .context("missing output")?
-            .current_scale()
-            .fractional_scale();
+        let output = self.output.as_ref().context("missing output")?;
+        let scale = output.current_scale().fractional_scale();
         let geometry = geometry.to_physical_precise_round(scale);
         let (w, h) = (geometry.size.w, geometry.size.h);
         crate::output::shared::check_size(w, h)?;
@@ -130,6 +126,12 @@ impl State {
         let mapping =
             renderer.copy_framebuffer(&bound, Rectangle::from_size((w, h).into()), format)?;
         let bytes = renderer.map_texture(&mapping)?;
+        // A hidden app gets one callback per capture, without a background timer.
+        if !self.window_needs_frame(surface, output) {
+            window.send_frame(output, self.start_time.elapsed(), None, |_, _| {
+                Some(output.clone())
+            });
+        }
         // Transform::Normal places the first logical row at byte zero on
         // both backends, including GLES offscreen renderbuffers.
         image::RgbaImage::from_raw(w as u32, h as u32, bytes.to_owned())

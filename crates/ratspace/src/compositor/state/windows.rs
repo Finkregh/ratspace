@@ -162,6 +162,43 @@ impl State {
         )
     }
 
+    // Background tabs and off-camera panes cannot contribute to this frame.
+    // Keep callbacks during transitions and for detached sessions (already paced at 10 Hz).
+    pub(super) fn window_needs_frame(
+        &self,
+        surface: &WlSurface,
+        output: &smithay::output::Output,
+    ) -> bool {
+        if self.detached()
+            || self.space.transition.is_some()
+            || self.tab_transition.is_some()
+            || self
+                .window_fade
+                .as_ref()
+                .is_some_and(|fade| fade.surface == *surface)
+        {
+            return true;
+        }
+        let Some(id) = self.window_pane_id(surface) else {
+            return true;
+        };
+        if self.terminal_visible_panes.contains(&id) {
+            return false;
+        }
+        if !self.space.visible {
+            return self
+                .multiplexer
+                .as_ref()
+                .is_none_or(|m| m.pane_is_visible(id));
+        }
+        let Some((origin, size)) = self.space_app_bounds(surface) else {
+            return true;
+        };
+        self.output_geometry_size(output).is_none_or(|viewport| {
+            Rectangle::from_size(viewport).overlaps(Rectangle::new(origin.into(), size))
+        })
+    }
+
     /// Renders each app and its popups contained within its assigned pane.
     pub(crate) fn render_window_elements<R>(
         &self,
@@ -262,6 +299,12 @@ impl State {
             let pane_location_physical = pane_location.to_physical_precise_round(scale);
             let pane_size_physical = pane_size.to_physical_precise_round(scale);
             let constrain = Rectangle::new(pane_location_physical, pane_size_physical);
+            if self.space.visible
+                && self.space.transition.is_none()
+                && !constrain.overlaps(Rectangle::from_size(self.output_size.into()))
+            {
+                continue;
+            }
             // XDG geometry excludes client shadows and represents the size
             // configured for the window. Popups remain part of the surface tree.
             let fit = self.window_fit(&surface, previous_tab, bounds.size);
