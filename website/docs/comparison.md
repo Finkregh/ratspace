@@ -4,6 +4,28 @@ Ratspace combines a terminal multiplexer and a Wayland desktop for Linux.
 
 ![Ratspace combines terminal workspaces like tmux, Zellij, Rex and Herdr with a Wayland desktop like Sway, Hyprland and niri.](comparison.svg)
 
+## Linux desktop setups
+
+| Project | What you install | How you work |
+| --- | --- | --- |
+| [Ratspace](./#try-it-out) | A Wayland desktop on your existing Linux system | Launch apps from a shell and arrange panes in Space |
+| [Omarchy](https://omarchy.org/manual/) | An Arch Linux distribution with Hyprland and a curated set of apps | Start with tiling, shortcuts and themes already set up |
+| [GNOME](https://help.gnome.org/gnome-help/shell-introduction.html) | A desktop environment | Search for apps and switch windows in the Activities overview |
+| [KDE Plasma](https://kde.org/plasma-desktop/) | A desktop environment | Arrange windows, panels and desktop widgets |
+
+Already using Omarchy? Run `ratspace` in a terminal to try it in a window. Run it from a Linux console (TTY) to use it as your desktop.
+
+## Coding workspaces
+
+Suppose a coding agent is fixing a bug you can see in the browser.
+
+| Tool | Where you work | What you can do |
+| --- | --- | --- |
+| Ratspace | Linux desktop or window | Send a Firefox screenshot from [Window Capture](components.md#window-capture) to [Prompt Builder](components.md#prompt-builder) and review the fix in [Diff](components.md#diff) |
+| [Terminal Graph](https://terminalgraph.com/) | A canvas on macOS | Connect terminal and browser nodes and let an agent control them over MCP |
+| [cmux](https://cmux.com/) | Split panes and vertical tabs | Keep an agent chat beside Chromium and see which tab needs attention |
+| [Wave Terminal](https://www.waveterm.dev/) | A terminal workspace | Open a web view beside a shell and edit files in the same workspace |
+
 ## Terminal workspaces
 
 | Tool | Pane contents | Reattach |
