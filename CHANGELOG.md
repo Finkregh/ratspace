@@ -1,5 +1,17 @@
 # Changelog
 
+### ratspace v0.4.0 🐀🌌
+
+- **[Snapshots](https://ratspace.io/docs/snapshots.html)**: Press `Super+S` in Space and draw around panes to save a workflow. Move the group, open a fresh copy or share it as JSON.
+- **[Components](https://ratspace.io/docs/components.html)**: Run tests on save with Watcher and Runner, review changes in Diff or send a screenshot from Window Capture to Prompt Builder. [Paste outputs](https://ratspace.io/docs/components.html#paste-into-a-terminal-or-app) directly into terminals and apps.
+- **[Component picker](https://ratspace.io/docs/components.html#open-a-component)**: Press `Super+C` for recently used components. Explorer now includes previews and file sorting. Processes includes ports.
+- **[Notifications](https://ratspace.io/docs/notifications.html)**: Review desktop messages, program reports and approval requests in one inbox. Press `Super+A` to jump to a pane that needs attention.
+- **[Sessions](https://ratspace.io/docs/sessions.html)**: Every desktop gets a name. Rename or switch sessions from the picker. Use `Super+D` to detach. Closing the window stops the session by default.
+- **[Pane shortcuts](https://ratspace.io/docs/configuration.html#key-bindings)**: Switching to an unused tab number opens an empty tab. `Super+Enter` opens a terminal and `Super+Shift+Enter` switches between an app and its shell. [Pin a pane](https://ratspace.io/docs/api.html#sticky-panes) across tabs with `Super+P`.
+- **[Terminal](https://ratspace.io/docs/configuration.html#key-bindings)**: New panes inherit the current directory. Navigate scrollback in Vi mode, edit it with `Super+E` or Ctrl+click a file reference to open it in Explorer.
+- **[Component SDK](https://ratspace.io/docs/component-sdk.html#connect-panes-and-share-data)**: Connect typed state, signals and streams. Components can render images and save settings in snapshots.
+- **[Rendering](https://ratspace.io/docs/configuration.html#animations)**: Share frames through DMA-BUF on supported GPUs, skip hidden windows and copy only changed regions. Check the rendering path with `ratspace workspace stats`.
+
 ### ratspace v0.3.0 🐀🌌
 
 - **[Persistent sessions](https://ratspace.io/docs/sessions.html)**: Start with `ratspace open work`, detach with `Super+D` and reconnect with `ratspace attach work`. Terminals, apps and components keep running on the same machine.
