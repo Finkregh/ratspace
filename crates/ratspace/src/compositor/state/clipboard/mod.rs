@@ -1,4 +1,6 @@
 //! The seat owns one clipboard shared by terminals and Wayland clients.
+#[cfg_attr(not(test), expect(dead_code))]
+mod history;
 mod transfer;
 
 use super::State;

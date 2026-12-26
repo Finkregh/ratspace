@@ -35,6 +35,23 @@ pub(crate) struct Config {
     /// Command providing status blocks for the leader overlay.
     #[serde(default)]
     pub(crate) bar: BarConfig,
+    #[serde(default)]
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub(crate) clipboard: ClipboardConfig,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct ClipboardConfig {
+    pub(crate) history_entries: usize,
+}
+
+impl Default for ClipboardConfig {
+    fn default() -> Self {
+        Self {
+            history_entries: 100,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]

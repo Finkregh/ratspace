@@ -21,6 +21,9 @@ position = "top" # top or bottom
 font_size = 22.0
 status_colors = "provider" # theme or provider
 
+[clipboard]
+history_entries = 100 # set to 0 to disable
+
 [bindings.terminal]
 keys = [
   { key = "c", with = "ctrl|shift", action = "Copy" },

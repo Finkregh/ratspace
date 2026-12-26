@@ -95,6 +95,20 @@ mod tests {
     }
 
     #[test]
+    fn clipboard_history_defaults_to_100_entries_and_can_be_disabled() {
+        let root = tempfile::tempdir().unwrap();
+        let load = || Config::load_from([root.path().to_owned()]).unwrap();
+        assert_eq!(load().clipboard.history_entries, 100);
+        fs::create_dir_all(root.path().join("ratspace")).unwrap();
+        fs::write(
+            root.path().join(CONFIG_FILE),
+            "[clipboard]\nhistory_entries = 0",
+        )
+        .unwrap();
+        assert_eq!(load().clipboard.history_entries, 0);
+    }
+
+    #[test]
     fn invalid_config_reports_its_path_instead_of_falling_back() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join(CONFIG_FILE);
