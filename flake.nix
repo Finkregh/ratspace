@@ -110,6 +110,9 @@
                 # Keep bin/ratspace unwrapped so the $SHELL recursion guard sees the real executable.
                 substituteInPlace crates/ratspace/config/ratspace.toml \
                   --replace-fail 'command = ["i3status"]' 'command = ["${lib.getExe statusCommand}"]'
+                # Use a separate user scope for named sessions even without /usr/bin on NixOS.
+                substituteInPlace crates/ratspace/src/session/launch.rs \
+                  --replace-fail '/usr/bin/systemd-run' '${lib.getExe' pkgs.systemdMinimal "systemd-run"}'
                 # The recovery test runs sleep under the name "codex"; it needs a standalone binary.
                 substituteInPlace crates/ratspace/tests/sessions/recovery.rs \
                   --replace-fail '"/bin/sleep"' '"${pkgs.coreutils.override { singleBinary = false; }}/bin/sleep"' \
