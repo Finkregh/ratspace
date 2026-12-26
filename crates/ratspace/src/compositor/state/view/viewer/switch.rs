@@ -25,6 +25,7 @@ impl State {
             output.current_scale().fractional_scale(),
             self.tty_pointer.is_some(),
             self.render_node,
+            output.current_mode(),
         )?;
         let focus = self.host_clipboard_focus();
         if let Some(focused) = focus {

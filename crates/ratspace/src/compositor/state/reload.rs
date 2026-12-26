@@ -87,6 +87,7 @@ impl State {
         self.host.environment = config.env;
         self.host.wormhole_auto_paste = config.components.wormhole.auto_paste;
         self.window_groups = config.window_groups;
+        self.max_fps = config.output.max_fps;
         self.detach_on_close = config.compositor.detach_on_close;
         self.bindings = bindings;
         self.touchpad_scroll_speed = config.pointer.touchpad_scroll_speed;

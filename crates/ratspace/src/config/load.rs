@@ -89,6 +89,10 @@ impl Config {
             );
         }
         anyhow::ensure!(
+            (10..=1000).contains(&self.output.max_fps),
+            "output.max_fps must be between 10 and 1000"
+        );
+        anyhow::ensure!(
             (1.0..=4.0).contains(&self.output.scale),
             "output.scale must be between 1.0 and 4.0"
         );

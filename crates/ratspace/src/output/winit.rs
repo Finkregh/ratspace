@@ -44,8 +44,19 @@ impl WinitOutput {
             .ok()
             .and_then(|device| device.try_get_render_node().ok().flatten());
         let dmabuf_state = super::dmabuf_global(state, backend.renderer(), node);
-        let output =
-            super::virtual_output(state, size, scale_factor, Transform::Flipped180, "Winit");
+        let refresh = backend
+            .window()
+            .current_monitor()
+            .and_then(|m| m.refresh_rate_millihertz())
+            .unwrap_or(60_000);
+        let output = super::virtual_output(
+            state,
+            size,
+            scale_factor,
+            Transform::Flipped180,
+            "Winit",
+            refresh as i32,
+        );
         let mut damage_tracker = OutputDamageTracker::from_output(&output);
         let render_output = output.clone();
         let backend = Rc::new(RefCell::new(backend));

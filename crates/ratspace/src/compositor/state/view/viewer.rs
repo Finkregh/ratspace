@@ -124,6 +124,7 @@ impl Viewer {
         scale: f64,
         tty: bool,
         render_node: Option<u64>,
+        mode: Option<smithay::output::Mode>,
     ) -> Result<()> {
         let VirtualSize { width, height } = VirtualSize::fit(width, height);
         self.send(Request::Resize {
@@ -132,6 +133,7 @@ impl Viewer {
             scale,
             tty,
             render_node,
+            refresh_mhz: mode.map_or(0, |mode| mode.refresh.max(0) as u32),
         })?;
         Ok(())
     }

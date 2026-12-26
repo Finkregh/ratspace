@@ -54,6 +54,7 @@ fn virtual_output(
     scale_factor: f64,
     transform: Transform,
     model: &str,
+    refresh: i32,
 ) -> Output {
     let output = Output::new(
         env!("CARGO_PKG_NAME").to_owned(),
@@ -65,10 +66,7 @@ fn virtual_output(
         },
     );
     output.create_global::<State>(state.display_handle());
-    let mode = Mode {
-        size,
-        refresh: 60_000,
-    };
+    let mode = Mode { size, refresh };
     output.change_current_state(
         Some(mode),
         Some(transform),

@@ -82,6 +82,8 @@ font_size = 18.0
 
 Under `[compositor.animations]`, set durations in milliseconds, such as `tab_ms = 140`. Use `0` to skip one animation or `enabled = false` to disable all.
 
+Session rendering follows the display refresh rate up to 60 FPS. Change `max_fps` under `[output]` to set a different limit. Check it with `ratspace workspace stats`.
+
 ## Wallpaper
 
 Use a PNG, JPEG or WebP in the multiplexer. Space keeps its starfield.

@@ -80,6 +80,8 @@ use self::handlers::ClientState;
 pub(crate) use self::windows::PaneWindowRenderElement;
 use super::animation::Animation;
 
+type RedrawRequester = Rc<dyn Fn(Option<u32>)>;
+
 pub(crate) type DmabufImporter = Rc<dyn Fn(&Dmabuf) -> bool>;
 
 type PointerReload = Box<dyn Fn(&crate::config::PointerConfig) -> Result<()>>;
@@ -200,8 +202,8 @@ pub(crate) struct State {
     keyboard_repeat_delay: Duration,
     /// Repeated shell key events per second; zero disables repetition.
     keyboard_repeat_rate: i32,
-    /// Schedule a frame. The flag marks a named session without a viewer.
-    redraw_requester: Option<Rc<dyn Fn(bool)>>,
+    /// Schedule a frame at the given millihertz limit. None marks a detached session.
+    redraw_requester: Option<RedrawRequester>,
     /// Validated keyboard bindings for shell pane actions.
     bindings: compositor_input::Bindings,
     pane_mode: Option<PaneMode>,
@@ -227,6 +229,7 @@ pub(crate) struct State {
     star_interval: Option<Duration>,
     meteors: meteor::Meteors,
     wormhole: wormhole::Effect,
+    max_fps: u16,
     detach_on_close: bool,
     /// A quick quit from the splash should not add an unused desktop to the picker.
     pub(super) discard_checkpoint: bool,
@@ -497,6 +500,7 @@ impl State {
             star_interval: config.theme.space.interval(),
             meteors: Default::default(),
             wormhole: Default::default(),
+            max_fps: config.output.max_fps,
             detach_on_close: config.compositor.detach_on_close,
             discard_checkpoint: false,
             failure: None,
@@ -539,6 +543,9 @@ impl State {
                 scale_factor,
                 self.tty_pointer.is_some(),
                 self.render_node,
+                self.output
+                    .as_ref()
+                    .and_then(|output| output.current_mode()),
             )?;
             if self.tty_pointer.is_some() && self.pointer_location.is_none() {
                 // A previous viewer may have left a different keyboard lock state.
@@ -625,14 +632,15 @@ impl State {
     }
 
     /// Stores the host-window callback used to schedule a compositor frame.
-    pub(crate) fn set_redraw_requester(&mut self, requester: Rc<dyn Fn(bool)>) {
+    pub(crate) fn set_redraw_requester(&mut self, requester: RedrawRequester) {
         self.redraw_requester = Some(requester);
     }
 
     /// Requests a frame from the host window when terminal or surface content changes.
     pub(super) fn request_redraw(&self) {
         if let Some(requester) = &self.redraw_requester {
-            requester(self.checkpoints.is_some() && self.attachment.is_none());
+            let detached = self.checkpoints.is_some() && self.attachment.is_none();
+            requester((!detached).then(|| self.frame_rate_mhz()));
         }
     }
 

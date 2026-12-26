@@ -88,13 +88,15 @@ pub(crate) fn init(
         1.0,
         Transform::Normal,
         "Headless",
+        60_000,
     );
 
     // Coalesce surface commits. No vblank timer runs when clients are idle.
     let pending = Rc::new(Cell::new(None::<(_, bool)>));
     let last_frame = Rc::new(Cell::new(None::<Instant>));
     let handle = event_loop.handle().downgrade();
-    state.set_redraw_requester(Rc::new(move |background| {
+    state.set_redraw_requester(Rc::new(move |refresh| {
+        let background = refresh.is_none();
         let Some(handle) = handle.upgrade() else {
             return;
         };
@@ -108,11 +110,7 @@ pub(crate) fn init(
         }
         // Keep Wayland animations progressing at a lower rate while detached.
         // PTY, API and component wakeups are independent of this timer.
-        let period = if background {
-            Duration::from_millis(100)
-        } else {
-            Duration::from_nanos(1_000_000_000 / 60)
-        };
+        let period = Duration::from_nanos(1_000_000_000_000 / u64::from(refresh.unwrap_or(10_000)));
         let output = output.clone();
         let armed = pending.clone();
         // Pace from frame start, so client work and rendering don't add a

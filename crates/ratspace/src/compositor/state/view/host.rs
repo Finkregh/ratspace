@@ -36,6 +36,7 @@ pub(in crate::compositor::state) struct Attachment {
     cursor: Option<CursorIcon>,
     pub(super) surface: Option<RefCell<ViewSurface>>,
     resize: Option<(i32, i32, f64)>,
+    refresh_mhz: u32,
     render_node: Option<u64>,
     tty: bool,
     switching: bool,
@@ -54,6 +55,13 @@ struct FrameStats {
 }
 
 impl State {
+    pub(in crate::compositor::state) fn frame_rate_mhz(&self) -> u32 {
+        self.attachment
+            .as_ref()
+            .map_or(60_000, |peer| peer.refresh_mhz)
+            .min(u32::from(self.max_fps) * 1000)
+    }
+
     pub(in crate::compositor::state) fn frame_stats(&self) -> serde_json::Value {
         let Some(peer) = &self.attachment else {
             return serde_json::json!({"attached":false});
@@ -66,7 +74,13 @@ impl State {
                 ViewSurface::Direct(_) => "dmabuf",
                 ViewSurface::Readback(_) => "gpu-readback",
             });
-        serde_json::json!({"attached":true, "path":path, "frames":peer.stats})
+        serde_json::json!({
+            "attached": true,
+            "path": path,
+            "frames": peer.stats,
+            "refresh_mhz": peer.refresh_mhz,
+            "frame_limit_mhz": self.frame_rate_mhz(),
+        })
     }
 
     pub(in crate::compositor) fn listen_for_viewer(
@@ -152,6 +166,7 @@ impl State {
             cursor: Some(CursorIcon::Default),
             surface: None,
             resize: None,
+            refresh_mhz: 60_000,
             render_node: None,
             tty: false,
             switching: false,
@@ -208,6 +223,7 @@ impl State {
                 scale,
                 tty,
                 render_node,
+                refresh_mhz,
             } => {
                 shared::check_size(width, height)?;
                 ensure!(width >= 320 && height >= 200, "viewer resolution too small");
@@ -215,6 +231,10 @@ impl State {
                 if attachment.surface.is_none() {
                     attachment.render_node = render_node;
                 }
+                attachment.refresh_mhz = match refresh_mhz {
+                    10_000..=1_000_000 => refresh_mhz,
+                    _ => 60_000, // Older viewers omit the refresh rate.
+                };
                 attachment.tty = tty;
                 attachment.resize = Some((width, height, scale));
                 self.request_redraw();

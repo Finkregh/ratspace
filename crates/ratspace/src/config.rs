@@ -130,17 +130,21 @@ impl Default for PointerConfig {
     }
 }
 
-/// Display settings for the TTY backend.
+/// Display settings.
 #[derive(Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct OutputConfig {
+    pub(crate) max_fps: u16,
     /// Scale for Wayland apps and the cursor in the range 1.0 to 4.0.
     pub(crate) scale: f64,
 }
 
 impl Default for OutputConfig {
     fn default() -> Self {
-        Self { scale: 1.0 }
+        Self {
+            scale: 1.0,
+            max_fps: 60,
+        }
     }
 }
 

@@ -326,6 +326,23 @@ fn same_pixel_count_resize_draws_the_bottom_border_at_the_new_height() {
 }
 
 #[test]
+fn session_pacing_respects_both_display_and_config() {
+    let home = Home::new();
+    let peer = Viewer::attach(&home.run(&["open", "work"]));
+    let stats = || home.run(&["workspace", "stats"]);
+    assert_eq!(stats()["frame_limit_mhz"], 60_000);
+    // A pending frame must not block changes to the next frame's rate.
+    for (refresh, limit) in [(48_000, 48_000), (144_000, 60_000)] {
+        peer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0,"refresh_mhz":refresh}}));
+        until(|| stats()["refresh_mhz"] == refresh);
+        assert_eq!(stats()["frame_limit_mhz"], limit);
+    }
+    home.config("output.max_fps = 120");
+    home.run(&["reload"]);
+    assert_eq!(stats()["frame_limit_mhz"], 120_000);
+}
+
+#[test]
 fn single_viewer_backpressure_resize_and_detach() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);

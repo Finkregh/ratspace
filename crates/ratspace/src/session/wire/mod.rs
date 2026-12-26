@@ -32,6 +32,8 @@ pub enum Request {
         scale: f64,
         #[serde(default)]
         tty: bool,
+        #[serde(default)]
+        refresh_mhz: u32,
         /// Only a viewer advertising its DRM render node can receive GPU frames.
         #[serde(default)]
         render_node: Option<u64>,
