@@ -67,6 +67,7 @@ under `[bindings.multiplexer]` and in any other modes you use.
 | <kbd>N</kbd> | Open a pane |
 | <kbd>Q</kbd> or <kbd>Shift</kbd> + <kbd>Q</kbd> | Close the focused pane |
 | <kbd>H</kbd> / <kbd>L</kbd> | Focus the previous or next pane. In Space, cycle through all tabs. |
+| <kbd>A</kbd> / <kbd>Shift</kbd> + <kbd>A</kbd> | Jump to a pane [requesting attention](api.md#program-status) / return to where you started |
 | <kbd>M</kbd> / <kbd>R</kbd> | Move or resize a pane |
 | <kbd>E</kbd> | Open the focused terminal's scrollback in your editor |
 | <kbd>P</kbd> | [Pin or unpin a pane across tabs](api.md#sticky-panes) |

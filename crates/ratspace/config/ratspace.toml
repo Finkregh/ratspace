@@ -69,6 +69,8 @@ keys = [
   { key = "f", action = "ToggleFloatingPane" },
   { key = "h", action = "FocusPreviousPane" },
   { key = "l", action = "FocusNextPane" },
+  { key = "a", action = "NextAttention" },
+  { key = "a", with = "shift", action = "ReturnFromAttention" },
   { key = "Enter", action = "ToggleTerminalFocus" },
   { key = "=", action = "IncreasePaneFontSize" },
   { key = "-", action = "DecreasePaneFontSize" },

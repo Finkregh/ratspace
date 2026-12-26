@@ -396,7 +396,7 @@ impl TerminalRenderer {
             self.ui.twinkle_strength,
         );
         let now = std::time::Instant::now();
-        snapshots::draw(&mut self.cells, space, &self.ui);
+        snapshots::draw(&mut self.cells, space, mux, &self.ui);
         let ports = connectors::draw_space(self, space, mux, hidden, now);
         for exit in &space.exits {
             let scale = exit.scale(now);

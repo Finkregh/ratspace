@@ -27,6 +27,7 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
             reports.push((pane, app, report));
         }
     }
+    let approvals = rows.len();
     // The host keeps receiving desktop messages even with no component open.
     let notices = workspace::call("notification.list", &serde_json::json!({}))
         .ok()
@@ -77,17 +78,23 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
             }),
         });
     }
+    let desktop = rows.len() - approvals;
     reports.sort_by_key(|(_, _, report)| std::cmp::Reverse(report.priority()));
 
+    let urgent = reports
+        .iter()
+        .take_while(|(_, _, report)| matches!(report.state, State::Blocked | State::Error))
+        .count();
     for (pane, app, report) in reports {
-        let (state, color) = match report.state {
-            State::Blocked => ("Blocked", Color::Rgb(229, 190, 114)),
-            State::Error => ("Error", Color::Rgb(234, 148, 151)),
-            State::Working => ("Working", BLUE),
-            State::Done => ("Done", GREEN),
-            State::Idle => ("Idle", MUTED),
+        let color = match report.state {
+            State::Blocked => Color::Rgb(229, 190, 114),
+            State::Error => Color::Rgb(234, 148, 151),
+            State::Working => BLUE,
+            State::Done => GREEN,
+            State::Idle => MUTED,
             State::Clear => continue,
         };
+        let state = report.label();
         let name = report
             .app
             .as_deref()
@@ -115,6 +122,8 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
                 .map_or_else(|| state.to_owned(), |p| format!("{state} {p}%")),
         });
     }
+    // Put actionable items ahead of desktop history, preserving order in each group.
+    rows[approvals..approvals + desktop + urgent].rotate_right(urgent);
     // Keep requests and active reports above the bounded, newest-first journal.
     if let Ok(serde_json::Value::Array(entries)) =
         workspace::call("timeline.list", &serde_json::json!({}))

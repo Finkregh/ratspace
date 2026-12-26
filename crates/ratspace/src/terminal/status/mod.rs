@@ -135,6 +135,22 @@ impl Report {
         Ok(())
     }
 
+    pub fn label(&self) -> &'static str {
+        match self.state {
+            State::Blocked => match self.kind {
+                Some(Kind::Permission) => "Permission",
+                Some(Kind::Question) => "Question",
+                Some(Kind::Auth) => "Sign in",
+                None => "Blocked",
+            },
+            State::Error => "Error",
+            State::Done => "Done",
+            State::Working => "Working",
+            State::Idle => "Idle",
+            State::Clear => "Clear",
+        }
+    }
+
     pub fn priority(&self) -> u8 {
         match self.state {
             State::Blocked if self.kind == Some(Kind::Permission) => 5,
@@ -154,6 +170,7 @@ pub(crate) struct Statuses {
     // Recompute only when records change, never during rendering or ordinary PTY output.
     indicator: Option<usize>,
     approval: Option<Report>,
+    visited: u64,
     signals: Vec<Report>,
     // Pending journal entry, true for a removal, false for the newest record.
     change: Option<bool>,
@@ -198,6 +215,7 @@ impl Statuses {
             let mut report = Report::new(State::Blocked);
             report.kind = Some(Kind::Permission);
             report.message = Some(question.into());
+            self.visited = 0;
             self.signals.push(report.clone());
             report
         });
@@ -209,6 +227,29 @@ impl Statuses {
 
     pub fn changed(&self) -> bool {
         self.change.is_some()
+    }
+
+    pub fn attention(&self) -> Option<&Report> {
+        self.approval.as_ref().or_else(|| {
+            self.records
+                .iter()
+                .filter(|r| {
+                    r.state == State::Blocked
+                        || (self.visited == 0 && matches!(r.state, State::Error | State::Done))
+                })
+                .max_by_key(|r| r.priority())
+        })
+    }
+
+    pub fn attention_order(&self) -> Option<(u64, std::cmp::Reverse<u8>)> {
+        Some((
+            self.visited,
+            std::cmp::Reverse(self.attention()?.priority()),
+        ))
+    }
+
+    pub fn visit(&mut self, sequence: u64) {
+        self.visited = sequence;
     }
 
     pub fn resume(&self) -> Option<&[String]> {
@@ -315,6 +356,7 @@ impl Statuses {
                     || old.title != report.title
             })
         {
+            self.visited = 0;
             if self.signals.len() < MAX_RECORDS {
                 let mut signal = report.clone();
                 signal.resume.clear();

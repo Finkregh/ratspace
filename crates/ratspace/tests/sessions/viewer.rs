@@ -93,6 +93,19 @@ impl Viewer {
         self.send(json!({"Key":{"code":code,"pressed":pressed,"time":123456}}));
     }
 
+    fn shortcut(&self, key: u32, shift: bool) {
+        self.key(SUPER_L, true);
+        if shift {
+            self.key(50, true);
+        }
+        self.key(key, true);
+        self.key(key, false);
+        if shift {
+            self.key(50, false);
+        }
+        self.key(SUPER_L, false);
+    }
+
     fn move_to_tab(&self, number: u32) {
         self.key(SUPER_L, true);
         self.key(50, true); // Shift
@@ -1854,4 +1867,84 @@ fn ctrl_click_opens_a_diagnostic_in_explorer_in_both_views() {
                 .contains("main.rs")
         });
     }
+}
+
+#[test]
+fn attention_crosses_tabs_by_priority_and_returns_in_both_views() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let info = home.run(&["open", "work"]);
+    let peer = Viewer::attach(&info);
+    let focused = |id: &str| home.run(&["pane", "inspect", id])["focused"] == true;
+    for n in 2..=5 {
+        peer.shortcut(9 + n, false);
+        until(|| focused(&format!("pane-{n}")));
+    }
+    for mode in ["multiplexer", "space"] {
+        home.run(&["mode", mode]);
+        for (pane, state) in [
+            ("pane-1", "done"),
+            ("pane-2", "error"),
+            ("pane-3", "blocked"),
+        ] {
+            home.run(&["status", "--pane", pane, state, mode]);
+        }
+        let mut child = home
+            .command(&["ask", "--pane", "pane-4", "Continue?"])
+            .spawn()
+            .unwrap();
+        let pending = || home.run(&["pane", "inspect", "pane-4"])["approval"].is_object();
+        until(pending);
+        assert!(focused("pane-5"));
+        for id in ["pane-4", "pane-3", "pane-2", "pane-1", "pane-4"] {
+            peer.shortcut(38, false);
+            until(|| focused(id));
+            if mode == "space" {
+                assert_eq!(
+                    home.run(&["pane", "inspect", id])["space"]["selected"],
+                    true
+                );
+            }
+        }
+        peer.shortcut(38, true);
+        until(|| focused("pane-5"));
+        assert!(pending());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        until(|| !pending());
+        home.run(&["status", "--pane", "pane-3", "clear"]);
+        peer.shortcut(38, false);
+        // A mode change provides a barrier for the no-op shortcut.
+        peer.shortcut(65, false);
+        until(|| home.run(&["workspace", "snapshot"])["mode"] != mode);
+        assert!(focused("pane-5"));
+    }
+}
+
+#[test]
+fn attention_returns_to_the_visible_graphical_window() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    client::exercise(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        || {
+            let peer = Viewer::attach(&info);
+            let app = || home.run(&["workspace", "snapshot"])["apps"][0].clone();
+            peer.shortcut(11, false);
+            until(|| home.run(&["pane", "list"]).as_array().unwrap().len() == 2);
+            peer.shortcut(10, false);
+            until(|| app()["focused"] == true);
+            home.run(&["status", "--pane", "pane-2", "blocked", "Needs input"]);
+            for mode in ["multiplexer", "space"] {
+                home.run(&["mode", mode]);
+                peer.shortcut(38, false);
+                until(|| home.run(&["pane", "inspect", "pane-2"])["focused"] == true);
+                peer.shortcut(38, true);
+                until(|| app()["focused"] == true);
+                assert_eq!(app()["hidden_by_terminal"], false);
+            }
+            home.run(&["close", "pane-1"]);
+        },
+    );
 }

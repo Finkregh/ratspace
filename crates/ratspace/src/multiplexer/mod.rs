@@ -96,6 +96,10 @@ pub(crate) enum MultiplexerAction {
     ToggleTerminalFocus,
     /// Focus the next pane and its app, when available.
     FocusNextPane,
+    /// Visit the next pane waiting for input or reporting a result.
+    NextAttention,
+    /// Return to the pane where attention navigation started.
+    ReturnFromAttention,
     /// Focus the previous pane and its app, when available.
     FocusPreviousPane,
     /// Increase the terminal font size.

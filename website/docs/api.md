@@ -211,6 +211,11 @@ ratspace status blocked "Deploy?" --id deploy --kind permission
 ratspace status clear --id deploy
 ```
 
+<kbd>Leader</kbd>+<kbd>A</kbd> visits approvals, questions, failures and completed tasks across tabs.
+Add <kbd>Shift</kbd> to return. In [Codex](https://learn.chatgpt.com/docs/hooks) or
+[Claude Code](https://code.claude.com/docs/en/hooks), a `PermissionRequest` hook can
+report `blocked` and a `Stop` hook can report `done`.
+
 Use `--session-id ID` to identify a run. Add `--resume PROGRAM ARGS...` last to offer
 that command on restore. Ratspace asks before running it.
 

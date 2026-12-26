@@ -2,7 +2,12 @@
 use super::{RatatuiBuffer, Space, Style, UiPalette, draw_space_frame};
 use ratatui::symbols::border;
 
-pub(super) fn draw(cells: &mut RatatuiBuffer, space: &Space, ui: &UiPalette) {
+pub(super) fn draw(
+    cells: &mut RatatuiBuffer,
+    space: &Space,
+    mux: &crate::multiplexer::Multiplexer,
+    ui: &UiPalette,
+) {
     if space.transition.is_some() {
         return;
     }
@@ -46,6 +51,17 @@ pub(super) fn draw(cells: &mut RatatuiBuffer, space: &Space, ui: &UiPalette) {
                     (end - x - 1) as usize,
                     Style::new().fg(ratatui::style::Color::Rgb(255, 201, 60)),
                 );
+                if let Some(report) = frame
+                    .panes
+                    .iter()
+                    .filter_map(|&id| mux.pane(id)?.statuses().indicator())
+                    .max_by_key(|r| r.priority())
+                {
+                    let (symbol, color) = super::program_marker(report.state);
+                    cells[((x + 1) as u16, top as u16)]
+                        .set_symbol(symbol)
+                        .set_fg(color);
+                }
             }
         }
     }

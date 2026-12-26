@@ -15,6 +15,7 @@ use smithay::reexports::wayland_server::{Resource, protocol::wl_surface::WlSurfa
 use std::time::Instant;
 
 mod approval;
+mod attention;
 mod capture;
 mod component;
 mod control;
@@ -46,6 +47,7 @@ pub(super) struct WorkspaceApi {
     pub(super) app_names_dirty: bool,
     approvals: Vec<approval::Pending>,
     next_approval: u64,
+    attention: attention::Navigation,
     capture: Option<capture::Capture>,
     next_app_id: u64,
     subscribers: Vec<Subscriber>,
