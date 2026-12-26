@@ -8,7 +8,7 @@ Save part of your Space and open a fresh copy whenever you need it.
 
 <div id="walkthrough" data-demo="snapshots">
 
-[Try the snapshot demo](https://ratspace.io/demo/snapshots.html)
+[Watch the snapshot walkthrough](https://ratspace.io/demo/snapshots.html)
 
 </div>
 

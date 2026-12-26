@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Try Snapshots in Space</title>
+  <title>Save and restore a snapshot in Space</title>
   <link rel="stylesheet" href="../style.css">
   <link rel="stylesheet" href="desktop.css">
   <link rel="stylesheet" href="snapshots.css">
@@ -11,26 +11,32 @@
 </head>
 <body>
   <main class="demo">
-    <div class="cue" aria-live="polite"></div>
-    <div class="desktop">
+    <div class="cue"><kbd>Super + S</kbd><span>Open Snapshots in Space</span></div>
+    <div class="desktop" aria-hidden="true">
       <svg class="deck-sky" viewBox="0 0 900 540" preserveAspectRatio="none">
         <use href="../architecture/desktop.svg#skyline"/>
       </svg>
       <div class="group">
-        <div class="pane terminal">
-          <div class="strip">⠿<span>Terminal • ~/orbit</span></div>
-          <div class="body"><strong>~/orbit</strong> on <b>main</b><br><b>❯</b> cargo test<br><br><b>✓ 12 passed</b><br><b>❯</b> <i class="caret"></i></div>
-        </div>
-        <div class="cable"></div>
-        <div class="pane files">
-          <div class="strip">⠿<span>Explorer • ~/orbit</span></div>
-          <div class="body">▾ src<br>　 <strong>main.rs</strong><br>　 lib.rs<br>　 Cargo.toml<br>　 README.md</div>
+        <div class="outline"></div>
+        <div class="tag">✦ <span>checks</span><i class="caret"></i></div>
+        <div class="panes">
+          <div class="pane terminal">
+            <div class="strip">⠿<span>Watcher • ~/orbit</span></div>
+            <div class="body"><strong>**/*.rs</strong><br><b>Watching</b><div class="old"><br>src/main.rs<br>src/lib.rs</div></div>
+          </div>
+          <div class="cable"></div>
+          <div class="pane files">
+            <div class="strip">⠿<span>Runner • ~/orbit</span></div>
+            <div class="body"><strong>$ cargo test</strong><div class="old"><b>Auto-run</b><br><br>stdout<br>12 passed</div><div class="ready">Ready<br><br>↵ run<br>a auto-run</div></div>
+          </div>
         </div>
       </div>
-      <div class="box"></div>
-      <div class="picker"><b>✦ Snapshots</b><div class="contents"></div></div>
+      <div class="deck-bar"><span>1</span><span>2</span></div>
     </div>
-    <nav><button class="back">↺ Replay</button><button class="next"></button></nav>
+    <div class="controls">
+      <div class="track" aria-hidden="true"></div>
+      <button type="button" aria-label="Replay snapshot walkthrough">↻ Replay</button>
+    </div>
   </main>
 </body>
 </html>
