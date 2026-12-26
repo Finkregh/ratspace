@@ -81,6 +81,27 @@ impl Book {
             let mut frame = 0;
             while let Ok(mut update) = rx.recv_timeout(Duration::from_millis(timeout)) {
                 if let Some(new) = update.image.take() {
+                    if name == "notifications"
+                        && let Some(im) = &new
+                    {
+                        let mut pixels = im.pixels.to_vec();
+                        for pixel in pixels.chunks_exact_mut(4) {
+                            let alpha = u16::from(pixel[3]);
+                            if alpha != 0 {
+                                for c in &mut pixel[..3] {
+                                    *c = (u16::from(*c) * 255 / alpha).min(255) as u8;
+                                }
+                            }
+                        }
+                        image::save_buffer(
+                            format!("../../website/demo/banner-{width}.png"),
+                            &pixels,
+                            im.width.into(),
+                            im.height.into(),
+                            image::ColorType::Rgba8,
+                        )
+                        .unwrap();
+                    }
                     image =
                         new.map(|im| json!([im.area.x, im.area.y, im.area.width, im.area.height]))
                 }
@@ -111,6 +132,9 @@ impl Book {
             let buf: &Buffer = grid.as_ref().unwrap();
             let text: String = buf.content.iter().map(|c| c.symbol()).collect();
             assert!(!text.contains("invalid type"), "{name}/{state}: {text}");
+            if name == "notifications" {
+                assert_eq!(image.is_some(), state == "settings", "{state}: {text}");
+            }
             if name == "window-capture" {
                 assert!(image.is_some(), "{text}")
             }
@@ -221,7 +245,7 @@ fn render_examples() {
         );
         record(
             "notifications",
-            12,
+            17,
             &[
                 ("list", &[]),
                 ("settings", &[Char('s')]),

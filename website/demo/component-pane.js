@@ -57,8 +57,8 @@ export function pane(name, initial, actions, update, aliases = {}) {
     if (frame.image) {
       const [x, y, w, h] = frame.image
       const image = new Image()
-      image.src = '../assets/ratspace-social.png'
-      image.alt = 'Ratspace with its astronaut mascot'
+      image.src = id === 'notifications' ? '../demo/banner-' + width + '.png' : '../assets/ratspace-social.png'
+      image.alt = id === 'notifications' ? 'Ratspace build complete. All 28 tests passed.' : 'Ratspace with its astronaut mascot'
       image.style.cssText = `left:${x}ch;top:${y}lh;width:${w}ch;height:${h}lh`
       grid.append(image)
     }

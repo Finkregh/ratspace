@@ -12,6 +12,8 @@ In Space, banners appear beside the source pane when possible. Otherwise they ap
 
 Press <kbd>s</kbd> in Notifications. Use <kbd>↑</kbd> and <kbd>↓</kbd> to select a setting, <kbd>←</kbd> and <kbd>→</kbd> to change it. <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels.
 
+The preview updates as you edit. Press <kbd>r</kbd> to test the timeout. Select **Max visible** to preview a stack.
+
 Turn off **Banners** to silence popups. Each session keeps the latest **250 desktop messages**, even with Notifications closed.
 
 ## Read and respond
