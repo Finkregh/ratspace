@@ -33,6 +33,7 @@ impl Diff {
     }
 
     pub(in crate::components) fn new(cwd: &Path) -> Self {
+        let _ = workspace::set_title(&cwd.to_string_lossy());
         let mut project = Project::new(cwd);
         project.changed_only = true;
         let mut diff = Self {
@@ -48,8 +49,8 @@ impl Diff {
     fn review(&mut self, index: usize) {
         let browser = &mut self.browser;
         browser.preview = None;
-        self.list = false;
         browser.open(index, true);
+        self.list = browser.preview.is_none() && !browser.tree.entries.is_empty();
         browser.reveal();
         self.stamp = self.file_stamp();
         self.count_lines();
@@ -155,7 +156,20 @@ impl Component for Diff {
                     self.stamp = None;
                     return self.refresh();
                 }
-                KeyCode::Char('c' | 'd') => return false,
+                KeyCode::Char('c') => {
+                    if self.list {
+                        self.browser.filter();
+                    }
+                    self.browser.preview = None;
+                    self.list = true;
+                    self.browser.reveal();
+                    return true;
+                }
+                KeyCode::Char('d') if n > 0 => {
+                    self.review(self.browser.tree.cursor);
+                    self.list = self.browser.preview.is_none();
+                    return true;
+                }
                 KeyCode::Char(']' | '[') if n > 0 => {
                     let step = if key.code == KeyCode::Char(']') {
                         1
@@ -198,7 +212,7 @@ impl Component for Diff {
                 .fg(super::BLUE),
                 format!("+{plus} ").fg(super::GREEN),
                 format!("-{minus}").fg(super::RED),
-                "   [ ] files   esc list".fg(super::MUTED),
+                "   [ ] files   c tree   d diff".fg(super::MUTED),
             ])
             .render(row, buf);
         }
@@ -223,6 +237,10 @@ mod tests {
         std::fs::write(&path, "first").unwrap();
         let mut diff = Diff::new(dir.path());
         assert_eq!(diff.browser.preview.as_ref().unwrap().lines, ["+first"]);
+        assert!(diff.event(Event::Key(KeyCode::Char('c').into())));
+        assert!(diff.list && diff.browser.preview.is_none());
+        assert!(diff.event(Event::Key(KeyCode::Char('d').into())));
+        assert!(!diff.list && diff.browser.preview.is_some());
         std::fs::write(&path, "second").unwrap();
         assert!(diff.refresh());
         assert_eq!(diff.browser.preview.as_ref().unwrap().lines, ["+second"]);
