@@ -18,15 +18,23 @@ impl Pending {
 
 impl State {
     pub(super) fn prune_approvals(&mut self) {
+        let mut removed = Vec::new();
         self.api.approvals.retain(|entry| {
-            entry.live()
+            let keep = entry.live()
                 && !self.closing_panes.contains(&entry.pane)
                 && self
                     .multiplexer
                     .as_ref()
                     .and_then(|mux| mux.pane(entry.pane))
-                    .is_some_and(|p| p.is_open())
+                    .is_some_and(|p| p.is_open());
+            if !keep {
+                removed.push(entry.pane);
+            }
+            keep
         });
+        for id in removed {
+            self.approval_changed(id, None);
+        }
     }
 
     pub(super) fn ask(&mut self, req: &Request, listener: Subscriber) -> Result<Value, RpcError> {
@@ -60,6 +68,7 @@ impl State {
             question: question.into(),
             listener,
         });
+        self.approval_changed(pane, Some(question));
         Ok(json!({"id":pane.external(),"request":number}))
     }
 
@@ -76,6 +85,7 @@ impl State {
             .position(|a| a.pane.external() == id && req.params["request"] == a.number)
             .ok_or_else(|| RpcError::not_found("approval"))?;
         let entry = self.api.approvals.remove(index);
+        self.approval_changed(entry.pane, None);
         let result = json!({"id":id,"request":entry.number,"approved":approved});
         if !entry.listener.send(Arc::new(
             json!({"jsonrpc":"2.0","method":"approval.decision","params":result}),

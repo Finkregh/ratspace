@@ -30,6 +30,11 @@ pub(super) fn spec(port: &PortSpec, input: bool) -> Result<(), RpcError> {
     if !identifier(&port.name) || !identifier(&port.ty) {
         return Err(RpcError::invalid("invalid port name or type"));
     }
+    if let Some(program) = super::program_port(&port.name)
+        && (!input || *port != program.spec())
+    {
+        return Err(RpcError::invalid("program ports are read-only"));
+    }
     if (port.name == "terminal.output" || port.ty == "bytes")
         && !(input && *port == TERMINAL_OUTPUT.spec())
     {

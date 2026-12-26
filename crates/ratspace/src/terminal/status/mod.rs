@@ -26,7 +26,7 @@ pub(crate) enum Kind {
     Auth,
 }
 
-#[derive(Debug, PartialEq, Eq, Deserialize, Serialize, clap::Args)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, clap::Args)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Report {
     pub state: State,
@@ -137,6 +137,7 @@ impl Report {
 
     pub fn priority(&self) -> u8 {
         match self.state {
+            State::Blocked if self.kind == Some(Kind::Permission) => 5,
             State::Blocked => 4,
             State::Error => 3,
             State::Working => 2,
@@ -152,6 +153,8 @@ pub(crate) struct Statuses {
     records: Vec<Report>,
     // Recompute only when records change, never during rendering or ordinary PTY output.
     indicator: Option<usize>,
+    approval: Option<Report>,
+    signals: Vec<Report>,
     // Pending journal entry, true for a removal, false for the newest record.
     change: Option<bool>,
     rich: bool,
@@ -185,7 +188,27 @@ impl Statuses {
     }
 
     pub fn indicator(&self) -> Option<&Report> {
-        self.indicator.map(|index| &self.records[index])
+        self.approval
+            .as_ref()
+            .or_else(|| self.indicator.map(|index| &self.records[index]))
+    }
+
+    pub fn set_approval(&mut self, question: Option<&str>) {
+        self.approval = question.map(|question| {
+            let mut report = Report::new(State::Blocked);
+            report.kind = Some(Kind::Permission);
+            report.message = Some(question.into());
+            self.signals.push(report.clone());
+            report
+        });
+    }
+
+    pub fn current(&self) -> Option<&Report> {
+        self.indicator().or_else(|| self.records.last())
+    }
+
+    pub fn changed(&self) -> bool {
+        self.change.is_some()
     }
 
     pub fn resume(&self) -> Option<&[String]> {
@@ -194,6 +217,22 @@ impl Statuses {
             .rev()
             .find(|r| !r.resume.is_empty())
             .map(|r| r.resume.as_slice())
+    }
+
+    pub fn signals(&mut self) -> Vec<Report> {
+        std::mem::take(&mut self.signals)
+    }
+
+    pub fn snapshot(&self) -> Vec<serde_json::Value> {
+        self.records()
+            .map(|(report, inherited_app)| {
+                let mut record = serde_json::json!(report);
+                if let Some(app) = inherited_app {
+                    record["app"] = serde_json::json!(app);
+                }
+                record
+            })
+            .collect()
     }
 
     /// Coalesce bursts of OSC progress updates within a single PTY read.
@@ -266,6 +305,21 @@ impl Statuses {
         }
         if previous == Some(&report) {
             return false;
+        }
+        if matches!(report.state, State::Blocked | State::Error | State::Done)
+            && previous.is_none_or(|old| {
+                old.state != report.state
+                    || old.kind != report.kind
+                    || old.session_id != report.session_id
+                    || old.message != report.message
+                    || old.title != report.title
+            })
+        {
+            if self.signals.len() < MAX_RECORDS {
+                let mut signal = report.clone();
+                signal.resume.clear();
+                self.signals.push(signal);
+            }
         }
         if let Some(index) = index {
             self.records.remove(index);

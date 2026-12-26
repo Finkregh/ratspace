@@ -170,10 +170,11 @@ impl State {
                         let marker = |pane: &Pane| pane.statuses().indicator().map(|r| r.state);
                         let before = if watch_tab { marker(pane) } else { None };
                         pane.process_output(&bytes)?;
-                        if let Some((state, detail)) = pane.statuses_mut().take_change() {
-                            self.api.record(pane_id, &format!("{state:?}"), detail);
-                        }
                         changed |= visible || (watch_tab && before != marker(pane));
+                        if pane.statuses().changed() {
+                            self.publish_status(pane_id);
+                            changed |= self.space.visible;
+                        }
                         if poll_start.elapsed() >= OUTPUT_BUDGET {
                             more = true;
                             break;

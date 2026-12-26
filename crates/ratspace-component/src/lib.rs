@@ -24,7 +24,10 @@ pub use serde_json;
 /// Common component types. Use `widgets::List` for Ratatui's list and
 /// `ratcn::List` for the interactive control.
 pub mod prelude {
-    pub use crate::ports::{Message as PortMessage, Payload, Port, Ports, TERMINAL_OUTPUT};
+    pub use crate::ports::{
+        Message as PortMessage, PROGRAM_ATTENTION, PROGRAM_COMPLETED, PROGRAM_STATUS,
+        PROGRAM_USAGE, Payload, Port, Ports, TERMINAL_OUTPUT,
+    };
     pub use crate::{Component, crossterm, ratatui, ratcn, run, workspace, workspace::Scope};
     pub use crossterm::event::{
         Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,

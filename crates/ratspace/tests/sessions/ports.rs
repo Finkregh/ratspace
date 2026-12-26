@@ -367,11 +367,14 @@ fn approval_decisions_are_one_shot_and_bound_to_a_live_requester() {
     home.fails(&["answer", id, "2", "approve"]);
     home.run(&["answer", "pane-1", "2", "deny"]);
     assert!(!next.wait_with_output().unwrap().status.success());
+    home.run(&["status", "--pane", "pane-1", "working", "Testing"]);
+    let state = || home.run(&["component", "ports", "pane-1"])["state"]["program.status"].clone();
     let mut cancelled = ask();
     until(|| pending() == Some(3));
+    assert_eq!(state()["kind"], "permission");
     cancelled.kill().unwrap();
     cancelled.wait().unwrap();
-    until(|| pending().is_none());
+    until(|| pending().is_none() && state()["message"] == "Testing");
     home.fails(&["answer", "pane-1", "3", "approve"]);
 }
 
@@ -752,4 +755,59 @@ fn capture_follows_terminal_changes_only_after_opt_in() {
     home.run(&["send", "-b", id, "--key", "a"]);
     home.run(&["send", "-b", "pane-1", "--submit", "echo capture-me"]);
     until(|| state() != first);
+}
+
+#[test]
+fn program_ports_replay_state_and_deliver_one_shot_attention() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let (initial, mut attention) = watch(&info, "pane-1", "program.attention");
+    assert!(initial["latest"].is_null());
+    let blocked = || {
+        home.run(&[
+            "status",
+            "--pane",
+            "pane-1",
+            "blocked",
+            "Continue?",
+            "--session-id",
+            "demo",
+            "--kind",
+            "question",
+        ])
+    };
+    assert_eq!(blocked()["changed"], true);
+    assert_eq!(blocked()["changed"], false);
+    assert_eq!(next(&mut attention)["params"]["data"]["kind"], "question");
+    let (snapshot, mut status) = watch(&info, "pane-1", "program.status");
+    assert_eq!(snapshot["latest"]["data"]["session_id"], "demo");
+    assert!(watch(&info, "pane-1", "program.attention").0["latest"].is_null());
+    let (_, mut done) = watch(&info, "pane-1", "program.completed");
+    home.run(&["status", "--pane", "pane-1", "done", "Complete"]);
+    assert_eq!(next(&mut done)["params"]["data"]["message"], "Complete");
+    assert_eq!(next(&mut status)["params"]["data"]["state"], "done");
+    home.run(&["status", "--pane", "pane-1", "clear"]);
+    assert!(next(&mut status)["params"]["data"].is_null());
+    home.run(&[
+        "cost",
+        "report",
+        "--pane",
+        "pane-1",
+        "--session-id",
+        "demo",
+        "--usd",
+        "0.125",
+    ]);
+    let usage = watch(&info, "pane-1", "program.usage").0;
+    assert_eq!(usage["latest"]["data"]["usd_micros"], 125000);
+    home.fails(&["component", "signal", "pane-1", "program.attention", "true"]);
+    home.run(&[
+        "send",
+        "-b",
+        "pane-1",
+        "--submit",
+        r"printf '\033]7501;state=error\007\033]7501;state=done\007'",
+    ]);
+    assert_eq!(next(&mut attention)["params"]["data"]["state"], "error");
+    assert_eq!(next(&mut done)["params"]["sequence"], 2);
 }

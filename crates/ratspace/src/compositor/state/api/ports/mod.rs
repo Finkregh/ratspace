@@ -4,8 +4,22 @@ mod router;
 mod validate;
 
 use super::{PaneId, Request, RpcError, State, Subscriber, Value, json};
-use ratspace_component::ports::{Kind, Message, PortSpec, Ports, Receipt};
+use ratspace_component::ports::{
+    Kind, Message, PROGRAM_ATTENTION, PROGRAM_COMPLETED, PROGRAM_STATUS, PROGRAM_USAGE, Port,
+    PortSpec, Ports, Receipt,
+};
 pub(super) use router::Router;
+
+const PROGRAM_PORTS: [Port<Value>; 4] = [
+    PROGRAM_STATUS,
+    PROGRAM_ATTENTION,
+    PROGRAM_COMPLETED,
+    PROGRAM_USAGE,
+];
+
+fn program_port(name: &str) -> Option<&'static Port<Value>> {
+    PROGRAM_PORTS.iter().find(|port| port.name() == name)
+}
 
 impl State {
     fn port_source(&self, request: &Request) -> Result<PaneId, RpcError> {
@@ -95,7 +109,11 @@ impl State {
         } else if !terminal {
             return Err(RpcError::invalid("undeclared component output"));
         } else if outputs.is_some_and(|ports| {
-            ports.len() - usize::from(ports.contains_key("terminal.output")) >= validate::MAX_PORTS
+            ports
+                .keys()
+                .filter(|name| name.as_str() != "terminal.output" && program_port(name).is_none())
+                .count()
+                >= validate::MAX_PORTS
         }) {
             return Err(RpcError::invalid("too many outputs"));
         }
@@ -147,6 +165,8 @@ impl State {
         let router = &mut self.api.ports;
         if name == "terminal.output" && pane.terminal().is_some() {
             router.terminal(id);
+        } else if let Some(spec) = program_port(name) {
+            router.ensure_program(id, spec, self.multiplexer.as_ref().unwrap());
         }
         let out = router
             .outputs
@@ -155,6 +175,18 @@ impl State {
             .ok_or_else(|| RpcError::not_found("output"))?;
         out.watchers.push(subscriber);
         Ok(json!({"id":id.external(), "port":out.spec, "latest":out.latest}))
+    }
+
+    pub(super) fn program_output(&mut self, id: PaneId, port: Port<Value>, data: Value) {
+        let animate = self.space.visible && !self.detached();
+        let Some(mux) = &self.multiplexer else { return };
+        let out = self.api.ports.ensure_program(id, &port, mux);
+        let transfers = self
+            .terminal_renderer
+            .as_mut()
+            .filter(|_| animate)
+            .map(|r| &mut r.transfers);
+        out.emit(id, data, mux, transfers, &mut Receipt::default());
     }
 
     pub(in crate::compositor::state) fn stream_terminal(&mut self, id: PaneId, bytes: &[u8]) {

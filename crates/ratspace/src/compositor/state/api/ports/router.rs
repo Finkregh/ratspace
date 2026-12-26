@@ -119,6 +119,11 @@ impl Router {
         if terminal && !outputs.iter().any(|port| port.name == "terminal.output") {
             outputs.push(TERMINAL_OUTPUT.spec());
         }
+        for port in &super::PROGRAM_PORTS {
+            if !outputs.iter().any(|out| out.name == port.name()) {
+                outputs.push(port.spec());
+            }
+        }
         outputs.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         Ports { inputs, outputs }
     }
@@ -151,6 +156,27 @@ impl Router {
             .entry(source)
             .or_default()
             .insert(output.spec.name.clone(), output);
+    }
+
+    pub(super) fn ensure_program(
+        &mut self,
+        source: PaneId,
+        port: &super::Port<Value>,
+        mux: &Multiplexer,
+    ) -> &mut Output {
+        let name = port.name();
+        if !self
+            .outputs
+            .get(&source)
+            .is_some_and(|outputs| outputs.contains_key(name))
+        {
+            self.declare(source, port.spec(), mux);
+        }
+        self.outputs
+            .get_mut(&source)
+            .unwrap()
+            .get_mut(name)
+            .unwrap()
     }
 
     pub(super) fn terminal(&mut self, source: PaneId) {

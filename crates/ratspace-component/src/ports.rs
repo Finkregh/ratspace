@@ -36,6 +36,15 @@ impl TerminalOutput {
     }
 }
 
+/// Most urgent current report, or null after all records are cleared.
+pub const PROGRAM_STATUS: Port<Value> = Port::state("program.status");
+/// A new question, approval request or error.
+pub const PROGRAM_ATTENTION: Port<Value> = Port::signal("program.attention");
+/// A successful completion. Signals are never replayed on connect.
+pub const PROGRAM_COMPLETED: Port<Value> = Port::signal("program.completed");
+/// Most recent cumulative usage report, including its program session id.
+pub const PROGRAM_USAGE: Port<Value> = Port::state("program.usage");
+
 /// Opt in to the byte stream of connected terminals.
 pub const TERMINAL_OUTPUT: Port<TerminalOutput> = Port::stream("terminal.output");
 
@@ -82,6 +91,10 @@ impl<T: Payload> Port<T> {
     }
     pub const fn stream(name: &'static str) -> Self {
         Self::new(name, Kind::Stream)
+    }
+
+    pub const fn name(&self) -> &'static str {
+        self.name
     }
 
     pub fn spec(&self) -> PortSpec {

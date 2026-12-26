@@ -161,7 +161,8 @@ Each sample can contain up to 8 KiB of JSON. Terminals declare outputs on first
 use. Ratspace infers `string`, `bool`, `number`, `unit` for empty signals or
 `json` for other values. Specify `type` for `i64`, `u64` or custom Serde payloads.
 The receiver validates custom payloads. The read-only `terminal.output` stream
-uses `bytes` with base64-encoded PTY chunks.
+uses `bytes` with base64-encoded PTY chunks. Read-only JSON outputs include
+`program.status` and `program.usage` (state) plus `program.attention` and `program.completed` (signals).
 
 `component.watch` returns `id`, `port` and `latest` (a message or `null`).
 Each `component.message` notification has `source`, `port`, `sequence` and `data`

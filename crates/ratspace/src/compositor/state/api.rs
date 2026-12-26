@@ -6,7 +6,6 @@ use crate::{
         server::{self, Subscriber},
     },
     multiplexer::{LayoutMode, PaneId},
-    terminal::status::Report,
 };
 use anyhow::{Context, Result};
 use rustc_hash::FxHashMap;
@@ -22,6 +21,7 @@ mod control;
 mod events;
 mod links;
 mod ports;
+mod program;
 mod snapshot;
 mod timeline;
 
@@ -463,7 +463,8 @@ impl State {
                 {
                     return Err(RpcError::not_found("pane"));
                 }
-                self.api.costs.report(id.external(), &request.params)?;
+                let usage = self.api.costs.report(id.external(), &request.params)?;
+                self.program_output(id, ratspace_component::ports::PROGRAM_USAGE, usage);
                 Ok(json!({"reported":true}))
             }
             "notification.settings" => Ok(json!(self.inbox.settings)),
@@ -514,49 +515,6 @@ impl State {
             }
             _ => Err(RpcError::new(-32601, "method not found")),
         }
-    }
-
-    fn api_report_status(&mut self, request: &Request) -> Result<Value, RpcError> {
-        let id = PaneId::from_external(request.numeric_id("pane")?)
-            .ok_or_else(|| RpcError::invalid("invalid pane id"))?;
-        let mut report: Report = serde::Deserialize::deserialize(&request.params["status"])
-            .map_err(|e| RpcError::new(-32602, format!("invalid status: {e}")))?;
-        if let Some(args) = request.params.get("resume") {
-            report.resume = serde::Deserialize::deserialize(args)
-                .map_err(|_| RpcError::invalid("expected resume argument list"))?;
-        }
-        report.validate().map_err(RpcError::invalid)?;
-        let pane = self
-            .multiplexer
-            .as_mut()
-            .and_then(|mux| mux.pane_mut(id))
-            .ok_or_else(|| RpcError::not_found("pane"))?;
-        if !pane.is_open() || self.closing_panes.contains(&id) {
-            return Err(RpcError::new(-32000, "pane is closing"));
-        }
-        if !report.resume.is_empty() && pane.terminal().is_none() {
-            return Err(RpcError::invalid("resume requires a terminal pane"));
-        }
-        let statuses = pane.statuses_mut();
-        let marker = |r: &Report| (r.state, r.progress);
-        let before = statuses.indicator().map(marker);
-        let save = !report.resume.is_empty() || statuses.resume().is_some();
-        let changed = statuses.report(report);
-        if let Some((state, detail)) = statuses.take_change() {
-            self.api.record(id, &format!("{state:?}"), detail);
-        }
-        let after = statuses.indicator().map(marker);
-        let space_changed =
-            before != after && self.space.visible && self.space_terminal_visible(id);
-        let bar_changed = before.map(|m| m.0) != after.map(|m| m.0) && self.tab_overlay().is_some();
-        if changed && save {
-            self.schedule_save();
-        }
-        if space_changed || bar_changed {
-            self.redraw_terminal()?;
-            self.request_redraw();
-        }
-        Ok(json!({"changed": changed}))
     }
 
     fn app_target(&self, request: &Request) -> Result<(PaneId, WlSurface), RpcError> {

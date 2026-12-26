@@ -95,6 +95,10 @@ ports with the same name, kind and type. Each message includes the source pane I
 | Signal | Refresh Explorer | Wait for the next action |
 | Stream | Terminal output | Receive new chunks only |
 
+Every pane exposes [program reports](api.md#program-status) as JSON. Subscribe to
+`PROGRAM_STATUS` and `PROGRAM_USAGE` for current state or `PROGRAM_ATTENTION` and
+`PROGRAM_COMPLETED` for new requests, errors and completions.
+
 Try the [meter](../../crates/ratspace-component/examples/meter.rs) from a Ratspace
 terminal in the repository. It counts bytes from each connected terminal and
 publishes the total as state.

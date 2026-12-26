@@ -116,17 +116,6 @@ impl State {
             .map(|(pane, owner)| {
                 let memberships = pane_tabs.get(&pane).map(Vec::as_slice).unwrap_or_default();
                 let tab = memberships.iter().find(|t| t.index == active_tab).or_else(|| memberships.first());
-                let records = owner
-                    .statuses()
-                    .records()
-                    .map(|(report, inherited_app)| {
-                        let mut record = json!(report);
-                        if let Some(app) = inherited_app {
-                            record["app"] = json!(app);
-                        }
-                        record
-                    })
-                    .collect();
                 let focused = pane == active_pane
                     && keyboard_available
                     && self.app_focus.is_none()
@@ -145,7 +134,7 @@ impl State {
                 });
                 value["approval"]=self.api.approvals.iter().find(|a|a.pane==pane && a.live())
                     .map_or(Value::Null,|a|json!({"request":a.number,"question":a.question}));
-                value["statuses"] = Value::Array(records);
+                value["statuses"] = Value::Array(owner.statuses().snapshot());
                 if revisions && let Some(t)=owner.terminal(){value["revision"]=json!(t.revision);}
                 value
             })

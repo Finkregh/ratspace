@@ -62,7 +62,7 @@ pub(crate) struct Usage {
 pub(crate) struct Ledger(VecDeque<(String, Usage)>);
 
 impl Ledger {
-    pub fn report(&mut self, pane: String, params: &Value) -> Result<(), RpcError> {
+    pub fn report(&mut self, pane: String, params: &Value) -> Result<Value, RpcError> {
         let usage: Usage = serde_json::from_value(params.clone()).map_err(|_| {
             RpcError::invalid("expected session, usd_micros and optional token counts and model")
         })?;
@@ -83,8 +83,9 @@ impl Ledger {
         } else if self.0.len() == 256 {
             self.0.pop_back();
         }
+        let report = json!(usage);
         self.0.push_front((pane, usage));
-        Ok(())
+        Ok(report)
     }
     pub fn list(&self, id: Option<&str>) -> Value {
         let mut total = 0;
