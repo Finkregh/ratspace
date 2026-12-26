@@ -83,6 +83,8 @@
           statusCommand = pkgs.writeShellScriptBin "i3status" ''
             exec ${lib.getExe pkgs.i3status} -c ${statusConfig} "$@"
           '';
+          systemdRun = lib.getExe' pkgs.systemdMinimal "systemd-run";
+          testFonts = pkgs.makeFontsConf { fontDirectories = [ pkgs.nerd-fonts.jetbrains-mono ]; };
           cargoArgs = {
             pname = "ratspace";
             version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
@@ -112,7 +114,7 @@
                   --replace-fail 'command = ["i3status"]' 'command = ["${lib.getExe statusCommand}"]'
                 # Use a separate user scope for named sessions even without /usr/bin on NixOS.
                 substituteInPlace crates/ratspace/src/session/launch.rs \
-                  --replace-fail '/usr/bin/systemd-run' '${lib.getExe' pkgs.systemdMinimal "systemd-run"}'
+                  --replace-fail '/usr/bin/systemd-run' '${systemdRun}'
                 # The recovery test runs sleep under the name "codex"; it needs a standalone binary.
                 substituteInPlace crates/ratspace/tests/sessions/recovery.rs \
                   --replace-fail '"/bin/sleep"' '"${pkgs.coreutils.override { singleBinary = false; }}/bin/sleep"' \
@@ -123,9 +125,7 @@
               preCheck = ''
                 # Integration tests run the unpatched Cargo binary.
                 export LD_LIBRARY_PATH=${dlopenPath}
-                export FONTCONFIG_FILE=${
-                  pkgs.makeFontsConf { fontDirectories = [ pkgs.nerd-fonts.jetbrains-mono ]; }
-                }
+                export FONTCONFIG_FILE=${testFonts}
               '';
               postFixup = ''
                 # Add dlopen paths after fixup prunes unused entries, without exporting
@@ -153,6 +153,52 @@
             ratspace = app;
             default = app;
           };
+          checks.installed =
+            pkgs.runCommand "ratspace-installed"
+              {
+                nativeBuildInputs = [
+                  ratspace
+                  pkgs.jq
+                ];
+                FONTCONFIG_FILE = testFonts;
+              }
+              ''
+                unset LD_LIBRARY_PATH
+                export HOME="$TMPDIR" XDG_RUNTIME_DIR="$TMPDIR/run" SHELL=${pkgs.runtimeShell}
+                mkdir -m 700 "$XDG_RUNTIME_DIR"
+                bin=$(command -v ratspace)
+
+                # The sandbox has no systemd user manager, so verify the packaged path here.
+                test -x '${systemdRun}'
+                grep -aFq '${systemdRun}' "$bin"
+
+                # The session host must be the installed executable, not a wrapper's payload.
+                (
+                  ratspace --json session create smoke > session.json
+                  trap 'ratspace session stop smoke' ERR
+                  test "$bin" -ef "/proc/$(jq -r .pid session.json)/exe"
+                  ratspace session inspect smoke
+                  trap - ERR
+                  ratspace session stop smoke
+                )
+
+                # Bound the failure case if the default shell guard ever regresses.
+                (
+                  ulimit -u 128
+                  rc=0
+                  SHELL="$bin" timeout -k 1 10 ratspace --headless 2>error || rc=$?
+                  cat error
+                  test "$rc" = 1
+                  grep -Fq 'default shell points to Ratspace' error
+                )
+
+                # Headless sessions don't start the bar. Check its embedded command separately.
+                grep -aFq '${lib.getExe statusCommand}' "$bin"
+                ${lib.getExe statusCommand} --run-once > status
+                head -n1 status | jq -e '.version == 1'
+                tail -n1 status | jq -e 'any(.[]; .full_text != null)'
+                touch "$out"
+              '';
           devShells.default = (craneFor devToolchain).devShell {
             inputsFrom = [ ratspace ];
             packages = [ statusCommand ];
@@ -165,6 +211,7 @@
     {
       packages = eachSystem (system: perSystem.${system}.packages);
       apps = eachSystem (system: perSystem.${system}.apps);
+      checks = eachSystem (system: perSystem.${system}.checks);
       devShells = eachSystem (system: perSystem.${system}.devShells);
       formatter = eachSystem (system: nixpkgs.legacyPackages.${system}.nixfmt);
     };
