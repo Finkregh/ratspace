@@ -12,6 +12,7 @@ use fux_vt::{Parser, Screen, Sink, Size, keys::encode::KeyMode};
 /// Emulates the VT screen used by the shell running in Ratspace.
 pub struct Terminal {
     emulator: Parser,
+    pub(crate) revision: u64,
     pub(crate) statuses: status::Statuses,
     pub(crate) selection: Option<selection::Selection>,
     scroll_offset: usize,
@@ -32,6 +33,7 @@ impl Terminal {
             .context("create terminal emulator")?;
         Ok(Self {
             emulator,
+            revision: 0,
             statuses: status::Statuses::default(),
             selection: None,
             scroll_offset: 0,
@@ -62,6 +64,7 @@ impl Terminal {
 
     /// Parses shell output and returns any terminal query replies.
     pub fn process_output(&mut self, bytes: &[u8]) -> Result<Vec<u8>> {
+        self.revision = self.revision.wrapping_add(1);
         let mark = self.screen().mark();
         let history_before = self.screen().history_numbers().end;
         let mut sink = ReplySink::default();

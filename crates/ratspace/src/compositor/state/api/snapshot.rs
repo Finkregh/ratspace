@@ -39,6 +39,11 @@ impl super::WorkspaceApi {
 
 impl State {
     pub(super) fn api_snapshot(&self, source: Option<&[PaneId]>) -> Result<Value> {
+        self.snapshot_for(source, false)
+    }
+    // Never put output revisions in the general event stream. Capture samples
+    // them at the component tick rate to avoid encoding an unchanged frame.
+    pub(super) fn snapshot_for(&self, source: Option<&[PaneId]>, revisions: bool) -> Result<Value> {
         let mux = self
             .multiplexer
             .as_ref()
@@ -135,6 +140,7 @@ impl State {
                 value["approval"]=self.api.approvals.iter().find(|a|a.pane==pane && a.live())
                     .map_or(Value::Null,|a|json!({"request":a.number,"question":a.question}));
                 value["statuses"] = Value::Array(records);
+                if revisions && let Some(t)=owner.terminal(){value["revision"]=json!(t.revision);}
                 value
             })
             .collect();
@@ -173,17 +179,18 @@ impl State {
                         .unwrap_or_default()
                 });
                 let focused = keyboard_available && focused_app.as_ref() == Some(surface);
-                Some((
-                    id,
-                    json!({
+                let mut value=json!({
                         "id": format!("app-{id}"), "pane": pane.map(PaneId::external),
                         "hidden_by_terminal": pane.is_some_and(|id| self.terminal_visible_panes.contains(&id)),
                         "app_id": app_id, "title": title, "focused": focused, "pid": app.pid,
                         "frontmost": pane.is_some_and(|id| top.get(&id) == Some(&surface)
                             && !self.terminal_visible_panes.contains(&id)),
                         "space": space_apps.get(&id)
-                    }),
-                ))
+                    });
+                if revisions{
+                    value["revision"]=json!(smithay::backend::renderer::utils::with_renderer_surface_state(surface,|state|state.current_commit().distance(Some(0.into()))).flatten());
+                }
+                Some((id,value))
             })
             .collect();
         apps.sort_by_key(|(id, _)| *id);

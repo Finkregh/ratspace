@@ -92,7 +92,10 @@ impl State {
                 Ok(json!({}))
             }
             "component.snapshot" => {
-                let snapshot = self.api_snapshot(Some(&pane.sources))?;
+                let snapshot = self.snapshot_for(
+                    Some(&pane.sources),
+                    pane.component_name() == Some("window-capture"),
+                )?;
                 if !self.detached()
                     && let Some(renderer) = &mut self.terminal_renderer
                 {

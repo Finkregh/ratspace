@@ -363,7 +363,6 @@ fn window_capture_shares_only_a_path_with_prompt_builder() {
         let prompt = open("prompt-builder");
         host.cli(&["component", "connect", &capture, &prompt]);
         let key = |id: &str, key: &str| host.cli(&["send", "-b", id, "--key", key]);
-        key(&capture, "Enter");
         let state = |id: &str| host.cli(&["component", "ports", id])["state"].clone();
         until(|| state(&capture)["screenshot"].is_string());
         let file = state(&capture)["screenshot"].as_str().unwrap().to_owned();

@@ -495,7 +495,7 @@ fn terminal_screenshot_is_private_and_contains_the_rendered_grid() {
 }
 
 #[test]
-fn capture_signals_require_arming_and_region_is_shared_only_after_confirmation() {
+fn capture_signals_require_opt_in_and_region_is_shared_only_after_confirmation() {
     let home = Home::new();
     home.run(&["open", "work"]);
     let id = home.run(&["component", "run", "window-capture", "--pane", "pane-1"])["id"]
@@ -505,6 +505,8 @@ fn capture_signals_require_arming_and_region_is_shared_only_after_confirmation()
     let key = |key: &str| home.run(&["send", "-b", &id, "--key", key]);
     let state = || home.run(&["component", "ports", &id])["state"]["screenshot"].clone();
     let signal = || home.run(&["component", "signal", "pane-1", "capture"]);
+    until(|| state().is_string());
+    let first = state();
     signal();
     key("r");
     until(|| {
@@ -513,9 +515,9 @@ fn capture_signals_require_arming_and_region_is_shared_only_after_confirmation()
             .unwrap()
             .contains("Choose the area")
     });
-    assert!(state().is_null());
+    assert_eq!(state(), first);
     key("Enter");
-    until(|| state().is_string());
+    until(|| state() != first);
     let crop = state();
     home.run(&["mode", "space"]);
     key("a");
@@ -523,7 +525,7 @@ fn capture_signals_require_arming_and_region_is_shared_only_after_confirmation()
         home.run(&["component", "inspect", &id])["text"]
             .as_str()
             .unwrap()
-            .contains("Armed")
+            .contains("Auto-capture")
     });
     signal();
     until(|| state() != crop);
@@ -736,4 +738,18 @@ fn prompt_auto_publish_waits_for_a_variable_and_submits_only_once() {
             .contains("two")
     });
     assert_eq!(fs::read_to_string(sent).unwrap().lines().count(), 1);
+}
+
+#[test]
+fn capture_follows_terminal_changes_only_after_opt_in() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let capture = home.run(&["component", "run", "window-capture", "--pane", "pane-1"]);
+    let id = capture["id"].as_str().unwrap();
+    let state = || home.run(&["component", "ports", id])["state"]["screenshot"].clone();
+    until(|| state().is_string());
+    let first = state();
+    home.run(&["send", "-b", id, "--key", "a"]);
+    home.run(&["send", "-b", "pane-1", "--submit", "echo capture-me"]);
+    until(|| state() != first);
 }

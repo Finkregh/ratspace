@@ -1,6 +1,6 @@
-//! Automatic captures require explicit arming of the selected target.
+//! Capture once on connection. Later captures require opt-in.
 use super::{
-    automation::EXIT,
+    automation::{CHANGED, EXIT},
     images::{self, Region},
 };
 use std::time::{Duration, Instant};
@@ -22,9 +22,11 @@ enum Trigger {
 struct Capture {
     windows: Vec<(String, String)>,
     index: usize,
+    initial: bool,
+    revision: Option<u64>,
     image: Option<images::Image>,
     status: String,
-    armed: bool,
+    auto_capture: bool,
     automatic: images::Recent,
     last: Option<Instant>,
     crop: Option<(image::DynamicImage, Region)>,
@@ -46,6 +48,15 @@ impl Capture {
             self.reset();
             return changed;
         };
+        let current = self.windows.get(self.index).map(|w| &w.0);
+        self.revision = current.and_then(|id| {
+            ["panes", "apps"]
+                .into_iter()
+                .flat_map(|group| value[group].as_array().into_iter().flatten())
+                .find(|v| v["id"] == *id)?
+                .get("revision")?
+                .as_u64()
+        });
         let terminals = value["panes"]
             .as_array()
             .into_iter()
@@ -89,13 +100,25 @@ impl Capture {
             .unwrap_or_default();
         if windows.get(self.index).map(|w| &w.0) != current {
             self.reset();
+            self.initial = Scope::current() == Scope::Pane && !windows.is_empty();
         }
         self.windows = windows;
         true
     }
 
+    fn first_frame(&mut self) -> bool {
+        if !std::mem::take(&mut self.initial) {
+            return false;
+        }
+        if let Err(e) = self.grab(Trigger::Signal) {
+            self.status = e.to_string();
+        }
+        true
+    }
     fn reset(&mut self) {
-        self.armed = false;
+        self.initial = false;
+        self.revision = None;
+        self.auto_capture = false;
         self.crop = None;
         self.image = None;
         self.status.clear();
@@ -136,7 +159,7 @@ impl Capture {
         if matches!(trigger, Trigger::Region) {
             std::fs::remove_file(&path)?;
             let image = image?;
-            self.armed = false;
+            self.auto_capture = false;
             self.image = Some(images::prepare(&image, Some(Region::default())));
             self.crop = Some((image, Region::default()));
             self.status = "Choose the area to share".into();
@@ -149,11 +172,16 @@ impl Capture {
 
 impl Component for Capture {
     fn ports(&self) -> Ports {
-        Ports::new().input(CAPTURE).input(EXIT).output(SCREENSHOT)
+        Ports::new()
+            .input(CHANGED)
+            .input(CAPTURE)
+            .input(EXIT)
+            .output(SCREENSHOT)
     }
     fn message(&mut self, msg: &PortMessage) -> bool {
-        if !self.armed
+        if !self.auto_capture
             || !(CAPTURE.read(msg).ok().flatten().is_some()
+                || CHANGED.read(msg).ok().flatten().is_some()
                 || EXIT.read(msg).ok().flatten().is_some())
             || self
                 .last
@@ -163,20 +191,43 @@ impl Component for Capture {
         }
         self.last = Some(Instant::now());
         if let Err(e) = self.grab(Trigger::Signal) {
-            self.armed = false;
+            self.auto_capture = false;
             self.status = e.to_string()
         }
         true
     }
     fn disconnected(&mut self, _: &str) -> bool {
-        self.armed = false;
+        self.auto_capture = false;
         self.refresh();
         true
     }
     fn tick(&mut self) -> bool {
-        self.refresh()
+        let before = self.revision;
+        let changed = self.refresh();
+        if self.first_frame() {
+            return true;
+        }
+        if self.auto_capture && before.is_some() && self.revision != before {
+            if self
+                .last
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(1))
+            {
+                self.revision = before;
+                return changed;
+            }
+            self.last = Some(Instant::now());
+            if let Err(e) = self.grab(Trigger::Signal) {
+                self.auto_capture = false;
+                self.status = e.to_string();
+            }
+            return true;
+        }
+        changed
     }
     fn event(&mut self, event: Event) -> bool {
+        if matches!(event, Event::Resize(..) | Event::FocusGained) {
+            return self.first_frame();
+        }
         let Event::Key(key) = event else { return false };
         if key.kind == crossterm::event::KeyEventKind::Release {
             return false;
@@ -197,13 +248,13 @@ impl Component for Capture {
         let n = self.windows.len().max(1);
         let before = self.index;
         match key.code {
-            KeyCode::Left | KeyCode::Char('h') => self.index = (self.index + n - 1) % n,
-            KeyCode::Right | KeyCode::Char('l') => self.index = (self.index + 1) % n,
+            KeyCode::BackTab => self.index = (self.index + n - 1) % n,
+            KeyCode::Tab => self.index = (self.index + 1) % n,
             KeyCode::Char('a')
                 if !self.windows.is_empty()
                     && key.kind == crossterm::event::KeyEventKind::Press =>
             {
-                self.armed = !self.armed
+                self.auto_capture = !self.auto_capture
             }
             KeyCode::Enter | KeyCode::Char(' ' | 'r')
                 if key.kind == crossterm::event::KeyEventKind::Press =>
@@ -220,6 +271,7 @@ impl Component for Capture {
         }
         if self.index != before {
             self.reset();
+            self.refresh();
         }
         true
     }
@@ -240,7 +292,11 @@ impl Component for Capture {
             .map_or("Connect a terminal or app", |w| &w.1);
         Line::from(format!(
             " {}{label}",
-            if self.armed { "Armed · " } else { "" }
+            if self.auto_capture {
+                "Auto-capture · "
+            } else {
+                ""
+            }
         ))
         .bold()
         .fg(BLUE)
@@ -251,7 +307,7 @@ impl Component for Capture {
         Line::from(if self.crop.is_some() {
             " arrows move   shift+arrows size   ↵ share   esc cancel"
         } else {
-            " ↵ capture   r region   a arm   ← → target"
+            " ↵ snap  r crop  a auto-capture  Tab target"
         })
         .fg(MUTED)
         .render(hint, buf);
