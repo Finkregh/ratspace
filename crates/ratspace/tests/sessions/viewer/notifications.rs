@@ -360,6 +360,17 @@ fn settings_apply_live_and_survive_a_reload() {
     until(|| text().contains("Settings"));
     key("s");
     until(|| text().contains("16 px"));
+    assert!(text().contains("Preview"));
+    for k in ["Down", "Down", "Left", "Left", "Left", "Left"] {
+        key(k);
+    }
+    until(|| text().contains("Expired"));
+    key("r");
+    until(|| text().contains("Preview · r replay"));
+    assert_eq!(settings()["timeout"], 5);
+    assert_eq!(list(&info), json!([]));
+    key("Up");
+    key("Up");
     key("Right");
     until(|| text().contains("Off"));
     key("Escape");

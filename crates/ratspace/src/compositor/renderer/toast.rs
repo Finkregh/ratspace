@@ -1,5 +1,6 @@
 //! Borderless notification text. Rasterize only when a group changes, then
 //! composite the cached rows and a tiny Braille sprite independently.
+mod preview;
 use super::{RatatuiBuffer, RatatuiSmithay, TerminalRenderer};
 use crate::{
     multiplexer::PaneId,
@@ -9,6 +10,7 @@ use crate::{
     },
     ui::UiPalette,
 };
+pub(crate) use preview::NotificationPreview;
 use ratatui::{
     prelude::*,
     widgets::{Paragraph, Wrap},

@@ -1,13 +1,23 @@
 //! Draft changes locally until the user saves them.
+use crate::compositor::NotificationPreview;
 use crate::{
     components::monitor::{BLUE, GREEN, MUTED, SELECTED},
     config::{Corner, NotificationConfig as Config},
 };
+use ratspace_component::EventSender;
 use ratspace_component::prelude::*;
 use serde_json::json;
+use std::{
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 
 pub(in crate::components) struct Settings {
     draft: Config,
+    preview: Option<NotificationPreview>,
+    events: EventSender<()>,
+    timer: Option<(Instant, mpsc::Sender<()>)>,
+    controls: Rect,
     selected: usize,
     offset: usize,
     size: Rect,
@@ -25,10 +35,14 @@ const LABELS: [&str; 7] = [
 ];
 
 impl Settings {
-    pub fn open() -> anyhow::Result<Self> {
+    pub fn open(events: EventSender<()>) -> anyhow::Result<Self> {
         let draft = serde_json::from_value(workspace::call("notification.settings", &json!({}))?)?;
         Ok(Self {
             draft,
+            preview: NotificationPreview::new().ok(),
+            events,
+            timer: None,
+            controls: Rect::default(),
             selected: 0,
             offset: 0,
             size: Rect::default(),
@@ -61,8 +75,25 @@ impl Settings {
             .clamp(*range.start(), *range.end());
     }
 
+    fn replay(&mut self) {
+        let duration = Duration::from_secs(self.draft.timeout.into());
+        let events = self.events.clone();
+        let (cancel, wait) = mpsc::channel();
+        // Replacing or dropping the timer wakes the old waiter immediately.
+        self.timer = Some((Instant::now() + duration, cancel));
+        std::thread::spawn(move || {
+            if matches!(
+                wait.recv_timeout(duration),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            ) {
+                events.send(());
+            }
+        });
+    }
+
     /// Return true to close the panel.
     pub fn event(&mut self, event: Event) -> bool {
+        let previous = self.selected;
         let key = match event {
             Event::Key(key) if key.kind != crossterm::event::KeyEventKind::Release => key.code,
             Event::Mouse(mouse) if mouse.kind == MouseEventKind::Down(MouseButton::Left) => {
@@ -77,8 +108,9 @@ impl Settings {
                         25 => KeyCode::Right,
                         _ => return false,
                     }
-                } else if mouse.row > 0 && self.offset + usize::from(mouse.row) <= LABELS.len() {
-                    self.selected = self.offset + usize::from(mouse.row) - 1;
+                } else if self.controls.contains((mouse.column, mouse.row).into()) {
+                    self.selected = self.offset + usize::from(mouse.row - self.controls.y);
+                    self.timer = None;
                     if mouse.column < self.size.width.saturating_sub(17) {
                         return false;
                     }
@@ -94,8 +126,10 @@ impl Settings {
             _ => return false,
         };
         self.error = None;
+        let before = self.draft;
         match key {
             KeyCode::Esc => return true,
+            KeyCode::Char('r') if self.draft.enabled => self.replay(),
             KeyCode::Up | KeyCode::Char('k') => self.selected = self.selected.saturating_sub(1),
             KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => {
                 self.selected = (self.selected + 1) % LABELS.len()
@@ -107,6 +141,12 @@ impl Settings {
                 Err(e) => self.error = Some(e.to_string()),
             },
             _ => {}
+        }
+        if self.draft != before || previous != self.selected {
+            self.timer = None;
+            if self.draft.enabled && self.selected == 2 {
+                self.replay();
+            }
         }
         false
     }
@@ -124,6 +164,47 @@ impl Settings {
             .fg(BLUE)
             .render(title, buf);
         let s = self.draft;
+        // Scroll settings on shorter panes to leave room for the sample.
+        let rows = if body.height >= 6 {
+            body.height.saturating_sub(5).clamp(2, LABELS.len() as u16)
+        } else {
+            body.height
+        };
+        let [body, sample] =
+            Layout::vertical([Constraint::Length(rows), Constraint::Fill(1)]).areas(body);
+        self.controls = body;
+        if !sample.is_empty() {
+            let [label, canvas] =
+                Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(sample);
+            let expired = self
+                .timer
+                .as_ref()
+                .is_some_and(|(end, _)| Instant::now() >= *end);
+            let caption = if !s.enabled {
+                " Preview · Banners off"
+            } else if expired {
+                " Preview · Expired · r replay"
+            } else {
+                " Preview · r replay"
+            };
+            Line::from(caption).fg(MUTED).render(label, buf);
+            buf.set_style(canvas, Style::default().bg(Color::Rgb(17, 24, 39)));
+            if s.enabled && !expired && !canvas.is_empty() {
+                let mut sample = s;
+                if self.selected != 6 {
+                    sample.max_visible = 1;
+                }
+                let shown = self
+                    .preview
+                    .as_mut()
+                    .is_some_and(|p| p.draw(sample, canvas).is_ok());
+                if !shown {
+                    Line::from(" Ratspace · Build complete")
+                        .fg(GREEN)
+                        .render(canvas, buf);
+                }
+            }
+        }
         let values = [
             if s.enabled { "On" } else { "Off" }.to_owned(),
             s.position.label().to_owned(),

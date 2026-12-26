@@ -104,6 +104,7 @@ struct Monitor {
     review: Option<super::notifications::Review>,
     settings: Option<super::notifications::Settings>,
     settings_x: Option<u16>,
+    preview_events: Option<ratspace_component::EventSender<()>>,
 }
 
 pub(super) fn notifications() -> anyhow::Result<()> {
@@ -153,15 +154,23 @@ fn start(empty: &'static str, source: Source) -> anyhow::Result<()> {
         review: None,
         settings: None,
         settings_x: None,
+        preview_events: None,
     };
-    if matches!(monitor.source, Source::Project { .. }) {
+    if matches!(
+        monitor.source,
+        Source::Project { .. } | Source::Notifications
+    ) {
         ratspace_component::run_with_events(
             |events| {
-                monitor.watch = Some(super::worktrees::Changes::new(events));
+                if matches!(monitor.source, Source::Notifications) {
+                    monitor.preview_events = Some(events);
+                } else {
+                    monitor.watch = Some(super::worktrees::Changes::new(events));
+                }
                 monitor.refresh();
                 monitor
             },
-            |monitor, ()| monitor.refresh(),
+            |monitor, ()| monitor.settings.is_some() || monitor.refresh(),
         )?;
     } else {
         monitor.refresh();
@@ -310,7 +319,10 @@ impl Monitor {
     }
 
     fn settings(&mut self) {
-        match super::notifications::Settings::open() {
+        let Some(events) = self.preview_events.clone() else {
+            return;
+        };
+        match super::notifications::Settings::open(events) {
             Ok(settings) => self.settings = Some(settings),
             Err(error) => self.error = Some(error.to_string()),
         }
