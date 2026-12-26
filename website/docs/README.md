@@ -83,29 +83,39 @@ under `[bindings.multiplexer]` and in any other modes you use.
 New panes and tabs open in the focused pane's working directory. Add <kbd>Shift</kbd>
 to <kbd>Super</kbd>+<kbd>N</kbd> or <kbd>Super</kbd>+<kbd>T</kbd> to start in your home directory.
 
-Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> to [navigate, search and copy output in Vi mode](vi-mode.md).
-
-<kbd>Super</kbd>+<kbd>E</kbd> opens a temporary copy of your scrollback in `$EDITOR`, `$VISUAL` or an installed terminal editor.
-Save a copy elsewhere to keep it. Quit the editor or press <kbd>Super</kbd>+<kbd>Q</kbd> to return to your running shell.
-
 <kbd>Ctrl</kbd>+click an underlined web link (OSC 8) to open it with `xdg-open`.
 
 When moving or resizing, use the arrow keys and press <kbd>Enter</kbd> to finish.
 You can also [group windows by tab](api.md#group-windows-by-tab) with scripts or app rules.
 
-### Multiplexer wallpaper
+Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> in a terminal to enter **Vi mode**.
+Press it again or press <kbd>i</kbd> to return to the prompt.
 
-Set a PNG, JPEG or WebP image under `[theme]`. Paths can start with `~/` or
-be relative to your config file. Space keeps its starfield.
+<details id="vi-mode">
+<summary>Vi mode shortcuts</summary>
 
-```toml
-[theme]
-background_image = "~/Pictures/wallpaper.jpg"
-pane_opacity = 0.8
-```
+Try it with `seq 1 500`. Enter Vi mode, type `/250` and press <kbd>Enter</kbd>. Press <kbd>V</kbd> then <kbd>y</kbd> to copy the line.
 
-Pane backgrounds range from `0.0` (transparent) to `1.0` (opaque). The default
-is `0.8` with a wallpaper and `1.0` without one.
+| Key | Action |
+| --- | --- |
+| <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd> or arrow keys | Move the cursor |
+| <kbd>w</kbd> <kbd>b</kbd> <kbd>e</kbd> | Jump by word |
+| <kbd>0</kbd> <kbd>^</kbd> <kbd>$</kbd> | Jump to the start, first nonblank or end of a line |
+| <kbd>g</kbd> <kbd>G</kbd> | Jump to the oldest or newest row |
+| <kbd>H</kbd> <kbd>M</kbd> <kbd>L</kbd> | Jump to the top, middle or bottom of the viewport |
+| <kbd>Ctrl</kbd>+<kbd>U</kbd> / <kbd>Ctrl</kbd>+<kbd>D</kbd> | Scroll half a page |
+| <kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>Ctrl</kbd>+<kbd>F</kbd> | Scroll a page |
+| <kbd>v</kbd> / <kbd>V</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> | Select characters, lines or a rectangle |
+| <kbd>y</kbd> / <kbd>Y</kbd> | Copy the selection or copy to the end of the line |
+| <kbd>/</kbd> or <kbd>?</kbd> | Search forward or backward with a regular expression |
+| <kbd>n</kbd> / <kbd>N</kbd> | Jump to the next or previous match |
+| <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> | Jump between web links and show the destination |
+| <kbd>Enter</kbd> | Confirm a search or open the link under the cursor |
+| <kbd>Esc</kbd> | Cancel a search or clear the selection |
+
+To change the shortcut, edit `ToggleViMode` under `[bindings.terminal]`.
+
+</details>
 
 ### Status bar
 
@@ -125,3 +135,17 @@ font_size = 18.0
 Set durations in milliseconds under `[compositor.animations]`. For example,
 `tab_ms = 140` speeds up tab switches. Use `0` to skip a transition or
 `enabled = false` to turn off compositor animations.
+
+### Wallpaper
+
+Set a PNG, JPEG or WebP image under `[theme]`. Paths can start with `~/` or
+be relative to your config file. Space keeps its starfield.
+
+```toml
+[theme]
+background_image = "~/Pictures/wallpaper.jpg"
+pane_opacity = 0.8
+```
+
+Pane backgrounds range from `0.0` (transparent) to `1.0` (opaque). The default
+is `0.8` with a wallpaper and `1.0` without one.
