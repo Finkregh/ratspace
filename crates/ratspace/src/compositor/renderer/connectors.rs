@@ -181,7 +181,11 @@ fn route(
     if !inline {
         // For touching rows, the upper pane's bottom border is the only free cell.
         let tip = if vertical && !reversed { 0 } else { 1 };
-        ports[tip].mark = Mark::Arrow(arrow);
+        ports[tip].mark = Mark::Arrow(if vertical {
+            if reversed { "▲" } else { "▼" }
+        } else {
+            arrow
+        });
     }
     Some(ports)
 }
@@ -510,7 +514,7 @@ mod tests {
         for port in route(a, b, None).unwrap() {
             port.join(&mut cells);
         }
-        assert!(cells[(2, 2)].symbol().contains('▾'));
+        assert!(cells[(2, 2)].symbol().contains('▼'));
         assert_eq!(cells[(2, 3)].symbol(), "t");
     }
 
