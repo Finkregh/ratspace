@@ -9,7 +9,7 @@ use smithay::{
         },
         drm::{
             DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmError, DrmEvent, DrmNode, NodeType,
-            compositor::{FrameError, RenderFrameError},
+            compositor::{FrameError, FrameFlags, RenderFrameError},
             exporter::gbm::GbmFramebufferExporter,
             output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements},
         },
@@ -571,7 +571,9 @@ impl TtyBackend {
             &mut self.renderer,
             &elements,
             state.output_clear_color(),
-            smithay::backend::drm::compositor::FrameFlags::empty(),
+            // Let Smithay reuse a hardware cursor when supported. Session buffers
+            // still need composition because Ready does not wait for scanout.
+            FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT,
         ) {
             Ok(frame) => frame,
             Err(RenderFrameError::PrepareFrame(FrameError::DrmError(DrmError::Access(error))))
