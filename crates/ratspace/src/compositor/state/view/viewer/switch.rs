@@ -34,6 +34,7 @@ impl State {
         if let Some(keyboard) = self.seat.get_keyboard() {
             next.send(Request::CapsLock(keyboard.modifier_state().caps_lock))?;
         }
+        next.switching = true;
         let next = next.watch()?;
         self.viewer = Some(next);
         #[cfg(feature = "tty")]
@@ -43,6 +44,47 @@ impl State {
         }
         self.request_redraw();
         Ok(())
+    }
+
+    pub(super) fn fade_in_session(&mut self) {
+        let Some(viewer) = self.viewer.as_mut() else {
+            return;
+        };
+        if !std::mem::take(&mut viewer.switching) || self.animations.tab.is_zero() {
+            return;
+        }
+        viewer.fade = Some(crate::compositor::animation::Animation::new(
+            std::time::Instant::now(),
+            self.animations.tab,
+        ));
+        if viewer
+            .handle
+            .insert_source(Timer::immediate(), |_, _, state| {
+                let Some(alpha) = state.session_opacity() else {
+                    return TimeoutAction::Drop;
+                };
+                state.request_redraw();
+                if alpha >= 1. {
+                    if let Some(viewer) = state.viewer.as_mut() {
+                        viewer.fade = None;
+                    }
+                    TimeoutAction::Drop
+                } else {
+                    TimeoutAction::ToDuration(std::time::Duration::from_millis(16))
+                }
+            })
+            .is_err()
+        {
+            viewer.fade = None;
+        }
+    }
+    pub(crate) fn session_opacity(&self) -> Option<f32> {
+        let t = self
+            .viewer
+            .as_ref()?
+            .fade?
+            .progress(std::time::Instant::now()) as f32;
+        Some(1. - (1. - t).powi(3))
     }
 
     pub(super) fn viewer_disconnected(&mut self, e: io::Error) {

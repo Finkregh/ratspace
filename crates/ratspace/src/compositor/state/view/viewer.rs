@@ -33,6 +33,8 @@ pub(in crate::compositor) struct Viewer {
     handle: LoopHandle<'static, State>,
     pending: VecDeque<Request>,
     closing: bool,
+    switching: bool,
+    fade: Option<crate::compositor::animation::Animation>,
     collapse: Option<crate::compositor::animation::Animation>,
     pub(in crate::compositor::state) cursor: CursorImageStatus,
     pub(in crate::compositor::state) frame: Option<ViewFrame>,
@@ -59,6 +61,8 @@ impl Viewer {
             handle: handle.clone(),
             pending: VecDeque::new(),
             closing: false,
+            switching: false,
+            fade: None,
             collapse: None,
             cursor: CursorImageStatus::default_named(),
             frame: None,
@@ -136,6 +140,7 @@ impl Viewer {
 impl State {
     fn accept_view_frame(&mut self, resized: bool) -> Result<()> {
         self.viewer.as_mut().unwrap().send(Request::Ready)?;
+        self.fade_in_session();
         // A stationary pointer sends no motion when a viewer opens
         // or resizes. Seed hit testing before the next button press.
         if resized

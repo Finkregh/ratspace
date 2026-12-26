@@ -58,7 +58,7 @@ where
             .context("output is not mapped in the desktop space")?;
         let mut size = logical_size;
         let mut position = (f64::from(incoming_offset), 0.0);
-        let mut opacity = None;
+        let mut opacity = state.session_opacity();
         if let Some(t) = state.detach_progress() {
             use smithay::backend::renderer::{
                 element::{Id, solid::SolidColorRenderElement},
