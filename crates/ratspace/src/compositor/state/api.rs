@@ -354,6 +354,7 @@ impl State {
                 {"method":"snapshot.delete","description":"Remove a saved workflow without closing panes"},
                 {"method":"snapshot.save","description":"Save a selection of Space panes"},
                 {"method":"snapshot.restore","description":"Restore a fresh copy of a workflow"},
+                {"method":"workspace.stats", "description":"Inspect session rendering counters"},
                 {"method":"workspace.snapshot", "description":"Read the workspace"},
                 {"method":"tab.list", "description":"List tabs"},
                 {"method":"tab.get", "description":"Inspect a tab"},
@@ -409,6 +410,7 @@ impl State {
             ])),
             "snapshot.list" | "snapshot.select" | "snapshot.save" | "snapshot.restore"
             | "snapshot.duplicate" | "snapshot.delete" => self.workflow_request(request),
+            "workspace.stats" => Ok(self.frame_stats()),
             "workspace.snapshot" => {
                 let source = if request.params.get("id").is_some() {
                     Some(

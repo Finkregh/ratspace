@@ -21,6 +21,7 @@ Replace the example IDs below with yours. IDs last until Ratspace exits.
 | Fit the tab in Space | `ratspace mode space --fit` |
 | Return to tiles | `ratspace mode multiplexer` |
 | Inspect the current pane | `ratspace pane inspect` |
+| Check the rendering path, frame counts and cumulative host render time | `ratspace workspace stats` |
 | Inspect the desktop | `ratspace workspace snapshot --json` |
 
 ## Drive a terminal

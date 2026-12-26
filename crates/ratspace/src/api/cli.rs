@@ -246,6 +246,8 @@ pub(crate) enum EntityCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum WorkspaceCommand {
+    /// Show rendering counters for the current attachment.
+    Stats,
     /// Show the current workspace state.
     Snapshot {
         /// Limit the snapshot to this pane and its graphical apps.
@@ -559,6 +561,9 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             params["status"] = json!(report);
             ("pane.status".into(), Some(pane))
         }
+        Command::Workspace {
+            command: WorkspaceCommand::Stats,
+        } => ("workspace.stats".into(), None),
         Command::Workspace {
             command: WorkspaceCommand::Snapshot { pane },
         } => ("workspace.snapshot".into(), pane),

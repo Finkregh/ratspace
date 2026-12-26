@@ -27,7 +27,7 @@ use std::{
     net::Shutdown,
     os::{fd::AsFd, unix::net::UnixStream},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub(in crate::compositor::state) struct Attachment {
@@ -41,9 +41,34 @@ pub(in crate::compositor::state) struct Attachment {
     switching: bool,
     pending: bool,
     dirty: bool,
+    stats: FrameStats,
+}
+
+// Cumulative counters only. No sampling loop or per-frame logging.
+#[derive(Default, serde::Serialize)]
+struct FrameStats {
+    sent: u64,
+    unchanged: u64,
+    backpressured: u64,
+    render_us: u64,
 }
 
 impl State {
+    pub(in crate::compositor::state) fn frame_stats(&self) -> serde_json::Value {
+        let Some(peer) = &self.attachment else {
+            return serde_json::json!({"attached":false});
+        };
+        let path = peer
+            .surface
+            .as_ref()
+            .map(|surface| match &*surface.borrow() {
+                ViewSurface::Software(_) => "software",
+                ViewSurface::Direct(_) => "dmabuf",
+                ViewSurface::Readback(_) => "gpu-readback",
+            });
+        serde_json::json!({"attached":true, "path":path, "frames":peer.stats})
+    }
+
     pub(in crate::compositor) fn listen_for_viewer(
         event_loop: &EventLoop<'static, State>,
         info: &Info,
@@ -132,6 +157,7 @@ impl State {
             switching: false,
             pending: false,
             dirty: false,
+            stats: FrameStats::default(),
         });
         Ok(())
     }
@@ -397,6 +423,7 @@ impl State {
             return Ok(());
         };
         if peer.pending {
+            peer.stats.backpressured += 1;
             peer.dirty = true;
             return Ok(());
         }
@@ -430,6 +457,7 @@ impl State {
                 }
             }
         }
+        let start = Instant::now();
         self.prepare_frame()?;
         self.sync_viewer_cursor()?;
         let Some(peer) = &self.attachment else {
@@ -437,7 +465,14 @@ impl State {
         };
         if let Some(surface) = &peer.surface {
             let pending = surface.borrow_mut().present(self, output, &peer.socket)?;
-            self.attachment.as_mut().unwrap().pending = pending;
+            let peer = self.attachment.as_mut().unwrap();
+            peer.pending = pending;
+            peer.stats.render_us += start.elapsed().as_micros() as u64;
+            if pending {
+                peer.stats.sent += 1;
+            } else {
+                peer.stats.unchanged += 1;
+            }
         }
         Ok(())
     }

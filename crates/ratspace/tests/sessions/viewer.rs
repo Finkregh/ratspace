@@ -329,7 +329,10 @@ fn same_pixel_count_resize_draws_the_bottom_border_at_the_new_height() {
 fn single_viewer_backpressure_resize_and_detach() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);
+    let stats = || home.run(&["workspace", "stats"]);
+    assert_eq!(stats(), json!({"attached": false}));
     let peer = Viewer::attach(&info);
+    assert_eq!(stats()["frames"]["sent"], 1);
     assert_eq!(Viewer::connect(&info).receive().0, "Busy");
     let inspect = || home.run(&["session", "inspect", "work"]);
     until(|| inspect()["attached"] == true);
@@ -348,6 +351,7 @@ fn single_viewer_backpressure_resize_and_detach() {
     assert_eq!(inspect()["width"], 800);
     peer.send(json!("Ready"));
     let (frame, file) = peer.receive();
+    assert_eq!(stats()["frames"]["sent"], 2);
     assert_eq!(frame["Frame"]["damage"], json!([0, 0, 960, 600]));
     assert_eq!(file.unwrap().metadata().unwrap().len(), 960 * 600 * 4);
     peer.send(json!("Ready"));
