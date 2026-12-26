@@ -9,6 +9,20 @@ impl State {
         target: PaneId,
         connect: bool,
     ) -> Result<(), RpcError> {
+        if self.update_link(source, target, connect)? {
+            let summary = if connect { "Connected" } else { "Disconnected" };
+            self.notify_connection(summary, source, target);
+        }
+        Ok(())
+    }
+
+    // A rewire changes two edges, but should only report the final connection.
+    pub(in crate::compositor::state) fn update_link(
+        &mut self,
+        source: PaneId,
+        target: PaneId,
+        connect: bool,
+    ) -> Result<bool, RpcError> {
         let mux = self
             .multiplexer
             .as_mut()
@@ -24,7 +38,7 @@ impl State {
             return Err(RpcError::not_found("source or target"));
         }
         if dest.sources.contains(&source) == connect {
-            return Ok(());
+            return Ok(false);
         }
         if connect {
             let mut seen = FxHashSet::default();
@@ -60,7 +74,7 @@ impl State {
         }
         self.schedule_save();
         self.queue_terminal_redraw();
-        Ok(())
+        Ok(true)
     }
 
     pub(super) fn api_links(&mut self, request: &Request) -> Result<Value, RpcError> {

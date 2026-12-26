@@ -131,20 +131,20 @@ impl State {
             return;
         }
         let dialog = parent.and_then(|parent| self.create_dialog_pane(parent));
-        let grouped = group.is_some_and(|(id, number)| {
+        let grouped = group.filter(|(id, number)| {
             let grid = if self.space.visible {
                 self.space.layout_size
             } else {
                 self.terminal_size()
             };
-            self.multiplexer.as_mut().is_some_and(|mux| match &number {
+            self.multiplexer.as_mut().is_some_and(|mux| match number {
                 crate::multiplexer::Membership::Tabs(tabs) if tabs.len() == 1 => {
-                    mux.move_to_tab(id, tabs[0], grid, self.output_size)
+                    mux.move_to_tab(*id, tabs[0], grid, self.output_size)
                 }
-                _ => mux.set_membership(id, &number, grid, self.output_size),
+                _ => mux.set_membership(*id, number, grid, self.output_size),
             })
         });
-        let layout_changed = dialog.is_some() || grouped;
+        let layout_changed = dialog.is_some() || grouped.is_some();
         let pane_id = dialog.or(owner).or(parent).or_else(|| {
             let mux = self.multiplexer.as_ref()?;
             let pane = mux.active_pane()?;
@@ -177,6 +177,9 @@ impl State {
             self.window_panes.push((wl_surface.clone(), pane_id));
         }
         self.finish_mapping(wl_surface, pane_id, focused, layout_changed);
+        if let Some((id, rule)) = grouped {
+            self.notify_membership(id, Some(&rule));
+        }
     }
 
     fn finish_mapping(

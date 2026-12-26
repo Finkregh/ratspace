@@ -1,5 +1,5 @@
 //! The D-Bus service and outgoing signals run off the compositor thread.
-use super::{CloseReason, Incoming, Notification, Signal};
+use super::{CloseReason, Incoming, Notification, Signal, clean};
 use smithay::reexports::calloop::channel;
 use std::{collections::HashMap, sync::mpsc, thread};
 use zbus::{
@@ -15,15 +15,6 @@ pub(crate) enum Request {
 }
 
 struct Service(channel::SyncSender<Request>);
-
-fn clean(text: &str, limit: usize) -> String {
-    text.chars()
-        .take(limit)
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect::<String>()
-        .trim()
-        .to_owned()
-}
 
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Service {
@@ -107,7 +98,7 @@ impl Service {
             );
         }
         let message = Incoming {
-            sender: sender.to_string(),
+            sender: Some(sender.to_string()),
             pid,
             desktop: clean(desktop, 160),
             replaces: replaces_id,

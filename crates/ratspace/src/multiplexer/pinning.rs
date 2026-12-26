@@ -3,7 +3,7 @@ use super::{Multiplexer, PaneId, SplitAxis, Tab};
 use serde::Deserialize;
 use std::num::NonZeroUsize;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Membership {
     Tabs(Vec<usize>),
     All,
@@ -59,6 +59,19 @@ impl Multiplexer {
                 .filter(|tab| tab.layout.contains(id))
                 .nth(1)
                 .is_some()
+    }
+
+    pub(crate) fn membership(&self, id: PaneId) -> Membership {
+        if self.pane(id).is_some_and(|p| p.pin_all) {
+            return Membership::All;
+        }
+        Membership::Tabs(
+            self.tabs
+                .iter()
+                .filter(|tab| tab.layout.contains(id))
+                .map(|tab| tab.name.parse().expect("numeric tab name"))
+                .collect(),
+        )
     }
 
     pub(crate) fn set_membership(

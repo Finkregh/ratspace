@@ -13,6 +13,15 @@ use std::{
 // About one desktop notification every two minutes over an eight-hour day.
 const HISTORY: usize = 250;
 
+pub(crate) fn clean(text: &str, limit: usize) -> String {
+    text.chars()
+        .take(limit)
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Notification {
     pub id: u32,
@@ -31,7 +40,8 @@ pub(crate) struct Notification {
 
 #[derive(Default)]
 pub(crate) struct Incoming {
-    pub sender: String,
+    /// Only external notifications have a D-Bus sender.
+    pub sender: Option<String>,
     pub pid: Option<u32>,
     pub desktop: String,
     pub replaces: u32,
@@ -159,8 +169,8 @@ impl Inbox {
     }
 
     fn emit(&self, message: &Incoming, signal: Signal) -> Result<(), &'static str> {
-        if let Some(tx) = &self.signals {
-            tx.try_send((message.sender.clone(), message.content.id, signal))
+        if let (Some(tx), Some(sender)) = (&self.signals, &message.sender) {
+            tx.try_send((sender.clone(), message.content.id, signal))
                 .map_err(|_| "notification service unavailable")?;
         }
         Ok(())
@@ -247,11 +257,9 @@ impl Inbox {
     }
 
     pub fn withdraw(&mut self, id: u32) -> bool {
-        let Some(i) = self
-            .entries
-            .iter()
-            .position(|e| e.message.content.id == id && !e.message.content.expired)
-        else {
+        let Some(i) = self.entries.iter().position(|e| {
+            e.message.sender.is_some() && e.message.content.id == id && !e.message.content.expired
+        }) else {
             return false;
         };
         self.close(i, CloseReason::Withdrawn).is_ok()
@@ -309,7 +317,7 @@ mod tests {
 
     fn sample(sender: &str, replaces: u32) -> Incoming {
         Incoming {
-            sender: sender.into(),
+            sender: Some(sender.into()),
             replaces,
             keys: vec!["reply".into()],
             content: Notification {
@@ -318,6 +326,22 @@ mod tests {
             },
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn local_events_cannot_be_withdrawn_or_replaced_over_dbus() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let mut inbox = Inbox {
+            signals: Some(tx),
+            ..Default::default()
+        };
+        let now = Instant::now();
+        let id = inbox.notify(Incoming::default(), now);
+        let revision = inbox.banner().unwrap().revision;
+        assert!(!inbox.withdraw(id));
+        assert_ne!(inbox.notify(sample(":1", id), now), id);
+        inbox.respond(id, revision, None).unwrap();
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]

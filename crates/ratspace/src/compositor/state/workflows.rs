@@ -3,6 +3,7 @@ pub(super) mod selection;
 use super::{State, space::Target};
 use crate::{
     multiplexer::{PaneId, snapshot::Workflow},
+    notifications::appearance::Kind,
     session::{Name, snapshots, store::Placement},
 };
 use anyhow::{Context, Result, ensure};
@@ -46,6 +47,7 @@ impl State {
             self.space.frames.retain(|frame| frame.name != name);
             self.schedule_save();
             self.queue_terminal_redraw();
+            self.notify(Kind::Message, "Snapshot deleted", name.as_str(), None);
             return Ok(json!(true));
         }
         if request.method == "snapshot.duplicate" {
@@ -55,10 +57,17 @@ impl State {
                     .map_err(|_| RpcError::invalid("invalid snapshot name"))?,
             };
             snapshots::save(&copy, &snapshots::load(&name)?)?;
+            self.notify(
+                Kind::Success,
+                "Snapshot duplicated",
+                format!("{name} → {copy}"),
+                None,
+            );
             return Ok(json!({"name":copy}));
         }
         if request.method == "snapshot.restore" {
             let panes = self.restore_workflow(&name)?;
+            self.notify(Kind::Success, "Snapshot restored", name.as_str(), None);
             return Ok(
                 json!({"name":name,"panes":panes.iter().map(|id|id.external()).collect::<Vec<_>>()}),
             );
@@ -94,6 +103,7 @@ impl State {
         self.space.track_snapshot(name.clone(), workflow.pane_ids());
         self.schedule_save();
         self.queue_terminal_redraw();
+        self.notify(Kind::Success, "Snapshot created", name.as_str(), None);
         Ok(())
     }
 

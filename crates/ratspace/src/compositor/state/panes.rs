@@ -624,6 +624,8 @@ impl State {
         };
         let mux = self.multiplexer.as_mut().context("no workspace")?;
         let i = mux.tab_for_pane(id).context("no such pane")?;
+        let previous = mux.membership(id);
+        let unpin = rule.is_none();
         let rule = rule.unwrap_or_else(|| {
             Membership::Tabs(vec![mux.tabs().nth(i).unwrap().1.parse().unwrap()])
         });
@@ -632,7 +634,12 @@ impl State {
             "cannot pin a dialog"
         );
         mux.pane_mut(id).unwrap().explicit_tab = true;
-        self.refresh_membership()
+        let current = mux.membership(id);
+        self.refresh_membership()?;
+        if current != previous {
+            self.notify_membership(id, (!unpin).then_some(&current));
+        }
+        Ok(())
     }
 
     pub(super) fn move_pane_to_tab(&mut self, number: usize) -> Result<()> {
@@ -671,6 +678,10 @@ impl State {
             self.relocate_space_pane(pane);
         }
         self.resize_terminal()?;
+        self.notify_membership(
+            pane,
+            Some(&crate::multiplexer::Membership::Tabs(vec![number])),
+        );
         self.request_redraw();
         Ok(())
     }

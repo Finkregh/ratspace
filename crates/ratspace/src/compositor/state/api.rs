@@ -6,6 +6,7 @@ use crate::{
         server::{self, Subscriber},
     },
     multiplexer::{LayoutMode, PaneId},
+    notifications::appearance::Kind,
 };
 use anyhow::{Context, Result};
 use rustc_hash::FxHashMap;
@@ -300,8 +301,10 @@ impl State {
                         self.host
                             .environment
                             .insert("RATSPACE_SESSION".into(), lease.info.name.to_string());
+                        let detail = format!("{name} → {}", lease.info.name);
+                        self.notify(Kind::Success, "Session renamed", detail, None);
                     }
-                    return Ok(json!({"name": lease.info.name}));
+                    return Ok(json!({"name": request.params["new_name"]}));
                 }
                 if request.method == "session.delete" {
                     // A viewer may have arrived while the picker was prompting.

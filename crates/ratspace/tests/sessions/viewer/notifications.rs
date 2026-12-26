@@ -1,4 +1,4 @@
-//! Exercise the real bus protocol without touching the developer's desktop.
+//! Exercise local events and the real bus protocol in isolated sessions.
 use super::{Home, Viewer, client, until};
 use serde_json::{Value, json};
 use std::{
@@ -70,6 +70,67 @@ fn list(info: &Value) -> Value {
     ratspace_component::workspace::request(socket, "notification.list", &json!({}))
         .unwrap()
         .0
+}
+
+#[test]
+fn pinning_tracks_the_pane_and_only_reports_changes() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let peer = Viewer::attach(&info);
+    peer.shortcut(33, false); // Super+P
+    until(|| list(&info)[0]["summary"] == "Pinned to all tabs");
+    home.run(&["pin", "pane-1", "--all"]);
+    let inbox = list(&info);
+    assert_eq!(inbox.as_array().unwrap().len(), 1);
+    assert_eq!(inbox[0]["app"], "Ratspace");
+    assert_eq!(inbox[0]["pane"], "pane-1");
+    home.run(&["pin", "pane-1", "--tabs", "3,1"]);
+    assert_eq!(list(&info)[0]["summary"], "Pinned to tabs 1, 3");
+    peer.shortcut(33, false);
+    until(|| list(&info)[0]["summary"] == "Unpinned");
+    assert_eq!(list(&info).as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn snapshot_notifications_follow_successful_operations_only() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    home.run(&["mode", "space"]);
+    home.run(&["snapshot", "save", "review"]);
+    home.fails(&["snapshot", "save", "review"]);
+    let saved = list(&info);
+    assert_eq!(saved.as_array().unwrap().len(), 1);
+    assert_eq!(saved[0]["summary"], "Snapshot created");
+    assert_eq!(saved[0]["body"], "review");
+    assert_eq!(saved[0]["kind"], "success");
+    home.run(&["snapshot", "duplicate", "review", "copy"]);
+    home.run(&["snapshot", "restore", "copy"]);
+    home.run(&["snapshot", "delete", "copy"]);
+    let notices = list(&info);
+    assert_eq!(notices[0]["summary"], "Snapshot deleted");
+    assert_eq!(notices[1]["summary"], "Snapshot restored");
+    assert_eq!(notices[2]["summary"], "Snapshot duplicated");
+
+    home.run(&["session", "stop", "work"]);
+    home.run(&["snapshot", "duplicate", "review", "offline"]);
+    home.run(&["snapshot", "delete", "review"]);
+    assert_eq!(home.run(&["snapshot", "list"]), json!(["offline"]));
+}
+
+#[test]
+fn connection_notifications_skip_unchanged_links() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
+    home.run(&["component", "disconnect", "pane-1", "pane-2"]);
+    for _ in 0..2 {
+        home.run(&["component", "connect", "pane-1", "pane-2"]);
+    }
+    let notices = list(&info);
+    assert_eq!(notices.as_array().unwrap().len(), 2);
+    assert_eq!(notices[0]["summary"], "Connected");
+    assert_eq!(notices[0]["pane"], "pane-2");
+    assert_eq!(notices[1]["summary"], "Disconnected");
 }
 
 #[test]
@@ -148,6 +209,11 @@ fn desktop_notifications_survive_closed_component_and_deliver_actions() {
             let app = &home.run(&["app", "list"])[0];
             assert_eq!(item["window"], app["id"]);
             assert_eq!(item["pane"], app["pane"]);
+            home.run(&["pin", app["id"].as_str().unwrap(), "--all"]);
+            let pin = &list(&info)[0];
+            assert_eq!(pin["app"], "Ratspace");
+            assert_eq!(pin["window"], app["id"]);
+            assert_eq!(pin["pane"], app["pane"]);
             home.run(&["close", app["pane"].as_str().unwrap()]);
         },
     );
@@ -240,4 +306,5 @@ fn settings_apply_live_and_survive_a_reload() {
     assert!(config.contains("16 # pixels"));
     home.run(&["reload"]);
     assert_eq!(settings()["enabled"], false);
+    assert_eq!(list(&info)[0]["summary"], "Config reloaded");
 }

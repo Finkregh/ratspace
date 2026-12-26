@@ -1,5 +1,6 @@
 //! Interactive connections. Hit-test the endpoints from the last rendered frame.
 use super::{PaneId, State, Target};
+use crate::notifications::appearance::Kind;
 
 type Point = (i64, i64);
 type Link = (PaneId, PaneId);
@@ -257,8 +258,8 @@ impl State {
                 let (source, target) = wire.link(dest.pane);
                 if let Some(old) = wire.original {
                     self.edit_connection(old, Some((source, target)));
-                } else if self.set_link(source, target, true).is_err() {
-                    self.notice = Some((std::time::Instant::now(), "Invalid connection"));
+                } else if let Err(error) = self.set_link(source, target, true) {
+                    self.notify(Kind::Warning, "Invalid connection", error.message, None);
                 }
             } else if left
                 && pressed
@@ -316,13 +317,22 @@ impl State {
             if (source, target) == old {
                 return;
             }
-            if self.connected(source, target) || self.set_link(source, target, true).is_err() {
-                self.notice = Some((std::time::Instant::now(), "Invalid connection"));
-                return;
+            match self.update_link(source, target, true) {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(error) => {
+                    self.notify(Kind::Warning, "Invalid connection", error.message, None);
+                    return;
+                }
             }
         }
-        if self.set_link(old.0, old.1, false).is_err() {
-            self.notice = Some((std::time::Instant::now(), "Connection changed"));
+        match self.update_link(old.0, old.1, false) {
+            Ok(true) => match new {
+                Some((source, target)) => self.notify_connection("Reconnected", source, target),
+                None => self.notify_connection("Disconnected", old.0, old.1),
+            },
+            Ok(false) => {}
+            Err(error) => self.notify(Kind::Warning, "Connection changed", error.message, None),
         }
     }
 

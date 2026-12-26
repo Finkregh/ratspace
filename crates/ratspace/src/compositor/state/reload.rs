@@ -1,10 +1,11 @@
 //! Apply a complete set of settings to the running desktop, keeping the PTYs,
 //! Wayland seat, component processes and viewer connection intact.
 use super::{Config, PaneStyle, State, TerminalRenderer, bar, compositor_input};
+use crate::notifications::appearance::Kind;
 use crate::output::wallpaper::Wallpaper;
 use anyhow::{Context, Result};
 use smithay::reexports::calloop::LoopHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Prepare fallible file I/O on the API worker before changing the live desktop.
 pub(crate) struct Reload {
@@ -130,12 +131,7 @@ impl State {
             // restores the correct grid even if the font changed too.
             self.finish_space_animations()?;
         }
-        self.configure_notifications(config.notifications);
-        if self.pane_mode.is_none() && !self.detached() {
-            let now = Instant::now();
-            self.tab_notice = Some(now);
-            self.notice = Some((now, "Config reloaded"));
-        }
+        self.inbox.configure(config.notifications);
         if renderer_changed {
             self.resize_terminal()?;
             self.schedule_save();
@@ -143,7 +139,7 @@ impl State {
             self.redraw_terminal()?;
             self.display_handle.flush_clients()?;
         }
-        self.request_redraw();
+        self.notify(Kind::Success, "Config reloaded", "", None);
         Ok(())
     }
 }

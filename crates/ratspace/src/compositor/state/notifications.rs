@@ -1,5 +1,6 @@
-//! Bridge the session bus to the compositor without blocking input or drawing.
+//! Deliver desktop and Ratspace events to the same session inbox.
 use super::State;
+mod local;
 mod overlay;
 use crate::config::NotificationConfig;
 use crate::{

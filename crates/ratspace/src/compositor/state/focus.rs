@@ -11,6 +11,7 @@ use smithay::{
 use crate::{
     compositor::input as compositor_input,
     multiplexer::{Multiplexer, MultiplexerAction, PaneId},
+    notifications::appearance::Kind,
     terminal::input,
 };
 
@@ -633,8 +634,7 @@ impl State {
                     && let Err(e) = self.open_snapshots()
                 {
                     eprintln!("ratspace: snapshots: {e:#}");
-                    self.notice = Some((std::time::Instant::now(), "Snapshots unavailable"));
-                    self.queue_terminal_redraw();
+                    self.notify(Kind::Warning, "Snapshots unavailable", e.to_string(), None);
                 }
             }
             Some(MultiplexerAction::EditScrollback) => {
@@ -644,7 +644,12 @@ impl State {
                 {
                     if let Err(error) = pane.edit_scrollback(&self.host, id) {
                         eprintln!("ratspace: edit scrollback: {error:#}");
-                        self.notice = Some((std::time::Instant::now(), "Cannot open editor"));
+                        self.notify(
+                            Kind::Warning,
+                            "Cannot open editor",
+                            error.to_string(),
+                            Some(id),
+                        );
                     }
                     self.queue_terminal_redraw();
                 }
@@ -655,18 +660,16 @@ impl State {
                 {
                     let pane = mux.active_pane_id();
                     let pin = !mux.pinned(pane);
-                    let result =
-                        self.pin_pane(pane, pin.then_some(crate::multiplexer::Membership::All));
-                    self.notice = Some((
-                        std::time::Instant::now(),
-                        if result.is_err() {
-                            "Cannot pin pane"
-                        } else if pin {
-                            "Pinned to all tabs"
-                        } else {
-                            "Unpinned"
-                        },
-                    ));
+                    if let Err(error) =
+                        self.pin_pane(pane, pin.then_some(crate::multiplexer::Membership::All))
+                    {
+                        self.notify(
+                            Kind::Warning,
+                            "Cannot change pin",
+                            error.to_string(),
+                            Some(pane),
+                        );
+                    }
                 }
             }
             Some(MultiplexerAction::ResetView) => {
@@ -688,9 +691,7 @@ impl State {
                     && let Err(error) = self.toggle_component(&name)
                 {
                     eprintln!("ratspace: {error:#}");
-                    self.notice = Some((std::time::Instant::now(), "Component unavailable"));
-                    let _ = self.redraw_terminal();
-                    self.request_redraw();
+                    self.notify(Kind::Warning, "Component unavailable", name, None);
                 }
             }
             Some(MultiplexerAction::NewPane) => {
