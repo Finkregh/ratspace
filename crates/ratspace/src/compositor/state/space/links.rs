@@ -260,6 +260,16 @@ impl State {
                 } else if self.set_link(source, target, true).is_err() {
                     self.notice = Some((std::time::Instant::now(), "Invalid connection"));
                 }
+            } else if left
+                && pressed
+                && let Some(old) = wire.picked_link()
+                && self
+                    .space
+                    .at(x, y, &self.window_panes, &self.terminal_visible_panes)
+                    .is_none()
+                && self.link_hover(x, y).is_none()
+            {
+                self.edit_connection(old, None);
             }
             self.queue_terminal_redraw();
             return true;
@@ -312,7 +322,7 @@ impl State {
 
     pub(in crate::compositor::state) fn link_hint(&self) -> Option<&'static str> {
         self.space.wire?.picked_link()?;
-        Some("Del disconnect · Esc cancel")
+        Some("Click empty space or Del to disconnect · Esc cancel")
     }
 
     pub(in crate::compositor::state) fn delete_link(&mut self) -> bool {
