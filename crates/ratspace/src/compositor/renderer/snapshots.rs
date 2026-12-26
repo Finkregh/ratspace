@@ -19,13 +19,24 @@ pub(super) fn draw(
         ..border::PLAIN
     };
     let gold = ratatui::style::Color::Rgb(255, 201, 60);
+    let selection = space.pending_snapshot();
     let saved = space.frames.iter().filter_map(|frame| {
+        if selection.is_some_and(|workflow| {
+            frame
+                .panes
+                .iter()
+                .all(|id| workflow.pane_ids().any(|pane| pane == *id))
+        }) {
+            return None;
+        }
         Some((
             space.snapshot_bounds(frame.panes.iter().copied())?,
             Some(frame),
         ))
     });
-    let pending = space.naming_bounds().map(|bounds| (bounds, None));
+    let pending = selection
+        .and_then(|workflow| space.snapshot_bounds(workflow.pane_ids()))
+        .map(|bounds| (bounds, None));
     for (bounds, frame) in saved.chain(pending) {
         let style = Style::new().fg(if frame.is_some() { ui.muted } else { gold });
         let (left, top, right, bottom) = (bounds.left, bounds.top, bounds.right, bounds.bottom);

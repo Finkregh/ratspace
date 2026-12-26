@@ -21,6 +21,7 @@ pub(in crate::compositor::state) struct Editor {
     pub(in crate::compositor::state) workflow: Workflow,
     renderer: RatatuiSmithay,
     suggested: Name,
+    expanding: bool,
     draft: String,
     cursor: usize,
     error: Option<String>,
@@ -104,10 +105,13 @@ impl State {
             }
         };
         if key == KeyCode::Enter {
-            match editor
-                .name()
-                .and_then(|name| self.save_workflow(&name, &editor.workflow))
-            {
+            match editor.name().and_then(|name| {
+                self.save_workflow(
+                    &name,
+                    &editor.workflow,
+                    editor.expanding && name == editor.suggested,
+                )
+            }) {
                 Ok(()) => return,
                 Err(error) => editor.error = Some(error.to_string()),
             }
@@ -170,7 +174,12 @@ impl State {
         self.space
             .frames
             .retain(|frame| names.contains(&frame.name));
-        let suggested = snapshots::suggest(&names)?;
+        let expansion = self.space.expansion(&workflow);
+        let expanding = expansion.is_some();
+        let suggested = match expansion {
+            Some(name) => name,
+            None => snapshots::suggest(&names)?,
+        };
         let (cols, rows) = self.terminal_size();
         if self
             .space
@@ -189,6 +198,7 @@ impl State {
                 .snapshot_name_renderer()?,
             workflow,
             suggested,
+            expanding,
             draft: String::new(),
             cursor: 0,
             error: None,

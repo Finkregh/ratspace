@@ -30,19 +30,29 @@ impl Editor {
         } else {
             &self.draft
         };
-        let width = (text.len() + 5)
+        let prefix = if self.expanding && text == self.suggested.as_str() {
+            " Update "
+        } else {
+            " ✦ "
+        };
+        let prefix_width = prefix.chars().count();
+        let width = (text.len() + prefix_width + 2)
             .max(self.error.as_ref().map_or(0, |s| s.len() + 2))
             .min(limit);
         let height = 1 + u16::from(self.error.is_some());
         let area = Rect::new(0, 0, width as u16, height);
         let mut buf = Buffer::empty(area);
         let gold = Color::Rgb(255, 201, 60);
-        let inset = if width >= 5 { 3 } else { 0 };
+        let inset = if width >= prefix_width + 2 {
+            prefix_width
+        } else {
+            0
+        };
         let offset = (self.cursor + inset + 2)
             .saturating_sub(width)
             .min(self.cursor);
         if inset > 0 {
-            buf.set_string(0, 0, " ✦ ", Style::new().fg(gold));
+            buf.set_string(0, 0, prefix, Style::new().fg(gold));
         }
         buf.set_string(
             inset as u16,

@@ -394,3 +394,28 @@ fn settings_apply_live_and_survive_a_reload() {
     assert_eq!(settings()["font_size"], 27);
     assert_eq!(list(&info)[0]["summary"], "Config reloaded");
 }
+
+#[test]
+fn expanding_a_snapshot_keeps_its_name_and_restores_the_new_connection() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nnotifications.enabled = false");
+    let info = home.run(&["open", "work"]);
+    let peer = Viewer::attach(&info);
+    home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
+    home.run(&["mode", "space", "--fit"]);
+    home.run(&["snapshot", "save", "review", "--panes", "pane-1"]);
+    peer.shortcut(39, false);
+    for (pos, pressed) in [(0.01, true), (0.99, false)] {
+        peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[pos,pos]}}}));
+        peer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}));
+    }
+    peer.key(36, true);
+    peer.key(36, false);
+    until(|| list(&info)[0]["summary"] == "Snapshot updated");
+    assert_eq!(home.run(&["snapshot", "list"]), json!(["review"]));
+    let restored = home.run(&["snapshot", "restore", "review"]);
+    let ids = restored["panes"].as_array().unwrap();
+    assert_eq!(ids.len(), 2);
+    let explorer = home.run(&["pane", "inspect", ids[1].as_str().unwrap()]);
+    assert_eq!(explorer["source_panes"], json!([ids[0]]));
+}

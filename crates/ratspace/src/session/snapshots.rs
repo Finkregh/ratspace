@@ -68,7 +68,7 @@ pub(crate) fn remove(name: &Name) -> Result<()> {
     Ok(fs::remove_file(path(name)?)?)
 }
 
-pub(crate) fn write(file: &Path, workflow: &Workflow) -> Result<()> {
+fn prepare(file: &Path, workflow: &Workflow) -> Result<tempfile::NamedTempFile> {
     let dir = file
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
@@ -77,7 +77,21 @@ pub(crate) fn write(file: &Path, workflow: &Workflow) -> Result<()> {
     ensure!(data.len() <= LIMIT as usize, "snapshot exceeds 1 MiB");
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
     temp.write_all(&data)?;
-    temp.persist_noclobber(file)
+    Ok(temp)
+}
+
+pub(crate) fn update(name: &Name, workflow: &Workflow) -> Result<()> {
+    let file = path(name)?;
+    ensure!(fs::symlink_metadata(&file)?.is_file(), "Missing snapshot");
+    prepare(&file, workflow)?
+        .persist(file)
+        .context("Cannot update snapshot")?;
+    Ok(())
+}
+
+pub(crate) fn write(file: &Path, workflow: &Workflow) -> Result<()> {
+    prepare(file, workflow)?
+        .persist_noclobber(file)
         .map_err(|e| e.error)
         .context("Cannot save snapshot. Choose an unused name")?;
     Ok(())

@@ -14,6 +14,8 @@ Save a group of panes to reuse in a new tab.
 
 Drag the dashed top edge to move the group. Click its name to fit it on screen. Moving panes leaves the saved copy unchanged.
 
+To **add panes or components**, press <kbd>Super</kbd>+<kbd>S</kbd> and draw around the whole group plus the new panes. Press <kbd>Enter</kbd> to update it, or type a new name to keep the original saved copy.
+
 ## Manage snapshots
 
 Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Snapshots**.

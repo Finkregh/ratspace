@@ -132,6 +132,20 @@ pub(in crate::compositor) struct Bounds {
 }
 
 impl super::Space {
+    // Use the panes that will actually be saved. Transient pickers are excluded.
+    pub(in crate::compositor::state) fn expansion(
+        &self,
+        workflow: &crate::multiplexer::snapshot::Workflow,
+    ) -> Option<crate::session::Name> {
+        let ids = workflow.pane_ids().collect::<FxHashSet<_>>();
+        let mut enclosed = self.frames.iter().filter(|frame| {
+            frame.panes.len() < ids.len() && frame.panes.iter().all(|id| ids.contains(id))
+        });
+        let first = enclosed.next()?;
+        // Never pick an arbitrary file to overwrite when merging groups.
+        enclosed.next().is_none().then(|| first.name.clone())
+    }
+
     pub(in crate::compositor::state) fn track_snapshot(
         &mut self,
         name: crate::session::Name,
@@ -143,8 +157,13 @@ impl super::Space {
         if panes.is_empty() {
             return;
         }
-        // Saving the same selection twice must not stack labels on one edge.
-        self.frames.retain(|frame| frame.panes != panes);
+        // Only retire fully enclosed live frames. Partial overlaps stay independent.
+        self.frames.retain(|frame| {
+            frame
+                .panes
+                .iter()
+                .any(|id| panes.binary_search(id).is_err())
+        });
         self.frames
             .push(crate::session::store::SnapshotFrame { name, panes });
     }
@@ -164,12 +183,14 @@ impl super::Space {
         })
     }
 
-    pub(in crate::compositor) fn naming_bounds(&self) -> Option<Bounds> {
+    pub(in crate::compositor) fn pending_snapshot(
+        &self,
+    ) -> Option<&crate::multiplexer::snapshot::Workflow> {
         use super::super::workflows::selection::Selection;
         let Selection::Name(editor) = self.snapshots.as_ref()? else {
             return None;
         };
-        self.snapshot_bounds(editor.workflow.pane_ids())
+        Some(&editor.workflow)
     }
 
     pub(in crate::compositor) fn snapshot_bounds(
@@ -203,6 +224,21 @@ mod tests {
         compositor::state::space::{Space as Canvas, SpaceItem},
         multiplexer::PaneId,
     };
+
+    #[test]
+    fn expansion_retires_only_fully_enclosed_frames() {
+        let mut space = Canvas::default();
+        let a = PaneId::first();
+        let b = PaneId::from_external(2).unwrap();
+        let c = PaneId::from_external(3).unwrap();
+        let d = PaneId::from_external(4).unwrap();
+        space.track_snapshot("first".parse().unwrap(), [a, b].into_iter());
+        space.track_snapshot("other".parse().unwrap(), [c, d].into_iter());
+        space.track_snapshot("larger".parse().unwrap(), [c, b, a].into_iter());
+        assert_eq!(space.frames.len(), 2);
+        assert_eq!(space.frames[0].name.as_str(), "other");
+        assert_eq!(space.frames[1].panes, [a, b, c]);
+    }
 
     #[test]
     fn frame_follows_whole_panes_across_motion_resize_pan_and_close() {

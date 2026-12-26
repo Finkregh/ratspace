@@ -94,16 +94,26 @@ impl State {
                 .ok_or_else(|| RpcError::not_found("workspace"))?
                 .active_tab_pane_ids();
         }
-        self.save_workflow(&name, &self.selected_workflow(&panes)?)?;
+        self.save_workflow(&name, &self.selected_workflow(&panes)?, false)?;
         Ok(json!({"name":name}))
     }
 
-    fn save_workflow(&mut self, name: &Name, workflow: &Workflow) -> Result<()> {
-        snapshots::save(name, workflow)?;
+    fn save_workflow(&mut self, name: &Name, workflow: &Workflow, update: bool) -> Result<()> {
+        let notice = if update {
+            ensure!(
+                self.space.expansion(workflow).as_ref() == Some(name),
+                "Snapshot group changed"
+            );
+            snapshots::update(name, workflow)?;
+            "Snapshot updated"
+        } else {
+            snapshots::save(name, workflow)?;
+            "Snapshot created"
+        };
         self.space.track_snapshot(name.clone(), workflow.pane_ids());
         self.schedule_save();
         self.queue_terminal_redraw();
-        self.notify(Kind::Success, "Snapshot created", name.as_str(), None);
+        self.notify(Kind::Success, notice, name.as_str(), None);
         Ok(())
     }
 
