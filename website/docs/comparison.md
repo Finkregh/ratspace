@@ -1,30 +1,30 @@
 # Comparison
 
-Ratspace is both a terminal multiplexer and a Wayland desktop for Linux.
+Ratspace combines a terminal multiplexer and a Wayland desktop for Linux.
 
 ## Terminal workspaces
 
-| Tool | What runs in a pane? | Can I reattach? |
+| Tool | Pane contents | Reattach |
 | --- | --- | --- |
-| Ratspace | A terminal, a Wayland app or a [Ratatui component](components.md) | Yes, [locally](sessions.md). |
-| [Rex](https://www.superlogical.com/rex/docs/what-is-rex) | A terminal block on a Rex server | Yes, even over SSH or Tailscale. |
-| [Zellij](https://zellij.dev/documentation/cli-actions.html#detach) | A terminal or a [Wasm plugin](https://zellij.dev/documentation/plugins.html) | Yes, from a terminal or [browser](https://zellij.dev/documentation/web-client.html). |
-| [tmux](https://github.com/tmux/tmux/wiki/Getting-Started#attaching-and-detaching) | A terminal | Yes, with `tmux attach` on the host. |
+| Ratspace | Terminals, Wayland apps and [Ratatui components](components.md) | [Locally](sessions.md) |
+| [Rex](https://www.superlogical.com/rex/docs/what-is-rex) | Terminal blocks on a Rex server | SSH or Tailscale |
+| [Zellij](https://zellij.dev/documentation/cli-actions.html#detach) | Terminals and [Wasm plugins](https://zellij.dev/documentation/plugins.html) | Terminal or [browser](https://zellij.dev/documentation/web-client.html) |
+| [tmux](https://github.com/tmux/tmux/wiki/Getting-Started#attaching-and-detaching) | Terminals | `tmux attach` on the host |
 
 ## Platforms
 
-| Workspace | Where sessions run | Mobile access |
+| Workspace | Session host | Mobile access |
 | --- | --- | --- |
-| Ratspace | Linux (Wayland), [headless](sessions.md#run-without-a-display) | iOS and Android planned |
-| [Rex](https://www.superlogical.com/rex/docs/what-is-rex) | macOS, Linux, FreeBSD, Windows | iOS app for iPhone and iPad |
+| Ratspace | Linux (Wayland or [headless](sessions.md#run-without-a-display)) | iOS and Android planned |
+| [Rex](https://www.superlogical.com/rex/docs/what-is-rex) | macOS, Linux, FreeBSD, Windows | iPhone and iPad |
 | [Zellij](https://zellij.dev/documentation/installation.html) | Linux, macOS, Windows | [Web client](https://zellij.dev/documentation/web-client.html) |
-| [tmux](https://github.com/tmux/tmux) | Linux, macOS, BSD and other Unix systems | Via an SSH app |
+| [tmux](https://github.com/tmux/tmux) | Linux, macOS, BSD and other Unix systems | SSH app |
 
 ## Wayland desktops
 
 | Desktop | Run `firefox` in a shell | Layout |
 | --- | --- | --- |
-| [Ratspace](./#try-it-out) | Switch between Firefox and its shell in one pane. | Tile panes or drag them around in Space. |
-| [Sway](https://swaywm.org/) | Firefox opens in a separate window. | Split, stack or tab windows. |
-| [Hyprland](https://wiki.hypr.land/configuring/layouts/) | Firefox opens in a separate window. | Dwindle, master, scrolling or monocle. |
-| [niri](https://github.com/niri-wm/niri) | Firefox opens in a new column by default. | Scroll sideways through columns. |
+| [Ratspace](./#try-it-out) | Switch between Firefox and its shell in one pane | Tiles or free placement in Space |
+| [Sway](https://swaywm.org/) | Separate window | Splits, stacks or tabs |
+| [Hyprland](https://wiki.hypr.land/configuring/layouts/) | Separate window | Dwindle, master, scrolling or monocle |
+| [niri](https://github.com/niri-wm/niri) | New column by default | Horizontal scrolling |

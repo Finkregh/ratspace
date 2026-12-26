@@ -28,20 +28,21 @@ cargo install --git https://github.com/orhun/ratspace --features tty ratspace
 
 ## Run Ratspace
 
-Run `ratspace` on your desktop or from a Linux console (TTY).
-Press <kbd>Super</kbd>+<kbd>D</kbd> to detach from your [session](sessions.md). Run `ratspace attach` to return.
+Run `ratspace` on your desktop or from a Linux console (TTY). Press <kbd>Enter</kbd> to start.
 
 ## Try it out
 
-Hold <kbd>Super</kbd> (the Windows key) for shortcuts. You can [change this key](configuration.md#key-bindings).
+Hold <kbd>Super</kbd> (the Windows key) for [shortcuts](configuration.md#key-bindings).
 
-1. Run `firefox`. Press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> to switch between Firefox and its shell.
-2. Split with <kbd>Super</kbd>+<kbd>N</kbd>. Move between panes with <kbd>Super</kbd>+<kbd>H</kbd> and <kbd>Super</kbd>+<kbd>L</kbd>.
+1. Run `firefox`. <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> switches between Firefox and its shell.
+2. Split with <kbd>Super</kbd>+<kbd>N</kbd>. Switch panes with <kbd>Super</kbd>+<kbd>H</kbd> or <kbd>Super</kbd>+<kbd>L</kbd>.
 3. Press <kbd>Super</kbd>+<kbd>C</kbd> and choose Explorer. Select `README.md` and press <kbd>p</kbd> to preview it.
-4. Press <kbd>Super</kbd>+<kbd>Space</kbd> to drag panes around. Press it again to tile them.
+4. Press <kbd>Super</kbd>+<kbd>Space</kbd> to arrange panes freely or return to tiles.
 
 <div id="walkthrough">
 
 [Play the interactive walkthrough](https://ratspace.io/demo/guide.html)
 
 </div>
+
+Detach with <kbd>Super</kbd>+<kbd>D</kbd> to keep your [session](sessions.md) running. Return with `ratspace attach`.

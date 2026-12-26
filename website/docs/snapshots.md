@@ -1,10 +1,10 @@
 # Snapshots
 
-Save part of your Space and open a fresh copy whenever you need it.
+Save a group of panes to reuse in a new tab.
 
-1. Enter Space with <kbd>Super</kbd>+<kbd>Space</kbd>. Press <kbd>Super</kbd>+<kbd>S</kbd>.
-2. Drag the crosshair over the **centers** of the panes you want.
-3. Type a name on the dashed frame or keep the suggested name. Press <kbd>Enter</kbd> to save or <kbd>Esc</kbd> to cancel.
+1. In Space (<kbd>Super</kbd>+<kbd>Space</kbd>), press <kbd>Super</kbd>+<kbd>S</kbd>.
+2. Draw one rectangle that includes the **centers** of the panes you want.
+3. Name the snapshot or keep the suggested name. <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels.
 
 <div id="walkthrough" data-demo="snapshots">
 
@@ -12,21 +12,24 @@ Save part of your Space and open a fresh copy whenever you need it.
 
 </div>
 
-**Drag the dashed top edge** to move the group. Click its name to fit the group on screen. Move or resize a single pane and the frame follows it. Your saved copy stays unchanged.
+Drag the dashed top edge to move the group. Click its name to fit it on screen. Moving panes leaves the saved copy unchanged.
 
 ## Manage snapshots
 
-Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Snapshots**. Click a name or press <kbd>Enter</kbd> to open a fresh copy in a new tab. Your panes keep their sizes, relative positions and connections to other selected panes. If the original spot is busy, the copy appears to the right.
+Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Snapshots**.
 
-Press <kbd>n</kbd> to draw a new snapshot, <kbd>d</kbd> to duplicate one or <kbd>Delete</kbd> to remove it. Deleting a snapshot leaves its panes open.
+| Key | Action |
+| --- | --- |
+| <kbd>Enter</kbd> | Open a fresh copy in a new tab |
+| <kbd>n</kbd> | Draw a new snapshot |
+| <kbd>d</kbd> | Duplicate a snapshot |
+| <kbd>Delete</kbd> | Delete the snapshot and leave its panes open |
 
 ## What comes back?
 
-Shells start in their saved directories. A missing directory falls back to a fresh shell. Ratspace asks before relaunching an app, a saved agent or a command started with `ratspace run --resume`.
+Snapshots restore layout, directories, component settings and connections. Shells start fresh. Ratspace asks before relaunching apps, agents or commands saved with `--resume`.
 
-Components reconnect with their settings. For example, Watcher can resume watching `**/*.rs` and Runner remembers `cargo test`. Press <kbd>Enter</kbd> to run once or <kbd>a</kbd> to enable auto-run. Timers start paused. Prompt Builder restores the template and waits for you to send it.
-
-For the same running processes, open your [session](sessions.md). Snapshots don't contain terminal history, browser tabs or unsaved edits.
+Use a running [session](sessions.md) to keep scrollback, browser tabs and unsaved work.
 
 ## Share a workflow
 
@@ -36,4 +39,4 @@ ratspace snapshot import review.json team-review
 ratspace snapshot restore team-review
 ```
 
-Check the JSON before sharing. It can include paths, agent IDs, commands and prompt templates. Imported snapshots appear in the Snapshots component.
+**Check the JSON before sharing.** It may contain paths, agent IDs, commands and prompt templates.

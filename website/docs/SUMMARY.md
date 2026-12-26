@@ -2,9 +2,9 @@
 
 - [Getting started](README.md)
 - [Configuration](configuration.md)
+- [Components](components.md)
 - [Sessions](sessions.md)
 - [Snapshots](snapshots.md)
-- [Components](components.md)
 - [Notifications](notifications.md)
 - [API and CLI](api.md)
 - [Comparison](comparison.md)
