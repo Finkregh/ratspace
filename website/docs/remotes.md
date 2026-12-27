@@ -1,49 +1,62 @@
 # Remotes
 
-Use the same session [from Ratspace](#from-ratspace) on your laptop or [from an SSH terminal](#from-an-ssh-terminal) on any machine.
+<div class="remote-tree" role="navigation" aria-label="Choose a remote workflow">
+
+**Where are you starting?**
+
+- On my Ratspace desktop
+  - [Mix local and remote panes → **Import**](#import-into-your-current-desktop)
+  - [Switch to the remote desktop → **Attach**](#open-the-full-remote-desktop)
+- In a regular terminal
+  - [Connect without a local install → **SSH terminal**](#from-an-ssh-terminal)
+
+</div>
 
 ## From Ratspace
 
-Install [Ratspace](README.md) locally. Use [SSH](#open-the-full-remote-desktop) if you can log in without a prompt. For P2P, install Ratspace on both machines and pair them.
+Press <kbd>Super</kbd>+<kbd>C</kbd> and choose [Remotes](components.md#remotes). Both **Import** and **Attach** work over SSH or P2P.
+
+- **SSH** works without pairing if you can log in without a prompt. Press <kbd>n</kbd> to add `user@server` or <kbd>S</kbd> to show SSH aliases.
+- **P2P** works without SSH. [Pair your devices](#pair-devices) once.
+
+Press <kbd>Enter</kbd> on a machine to list sessions.
+
+<details>
+<summary>Install Ratspace over SSH or forget a host</summary>
+
+If Ratspace is missing, press <kbd>y</kbd> to copy your local build to `~/.local/bin/ratspace` on a compatible Linux server. Press <kbd>Esc</kbd> to cancel.
+
+<kbd>Delete</kbd> forgets a saved host. Your SSH config and live panes stay intact.
+
+</details>
 
 ### Pair devices
 
-Run `ratspace pair` on the server. Copy the full `ratspace join` command it prints and run it on your laptop. The invitation works once and expires after five minutes.
+For P2P, [install Ratspace](./#install-ratspace) on both machines. Run `ratspace pair` on the server, then run the printed `ratspace join` command on your laptop.
+
+> Only pair devices you trust. Either can see your screen and run commands. Keep the single-use invitation private. It expires in five minutes.
+
+<details>
+<summary>See pairing in action and manage access</summary>
 
 <div data-remote-demo="pair"></div>
 
-> Pair only devices you control. Either device can read screens, type and run programs. Keep the invitation private.
+List devices with `ratspace devices`. Revoke access with `ratspace devices --revoke laptop`. Paired names take priority over SSH aliases.
 
-List trusted devices with `ratspace devices`. Revoke access with `ratspace devices --revoke laptop`. Paired names take priority over SSH aliases.
-
-### Open the full remote desktop
-
-Press <kbd>Super</kbd>+<kbd>C</kbd> and choose [Remotes](components.md#remotes). Press <kbd>n</kbd> to save an SSH host like `user@server`, or enter `server:work` to open a session directly.
-
-<kbd>S</kbd> shows or hides hosts from `~/.ssh/config`. Press <kbd>Enter</kbd> on a machine to list sessions. <kbd>Delete</kbd> forgets a saved host without changing your SSH config or disconnecting live panes.
-
-If the server has no Ratspace binary, press <kbd>y</kbd> to copy your local build to `~/.local/bin/ratspace` over SSH or <kbd>Esc</kbd> to cancel. The server needs a compatible Linux system and libraries.
-
-Press <kbd>a</kbd> to **attach**. You see the server's tabs, panes and graphical apps in a separate session. Your local desktop stays as you left it.
-
-```sh
-ratspace attach server:work
-```
-
-<div data-remote-demo="attach"></div>
-
-Press <kbd>Super</kbd>+<kbd>D</kbd> to **detach**. If you attached from inside Ratspace, you return to your previous session. Your programs keep running on the server. Run the same command to come back.
+</details>
 
 ### Import into your current desktop
 
-Keep server logs beside your local editor. In [Remotes](components.md#remotes), expand a session to see its tabs and panes. Press <kbd>i</kbd> to import the selected item or <kbd>w</kbd> for the whole workspace. Press <kbd>Enter</kbd> on a ✓ pane to focus it.
+To keep server logs beside your local editor, [open Remotes](#from-ratspace) and expand a session. Press <kbd>i</kbd> on a pane or tab, or <kbd>w</kbd> for the whole workspace.
 
 <div data-remote-demo="import"></div>
 
-Resizing an imported terminal also resizes programs like Zellij on the server. If someone is using the desktop directly on the server, their display sets the size.
+Press <kbd>Super</kbd>+<kbd>Q</kbd> to remove a pane locally (<kbd>R</kbd>) or close it on the server (<kbd>C</kbd>).
 
 <details>
 <summary>Import from the CLI</summary>
+
+Find pane IDs and tab numbers with `browse`, then choose one import command.
 
 ```sh
 ratspace workspace browse server:work
@@ -52,34 +65,42 @@ ratspace workspace import server:work --tab 1
 ratspace workspace import server:work
 ```
 
-Use the IDs from `browse`. To share in the other direction, run `ratspace workspace import laptop:personal` on the server. Each side shares only its own panes.
+To import in reverse, run `ratspace workspace import laptop:personal` on the server.
 
 </details>
 
 <details>
-<summary>Manage imported panes</summary>
+<summary>Focus, resize or reconnect a pane</summary>
 
-- Move a pane or [connect a component](components.md#connect-panes) locally. The programs keep running on the server.
-- Press <kbd>Super</kbd>+<kbd>Q</kbd> and choose <kbd>R</kbd> to remove locally or <kbd>C</kbd> to close on the server.
-- Offline panes dim while Ratspace retries. In Remotes, select the connection and press <kbd>R</kbd> to retry or <kbd>D</kbd> to disconnect. If the session was replaced, import it again.
+- Press <kbd>Enter</kbd> on a ✓ pane to focus it.
+- Resizing updates the remote terminal unless a display on the server controls its size.
+- Offline panes dim while Ratspace retries. Press <kbd>R</kbd> on the connection to retry or <kbd>D</kbd> to disconnect. Import again if the session was replaced.
 
 </details>
 
 #### Give a machine a name and color
 
-Select any row on that machine and press <kbd>e</kbd>. Type a name, pick a color with <kbd>←</kbd> or <kbd>→</kbd> and press <kbd>Enter</kbd>. Its pane titles update immediately. Your SSH alias or paired device name stays the same.
+In Remotes, press <kbd>e</kbd> on the machine. Type a name, choose a color with <kbd>←</kbd> or <kbd>→</kbd> and press <kbd>Enter</kbd>. Pane titles update immediately.
 
 #### Use components with remote panes
 
-Focus an imported pane and press <kbd>Super</kbd>+<kbd>C</kbd>. [Explorer](components.md#explorer) opens the server's directory. [Processes and ports](components.md#processes-and-ports) and [Costs](components.md#costs) inspect the server too.
+Press <kbd>Super</kbd>+<kbd>C</kbd> on an imported pane. [Explorer](components.md#explorer), [Processes and ports](components.md#processes-and-ports) and [Costs](components.md#costs) use remote data. [Notifications](notifications.md) brings remote alerts to your desktop.
 
-[Notifications](notifications.md) stays on your desktop. You can switch tabs, wait for a remote agent to ask for attention and jump back from its banner.
+### Open the full remote desktop
+
+[Open Remotes](#from-ratspace) and press <kbd>a</kbd> on a session to see its tabs, panes and apps. To open the session `work` on `server` from the command line, run this locally.
+
+```sh
+ratspace attach server:work
+```
+
+<div data-remote-demo="attach"></div>
+
+Press <kbd>Super</kbd>+<kbd>D</kbd> to return to your previous Ratspace session. Remote programs keep running.
 
 ## From an SSH terminal
 
-Only the server needs Ratspace. SSH in and attach to the session from your terminal. Skip `ratspace open` if the [session](sessions.md) is already running.
-
-<div data-remote-demo="ssh"></div>
+Only the server needs Ratspace. SSH in, then attach. Skip the `open` command if the [session](sessions.md) already exists.
 
 ```sh
 ssh server
@@ -87,7 +108,9 @@ ratspace open work --headless
 ratspace attach work
 ```
 
-Press <kbd>Alt</kbd>+<kbd>Space</kbd> to spread out your panes. Drag a title to move it. <kbd>Alt</kbd>+<kbd>D</kbd> detaches and leaves your programs running.
+<div data-remote-demo="ssh"></div>
+
+Use <kbd>Alt</kbd>+<kbd>Space</kbd> to arrange panes and <kbd>Alt</kbd>+<kbd>D</kbd> to detach. Your programs keep running.
 
 <details>
 <summary>Terminal controls and graphics</summary>
@@ -101,35 +124,30 @@ Press <kbd>Alt</kbd>+<kbd>Space</kbd> to spread out your panes. Drag a title to 
 | Arrow keys | Pan in Space |
 | <kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> | Zoom in, out or reset |
 
-The [terminal leader](configuration.md#key-bindings) is independent of the desktop leader. Use `ratspace attach --tui work` to force terminal mode.
+Set the [terminal leader](configuration.md#key-bindings) separately. Force terminal mode with `ratspace attach --tui work`.
 
-You can click and type in graphical apps rendered with colored blocks. If your terminal supports Kitty Unicode placeholders, try `RATSPACE_TUI_GRAPHICS=kitty ratspace attach --tui work` for a sharper view of the focused app. Space keeps using blocks.
+Graphical apps use colored blocks and accept clicks and typing. For a sharper focused app on terminals with Kitty Unicode placeholders, try `RATSPACE_TUI_GRAPHICS=kitty ratspace attach --tui work`.
 
 </details>
 
 ## Share text or a port
 
-After importing a pane, tab or workspace, select `server:work` in [Remotes](components.md#remotes) on your laptop.
+After [importing](#import-into-your-current-desktop), select the connection in Remotes.
 
 ### Share clipboard text
 
-Clipboard sharing is off by default. Enable it on both machines to copy text on one and paste it on the other.
-
-1. On the server, run `ratspace -s work workspace clipboard on`.
-2. On your laptop, press <kbd>c</kbd> in Remotes or run `ratspace workspace clipboard on --target server:work`.
-
-Only newly copied text is shared, up to 128 KiB at a time. Press <kbd>c</kbd> again or use `off` on either machine to stop.
+Sharing is off by default. Run `ratspace -s work workspace clipboard on` on the server and press <kbd>c</kbd> in Remotes on your laptop. Only new text up to 128 KiB syncs. Press <kbd>c</kbd> again to stop.
 
 ### Forward a port
 
-Say your dev server listens on port `3000`. Forward it to port `8080` on your laptop to open the app in your local browser.
+Open a remote dev server in your local browser.
+
+1. For P2P, run `ratspace allow-port laptop 3000` on the server. SSH uses its forwarding policy.
+2. On your laptop, press <kbd>f</kbd> and enter `8080:3000` (local port first).
+3. Open `http://127.0.0.1:8080`.
 
 <div data-remote-demo="port"></div>
 
-1. For P2P, run `ratspace allow-port laptop 3000` on the server. SSH uses the server's forwarding policy.
-2. On your laptop, press <kbd>f</kbd> in Remotes and enter `8080:3000` (local port first).
-3. Open `http://127.0.0.1:8080`. The forwarded port is only available on your laptop.
+To stop, press <kbd>s</kbd> and enter `8080`. Revoke P2P access with `ratspace allow-port laptop 3000 --remove` on the server.
 
-To stop forwarding, press <kbd>s</kbd> and enter `8080`, or disconnect. To revoke P2P access to the port, run `ratspace allow-port laptop 3000 --remove` on the server.
-
-For the implementation, see [Session architecture](session-architecture.md).
+See [Session architecture](session-architecture.md) for implementation details.

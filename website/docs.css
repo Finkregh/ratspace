@@ -120,3 +120,34 @@ main img[src="comparison.svg"] { display: block; margin-inline: auto }
   #component-ports table { table-layout: fixed; font-size: 1.4rem; overflow-wrap: anywhere }
   #component-ports :is(th, td) { padding: .5em .35em }
 }
+
+/* Keep the workflow tree readable as a nested list in Markdown too. */
+.remote-tree {
+  --indent: 1.5em;
+  line-height: 1.45;
+  padding: 1em;
+  background: var(--table-alternate-bg);
+  border-radius: .5em;
+}
+.remote-tree > p { margin: 0 }
+.remote-tree > p::before { content: "✦"; color: var(--inline-code-color); margin-right: .55em }
+.remote-tree ul { margin: 0; padding: 0; list-style: none }
+.remote-tree li { position: relative; padding: .5em 0 0 var(--indent) }
+.remote-tree li::before, .remote-tree li::after {
+  content: "";
+  position: absolute;
+  left: .4em;
+  border-left: 1px solid var(--table-border-color);
+}
+.remote-tree li::before {
+  top: 0;
+  height: 1.2em;
+  width: calc(var(--indent) - .8em);
+  border-bottom: 1px solid var(--table-border-color);
+}
+.remote-tree li:not(:last-child)::after { top: 1.2em; bottom: 0 }
+.remote-tree a { display: block; text-decoration: none }
+.remote-tree a strong { color: var(--inline-code-color); white-space: nowrap }
+.remote-tree a:is(:hover, :focus-visible) { text-decoration: underline }
+main:has(.remote-tree) :is(h2,h3,h4) { scroll-margin-top: calc(var(--menu-bar-height) + 1rem) }
+main:has(.remote-tree) summary { cursor: pointer; color: var(--links) }
