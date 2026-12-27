@@ -4,6 +4,7 @@ pub(crate) mod forward;
 mod launch;
 mod names;
 pub(crate) mod picker;
+pub(crate) mod profiles;
 mod registry;
 pub(crate) mod remote;
 pub(crate) mod resume;

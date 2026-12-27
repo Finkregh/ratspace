@@ -30,6 +30,7 @@ use std::{
 const MAX_CONNECTIONS: usize = 16;
 
 pub(crate) enum Dispatch {
+    Profiles(crate::session::profiles::Profiles),
     Remote(
         String,
         mpsc::SyncSender<Option<Arc<ratspace_client::model::Workspace>>>,

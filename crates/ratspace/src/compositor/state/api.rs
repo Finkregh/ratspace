@@ -48,6 +48,8 @@ pub(super) struct WorkspaceApi {
     peers: Vec<stream::Peer>,
     stream_inbox: bool,
     share_clipboard: bool,
+    profiles: crate::session::profiles::Profiles,
+    profile_watch: Option<notify::RecommendedWatcher>,
     imports: FxHashMap<String, crate::session::remote::Connection>,
     costs: crate::api::cost::Ledger,
     ports: ports::Router,
@@ -122,6 +124,10 @@ impl State {
                 if let channel::Event::Msg(dispatch) = event {
                     if let server::Dispatch::Remote(key, reply) = dispatch {
                         let _ = reply.send(state.api.imports.get(&key).map(|c| c.latest.clone()));
+                        return;
+                    }
+                    if let server::Dispatch::Profiles(profiles) = dispatch {
+                        state.apply_remote_profiles(profiles);
                         return;
                     }
                     if let server::Dispatch::Import(event) = dispatch {

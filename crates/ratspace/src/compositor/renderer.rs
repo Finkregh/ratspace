@@ -441,7 +441,7 @@ impl TerminalRenderer {
                 content_width,
                 inset != 0,
                 (false, false),
-                &exit.title,
+                exit.title.as_str().into(),
                 None,
             );
         }
@@ -499,7 +499,7 @@ impl TerminalRenderer {
                 content_width,
                 inset_x != 0,
                 (focused, selected),
-                pane.header_title(),
+                pane.into(),
                 pane.statuses().indicator(),
             );
             if inset_x != 0 && width >= 3 && height >= 3 {

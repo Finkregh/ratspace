@@ -1,6 +1,7 @@
 //! A local layout leaf with a remote owner. No child process, PTY or server-side
 //! resize is needed to move the leaf between local tabs.
 use super::{Content, Pane, PaneId, Statuses};
+use crate::session::profiles::{Profile, Profiles};
 use crossterm::event::Event;
 use ratatui::{
     buffer::Buffer,
@@ -14,6 +15,7 @@ use std::io;
 pub(crate) struct RemotePane {
     pub key: String,
     pub machine: String,
+    pub profile: Profile,
     pub generation: String,
     pub id: u64,
     pub sender: Option<Sender>,
@@ -72,12 +74,17 @@ impl Pane {
         generation: &str,
         meta: &model::Pane,
         sender: Sender,
+        profiles: &Profiles,
     ) -> Self {
         let mut p = Self::window(PaneId::first(), false);
         p.sources.clear();
         p.content = Content::Remote(Box::new(RemotePane {
             key: key.into(),
             machine: machine.into(),
+            profile: profiles
+                .get(key.split_once(':').unwrap().0)
+                .cloned()
+                .unwrap_or_default(),
             generation: generation.into(),
             id: meta.id,
             sender: Some(sender),
@@ -131,10 +138,32 @@ impl Pane {
             }
         }
         let title = meta.title.replace(char::is_control, "");
-        self.title = format!("{} · {}", title, r.machine);
+        self.title = format!("{} · {title}", r.display_name());
+    }
+    pub(crate) fn update_remote_profile(&mut self, profiles: &Profiles) {
+        let Content::Remote(r) = &mut self.content else {
+            return;
+        };
+        let profile = profiles.get(r.host()).cloned().unwrap_or_default();
+        if r.profile == profile {
+            return;
+        }
+        if let Some(rest) = self.title.strip_prefix(r.display_name()) {
+            self.title = format!("{}{rest}", profile.label(r.host()));
+        }
+        r.profile = profile;
+        if r.dimmed() {
+            r.fit();
+        }
     }
 }
 impl RemotePane {
+    fn host(&self) -> &str {
+        self.key.split_once(':').unwrap().0
+    }
+    pub(crate) fn display_name(&self) -> &str {
+        self.profile.label(self.host())
+    }
     pub fn dimmed(&self) -> bool {
         self.sender.is_none() || self.confirm
     }
@@ -275,7 +304,7 @@ impl RemotePane {
                 };
                 format!("{close}[r] Remove locally\n[Esc] Cancel")
             } else {
-                format!("{} · offline", self.machine)
+                format!("{} · offline", self.display_name())
             };
             let lines = msg.lines().count() as u16;
             let rect = Rect::new(0, h.saturating_sub(lines) / 2, w, h.min(lines));

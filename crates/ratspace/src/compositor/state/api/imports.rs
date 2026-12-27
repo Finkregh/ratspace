@@ -1,6 +1,7 @@
 //! Project remote resources into ordinary local layout leaves. Ownership stays
 //! on the original host. Never re-export a projected leaf.
 use super::{Kind, PaneId, State, Value, json};
+use crate::session::profiles::{self, Profiles};
 use crate::{
     api::server::Dispatch,
     multiplexer::{Pane, SplitAxis},
@@ -13,6 +14,19 @@ use smithay::reexports::calloop::channel;
 use std::sync::Arc;
 
 impl State {
+    pub(super) fn apply_remote_profiles(&mut self, profiles: Profiles) {
+        if self.api.imports.is_empty() || profiles == self.api.profiles {
+            return;
+        }
+        self.api.profiles = profiles;
+        if let Some(mux) = &mut self.multiplexer {
+            for p in mux.panes_mut() {
+                p.update_remote_profile(&self.api.profiles);
+            }
+        }
+        self.queue_terminal_redraw();
+    }
+
     pub(super) fn import_workspace(
         &mut self,
         opened: Option<Opened>,
@@ -85,7 +99,14 @@ impl State {
                 != Some(&meta.generation),
             "cannot import a session into itself"
         );
-        let mut connection = Connection::start(opened, tx)?;
+        let mut connection = Connection::start(opened, tx.clone())?;
+        if self.api.imports.is_empty() {
+            self.api.profile_watch = profiles::watch(move |profiles| {
+                let _ = tx.send(Dispatch::Profiles(profiles));
+            })
+            .ok();
+            self.api.profiles = profiles::load().unwrap_or_default();
+        }
         connection.desktop = desktop;
         self.api.imports.insert(key, connection);
         Ok(())
@@ -107,7 +128,8 @@ impl State {
                     .into_iter()
                     .map(|(remote, local)| (format!("pane-{remote}"), json!(local.external())))
                     .collect();
-                json!({"target":key,
+                let host = key.split_once(':').unwrap().0;
+                json!({"target":key, "profile":self.api.profiles.get(host),
                 "catalog_revision":c.catalog_revision, "connected":c.sender.is_some(), "clipboard":c.clipboard,
                 "transport":if c.paired{"p2p"}else{"ssh"}, "forwards":forwards,
                 "all": c.selection.all, "tabs":c.selection.tabs, "panes":panes})
@@ -122,6 +144,10 @@ impl State {
             .imports
             .remove(key)
             .context("workspace is not imported")?;
+        if self.api.imports.is_empty() {
+            self.api.profile_watch = None;
+            self.api.profiles.clear();
+        }
         if self.inbox.retire(connection.epoch, None) {
             self.notifications_changed();
         }
@@ -199,10 +225,22 @@ impl State {
                                 .and_then(|s| s.strip_prefix("pane-")?.parse::<u64>().ok())
                                 .and_then(|i| self.remote_ids(&key).get(&i).copied())
                                 .map(PaneId::external);
+                            let (host, session) = key.split_once(':').unwrap();
+                            let source = self
+                                .api
+                                .profiles
+                                .get(host)
+                                .map(|p| format!("{}:{session}", p.label(host)));
                             if (pane.is_some()
                                 || (notice.content.pane.is_none() && full)
                                 || notice.withdrawn)
-                                && self.inbox.mirror(epoch, &sender, &key, pane, notice)
+                                && self.inbox.mirror(
+                                    epoch,
+                                    &sender,
+                                    source.as_deref().unwrap_or(&key),
+                                    pane,
+                                    notice,
+                                )
                             {
                                 self.notifications_changed();
                             }
@@ -374,7 +412,14 @@ impl State {
                     }
                     continue;
                 }
-                let pane = Pane::imported(key, &meta.host, &meta.generation, info, tx.clone());
+                let pane = Pane::imported(
+                    key,
+                    &meta.host,
+                    &meta.generation,
+                    info,
+                    tx.clone(),
+                    &self.api.profiles,
+                );
                 let id = if !whole {
                     let (_, axis) = mux.tab_split(mux.active_tab_index(), grid, self.output_size);
                     mux.split_active(pane, axis)
