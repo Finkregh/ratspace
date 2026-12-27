@@ -33,12 +33,19 @@ const TEXT_TYPES: &[&str] = &[
     "TEXT",
     "STRING",
 ];
+const PASSWORD_MANAGER_HINT: &str = "x-kde-passwordManagerHint";
 
 fn preferred_type(types: &[String]) -> Option<String> {
     TEXT_TYPES
         .iter()
         .find_map(|preferred| types.iter().find(|ty| ty.eq_ignore_ascii_case(preferred)))
         .cloned()
+}
+
+fn is_sensitive(types: &[String]) -> bool {
+    types
+        .iter()
+        .any(|ty| ty.eq_ignore_ascii_case(PASSWORD_MANAGER_HINT))
 }
 
 #[derive(Clone)]
@@ -50,12 +57,15 @@ pub(crate) enum Offer {
 enum Message {
     Export(u64),
     Paste(PaneId, String),
+    #[cfg_attr(not(test), expect(dead_code))]
+    Captured(Arc<str>),
 }
 
 pub(super) struct Clipboard {
     wlr: wlr_data_control::DataControlState,
     ext: ext_data_control::DataControlState,
     client_type: Option<String>,
+    sensitive: bool,
     generation: u64,
     sender: channel::Sender<Message>,
     worker: Worker,
@@ -86,6 +96,7 @@ impl Clipboard {
             wlr: wlr_data_control::DataControlState::new::<State, _>(display, None, |_| true),
             ext: ext_data_control::DataControlState::new::<State, _>(display, None, |_| true),
             client_type: None,
+            sensitive: false,
             generation: 0,
             worker: Worker::new(sender.clone())?,
             sender,
@@ -144,6 +155,7 @@ impl State {
     fn offer(&mut self, offer: Offer) {
         self.clipboard.generation = self.clipboard.generation.wrapping_add(1);
         self.clipboard.client_type = None;
+        self.clipboard.sensitive = false;
         set_data_device_selection(
             &self.display_handle,
             &self.seat,
@@ -246,7 +258,9 @@ impl SelectionHandler for State {
             return;
         }
         self.clipboard.generation = self.clipboard.generation.wrapping_add(1);
-        self.clipboard.client_type = source.and_then(|source| preferred_type(&source.mime_types()));
+        let types = source.map_or_else(Vec::new, |source| source.mime_types());
+        self.clipboard.client_type = preferred_type(&types);
+        self.clipboard.sensitive = is_sensitive(&types);
         if self.clipboard.host_focused && self.clipboard.client_type.is_some() {
             // Smithay installs the new selection after returning from this callback.
             let _ = self
@@ -303,5 +317,12 @@ mod tests {
             Some("text/plain;charset=UTF-8")
         );
         assert_eq!(preferred_type(&types[..1]), None);
+    }
+
+    #[test]
+    fn password_manager_hint_marks_a_copy_as_sensitive() {
+        let types = ["text/plain", "x-kde-passwordManagerHint"].map(String::from);
+        assert!(is_sensitive(&types));
+        assert!(!is_sensitive(&types[..1]));
     }
 }

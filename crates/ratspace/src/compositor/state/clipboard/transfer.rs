@@ -34,6 +34,10 @@ pub(super) enum Destination {
     Host,
     Client(OwnedFd),
     Terminal(PaneId),
+    #[cfg_attr(not(test), expect(dead_code))]
+    Capture {
+        export: bool,
+    },
 }
 
 enum Job {
@@ -78,6 +82,12 @@ impl Worker {
                     match destination {
                         Destination::Host => {
                             if let Some(host) = host.as_mut() {
+                                let _ = host.set_contents(text);
+                            }
+                        }
+                        Destination::Capture { export } => {
+                            let _ = sender.send(Message::Captured(text.as_str().into()));
+                            if let Some(host) = host.as_mut().filter(|_| export) {
                                 let _ = host.set_contents(text);
                             }
                         }
@@ -163,6 +173,41 @@ fn write_client(fd: OwnedFd, mut data: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::error::Error;
+
+    struct FakeHost(mpsc::Sender<String>);
+
+    impl ClipboardProvider for FakeHost {
+        fn get_contents(&mut self) -> Result<String, Box<dyn Error + Send + Sync>> {
+            Ok(String::new())
+        }
+
+        fn set_contents(&mut self, text: String) -> Result<(), Box<dyn Error + Send + Sync>> {
+            Ok(self.0.send(text)?)
+        }
+    }
+
+    #[test]
+    fn capture_returns_every_text_but_exports_only_when_asked() {
+        let (sender, messages) = channel::channel();
+        let (host, exported) = mpsc::channel();
+        let worker = Worker::new(sender).unwrap();
+        worker.install(Box::new(FakeHost(host)));
+        for (text, export) in [("private", false), ("shared", true)] {
+            let (reader, writer) = UnixStream::pair().unwrap();
+            write_client(writer.into(), text.as_bytes()).unwrap();
+            worker.transfer(Input::Client(reader), Destination::Capture { export });
+        }
+        drop(worker);
+        let captured: Vec<_> = std::iter::from_fn(|| messages.try_recv().ok())
+            .map(|message| match message {
+                Message::Captured(text) => text.to_string(),
+                _ => panic!("expected captured text"),
+            })
+            .collect();
+        assert_eq!(captured, ["private", "shared"]);
+        assert_eq!(exported.iter().collect::<Vec<_>>(), ["shared"]);
+    }
 
     #[test]
     fn client_transfer_preserves_unicode_across_chunks() {
