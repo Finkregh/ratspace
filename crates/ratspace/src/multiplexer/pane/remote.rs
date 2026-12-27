@@ -14,6 +14,7 @@ use std::io;
 pub(crate) struct RemotePane {
     pub key: String,
     pub machine: String,
+    pub generation: String,
     pub id: u64,
     pub sender: Option<Sender>,
     pub confirm: bool,
@@ -45,12 +46,19 @@ impl Pane {
             None
         }
     }
-    pub(crate) fn imported(key: &str, machine: &str, meta: &model::Pane, sender: Sender) -> Self {
+    pub(crate) fn imported(
+        key: &str,
+        machine: &str,
+        generation: &str,
+        meta: &model::Pane,
+        sender: Sender,
+    ) -> Self {
         let mut p = Self::window(PaneId::first(), false);
         p.sources.clear();
         p.content = Content::Remote(Box::new(RemotePane {
             key: key.into(),
             machine: machine.into(),
+            generation: generation.into(),
             id: meta.id,
             sender: Some(sender),
             confirm: false,

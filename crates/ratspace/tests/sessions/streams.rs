@@ -294,3 +294,29 @@ fn remote_state_replays_and_updates_an_existing_local_component() {
     publish("second");
     check("second");
 }
+
+#[test]
+fn snapshot_reuses_the_original_projection_and_never_dials_a_saved_host() {
+    let home = Home::new();
+    home.run(&["session", "create", "a"]);
+    home.run(&["session", "create", "b"]);
+    let run = |args: &[&str]| home.run(&[&["-s", "b"][..], args].concat());
+    run(&["workspace", "import", "local:a"]);
+    run(&["mode", "space", "--fit"]);
+    run(&["snapshot", "save", "shared", "--panes", "pane-1,pane-2"]);
+    let ids = run(&["snapshot", "restore", "shared"]);
+    assert!(
+        ids["panes"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("pane-2"))
+    );
+    run(&["workspace", "disconnect", "local:a"]);
+    home.fails(&["-s", "b", "snapshot", "restore", "shared"]);
+    assert!(
+        run(&["workspace", "imports"])
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}

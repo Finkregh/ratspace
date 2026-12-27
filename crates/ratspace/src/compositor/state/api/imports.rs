@@ -236,7 +236,7 @@ impl State {
                     }
                     continue;
                 }
-                let pane = Pane::imported(key, &meta.host, info, tx.clone());
+                let pane = Pane::imported(key, &meta.host, &meta.generation, info, tx.clone());
                 let id = if let Some(i) = index {
                     let axis = if info.area.y > 0 {
                         SplitAxis::TopBottom
