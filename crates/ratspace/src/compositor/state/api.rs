@@ -18,7 +18,6 @@ use std::time::Instant;
 mod approval;
 mod attention;
 mod capture;
-mod clipboard;
 mod component;
 mod control;
 mod events;
@@ -93,7 +92,9 @@ impl State {
     ) -> Result<()> {
         let path = &info.socket;
         let (sender, receiver) = channel::channel();
-        server::start(event_loop, path, sender)?;
+        let history = self.clipboard.history.clone();
+        let history = history.context("missing clipboard history")?;
+        server::start(event_loop, path, sender, history)?;
         self.host
             .environment
             .insert("RATSPACE_SESSION".into(), info.name.to_string());
@@ -124,6 +125,10 @@ impl State {
                     let mut request = message.request;
                     let result = match message.transport {
                         server::Transport::Paste(paste) => state.api_stage_paste(&request, paste),
+                        server::Transport::Copy(text) => {
+                            state.offer_text(text);
+                            Ok(json!({"selected": true}))
+                        }
                         server::Transport::Capture(reply) => state.queue_capture(&request, reply),
                         server::Transport::Subscribe(subscription) => {
                             let _ = message
@@ -492,9 +497,6 @@ impl State {
                 self.notification_request(request)
             }
             "timeline.list" => Ok(self.api.timeline.list(request.selector()?)),
-            "clipboard.list" => Ok(self.api_list_clipboard()?),
-            "clipboard.select" => self.api_select_clipboard(request),
-            "clipboard.delete" => self.api_delete_clipboard(request),
             "component.list" => Ok(json!(crate::components::Builtin::catalog())),
             "component.get" => self.api_get_component(request),
             "component.scope" => {

@@ -2,6 +2,7 @@
 #[path = "viewer/notifications.rs"]
 mod notifications;
 use super::{Home, client, until};
+use ratspace_component::workspace::request;
 use rustix::net::{
     self, AddressFamily, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SocketAddrUnix,
     SocketFlags, SocketType,
@@ -13,6 +14,7 @@ use std::{
     mem::MaybeUninit,
     os::unix::{fs::PermissionsExt, net::UnixStream},
     path::Path,
+    thread,
     time::Duration,
 };
 
@@ -137,6 +139,48 @@ fn attaching_does_not_change_the_saved_clipboard_limit() {
         .query_row("SELECT max_entries FROM settings", [], |row| row.get(0))
         .unwrap();
     assert_eq!(limit, 5);
+}
+
+#[test]
+fn a_locked_clipboard_history_does_not_block_other_requests() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let call = |method: &str, params: Value| {
+        let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
+        request(socket, method, &params).map(|(result, _)| result)
+    };
+    let ids = || {
+        let entries = call("clipboard.list", json!({})).unwrap();
+        let entries = entries.as_array().unwrap().iter();
+        entries.map(|entry| entry["id"].clone()).collect::<Vec<_>>()
+    };
+    let path = home.0.path().join("state/ratspace/clipboard.db");
+    let database = rusqlite::Connection::open(path).unwrap();
+    database
+        .execute_batch(
+            "INSERT INTO entries (text, lines, position) VALUES ('one', 1, 1), ('two', 1, 2)",
+        )
+        .unwrap();
+    assert_eq!(ids(), ["clip-2", "clip-1"]);
+    call("clipboard.select", json!({"id": "clip-1"})).unwrap();
+    until(|| ids() == ["clip-1", "clip-2"]);
+
+    database.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    thread::scope(|scope| {
+        for method in ["clipboard.list", "clipboard.select", "clipboard.delete"] {
+            let blocked = scope.spawn(move || call(method, json!({"id": "clip-1"})));
+            thread::sleep(Duration::from_millis(100));
+            call("ping", json!({})).unwrap();
+            assert!(!blocked.is_finished(), "{method} did not wait");
+            assert!(blocked.join().unwrap().is_err(), "{method} hid the error");
+        }
+    });
+    database.execute_batch("COMMIT").unwrap();
+
+    call("clipboard.delete", json!({"id": "clip-1"})).unwrap();
+    assert_eq!(ids(), ["clip-2"]);
+    assert!(call("clipboard.delete", json!({"id": "clip-1"})).is_err());
+    assert!(call("clipboard.select", json!({"id": "clip-1"})).is_err());
 }
 
 #[test]

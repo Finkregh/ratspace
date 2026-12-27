@@ -81,6 +81,12 @@ impl From<anyhow::Error> for RpcError {
     }
 }
 
+impl From<rusqlite::Error> for RpcError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::new(-32000, error.to_string())
+    }
+}
+
 impl Response {
     pub fn success(id: Value, result: Value) -> Self {
         Self {

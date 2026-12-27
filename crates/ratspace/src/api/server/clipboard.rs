@@ -1,7 +1,12 @@
 //! Clipboard history methods. Entries carry previews, never the full text.
-use super::{Request, RpcError, State, Value, json};
-use crate::clipboard_history::Preview;
-use anyhow::Result;
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+
+use crate::{
+    api::{Request, Response, RpcError},
+    clipboard_history::{Preview, SharedHistory},
+};
 
 fn entry(preview: &Preview) -> Value {
     json!({
@@ -15,24 +20,35 @@ fn entry_id(request: &Request) -> Result<i64, RpcError> {
     i64::try_from(request.numeric_id("clip")?).map_err(|_| RpcError::invalid("invalid clip id"))
 }
 
-impl State {
-    pub(super) fn api_list_clipboard(&self) -> Result<Value> {
-        Ok(self.clipboard.entries()?.iter().map(entry).collect())
+pub(super) fn handle(request: Request, history: &SharedHistory) -> Response {
+    let result = match request.method.as_str() {
+        "clipboard.list" => list(history),
+        _ => delete(&request, history),
+    };
+    match result {
+        Ok(value) => Response::success(request.id, value),
+        Err(error) => Response::error(request.id, error.code, error.message),
     }
+}
 
-    pub(super) fn api_select_clipboard(&mut self, request: &Request) -> Result<Value, RpcError> {
-        if !self.select_entry(entry_id(request)?)? {
-            return Err(RpcError::not_found("clipboard entry"));
-        }
-        Ok(json!({"selected": true}))
-    }
+fn list(history: &SharedHistory) -> Result<Value, RpcError> {
+    let previews = history.lock().unwrap().list()?;
+    Ok(previews.iter().map(entry).collect())
+}
 
-    pub(super) fn api_delete_clipboard(&mut self, request: &Request) -> Result<Value, RpcError> {
-        if !self.clipboard.delete_entry(entry_id(request)?)? {
-            return Err(RpcError::not_found("clipboard entry"));
-        }
-        Ok(json!({"deleted": true}))
+fn delete(request: &Request, history: &SharedHistory) -> Result<Value, RpcError> {
+    let id = entry_id(request)?;
+    let deleted = history.lock().unwrap().delete(id)?;
+    if !deleted {
+        return Err(RpcError::not_found("clipboard entry"));
     }
+    Ok(json!({"deleted": true}))
+}
+
+pub(super) fn text(request: &Request, history: &SharedHistory) -> Result<Arc<str>, RpcError> {
+    let id = entry_id(request)?;
+    let text = history.lock().unwrap().get(id)?;
+    text.ok_or_else(|| RpcError::not_found("clipboard entry"))
 }
 
 #[cfg(test)]

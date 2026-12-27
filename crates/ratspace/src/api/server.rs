@@ -1,4 +1,5 @@
 //! Local socket transport. Workspace calls run on the compositor loop.
+mod clipboard;
 mod paste;
 pub(crate) use paste::Paste;
 mod screenshot;
@@ -8,6 +9,7 @@ mod subscription;
 pub(crate) use subscription::Subscriber;
 
 use super::{MAX_REQUEST, REQUEST_TIMEOUT, Request, Response};
+use crate::clipboard_history::SharedHistory;
 use anyhow::{Context, Result};
 use serde_json::Value;
 use smithay::reexports::calloop::{
@@ -43,6 +45,7 @@ pub(crate) struct Message {
 pub(crate) enum Transport {
     Request,
     Paste(Paste),
+    Copy(Arc<str>),
     Capture(CaptureReply),
     Subscribe(Subscriber),
     Switch(UnixStream),
@@ -55,6 +58,7 @@ pub(crate) fn start<D: 'static>(
     event_loop: &EventLoop<'static, D>,
     path: &Path,
     sender: channel::Sender<Dispatch>,
+    history: SharedHistory,
 ) -> Result<()> {
     let listener = UnixListener::bind(path).context("bind API socket")?;
     fs::set_permissions(path, Permissions::from_mode(0o600)).context("protect API socket")?;
@@ -70,10 +74,11 @@ pub(crate) fn start<D: 'static>(
                     Ok((stream, _)) if Arc::strong_count(&clients) <= MAX_CONNECTIONS => {
                         let client = clients.clone();
                         let sender = sender.clone();
+                        let history = history.clone();
                         if let Err(error) = thread::Builder::new()
                             .name("ratspace-api-client".into())
                             .spawn(move || {
-                                let _ = serve(stream, sender);
+                                let _ = serve(stream, sender, &history);
                                 drop(client);
                             })
                         {
@@ -172,7 +177,11 @@ fn write_response(writer: &mut impl Write, response: &Response) -> Result<()> {
     Ok(())
 }
 
-fn serve(stream: UnixStream, sender: channel::Sender<Dispatch>) -> Result<()> {
+fn serve(
+    stream: UnixStream,
+    sender: channel::Sender<Dispatch>,
+    history: &SharedHistory,
+) -> Result<()> {
     stream.set_write_timeout(Some(REQUEST_TIMEOUT))?;
     let mut events = None;
     let mut stop = false;
@@ -190,10 +199,18 @@ fn serve(stream: UnixStream, sender: channel::Sender<Dispatch>) -> Result<()> {
         {
             session::handle(request)
         }
+        Ok(request)
+            if matches!(
+                request.method.as_str(),
+                "clipboard.list" | "clipboard.delete"
+            ) =>
+        {
+            clipboard::handle(request, history)
+        }
         Ok(request) => {
             stop = request.method == "session.stop";
             delete = request.method == "session.delete";
-            dispatch(request, &sender, &mut events)?
+            dispatch(request, &sender, history, &mut events)?
         }
         Err(response) => response,
     };
@@ -225,6 +242,7 @@ fn wait_for_reply<T>(rx: mpsc::Receiver<T>, deadline: Option<Instant>) -> Option
 fn dispatch(
     request: Request,
     sender: &channel::Sender<Dispatch>,
+    history: &SharedHistory,
     events: &mut Option<subscription::Events>,
 ) -> Result<Response> {
     let deadline = Instant::now() + REQUEST_TIMEOUT;
@@ -235,6 +253,10 @@ fn dispatch(
         "app.stage" => match Paste::prepare(&request.params) {
             Ok(paste) => Transport::Paste(paste),
             Err(error) => return Ok(Response::error(request.id, -32602, error.to_string())),
+        },
+        "clipboard.select" => match clipboard::text(&request, history) {
+            Ok(text) => Transport::Copy(text),
+            Err(error) => return Ok(Response::error(request.id, error.code, error.message)),
         },
         "pane.screenshot" | "app.capture" => {
             let (reply, result) = mpsc::sync_channel(1);

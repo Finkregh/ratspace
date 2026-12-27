@@ -121,11 +121,10 @@ impl Worker {
     }
 
     pub(super) fn transfer(&self, input: Input, destination: Destination) {
-        let _ = self
-            .jobs
-            .as_ref()
-            .unwrap()
-            .try_send(Job::Transfer(input, destination));
+        let jobs = self.jobs.as_ref().unwrap();
+        if let Err(error) = jobs.try_send(Job::Transfer(input, destination)) {
+            eprintln!("ratspace: clipboard copy or paste was dropped: {error}");
+        }
     }
 }
 
