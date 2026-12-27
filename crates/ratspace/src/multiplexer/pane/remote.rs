@@ -85,8 +85,9 @@ impl Pane {
         let Some(r) = self.remote_mut() else { return };
         r.graphical = meta.graphical;
         r.space = meta.space;
-        r.approval.clone_from(&meta.approval);
-        if r.reports != meta.statuses {
+        let changed = r.approval != meta.approval || r.reports != meta.statuses;
+        if changed {
+            r.approval.clone_from(&meta.approval);
             r.reports.clone_from(&meta.statuses);
             r.statuses = Statuses::default();
             if let Ok(reports) =
@@ -97,6 +98,9 @@ impl Pane {
                         r.statuses.report(report);
                     }
                 }
+            }
+            if let Some((_, question)) = &r.approval {
+                r.statuses.set_approval(Some(question));
             }
         }
         let title = meta.title.replace(char::is_control, "");

@@ -3,6 +3,24 @@ use super::{PaneId, Request, RpcError, State, Value, json};
 use rustc_hash::FxHashSet;
 
 impl State {
+    pub(super) fn surface_title(
+        surface: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+    ) -> Option<String> {
+        use smithay::wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData};
+        with_states(surface, |states| {
+            let attrs = states
+                .data_map
+                .get::<XdgToplevelSurfaceData>()?
+                .lock()
+                .ok()?;
+            attrs
+                .title
+                .clone()
+                .filter(|t| !t.is_empty())
+                .or_else(|| attrs.app_id.clone())
+        })
+    }
+
     pub(in crate::compositor::state) fn set_link(
         &mut self,
         source: PaneId,
@@ -174,23 +192,7 @@ impl State {
                     let Some(p) = mux.pane(source) else { continue };
                     let cwd = p.working_directory();
                     let window = self.visible_app(source);
-                    let window_title = window.and_then(|surface| {
-                        use smithay::wayland::{
-                            compositor::with_states, shell::xdg::XdgToplevelSurfaceData,
-                        };
-                        with_states(surface, |states| {
-                            let attrs = states
-                                .data_map
-                                .get::<XdgToplevelSurfaceData>()?
-                                .lock()
-                                .ok()?;
-                            attrs
-                                .title
-                                .clone()
-                                .filter(|t| !t.is_empty())
-                                .or_else(|| attrs.app_id.clone())
-                        })
-                    });
+                    let window_title = window.and_then(Self::surface_title);
                     let title = window_title
                         .as_deref()
                         .or(p.label.as_deref())

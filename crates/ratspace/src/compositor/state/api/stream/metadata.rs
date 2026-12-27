@@ -93,7 +93,9 @@ impl State {
                 });
             meta.panes.push(Pane {
                 id: id.number(),
-                title: pane.label.as_deref().unwrap_or(pane.title()).into(),
+                title: app
+                    .and_then(Self::surface_title)
+                    .unwrap_or_else(|| pane.label.as_deref().unwrap_or(pane.title()).into()),
                 graphical: app.is_some(),
                 component: pane.component_name().map(str::to_string),
                 sources: pane
