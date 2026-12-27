@@ -6,6 +6,7 @@ mod transfer;
 use super::State;
 use crate::multiplexer::PaneId;
 use anyhow::Result;
+use history::History;
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use smithay::{
     backend::{renderer::gles::GlesRenderer, winit::WinitGraphicsBackend},
@@ -23,7 +24,12 @@ use smithay::{
         ext_data_control, wlr_data_control,
     },
 };
-use std::{cell::RefCell, os::fd::OwnedFd, rc::Rc, sync::Arc};
+use std::{
+    cell::RefCell,
+    os::fd::OwnedFd,
+    rc::Rc,
+    sync::{Arc, Mutex},
+};
 use transfer::{Destination, Input, Worker};
 
 const TEXT_TYPES: &[&str] = &[
@@ -57,8 +63,6 @@ pub(crate) enum Offer {
 enum Message {
     Export(u64),
     Paste(PaneId, String),
-    #[cfg_attr(not(test), expect(dead_code))]
-    Captured(String),
 }
 
 pub(super) struct Clipboard {
@@ -78,6 +82,7 @@ impl Clipboard {
     pub(super) fn new(
         event_loop: &mut EventLoop<'static, State>,
         display: &DisplayHandle,
+        history_entries: usize,
     ) -> Result<Self> {
         let (sender, receiver) = channel::channel();
         event_loop
@@ -92,13 +97,14 @@ impl Clipboard {
                 _ => {}
             })
             .map_err(|error| anyhow::anyhow!("register clipboard listener: {error:?}"))?;
+        let history = History::open(History::database_path().as_deref(), history_entries)?;
         Ok(Self {
             wlr: wlr_data_control::DataControlState::new::<State, _>(display, None, |_| true),
             ext: ext_data_control::DataControlState::new::<State, _>(display, None, |_| true),
             client_type: None,
             sensitive: false,
             generation: 0,
-            worker: Worker::new(sender.clone())?,
+            worker: Worker::new(sender.clone(), Arc::new(Mutex::new(history)))?,
             sender,
             backend: None,
             host_focused: false,

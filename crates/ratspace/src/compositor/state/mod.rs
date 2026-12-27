@@ -357,7 +357,11 @@ impl State {
         let display_handle = display.handle();
         let compositor_state = CompositorState::new::<Self>(&display_handle);
         let shm_state = ShmState::new::<Self>(&display_handle, vec![]);
-        let clipboard = clipboard::Clipboard::new(event_loop, &display_handle)?;
+        let clipboard = clipboard::Clipboard::new(
+            event_loop,
+            &display_handle,
+            config.clipboard.history_entries,
+        )?;
         let data_device_state = DataDeviceState::new::<Self>(&display_handle);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&display_handle);
         let xdg_shell_state = XdgShellState::new::<Self>(&display_handle);

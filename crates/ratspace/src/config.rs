@@ -38,7 +38,6 @@ pub(crate) struct Config {
     pub(crate) bar: BarConfig,
     /// Clipboard history settings.
     #[serde(default)]
-    #[cfg_attr(not(test), expect(dead_code))]
     pub(crate) clipboard: ClipboardConfig,
 }
 

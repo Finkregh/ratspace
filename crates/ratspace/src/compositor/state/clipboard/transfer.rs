@@ -1,6 +1,6 @@
 //! Run clipboard I/O off the compositor thread. A client can take time to
 //! respond and may itself need the Wayland event loop to make progress.
-use super::{Message, PaneId};
+use super::{Message, PaneId, history::History};
 use copypasta::ClipboardProvider;
 use smithay::reexports::{
     calloop::channel,
@@ -14,7 +14,7 @@ use std::{
     io::{self, Read, Write},
     os::{fd::OwnedFd, unix::net::UnixStream},
     sync::{
-        Arc,
+        Arc, Mutex,
         mpsc::{self, SyncSender},
     },
     thread::{self, JoinHandle},
@@ -51,7 +51,10 @@ pub(super) struct Worker {
 }
 
 impl Worker {
-    pub(super) fn new(sender: channel::Sender<Message>) -> io::Result<Self> {
+    pub(super) fn new(
+        sender: channel::Sender<Message>,
+        history: Arc<Mutex<History>>,
+    ) -> io::Result<Self> {
         let (jobs, receiver) = mpsc::sync_channel(16);
         let thread = thread::Builder::new()
             .name("ratspace-clipboard".into())
@@ -89,7 +92,9 @@ impl Worker {
                             if let Some(host) = host.as_mut().filter(|_| export) {
                                 let _ = host.set_contents(text.clone());
                             }
-                            let _ = sender.send(Message::Captured(text));
+                            if let Err(error) = history.lock().unwrap().record(&text) {
+                                eprintln!("ratspace: cannot save clipboard history: {error}");
+                            }
                         }
                         Destination::Terminal(id) => {
                             let _ = sender.send(Message::Paste(id, text));
@@ -188,10 +193,13 @@ mod tests {
     }
 
     #[test]
-    fn capture_returns_every_text_but_exports_only_when_asked() {
-        let (sender, messages) = channel::channel();
+    fn capture_records_every_text_but_exports_only_when_asked() {
+        let root = tempfile::tempdir().unwrap();
+        let history = History::open(Some(&root.path().join("clipboard.db")), 100).unwrap();
+        let history = Arc::new(Mutex::new(history));
+        let (sender, _messages) = channel::channel();
         let (host, exported) = mpsc::channel();
-        let worker = Worker::new(sender).unwrap();
+        let worker = Worker::new(sender, history.clone()).unwrap();
         worker.install(Box::new(FakeHost(host)));
         for (text, export) in [("private", false), ("shared", true)] {
             let (reader, writer) = UnixStream::pair().unwrap();
@@ -199,13 +207,9 @@ mod tests {
             worker.transfer(Input::Client(reader), Destination::Capture { export });
         }
         drop(worker);
-        let captured: Vec<_> = std::iter::from_fn(|| messages.try_recv().ok())
-            .map(|message| match message {
-                Message::Captured(text) => text,
-                _ => panic!("expected captured text"),
-            })
-            .collect();
-        assert_eq!(captured, ["private", "shared"]);
+        let recorded = history.lock().unwrap().list().unwrap();
+        let recorded: Vec<_> = recorded.iter().map(|entry| entry.text.as_str()).collect();
+        assert_eq!(recorded, ["shared", "private"]);
         assert_eq!(exported.iter().collect::<Vec<_>>(), ["shared"]);
     }
 
