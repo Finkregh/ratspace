@@ -31,6 +31,8 @@ Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Snapshots**.
 
 Snapshots restore layout, directories, component settings and connections. Shells start fresh. Ratspace asks before relaunching apps, agents or commands saved with `--resume`.
 
+A remote pane refers to its original [import](remotes.md#import-a-workspace). Keep that workspace connected. Opening a snapshot never connects to a machine on its own.
+
 Use a running [session](sessions.md) to keep scrollback, browser tabs and unsaved work.
 
 ## Share a workflow

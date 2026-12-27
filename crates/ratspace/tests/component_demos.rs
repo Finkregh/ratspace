@@ -305,6 +305,15 @@ fn render_examples() {
                 ("new", &[Char('n')]),
             ],
         );
+        record(
+            "remotes",
+            9,
+            &[
+                ("online", &[]),
+                ("offline", &[Down]),
+                ("import", &[Char('n')]),
+            ],
+        );
     }
     let mut out = Vec::new();
     writeln!(out, "{{\"styles\":{},", json!(book.styles)).unwrap();

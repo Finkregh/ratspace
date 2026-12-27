@@ -185,3 +185,18 @@ Reports replace previous totals for that session and pane. The CLI lists explici
 ## Socket protocol
 
 Run `ratspace api list` or see the [JSON-RPC reference](protocol.md).
+
+## Remote workspaces
+
+[Connect over SSH or P2P](remotes.md). Use `-s` to choose the local session that receives the remote tabs.
+
+```sh
+ratspace remotes
+ratspace remotes bee
+ratspace -s personal workspace import bee:work
+ratspace -s personal workspace imports
+ratspace -s personal workspace reconnect bee:work
+ratspace -s personal workspace disconnect bee:work
+```
+
+Reconnect retries an offline workspace immediately. Disconnect removes the imported panes and keeps the original session running.

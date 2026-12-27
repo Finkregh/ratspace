@@ -261,6 +261,10 @@ fi
                     "session.saved" => json!(["milky-way"]),
                     "component.emit" => json!({"delivered":1,"dropped":0,"sequence":1}),
                     "app.capture" => json!({"path":"../orbit.png"}),
+                    "workspace.imports" => json!([
+                        {"target":"bee:work","transport":"p2p","clipboard":true,"connected":true,"forwards":[{"local":3000,"remote":3000}]},
+                        {"target":"lab:build","connected":false,"transport":"ssh","forwards":[]}
+                    ]),
                     "cost.list" => json!({"sessions":[
                         {"pane":"pane-1","session":"Fix expiry","model":"Codex","input_tokens":8419,"output_tokens":541,"usd_micros":240000},
                         {"pane":"pane-1","session":"Add tests","model":"Codex","input_tokens":2578,"output_tokens":320,"usd_micros":110000},

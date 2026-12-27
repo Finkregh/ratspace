@@ -43,6 +43,7 @@ In Space, drag **⊕** from the sender to the receiver. Yellow dots show updates
 | [Costs](#costs) | Usage reports | Token counts and cost estimates |
 | [Snapshots](#snapshots) | Selected panes | Reusable workflow |
 | [Sessions](#sessions) | Running and saved desktops | Attached session |
+| [Remotes](#remotes) | SSH hosts and paired devices | Live remote workspaces |
 
 </details>
 
@@ -139,6 +140,12 @@ Track Codex and Claude Code token usage, estimated costs and [reported totals](a
 [Switch desktops](sessions.md#switch-sessions) while your programs keep running.
 
 <div class="component-demo" data-example="sessions"></div>
+
+## Remotes
+
+[Connect to another machine](remotes.md). Press <kbd>Enter</kbd> to list sessions, then <kbd>Enter</kbd> to import one or <kbd>A</kbd> to attach.
+
+<div class="component-demo" data-example="remotes"></div>
 
 ## Create a component
 

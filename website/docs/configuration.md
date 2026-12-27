@@ -19,6 +19,8 @@ test -e "$config" || curl -fsSL --create-dirs --remove-on-error \
 
 Hold <kbd>Super</kbd> for these shortcuts. To change it, set `leader` in each mode's bindings, starting with `[bindings.multiplexer]`.
 
+The [terminal viewer](remotes.md#inside-a-terminal) uses <kbd>Alt</kbd> by default. Change `tui_leader` under `[keyboard]` to `"alt"`, `"ctrl"` or `"super"`.
+
 | Key | Action |
 | --- | --- |
 | <kbd>N</kbd> or <kbd>Enter</kbd> | Open a terminal |

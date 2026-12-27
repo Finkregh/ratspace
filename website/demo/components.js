@@ -378,3 +378,11 @@ if (target) {
     if (target.matches(':target')) target.scrollIntoView()
   }))
 }
+
+const imports = ['online', 'offline']
+pane('remotes', 'online', state => state === 'import'
+  ? [['Escape', 'Cancel', 'online']]
+  : [...navigate(imports, state), ['n', 'Import a workspace', 'import']],
+(lines, state, draw) => {
+  if (state !== 'import') imports.forEach((name, i) => clickable(lines[i], () => draw(name)))
+})

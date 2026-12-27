@@ -318,3 +318,27 @@ When `RATSPACE_COMPONENT_SNAPSHOTS=1`, bit 3 indicates a settings change. A `u16
 A replacement contains the cell rectangle (`x`, `y`, `width`, `height`) and pixel dimensions (all `u16`), then at most 6 MiB of premultiplied RGBA pixels.
 Runs of cells with the same style follow. The grid holds up to 262,144 cells. See the
 [codec](../../crates/ratspace-component/src/protocol.rs) for the wire format.
+
+## Remote workspaces
+
+These methods operate on the local session. A `target` is a machine and session name, for example `bee:work`.
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `workspace.import` | `target` | Session name and tab and pane counts |
+| `workspace.imports` | None | Targets, transport, connection state, clipboard and forwards |
+| `workspace.reconnect` | `target` | Immediate retry for an offline import |
+| `workspace.disconnect` | `target` | Removed target |
+| `workspace.clipboard` | `enabled`, optional `target` | Update sharing on this host or one import |
+| `workspace.forward` | `target`, `port`, `local`, `stop` | Start or stop a loopback listener |
+
+### Session stream
+
+Send `session.stream` on the private socket to upgrade directly to binary frames. Use `ratspace-client` for the handshake, subscriptions and grid updates. This protocol is experimental.
+
+1. The host writes `RSPC`, a little-endian 16-bit version (1) and 32-bit capability flags. The client replies with the shared capabilities. Both ends require cell updates.
+2. Each packet starts with a kind (1 byte), pane ID (8 bytes), wire length and decoded length (4 bytes each). Integers are little-endian. Different lengths indicate an LZ4 block. Channel zero carries session control.
+3. Read the workspace description, then subscribe to visible pane IDs and set an image size limit. Apply each binary grid update before acknowledging its pane. The host keeps one update in flight per pane and coalesces changes while waiting.
+4. After reconnecting, check the session generation before reusing pane IDs. Discard old grids and subscribe again. Never replay pending input.
+
+The local graphical viewer keeps its separate shared-memory and DMA-BUF path.

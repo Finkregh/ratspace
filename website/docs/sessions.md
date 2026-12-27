@@ -8,7 +8,7 @@ Closing the window stops your programs. To detach instead, set `detach_on_close 
 
 ## Switch sessions
 
-Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Sessions**, or run `ratspace open`. Switching keeps the previous session running. Each session supports one display at a time.
+Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Sessions**, or run `ratspace open`. Switching keeps the previous session running. One local display and multiple [remote or terminal viewers](remotes.md) can share a session.
 
 [![Sessions with running and saved desktops](../components/sessions.png)](../components/sessions.png)
 
@@ -57,4 +57,4 @@ ratspace -s work wait build
 ratspace -s work capture -b build
 ```
 
-Run `ratspace attach work` on the same machine to see the desktop.
+Run `ratspace attach work` on the same machine or [connect from another computer](remotes.md).
