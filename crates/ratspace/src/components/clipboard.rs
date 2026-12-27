@@ -20,9 +20,20 @@ struct Clipboard {
     error: Option<String>,
 }
 
+fn load_entries() -> anyhow::Result<Vec<Entry>> {
+    let entries = workspace::call("clipboard.list", &json!({}))?;
+    Ok(serde_json::from_value(entries)?)
+}
+
+fn missing_from_history(id: &str) -> bool {
+    let Ok(entries) = load_entries() else {
+        return false;
+    };
+    entries.iter().all(|entry| entry.id != id)
+}
+
 pub(super) fn run() -> anyhow::Result<()> {
-    let mut entries: Vec<Entry> =
-        serde_json::from_value(workspace::call("clipboard.list", &json!({}))?)?;
+    let mut entries = load_entries()?;
     for entry in &mut entries {
         entry.text = one_line(&entry.text);
     }
@@ -62,6 +73,7 @@ impl Clipboard {
         let id = entry.id.clone();
         match workspace::call("clipboard.delete", &json!({"id": id})) {
             Ok(_) => self.remove(&id),
+            Err(_) if missing_from_history(&id) => self.remove(&id),
             Err(error) => self.error = Some(error.to_string()),
         }
     }

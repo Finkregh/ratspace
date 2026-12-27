@@ -214,6 +214,36 @@ fn holding_delete_removes_one_clipboard_entry() {
 }
 
 #[test]
+fn deleting_a_clipboard_entry_that_is_already_gone_removes_its_row() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let path = home.0.path().join("state/ratspace/clipboard.db");
+    let database = rusqlite::Connection::open(path).unwrap();
+    database
+        .execute_batch(
+            "INSERT INTO entries (text, lines, position)
+             VALUES ('one', 1, 1), ('two', 1, 2), ('three', 1, 3)",
+        )
+        .unwrap();
+    let texts = || -> Vec<String> {
+        let mut query = database.prepare("SELECT text FROM entries").unwrap();
+        let rows = query.query_map([], |row| row.get(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    };
+    let viewer = Viewer::attach(&info);
+    home.run(&["component", "run", "clipboard", "--pane", "pane-1"]);
+    until(|| home.run(&["pane", "inspect", "pane-2"])["component_ready"] == true);
+    database
+        .execute_batch("DELETE FROM entries WHERE text = 'three'")
+        .unwrap();
+    for _ in 0..2 {
+        viewer.key(119, true); // Delete
+        viewer.key(119, false);
+    }
+    until(|| texts() == ["one"]);
+}
+
+#[test]
 fn reload_changes_the_clipboard_history_only_when_the_config_is_accepted() {
     let home = Home::new();
     home.run(&["open", "work"]);
