@@ -72,6 +72,7 @@ Hold <kbd>Leader</kbd> and press a key.
 | <kbd>Enter</kbd> | Switch between an app and its shell |
 | <kbd>W</kbd> | Close the app window |
 | <kbd>C</kbd> | Open the [component picker](components.md#open-a-component) |
+| <kbd>Y</kbd> | Open the [clipboard history](components.md#clipboard) |
 | <kbd>Space</kbd> | Enter or leave Space |
 
 When moving or resizing, use the arrow keys and press <kbd>Enter</kbd> to finish.
@@ -89,4 +90,14 @@ To show a smaller bar at the bottom, edit `[bar]` in `ratspace.toml`.
 command = ["i3status"]
 position = "bottom"
 font_size = 18.0
+```
+
+### Clipboard history
+
+Set `history_entries` to change how many copies are kept, or to `0` to disable the history.
+It's stored unencrypted in `~/.local/state/ratspace/clipboard.db`.
+
+```toml
+[clipboard]
+history_entries = 100
 ```

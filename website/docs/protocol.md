@@ -106,6 +106,16 @@ The CLI also waits for `component.get` to report the new PID and `ready: true`.
 disconnected manually. Closing it closes the component. In `workspace`
 scope the component can stay open without inputs.
 
+## Clipboard
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `clipboard.list` | None | Entries, newest first |
+| `clipboard.select` | `id` | Make the entry the current clipboard |
+| `clipboard.delete` | `id` | Remove the entry from the history |
+
+Entries include an `id`, the number of `lines` and up to 1 KiB of `text`.
+
 ## Program status
 
 Use `pane.status` with a pane `id` and a `status` object. The result indicates

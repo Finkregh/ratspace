@@ -124,6 +124,12 @@ Press <kbd>r</kbd> to refresh the list.
 </section>
 </div>
 
+## Clipboard
+
+Press <kbd>Leader</kbd>+<kbd>Y</kbd> to search [text you copied](./#clipboard-history). Press <kbd>Enter</kbd> to
+copy an entry again or <kbd>Delete</kbd> to remove it. Copies marked as sensitive
+by a password manager aren't saved.
+
 ## Create a component
 
 Run these commands in a Ratspace terminal to open a counter you can click.
