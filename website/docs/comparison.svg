@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 556" width="640" role="img" aria-labelledby="title description">
   <title id="title">Where Ratspace fits</title>
-  <desc id="description">Ratspace connects terminal workspaces like tmux, Zellij, Rex and Herdr, Wayland desktops like Sway, Hyprland and niri, and coding workspaces like Terminal Graph, cmux and Wave Terminal. Warp overlaps terminal and coding workspaces.</desc>
+  <desc id="description">Ratspace sits at the center. Warp, cmux and Zed combine terminals and coding tools. Emacs with EXWM combines an editor and a window manager. Other examples include tmux, Zellij, Rex, Herdr, Sway, Hyprland, niri, ratpoison, Terminal Graph and Wave Terminal.</desc>
   <defs>
     <circle id="terminal" cx="211" cy="199" r="183"/>
     <circle id="desktop" cx="429" cy="199" r="183"/>
@@ -22,13 +22,14 @@
   <g font-family="system-ui,sans-serif" text-anchor="middle" font-size="22" fill="#dce6f1">
     <g font-weight="700" font-size="24">
       <text x="148" y="90" fill="#9dcafb">Terminal<tspan x="148" dy="28">workspaces</tspan></text>
-      <text x="492" y="90" fill="#a5debc">Wayland<tspan x="492" dy="28">desktops</tspan></text>
+      <text x="492" y="90" fill="#a5debc">Desktop<tspan x="492" dy="28" font-size="22">environments</tspan></text>
       <text x="320" y="414" fill="#cfbaff">Coding workspaces</text>
       <text x="320" y="239" fill="#ffca76">Ratspace</text>
     </g>
-    <text x="148" y="150">tmux<tspan x="148" dy="27">Zellij</tspan><tspan x="148" dy="27">Rex</tspan><tspan x="148" dy="27">Herdr</tspan></text>
-    <text x="492" y="150">Sway<tspan x="492" dy="34">Hyprland</tspan><tspan x="492" dy="34">niri</tspan></text>
-    <text x="213" y="310">Warp</text>
-    <text x="320" y="447">Terminal Graph<tspan x="320" dy="30">cmux</tspan><tspan x="320" dy="30">Wave Terminal</tspan></text>
+    <text x="138" y="150">tmux<tspan x="138" dy="27">Zellij</tspan><tspan x="138" dy="27">Rex</tspan><tspan x="138" dy="27">Herdr</tspan></text>
+    <text x="504" y="150">ratpoison<tspan x="504" dy="27">Hyprland</tspan><tspan x="504" dy="27">Sway</tspan><tspan x="504" dy="27">niri</tspan></text>
+    <text x="205" y="277">Warp<tspan x="205" dy="28">cmux</tspan><tspan x="205" dy="28">Zed</tspan></text>
+    <text x="435" y="291">Emacs<tspan x="435" dy="28">+ EXWM</tspan></text>
+    <text x="320" y="450">Terminal Graph<tspan x="320" dy="32">Wave Terminal</tspan></text>
   </g>
 </svg>

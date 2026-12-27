@@ -1,46 +1,37 @@
 # Comparison
 
-Ratspace brings terminals, graphical apps and coding tools together on a Wayland desktop.
+Ratspace brings terminals, graphical apps and [coding tools](components.md) together on a Linux desktop. Run `firefox` and [switch between the browser and its shell](./#try-it-out) in the same pane. Switch to Space to arrange panes freely.
 
-![Ratspace sits where coding workspaces, terminal workspaces and Wayland desktops overlap.](comparison.svg)
+![Ratspace sits where terminal workspaces, coding workspaces and desktop environments overlap.](comparison.svg)
 
 ## Coding workspaces
 
-Suppose a coding agent is fixing a bug you can see in the browser.
+In Ratspace, send a browser screenshot from [Window Capture](components.md#window-capture) to [Prompt Builder](components.md#prompt-builder) and review the fix in [Diff](components.md#diff).
 
 | Tool | Where you work | What you can do |
 | --- | --- | --- |
-| Ratspace | Linux desktop or window | Send a Firefox screenshot from [Window Capture](components.md#window-capture) to [Prompt Builder](components.md#prompt-builder) and review the fix in [Diff](components.md#diff) |
 | [Terminal Graph](https://terminalgraph.com/) | A canvas on macOS | Connect terminal and browser nodes and let an agent control them over MCP |
 | [cmux](https://cmux.com/) | Split panes and vertical tabs | Keep an agent chat beside Chromium and see which tab needs attention |
 | [Warp](https://www.warp.dev/terminal) | A terminal with a code editor | Review the agent's changes and send comments back for another pass |
+| [Zed](https://zed.dev/blog/terminal-threads) | A code editor with terminal threads | Track CLI agents and running builds alongside agent conversations |
 | [Wave Terminal](https://www.waveterm.dev/) | A terminal workspace | Open a web view beside a shell and edit files in the same workspace |
 
 ## Terminal workspaces
 
-| Tool | Pane contents | Reattach |
+| Tool | Session host | Reattach and mobile access |
 | --- | --- | --- |
-| Ratspace | Terminals, Wayland apps and [Ratatui components](components.md) | [Locally](sessions.md) |
-| [Rex](https://www.superlogical.com/rex/docs/what-is-rex) | Terminal blocks on a Rex server | SSH or Tailscale |
-| [Herdr](https://herdr.dev/) | Terminals and coding agents | Locally or over [SSH](https://herdr.dev/core/) |
-| [Zellij](https://zellij.dev/documentation/cli-actions.html#detach) | Terminals and [Wasm plugins](https://zellij.dev/documentation/plugins.html) | Terminal or [browser](https://zellij.dev/documentation/web-client.html) |
-| [tmux](https://github.com/tmux/tmux/wiki/Getting-Started#attaching-and-detaching) | Terminals | `tmux attach` on the host |
+| [Ratspace](sessions.md) | Linux (Wayland or [headless](sessions.md#run-without-a-display)) | Locally. iOS and Android planned. |
+| [Rex](https://www.superlogical.com/rex/docs/what-is-rex) | macOS, Linux, FreeBSD, Windows | SSH or Tailscale. iPhone and iPad. |
+| [Herdr](https://herdr.dev/core/) | macOS, Linux, Windows | Locally or over SSH, including [iPhone, iPad and Android](https://herdr.dev/mobile/) |
+| [Zellij](https://zellij.dev/documentation/installation.html) | Linux, macOS, Windows | [Terminal](https://zellij.dev/documentation/cli-actions.html#detach) or [web browser](https://zellij.dev/documentation/web-client.html) |
+| [tmux](https://github.com/tmux/tmux) | Linux, macOS, BSD and other Unix systems | [Attach](https://github.com/tmux/tmux/wiki/Getting-Started#attaching-and-detaching) on the host or use an SSH app |
 
-## Platforms
+## Desktop environments and window managers
 
-| Workspace | Session host | Mobile access |
+| Project | Display | How you arrange windows |
 | --- | --- | --- |
-| Ratspace | Linux (Wayland or [headless](sessions.md#run-without-a-display)) | iOS and Android planned |
-| [Rex](https://www.superlogical.com/rex/docs/what-is-rex) | macOS, Linux, FreeBSD, Windows | iPhone and iPad |
-| [Herdr](https://herdr.dev/core/) | macOS, Linux, Windows | [iPhone, iPad and Android](https://herdr.dev/mobile/) via SSH |
-| [Zellij](https://zellij.dev/documentation/installation.html) | Linux, macOS, Windows | [Web client](https://zellij.dev/documentation/web-client.html) |
-| [tmux](https://github.com/tmux/tmux) | Linux, macOS, BSD and other Unix systems | SSH app |
-
-## Wayland desktops
-
-| Desktop | Run `firefox` in a shell | Layout |
-| --- | --- | --- |
-| [Ratspace](./#try-it-out) | Switch between Firefox and its shell in one pane | Tiles or free placement in Space |
-| [Sway](https://swaywm.org/) | Separate window | Splits, stacks or tabs |
-| [Hyprland](https://wiki.hypr.land/configuring/layouts/) | Separate window | Dwindle, master, scrolling or monocle |
-| [niri](https://github.com/niri-wm/niri) | New column by default | Horizontal scrolling |
+| [Sway](https://swaywm.org/) | Wayland | Split, stack or tab windows |
+| [Hyprland](https://wiki.hypr.land/configuring/layouts/) | Wayland | Choose a dwindle, master, scrolling or monocle layout |
+| [niri](https://github.com/niri-wm/niri) | Wayland | Scroll horizontally through columns |
+| [Emacs + EXWM](https://github.com/emacs-exwm/exwm) | X11 | Manage graphical apps alongside editor buffers in Emacs |
+| [ratpoison](https://ratpoison.sourceforge.net/docs/Commands.html) | X11 | Split the screen into frames and switch windows by number |
