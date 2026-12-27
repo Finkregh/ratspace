@@ -136,15 +136,6 @@ impl Builtin {
     }
 }
 
-fn accepts_key(key: &crossterm::event::KeyEvent, repeatable: bool) -> bool {
-    use crossterm::event::KeyEventKind;
-    match key.kind {
-        KeyEventKind::Press => true,
-        KeyEventKind::Repeat => repeatable,
-        KeyEventKind::Release => false,
-    }
-}
-
 /// Reserve the last column only when content actually overflows.
 pub(crate) fn scrollbar(
     buf: &mut ratspace_component::prelude::Buffer,

@@ -1,5 +1,6 @@
 //! Clipboard history menu, loaded once when it opens.
 use super::monitor::{BLUE, MUTED, PANEL, SELECTED, TEXT};
+use crossterm::event::KeyEventKind;
 use ratspace_component::prelude::*;
 use serde::Deserialize;
 use serde_json::json;
@@ -145,9 +146,10 @@ impl Component for Clipboard {
 
     fn event(&mut self, event: Event) -> bool {
         if let Event::Key(key) = &event {
-            let repeatable = key.code != KeyCode::Delete;
-            if !super::accepts_key(key, repeatable) {
-                return false;
+            match key.kind {
+                KeyEventKind::Release => return false,
+                KeyEventKind::Repeat if key.code == KeyCode::Delete => return false,
+                _ => {}
             }
         }
         let last = self.choices().count().saturating_sub(1);
@@ -348,7 +350,7 @@ mod tests {
         let mut menu = menu(["one", "two"]);
         let held = |code| {
             Event::Key(KeyEvent {
-                kind: crossterm::event::KeyEventKind::Repeat,
+                kind: KeyEventKind::Repeat,
                 ..KeyEvent::from(code)
             })
         };
