@@ -58,7 +58,11 @@ impl Review {
 
     pub fn event(&mut self, event: Event) -> Option<io::Result<()>> {
         let Event::Key(key) = event else { return None };
-        if key.kind != crossterm::event::KeyEventKind::Press {
+        let repeatable = matches!(
+            key.code,
+            KeyCode::Up | KeyCode::Down | KeyCode::Char('j' | 'k')
+        );
+        if !crate::components::accepts_key(&key, repeatable) {
             return None;
         }
         match key.code {

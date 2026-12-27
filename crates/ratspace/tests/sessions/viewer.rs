@@ -184,6 +184,36 @@ fn a_locked_clipboard_history_does_not_block_other_requests() {
 }
 
 #[test]
+fn holding_delete_removes_one_clipboard_entry() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let path = home.0.path().join("state/ratspace/clipboard.db");
+    let database = rusqlite::Connection::open(path).unwrap();
+    database
+        .execute_batch(
+            "INSERT INTO entries (text, lines, position)
+             VALUES ('one', 1, 1), ('two', 1, 2), ('three', 1, 3)",
+        )
+        .unwrap();
+    let count = || -> i64 {
+        database
+            .query_row("SELECT count(*) FROM entries", [], |row| row.get(0))
+            .unwrap()
+    };
+    let viewer = Viewer::attach(&info);
+    home.run(&["component", "run", "clipboard", "--pane", "pane-1"]);
+    until(|| home.run(&["pane", "inspect", "pane-2"])["component_ready"] == true);
+    viewer.key(119, true); // Delete
+    until(|| count() == 2);
+    thread::sleep(Duration::from_millis(600));
+    viewer.key(119, false);
+    assert_eq!(count(), 2);
+    viewer.key(119, true);
+    viewer.key(119, false);
+    until(|| count() == 1);
+}
+
+#[test]
 fn reload_changes_the_clipboard_history_only_when_the_config_is_accepted() {
     let home = Home::new();
     home.run(&["open", "work"]);

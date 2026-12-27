@@ -357,9 +357,8 @@ impl Component for Runner {
             return true;
         }
         let Event::Key(key) = event else { return false };
-        if key.kind == crossterm::event::KeyEventKind::Release
-            || (!self.editing && key.kind == crossterm::event::KeyEventKind::Repeat)
-        {
+        let repeatable = self.editing || matches!(key.code, KeyCode::Up | KeyCode::Down);
+        if !super::accepts_key(&key, repeatable) {
             return false;
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);

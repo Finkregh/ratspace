@@ -61,7 +61,7 @@ impl Multiplexer {
             if pane.is_window_only()
                 || matches!(
                     pane.component_name(),
-                    Some("picker" | "sessions" | "snapshots")
+                    Some("clipboard" | "picker" | "sessions" | "snapshots")
                 )
             {
                 for tab in &mut tabs {

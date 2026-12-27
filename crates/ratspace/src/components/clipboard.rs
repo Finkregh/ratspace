@@ -132,6 +132,12 @@ impl Component for Clipboard {
     }
 
     fn event(&mut self, event: Event) -> bool {
+        if let Event::Key(key) = &event {
+            let repeatable = key.code != KeyCode::Delete;
+            if !super::accepts_key(key, repeatable) {
+                return false;
+            }
+        }
         let last = self.choices().count().saturating_sub(1);
         self.error = None;
         match event {
@@ -323,6 +329,24 @@ mod tests {
         press(&mut menu, KeyCode::Delete);
         assert!(menu.error.is_some());
         assert_eq!(menu.entries.len(), 1);
+    }
+
+    #[test]
+    fn held_keys_move_the_selection_but_do_not_delete() {
+        let mut menu = menu(["one", "two"]);
+        let held = |code| {
+            Event::Key(KeyEvent {
+                kind: crossterm::event::KeyEventKind::Repeat,
+                ..KeyEvent::from(code)
+            })
+        };
+        assert!(menu.event(held(KeyCode::Down)));
+        assert_eq!(menu.selected, 1);
+        press(&mut menu, KeyCode::Delete);
+        let error = menu.error.clone();
+        assert!(error.is_some());
+        assert!(!menu.event(held(KeyCode::Delete)));
+        assert_eq!(menu.error, error);
     }
 
     #[test]
