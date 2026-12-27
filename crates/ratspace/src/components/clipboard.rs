@@ -52,9 +52,12 @@ fn one_line(text: &str) -> String {
 
 impl Clipboard {
     fn choices(&self) -> impl Iterator<Item = &Entry> {
-        self.entries
-            .iter()
-            .filter(|entry| entry.text.to_lowercase().contains(&self.query))
+        self.entries.iter().filter(|entry| {
+            let text = entry.text.to_lowercase();
+            self.query
+                .split_whitespace()
+                .all(|word| text.contains(word))
+        })
     }
 
     fn choose(&mut self) {
@@ -265,6 +268,16 @@ mod tests {
         assert_eq!(menu.selected, 0);
         press(&mut menu, KeyCode::Backspace);
         assert_eq!(menu.choices().count(), 2);
+    }
+
+    #[test]
+    fn filter_matches_every_word_in_any_order() {
+        let mut menu = menu(["cargo build --release", "cargo test", "Build the cargo"]);
+        for c in " build  cargo ".chars() {
+            press(&mut menu, KeyCode::Char(c));
+        }
+        let found: Vec<_> = menu.choices().map(|entry| entry.text.as_str()).collect();
+        assert_eq!(found, ["cargo build --release", "Build the cargo"]);
     }
 
     #[test]
