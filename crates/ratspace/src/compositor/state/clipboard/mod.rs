@@ -54,6 +54,14 @@ fn is_sensitive(types: &[String]) -> bool {
         .any(|ty| ty.eq_ignore_ascii_case(PASSWORD_MANAGER_HINT))
 }
 
+fn copy_destination(sensitive: bool, host_focused: bool) -> Option<Destination> {
+    match (sensitive, host_focused) {
+        (false, export) => Some(Destination::Capture { export }),
+        (true, true) => Some(Destination::Host),
+        (true, false) => None,
+    }
+}
+
 #[derive(Clone)]
 pub(crate) enum Offer {
     Text(Arc<str>),
@@ -61,7 +69,7 @@ pub(crate) enum Offer {
 }
 
 enum Message {
-    Export(u64),
+    Copied(u64),
     Paste(PaneId, String),
 }
 
@@ -89,10 +97,15 @@ impl Clipboard {
             .handle()
             .insert_source(receiver, |event, _, state| match event {
                 channel::Event::Msg(Message::Paste(id, text)) => state.paste_text(id, &text),
-                channel::Event::Msg(Message::Export(generation))
-                    if state.clipboard.host_focused && state.clipboard.generation == generation =>
+                channel::Event::Msg(Message::Copied(generation))
+                    if state.clipboard.generation == generation =>
                 {
-                    state.read_client(Destination::Host)
+                    let clipboard = &state.clipboard;
+                    if let Some(destination) =
+                        copy_destination(clipboard.sensitive, clipboard.host_focused)
+                    {
+                        state.read_client(destination);
+                    }
                 }
                 _ => {}
             })
@@ -267,12 +280,12 @@ impl SelectionHandler for State {
         let types = source.map_or_else(Vec::new, |source| source.mime_types());
         self.clipboard.client_type = preferred_type(&types);
         self.clipboard.sensitive = is_sensitive(&types);
-        if self.clipboard.host_focused && self.clipboard.client_type.is_some() {
+        if self.clipboard.client_type.is_some() {
             // Smithay installs the new selection after returning from this callback.
             let _ = self
                 .clipboard
                 .sender
-                .send(Message::Export(self.clipboard.generation));
+                .send(Message::Copied(self.clipboard.generation));
         }
     }
 
@@ -330,5 +343,20 @@ mod tests {
         let types = ["text/plain", "x-kde-passwordManagerHint"].map(String::from);
         assert!(is_sensitive(&types));
         assert!(!is_sensitive(&types[..1]));
+    }
+
+    #[test]
+    fn sensitive_copies_are_exported_but_never_recorded() {
+        for export in [false, true] {
+            assert!(matches!(
+                copy_destination(false, export),
+                Some(Destination::Capture { export: exported }) if exported == export
+            ));
+        }
+        assert!(matches!(
+            copy_destination(true, true),
+            Some(Destination::Host)
+        ));
+        assert!(copy_destination(true, false).is_none());
     }
 }

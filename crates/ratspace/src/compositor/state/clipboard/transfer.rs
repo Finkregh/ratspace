@@ -34,10 +34,7 @@ pub(super) enum Destination {
     Host,
     Client(OwnedFd),
     Terminal(PaneId),
-    #[cfg_attr(not(test), expect(dead_code))]
-    Capture {
-        export: bool,
-    },
+    Capture { export: bool },
 }
 
 enum Job {
