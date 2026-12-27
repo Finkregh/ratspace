@@ -1,0 +1,162 @@
+//! Own the network lifecycle off the compositor thread. Each received delta
+//! waits for its consumer. Input never queues across a reconnect.
+use crate::api::server::Dispatch;
+use anyhow::{Context, Result, bail, ensure};
+use ratspace_client::{Change, Client, Sender, Target, model::Workspace};
+use smithay::reexports::calloop::channel;
+use std::{
+    net::Shutdown,
+    os::unix::net::UnixStream,
+    sync::{Arc, Mutex, mpsc},
+    thread,
+    time::Duration,
+};
+
+pub(crate) fn connect(key: &str) -> Result<Client> {
+    let target: Target = key.parse()?;
+    let socket = if target.host == "local" {
+        let name = target.session.parse().map_err(anyhow::Error::msg)?;
+        ratspace_client::local(
+            &super::lookup(&name)?
+                .context("local session not found")?
+                .socket,
+        )?
+    } else {
+        ratspace_client::ssh(&target)?
+    };
+    Client::connect(socket)
+}
+
+pub(crate) struct Opened {
+    pub key: String,
+    pub meta: Workspace,
+    pub client: Client,
+}
+impl Opened {
+    pub fn new(key: &str) -> Result<Self> {
+        let mut client = connect(key)?;
+        client
+            .socket()
+            .set_read_timeout(Some(Duration::from_secs(5)))?;
+        let Change::Workspace(meta) = client.receive()? else {
+            bail!("missing remote workspace")
+        };
+        client.socket().set_read_timeout(None)?;
+        ensure!(
+            !meta.generation.is_empty(),
+            "missing remote session identity"
+        );
+        Ok(Self {
+            key: key.into(),
+            meta,
+            client,
+        })
+    }
+}
+pub(crate) struct Connection {
+    socket: Arc<Mutex<Option<UnixStream>>>,
+    pub sender: Option<Sender>,
+    pub generation: String,
+    pub visible: Vec<u64>,
+    pub removed: rustc_hash::FxHashSet<u64>,
+    pub epoch: u64,
+    stop: mpsc::Sender<()>,
+}
+impl Drop for Connection {
+    fn drop(&mut self) {
+        let _ = self.stop.send(());
+        if let Ok(socket) = self.socket.lock()
+            && let Some(s) = socket.as_ref()
+        {
+            let _ = s.shutdown(Shutdown::Both);
+        }
+    }
+}
+pub(crate) struct Event {
+    pub key: String,
+    pub epoch: u64,
+    pub message: Message,
+    pub done: mpsc::SyncSender<()>,
+}
+pub(crate) enum Message {
+    Update(Change),
+    Offline,
+    Resumed(Sender, Workspace),
+    Replaced,
+}
+impl Connection {
+    pub fn start(opened: Opened, tx: channel::Sender<Dispatch>) -> Result<Self> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let epoch = NEXT.fetch_add(1, Ordering::Relaxed);
+        let Opened {
+            key,
+            meta,
+            mut client,
+        } = opened;
+        let (stop, rx) = mpsc::channel();
+        let socket = Arc::new(Mutex::new(Some(client.socket().try_clone()?)));
+        let connection = Self {
+            socket: socket.clone(),
+            sender: Some(client.sender.clone()),
+            generation: meta.generation.clone(),
+            visible: vec![],
+            removed: Default::default(),
+            epoch,
+            stop,
+        };
+        thread::Builder::new()
+            .name("workspace-reader".into())
+            .spawn(move || {
+                let send = |message| {
+                    let (done, wait) = mpsc::sync_channel(1);
+                    tx.send(Dispatch::Import(Box::new(Event {
+                        key: key.clone(),
+                        epoch,
+                        message,
+                        done,
+                    })))
+                    .is_ok()
+                        && wait.recv_timeout(Duration::from_secs(10)).is_ok()
+                };
+                loop {
+                    while let Ok(change) = client.receive() {
+                        if !send(Message::Update(change)) {
+                            return;
+                        }
+                    }
+                    drop(client);
+                    if !send(Message::Offline) {
+                        return;
+                    }
+                    let mut delay = 1;
+                    loop {
+                        if !matches!(
+                            rx.recv_timeout(Duration::from_secs(delay)),
+                            Err(mpsc::RecvTimeoutError::Timeout)
+                        ) {
+                            return;
+                        }
+                        delay = (delay * 2).min(30);
+                        let Ok(next) = Opened::new(&key) else {
+                            continue;
+                        };
+                        if next.meta.generation != meta.generation {
+                            send(Message::Replaced);
+                            return;
+                        }
+                        client = next.client;
+                        let Ok(handle) = client.socket().try_clone() else {
+                            return;
+                        };
+                        *socket.lock().unwrap() = Some(handle);
+                        if !send(Message::Resumed(client.sender.clone(), next.meta)) {
+                            return;
+                        }
+                        break;
+                    }
+                }
+            })?;
+        Ok(connection)
+    }
+}

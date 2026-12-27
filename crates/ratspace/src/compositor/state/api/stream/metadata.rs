@@ -55,14 +55,26 @@ impl State {
                     tab.floating.contains(&id),
                 ));
             }
+            let panes: Vec<_> = tab
+                .panes
+                .iter()
+                .filter(|id| mux.pane(**id).is_some_and(|p| p.remote().is_none()))
+                .map(|p| p.number())
+                .collect();
+            if panes.is_empty() {
+                continue;
+            }
             meta.tabs.push(Tab {
                 id: tab.id,
                 number: tab.number.into(),
                 layout: tab.layout.name().into(),
-                panes: tab.panes.iter().map(|p| p.number()).collect(),
+                panes,
             });
         }
         for (id, pane) in mux.panes() {
+            if pane.remote().is_some() {
+                continue;
+            }
             let (area, floating) = places.get(&id).copied().unwrap_or_default();
             let app = self.visible_app(id);
             let space = self
@@ -84,7 +96,12 @@ impl State {
                 title: pane.label.as_deref().unwrap_or(pane.title()).into(),
                 graphical: app.is_some(),
                 component: pane.component_name().map(str::to_string),
-                sources: pane.sources.iter().map(|p| p.number()).collect(),
+                sources: pane
+                    .sources
+                    .iter()
+                    .filter(|n| mux.pane(**n).is_some_and(|p| p.remote().is_none()))
+                    .map(|p| p.number())
+                    .collect(),
                 space,
                 area,
                 floating,

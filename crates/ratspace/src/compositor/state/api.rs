@@ -21,6 +21,7 @@ mod capture;
 mod component;
 mod control;
 mod events;
+mod imports;
 mod links;
 mod paste;
 mod ports;
@@ -43,6 +44,7 @@ struct App {
 #[derive(Default)]
 pub(super) struct WorkspaceApi {
     peers: Vec<stream::Peer>,
+    imports: FxHashMap<String, crate::session::remote::Connection>,
     costs: crate::api::cost::Ledger,
     ports: ports::Router,
     timeline: timeline::Timeline,
@@ -114,6 +116,10 @@ impl State {
             .handle()
             .insert_source(receiver, move |event, _, state| {
                 if let channel::Event::Msg(dispatch) = event {
+                    if let server::Dispatch::Import(event) = dispatch {
+                        state.import_event(*event);
+                        return;
+                    }
                     if let server::Dispatch::Stream(command) = dispatch {
                         state.stream_command(command);
                         return;
@@ -128,6 +134,9 @@ impl State {
                     }
                     let mut request = message.request;
                     let result = match message.transport {
+                        server::Transport::Import(open, tx) => {
+                            state.import_workspace(*open, tx).map_err(RpcError::from)
+                        }
                         server::Transport::Paste(paste) => state.api_stage_paste(&request, paste),
                         server::Transport::Capture(reply) => state.queue_capture(&request, reply),
                         server::Transport::Subscribe(subscription) => {
@@ -346,6 +355,9 @@ impl State {
                 {"method":"snapshot.delete","description":"Remove a saved workflow without closing panes"},
                 {"method":"snapshot.save","description":"Save a selection of Space panes"},
                 {"method":"snapshot.restore","description":"Restore a fresh copy of a workflow"},
+                {"method":"workspace.import","description":"Import all tabs from a live HOST:SESSION"},
+                {"method":"workspace.imports","description":"List imported workspaces"},
+                {"method":"workspace.disconnect","description":"Remove imported panes locally"},
                 {"method":"workspace.stats", "description":"Inspect session rendering counters"},
                 {"method":"workspace.snapshot", "description":"Read the workspace"},
                 {"method":"tab.list", "description":"List tabs"},
@@ -402,6 +414,10 @@ impl State {
             ])),
             "snapshot.list" | "snapshot.select" | "snapshot.save" | "snapshot.restore"
             | "snapshot.duplicate" | "snapshot.delete" => self.workflow_request(request),
+            "workspace.imports" => Ok(self.imported_workspaces()),
+            "workspace.disconnect" => self
+                .disconnect_workspace(request.params["target"].as_str().unwrap_or_default())
+                .map_err(RpcError::from),
             "workspace.stats" => Ok(self.frame_stats()),
             "workspace.snapshot" => {
                 let source = if request.params.get("id").is_some() {

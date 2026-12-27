@@ -30,6 +30,7 @@ use std::{
 const MAX_CONNECTIONS: usize = 16;
 
 pub(crate) enum Dispatch {
+    Import(Box<crate::session::remote::Event>),
     Stream(stream::Command),
     Call(Message),
     Stop,
@@ -43,6 +44,10 @@ pub(crate) struct Message {
 }
 
 pub(crate) enum Transport {
+    Import(
+        Box<crate::session::remote::Opened>,
+        channel::Sender<Dispatch>,
+    ),
     Request,
     Paste(Paste),
     Capture(CaptureReply),
@@ -235,6 +240,12 @@ fn dispatch(
     let mut capture = None;
     let delete = request.method == "session.delete";
     let transport = match request.method.as_str() {
+        "workspace.import" => match crate::session::remote::Opened::new(
+            request.params["target"].as_str().unwrap_or_default(),
+        ) {
+            Ok(open) => Transport::Import(Box::new(open), sender.clone()),
+            Err(e) => return Ok(Response::error(request.id, -32000, format!("{e:#}"))),
+        },
         "app.stage" => match Paste::prepare(&request.params) {
             Ok(paste) => Transport::Paste(paste),
             Err(error) => return Ok(Response::error(request.id, -32602, error.to_string())),

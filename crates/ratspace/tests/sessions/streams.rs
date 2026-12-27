@@ -100,3 +100,47 @@ fn graphical_preview_is_downsampled_and_accepts_input() {
     assert!(keys.windows(2).any(|p| p == [45, 45]), "{keys:?}");
     home.run(&["session", "stop", "streams"]);
 }
+
+#[test]
+fn reciprocal_imports_do_not_reexport_or_close_the_original() {
+    let home = Home::new();
+    for name in ["bee", "laptop"] {
+        home.run(&["session", "create", name]);
+    }
+    home.fails(&["-s", "bee", "workspace", "import", "local:bee"]);
+    for (name, target) in [("bee", "local:laptop"), ("laptop", "local:bee")] {
+        let v = home.run(&["-s", name, "workspace", "import", target]);
+        assert_eq!(v["panes"], 1, "{v}");
+        home.fails(&["-s", name, "workspace", "import", target]);
+    }
+    for (name, target) in [("bee", "local:laptop"), ("laptop", "local:bee")] {
+        let v = home.run(&["-s", name, "workspace", "snapshot"]);
+        assert_eq!(v["tabs"].as_array().unwrap().len(), 2, "{v}");
+        let remote = v["panes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["remote"]["target"] == target)
+            .unwrap();
+        assert_eq!(remote["remote"]["connected"], true);
+        let id = remote["id"].as_str().unwrap();
+        home.run(&[
+            "-s",
+            name,
+            "send",
+            "-b",
+            id,
+            "echo projected-input",
+            "--submit",
+        ]);
+        super::until(|| {
+            home.run(&["-s", name, "capture", "-b", id])["text"]
+                .as_str()
+                .unwrap()
+                .contains("projected-input")
+        });
+        home.run(&["-s", name, "workspace", "disconnect", target]);
+        let v = home.run(&["-s", name, "workspace", "snapshot"]);
+        assert_eq!(v["panes"].as_array().unwrap().len(), 1, "{v}");
+    }
+}

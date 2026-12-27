@@ -54,6 +54,11 @@ impl State {
                 };
                 match message {
                     Message::Subscribe(mut view) => {
+                        view.panes.retain(|n| {
+                            peer.meta
+                                .as_ref()
+                                .is_some_and(|m| m.panes.iter().any(|p| p.id == *n))
+                        });
                         view.panes.sort_unstable();
                         view.panes.dedup();
                         peer.seen.retain(|id, _| {
@@ -103,6 +108,9 @@ impl State {
     }
 
     pub(in crate::compositor) fn publish_streams(&mut self, now: Instant) -> Option<Instant> {
+        if !self.api.imports.is_empty() {
+            self.update_subscriptions();
+        }
         if self.api.peers.is_empty() {
             return None;
         }
@@ -143,7 +151,7 @@ impl State {
         let Some(pane) = self.multiplexer.as_ref().and_then(|mux| mux.pane(id)) else {
             return;
         };
-        if !pane.is_open() {
+        if !pane.is_open() || pane.remote().is_some() {
             return;
         }
         let (cols, rows) = pane.size();

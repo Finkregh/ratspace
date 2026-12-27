@@ -1,0 +1,211 @@
+//! A local layout leaf with a remote owner. No child process, PTY or server-side
+//! resize is needed to move the leaf between local tabs.
+use super::{Content, Pane, PaneId, Statuses};
+use crossterm::event::Event;
+use ratatui::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Modifier, Style},
+    widgets::{Paragraph, Widget},
+};
+use ratspace_client::{Image, Sender, Update, model};
+use std::io;
+
+pub(crate) struct RemotePane {
+    pub key: String,
+    pub machine: String,
+    pub id: u64,
+    pub sender: Option<Sender>,
+    pub confirm: bool,
+    pub graphical: bool,
+    pub component: Option<String>,
+    pub(super) size: (u16, u16),
+    pub(super) statuses: Statuses,
+    pub(super) image: Option<Image>,
+    grid: Option<Buffer>,
+    overlay: Option<Buffer>,
+    origin: (u16, u16),
+    cropped: Option<Buffer>,
+    reports: String,
+}
+
+impl Pane {
+    pub(crate) fn remote(&self) -> Option<&RemotePane> {
+        if let Content::Remote(r) = &self.content {
+            Some(r)
+        } else {
+            None
+        }
+    }
+    pub(crate) fn remote_mut(&mut self) -> Option<&mut RemotePane> {
+        if let Content::Remote(r) = &mut self.content {
+            Some(r)
+        } else {
+            None
+        }
+    }
+    pub(crate) fn imported(key: &str, machine: &str, meta: &model::Pane, sender: Sender) -> Self {
+        let mut p = Self::window(PaneId::first(), false);
+        p.sources.clear();
+        p.content = Content::Remote(Box::new(RemotePane {
+            key: key.into(),
+            machine: machine.into(),
+            id: meta.id,
+            sender: Some(sender),
+            confirm: false,
+            component: meta.component.clone(),
+            graphical: meta.graphical,
+            size: (1, 1),
+            statuses: Statuses::default(),
+            image: None,
+            grid: None,
+            overlay: None,
+            origin: (0, 0),
+            cropped: None,
+            reports: String::new(),
+        }));
+        p.remote_meta(meta);
+        p
+    }
+    pub(crate) fn remote_meta(&mut self, meta: &model::Pane) {
+        let Some(r) = self.remote_mut() else { return };
+        r.graphical = meta.graphical;
+        if r.reports != meta.statuses {
+            r.reports.clone_from(&meta.statuses);
+            r.statuses = Statuses::default();
+            if let Ok(reports) =
+                serde_json::from_str::<Vec<crate::terminal::status::Report>>(&meta.statuses)
+            {
+                for report in reports {
+                    if report.validate().is_ok() {
+                        r.statuses.report(report);
+                    }
+                }
+            }
+        }
+        let title = meta.title.replace(char::is_control, "");
+        self.title = format!("{} · {}", title, r.machine);
+    }
+}
+impl RemotePane {
+    pub fn dimmed(&self) -> bool {
+        self.sender.is_none() || self.confirm
+    }
+    pub fn update(&mut self, mut update: Update) -> io::Result<()> {
+        if let Some(image) = update.image.take() {
+            self.image = image
+        }
+        update.apply(&mut self.grid)?;
+        self.fit();
+        Ok(())
+    }
+    pub fn resize(&mut self, w: u16, h: u16) {
+        self.size = (w, h);
+        self.fit();
+    }
+    pub fn grid(&self) -> Option<&Buffer> {
+        self.overlay
+            .as_ref()
+            .or(self.cropped.as_ref())
+            .or(self.grid.as_ref())
+    }
+    pub fn send(&self, mut event: Event) -> bool {
+        if self.dimmed() {
+            return false;
+        }
+        if let Event::Mouse(mouse) = &mut event {
+            if self.graphical {
+                let Some(im) = &self.image else { return false };
+                let (w, h) = (self.size.0 as f64, self.size.1 as f64);
+                let scale = (w / f64::from(im.width)).min(h * 2. / f64::from(im.height));
+                let (iw, ih) = (
+                    scale * f64::from(im.width),
+                    scale * f64::from(im.height) / 2.,
+                );
+                let x = (mouse.column as f64 + 0.5 - (w - iw) / 2.) / iw;
+                let y = (mouse.row as f64 + 0.5 - (h - ih) / 2.) / ih;
+                if !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) {
+                    return false;
+                }
+                mouse.column = (x * 65535.) as u16;
+                mouse.row = (y * 65535.) as u16;
+            } else {
+                mouse.column = mouse.column.saturating_add(self.origin.0);
+                mouse.row = mouse.row.saturating_add(self.origin.1);
+            }
+        }
+        self.sender
+            .as_ref()
+            .is_some_and(|s| s.input(self.id, &event).is_ok())
+    }
+    pub fn fit(&mut self) {
+        let (w, h) = self.size;
+        self.origin = (0, 0);
+        let area = Rect::new(0, 0, w, h);
+        if self.graphical
+            && let Some(im) = &mut self.image
+        {
+            im.area = area
+        }
+        self.cropped = None;
+        if let Some(b) = &self.grid
+            && !self.graphical
+            && (b.area.width > w || b.area.height > h)
+        {
+            let i = b
+                .content
+                .iter()
+                .rposition(|c| c.modifier.contains(Modifier::REVERSED))
+                .or_else(|| b.content.iter().rposition(|c| c.symbol() != " "))
+                .unwrap_or_default();
+            let x = (i % usize::from(b.area.width)) as u16;
+            let y = (i / usize::from(b.area.width)) as u16;
+            let (left, top) = (
+                x.saturating_add(1).saturating_sub(w),
+                y.saturating_add(1).saturating_sub(h),
+            );
+            self.origin = (left, top);
+            let mut shown = Buffer::empty(area);
+            for row in 0..h.min(b.area.height - top) {
+                for col in 0..w.min(b.area.width - left) {
+                    shown[(col, row)].clone_from(&b[(col + left, row + top)]);
+                }
+            }
+            self.cropped = Some(shown);
+        }
+        self.overlay = None;
+        if self.dimmed() {
+            let mut buffer = Buffer::empty(area);
+            if let Some(b) = self.grid() {
+                for row in 0..h.min(b.area.height) {
+                    for col in 0..w.min(b.area.width) {
+                        buffer[(col, row)].clone_from(&b[(col, row)]);
+                        buffer[(col, row)].modifier.insert(Modifier::DIM);
+                    }
+                }
+            }
+            let msg = if self.confirm {
+                let close = if self.sender.is_some() {
+                    format!("[c] Close on {}\n", self.machine)
+                } else {
+                    String::new()
+                };
+                format!("{close}[r] Remove locally\n[Esc] Cancel")
+            } else {
+                format!("{} · offline", self.machine)
+            };
+            let lines = msg.lines().count() as u16;
+            let rect = Rect::new(0, h.saturating_sub(lines) / 2, w, h.min(lines));
+            Paragraph::new(msg)
+                .centered()
+                .style(
+                    Style::new()
+                        .fg(Color::Yellow)
+                        .bg(Color::Black)
+                        .remove_modifier(Modifier::DIM),
+                )
+                .render(rect, &mut buffer);
+            self.overlay = Some(buffer);
+        }
+    }
+}

@@ -45,6 +45,26 @@ impl State {
         else {
             return Ok(None);
         };
+        if let Some(r) = pane.remote_mut().filter(|r| r.confirm) {
+            use crossterm::event::KeyCode;
+            match event.code {
+                KeyCode::Char('c') => {
+                    if let Some(s) = &r.sender {
+                        let _ = s.close(r.id);
+                    }
+                }
+                KeyCode::Char('r') => {
+                    self.finish_close_pane(id)?;
+                    return Ok(None);
+                }
+                KeyCode::Esc => {}
+                _ => return Ok(None),
+            }
+            r.confirm = false;
+            r.fit();
+            self.queue_terminal_redraw();
+            return Ok(None);
+        }
         if let Some(terminal) = pane.terminal_mut() {
             if let Some(action) = terminal.vi_key(event) {
                 use crate::terminal::vi::Action;

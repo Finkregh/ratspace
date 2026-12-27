@@ -263,7 +263,27 @@ impl State {
                     .as_mut()
                     .and_then(|m| m.pane_mut(id))
                     .ok_or_else(|| RpcError::not_found("pane"))?;
-                if let Some(terminal) = pane.terminal() {
+                if let Some(r) = pane.remote() {
+                    if r.dimmed() {
+                        return Err(RpcError::invalid("remote pane unavailable"));
+                    }
+                    if let Some(text) = send.text {
+                        if r.graphical || r.component.is_some() {
+                            return Err(RpcError::invalid(
+                                "use a named key for app or component input",
+                            ));
+                        }
+                        if !r.send(Event::Paste(text.replace('\n', " "))) {
+                            return Err(RpcError::invalid("remote input unavailable"));
+                        }
+                    }
+                    if let Some(k) = key
+                        && !r.send(Event::Key(k))
+                    {
+                        return Err(RpcError::invalid("remote input unavailable"));
+                    }
+                    self.output_pulse(source, id);
+                } else if let Some(terminal) = pane.terminal() {
                     let text = send.text.unwrap_or_default();
                     let mut bytes =
                         if send.paste && terminal.screen().mode(fux_vt::Mode::BracketedPaste) {

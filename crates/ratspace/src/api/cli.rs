@@ -251,6 +251,12 @@ pub(crate) enum EntityCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum WorkspaceCommand {
+    /// Add all remote tabs to this desktop.
+    Import { target: String },
+    /// Disconnect locally, leaving remote processes running.
+    Disconnect { target: String },
+    /// List connected or offline workspaces.
+    Imports,
     /// Show rendering counters for the current attachment.
     Stats,
     /// Show the current workspace state.
@@ -592,6 +598,21 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             params["status"] = json!(report);
             ("pane.status".into(), Some(pane))
         }
+        Command::Workspace {
+            command: WorkspaceCommand::Import { target },
+        } => {
+            params = json!({"target":target});
+            ("workspace.import".into(), None)
+        }
+        Command::Workspace {
+            command: WorkspaceCommand::Disconnect { target },
+        } => {
+            params = json!({"target":target});
+            ("workspace.disconnect".into(), None)
+        }
+        Command::Workspace {
+            command: WorkspaceCommand::Imports,
+        } => ("workspace.imports".into(), None),
         Command::Workspace {
             command: WorkspaceCommand::Stats,
         } => ("workspace.stats".into(), None),
