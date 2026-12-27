@@ -29,6 +29,14 @@ enum Stamp {
     App(u64, Option<usize>),
 }
 impl State {
+    pub(in crate::compositor::state) fn forward_notice(
+        &self,
+        n: &crate::notifications::Notification,
+    ) {
+        for peer in &self.api.peers {
+            let _ = peer.tx.try_send(Sample::Notice(n.clone()));
+        }
+    }
     pub(super) fn stream_command(&mut self, cmd: Command) {
         let now = Instant::now();
         match cmd.message {
@@ -47,12 +55,29 @@ impl State {
                 },
                 seen: FxHashMap::default(),
             }),
-            Message::End => self.api.peers.retain(|p| p.id != cmd.id),
+            Message::End => {
+                self.api.peers.retain(|p| p.id != cmd.id);
+                self.api.ports.remove_peer(cmd.id);
+            }
             message => {
                 let Some(peer) = self.api.peers.iter_mut().find(|p| p.id == cmd.id) else {
                     return;
                 };
                 match message {
+                    Message::Watch(n, names) if peer.caps & ratspace_protocol::PORTS != 0 => {
+                        if let (Some(mux), Some(id)) = (&self.multiplexer, PaneId::from_external(n))
+                        {
+                            self.api
+                                .ports
+                                .watch_remote(cmd.id, id, names, &peer.tx, mux);
+                        }
+                    }
+                    Message::Deliver(n, value) if peer.caps & ratspace_protocol::PORTS != 0 => {
+                        if let (Some(mux), Some(id)) = (&self.multiplexer, PaneId::from_external(n))
+                        {
+                            self.api.ports.deliver_remote(cmd.id, id, value, mux);
+                        }
+                    }
                     Message::Subscribe(mut view) => {
                         view.panes.retain(|n| {
                             peer.meta
@@ -68,6 +93,27 @@ impl State {
                         });
                         peer.view = view;
                         peer.draw = now;
+                    }
+                    Message::Action(n, action)
+                        if action.starts_with("answer-")
+                            && peer.caps & ratspace_protocol::INPUT != 0
+                            && peer
+                                .meta
+                                .as_ref()
+                                .is_some_and(|m| m.panes.iter().any(|p| p.id == n)) =>
+                    {
+                        if let Some((num, decision)) = action[7..].split_once('-')
+                            && let (Ok(number), Ok(approved)) =
+                                (num.parse::<u64>(), decision.parse::<bool>())
+                        {
+                            let req = Request {
+                                jsonrpc: "2.0".into(),
+                                method: "pane.answer".into(),
+                                id: serde_json::Value::Null,
+                                params: serde_json::json!({"id":format!("pane-{n}"),"request":number,"approved":approved}),
+                            };
+                            let _ = self.answer(&req);
+                        }
                     }
                     Message::Action(n, action)
                         if peer.caps & ratspace_protocol::INPUT != 0

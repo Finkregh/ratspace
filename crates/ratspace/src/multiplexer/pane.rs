@@ -245,7 +245,14 @@ impl Pane {
     }
 
     pub(crate) fn deliver(&self, update: ratspace_component::ports::Update) -> bool {
-        matches!(&self.content, Content::Component(c) if c.deliver(update))
+        match &self.content {
+            Content::Component(c) => c.deliver(update),
+            Content::Remote(r) => r
+                .sender
+                .as_ref()
+                .is_some_and(|s| s.send(ratspace_protocol::Kind::Port, r.id, &update).is_ok()),
+            _ => false,
+        }
     }
 
     pub(crate) fn component_name(&self) -> Option<&str> {

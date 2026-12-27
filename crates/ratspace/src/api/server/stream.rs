@@ -21,6 +21,8 @@ use std::{
 
 pub(crate) enum Sample {
     Workspace(Workspace),
+    Port(u64, std::sync::Arc<ratspace_component::ports::Message>),
+    Notice(crate::notifications::Notification),
     Cells(u64, Buffer, Option<Image>),
     Picture(u64, mpsc::Receiver<Result<Frame>>, u16, u16),
 }
@@ -35,6 +37,8 @@ pub(crate) enum Message {
     Ack(u64),
     Action(u64, String),
     Input(u64, crossterm::event::Event),
+    Watch(u64, Vec<String>),
+    Deliver(u64, ratspace_component::ports::Update),
     Close(u64),
     End,
 }
@@ -58,7 +62,7 @@ pub(super) fn serve(mut socket: UnixStream, tx: DispatchSender) -> Result<()> {
     wire::hello(&mut socket, wire::CAPABILITIES)?;
     let caps = wire::negotiate(&mut socket, wire::CAPABILITIES)?;
     socket.set_read_timeout(None)?;
-    let (samples, rx) = mpsc::sync_channel(4);
+    let (samples, rx) = mpsc::sync_channel(64);
     let reader = socket.try_clone()?;
     let events = tx.clone();
     dispatch(&tx, id, Message::Open(samples, caps))?;
@@ -90,6 +94,13 @@ fn read(mut socket: UnixStream, tx: &DispatchSender, id: u64) -> Result<()> {
             }
             Kind::Action => Message::Action(p, serde_json::from_slice(&packet.bytes)?),
             Kind::Ack => Message::Ack(p),
+            Kind::Port if packet.bytes.len() <= 16384 => {
+                if packet.bytes.starts_with(b"[") {
+                    Message::Watch(p, serde_json::from_slice(&packet.bytes)?)
+                } else {
+                    Message::Deliver(p, serde_json::from_slice(&packet.bytes)?)
+                }
+            }
             Kind::Close => Message::Close(p),
             _ => anyhow::bail!("unexpected viewer message"),
         };
@@ -133,6 +144,14 @@ fn write(
     let mut grids: FxHashMap<u64, Encoder> = FxHashMap::default();
     for sample in rx {
         let (pane, mut grid, image) = match sample {
+            Sample::Port(n, data) => {
+                Packet::new(Kind::Port, n, serde_json::to_vec(&data)?).write(&mut out)?;
+                continue;
+            }
+            Sample::Notice(data) => {
+                Packet::new(Kind::Notice, 0, serde_json::to_vec(&data)?).write(&mut out)?;
+                continue;
+            }
             Sample::Workspace(meta) => {
                 grids.retain(|p, _| meta.panes.iter().any(|e| e.id == *p));
                 Packet::new(Kind::Workspace, 0, serde_json::to_vec(&meta)?).write(&mut out)?;

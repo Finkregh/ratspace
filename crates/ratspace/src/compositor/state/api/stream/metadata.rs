@@ -105,6 +105,16 @@ impl State {
                 space,
                 area,
                 floating,
+                approval: self
+                    .api
+                    .approvals
+                    .iter()
+                    .find(|a| a.pane == id && a.live())
+                    .map(|a| (a.number, a.question.clone())),
+                ports: serde_json::to_string(
+                    &self.api.ports.describe(id, pane.terminal().is_some()),
+                )
+                .unwrap_or_default(),
                 statuses: serde_json::to_string(&pane.statuses().snapshot()).unwrap_or_default(),
             });
         }

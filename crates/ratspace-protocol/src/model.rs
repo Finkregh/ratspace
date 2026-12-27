@@ -35,4 +35,8 @@ pub struct Pane {
     pub space: Option<Area>,
     pub floating: bool,
     pub statuses: String,
+    #[serde(default)]
+    pub ports: String,
+    #[serde(default)]
+    pub approval: Option<(u64, String)>,
 }

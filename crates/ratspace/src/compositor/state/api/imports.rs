@@ -110,10 +110,51 @@ impl State {
                 self.queue_terminal_redraw();
                 Ok(())
             }
-            Message::Update(Change::Other(_)) => Ok(()),
+            Message::Update(Change::Other(packet)) => {
+                match packet.kind {
+                    ratspace_protocol::Kind::Port => {
+                        if let Some(id) = self.remote_ids(&key).get(&packet.pane)
+                            && let Ok(msg) = serde_json::from_slice(&packet.bytes)
+                        {
+                            self.imported_output(*id, msg);
+                        }
+                    }
+                    ratspace_protocol::Kind::Notice => {
+                        use crate::notifications::{Incoming, Notification, clean};
+                        if let Ok(n) = serde_json::from_slice::<Notification>(&packet.bytes) {
+                            let pane = n
+                                .pane
+                                .as_deref()
+                                .and_then(|s| s.strip_prefix("pane-")?.parse::<u64>().ok())
+                                .and_then(|i| self.remote_ids(&key).get(&i).copied())
+                                .map(PaneId::external);
+                            let content = Notification {
+                                app: format!("{} · {key}", clean(&n.app, 80)),
+                                summary: clean(&n.summary, 160),
+                                body: clean(&n.body, 1024),
+                                kind: n.kind,
+                                urgent: n.urgent,
+                                pane,
+                                ..Default::default()
+                            };
+                            self.inbox.notify(
+                                Incoming {
+                                    content,
+                                    ..Default::default()
+                                },
+                                std::time::Instant::now(),
+                            );
+                            self.notifications_changed();
+                        }
+                    }
+                    _ => {}
+                }
+                Ok(())
+            }
             Message::Offline | Message::Replaced => {
                 c.sender = None;
                 c.visible.clear();
+                c.ports.clear();
                 if let Some(mux) = &mut self.multiplexer {
                     for p in mux.panes_mut() {
                         if let Some(r) = p.remote_mut().filter(|r| r.key == key) {
@@ -225,6 +266,14 @@ impl State {
                     .collect();
             }
         }
+        for info in &meta.panes {
+            if let Some(id) = ids.get(&info.id) {
+                self.api.ports.project_ports(*id, &info.ports, mux);
+            }
+        }
+        if let Some(c) = self.api.imports.get_mut(key) {
+            c.check = std::time::Instant::now();
+        }
         if initial && let Some(id) = first {
             mux.select_pane_anywhere(id);
         } else if first.is_some() {
@@ -262,6 +311,23 @@ impl State {
         let mut imports = std::mem::take(&mut self.api.imports);
         for (key, c) in &mut imports {
             let Some(sender) = &c.sender else { continue };
+            let now = std::time::Instant::now();
+            if now >= c.check {
+                c.check = now + std::time::Duration::from_millis(250);
+                for (id, p) in mux.panes() {
+                    let Some(r) = p.remote().filter(|r| &r.key == key) else {
+                        continue;
+                    };
+                    let names = self.api.ports.subscriptions(id);
+                    if c.ports.get(&r.id) != Some(&names)
+                        && sender
+                            .send(ratspace_protocol::Kind::Port, r.id, &names)
+                            .is_ok()
+                    {
+                        c.ports.insert(r.id, names);
+                    }
+                }
+            }
             let visible = || {
                 mux.panes()
                     .filter_map(|(id, p)| {

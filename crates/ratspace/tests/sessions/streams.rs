@@ -197,3 +197,49 @@ fn pairing_is_single_use_and_revocation_disconnects_live_import() {
     super::until(|| b.run(&["-s", "desk", "workspace", "imports"])[0]["connected"] == false);
     assert_eq!(a.run(&["devices"]), serde_json::json!([]));
 }
+
+#[test]
+fn remote_state_replays_and_updates_an_existing_local_component() {
+    let home = Home::new();
+    home.run(&["session", "create", "a"]);
+    home.run(&["session", "create", "b"]);
+    let publish = |file: &str| {
+        home.run(&[
+            "-s",
+            "a",
+            "component",
+            "state",
+            "pane-1",
+            "file",
+            "--text",
+            file,
+        ])
+    };
+    publish("first");
+    home.run(&["-s", "b", "workspace", "import", "local:a"]);
+    let explorer = home.run(&[
+        "-s",
+        "b",
+        "component",
+        "run",
+        "explorer",
+        "--pane",
+        "pane-1",
+        "--scope",
+        "workspace",
+    ]);
+    let id = explorer["id"].as_str().unwrap();
+    home.run(&["-s", "b", "component", "connect", "pane-2", id]);
+    let check = |value: &str| {
+        super::until(|| {
+            home.run(&["-s", "b", "component", "inputs", id])
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|i| i["state"]["file"] == value)
+        })
+    };
+    check("first");
+    publish("second");
+    check("second");
+}

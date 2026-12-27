@@ -31,6 +31,7 @@ impl State {
             },
             ..Default::default()
         };
+        self.forward_notice(&message.content);
         self.inbox.notify(message, Instant::now());
         self.notifications_changed();
     }

@@ -141,6 +141,9 @@ impl State {
                 if let Some(d)=owner.destination {value["destination"]=d.json();}
                 value["approval"]=self.api.approvals.iter().find(|a|a.pane==pane && a.live())
                     .map_or(Value::Null,|a|json!({"request":a.number,"question":a.question}));
+                if let Some((number,question))=owner.remote().and_then(|r|r.approval.as_ref()){
+                    value["approval"]=json!({"request":number,"question":question});
+                }
                 value["statuses"] = Value::Array(owner.statuses().snapshot());
                 if revisions && let Some(t)=owner.terminal(){value["revision"]=json!(t.revision);}
                 value
