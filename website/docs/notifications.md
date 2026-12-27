@@ -6,7 +6,7 @@ Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Notifications** for desktop mes
 
 In Space, banners appear beside the source pane when possible. Otherwise they appear in your chosen corner.
 
-[Imported panes](remotes.md#work-with-local-and-remote-panes) bring new alerts with them. Respond to a remote app's notification here and the action runs on the server. Graphical apps need Ratspace to own the notification service on that machine.
+[Imported panes](remotes.md#import-into-your-current-desktop) bring new alerts with them. Respond to a remote app's notification here and the action runs on the server. Graphical apps need Ratspace to own the notification service on that machine.
 
 Terminal programs can send alerts with OSC 9, 99 or 777. A bell also works when the terminal is unfocused.
 

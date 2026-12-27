@@ -1,18 +1,30 @@
 # Remotes
 
-You can use the same remote session three ways. [Mix remote and local panes](#work-with-local-and-remote-panes), [connect from a terminal](#work-in-an-ssh-terminal) or [use the full graphical desktop](#work-on-the-full-remote-desktop).
+Use the same session [from Ratspace](#from-ratspace) on your laptop or [from an SSH terminal](#from-an-ssh-terminal) on any machine.
 
-In `server:work`, replace `server` with your SSH alias or paired device name and `work` with your session name.
-
-## Work with local and remote panes
-
-Import a pane, a tab or a whole workspace into your current desktop. For example, keep server logs beside your local editor.
-
-Open [Remotes](components.md#remotes) with <kbd>Super</kbd>+<kbd>C</kbd>. Pick a machine or press <kbd>N</kbd> and enter `server:work`. Use <kbd>Enter</kbd> to browse, <kbd>I</kbd> to import and <kbd>Esc</kbd> to go back.
-
-<div data-remote-demo="import"></div>
+## From Ratspace
 
 Install [Ratspace](README.md) on both machines. [Pair them](#pair-devices) or set up SSH to connect without a prompt.
+
+Press <kbd>Super</kbd>+<kbd>C</kbd> and choose [Remotes](components.md#remotes). Select a session or press <kbd>n</kbd> and enter `server:work`. Replace `server` with your SSH alias or paired device name and `work` with the session name.
+
+### Open the full remote desktop
+
+Press <kbd>a</kbd> to **attach**. You see the server's tabs, panes and graphical apps in a separate session. Your local desktop stays as you left it.
+
+```sh
+ratspace attach server:work
+```
+
+<div data-remote-demo="attach"></div>
+
+Press <kbd>Super</kbd>+<kbd>D</kbd> to **detach**. Your programs keep running on the server. Run the same command to come back. Ratspace starts `work` if needed.
+
+### Import into your current desktop
+
+Keep server logs beside your local editor. Press <kbd>Enter</kbd> to browse, then <kbd>i</kbd> to **import** the selected tab or pane. Press <kbd>w</kbd> while browsing to import the whole workspace.
+
+<div data-remote-demo="import"></div>
 
 <details>
 <summary>Import from the CLI</summary>
@@ -37,15 +49,15 @@ Use the IDs from `browse`. To share in the other direction, run `ratspace worksp
 
 </details>
 
-### Use components with remote panes
+#### Use components with remote panes
 
 Focus an imported pane and press <kbd>Super</kbd>+<kbd>C</kbd>. [Explorer](components.md#explorer) opens the server's directory. [Processes and ports](components.md#processes-and-ports) and [Costs](components.md#costs) inspect the server too.
 
 [Notifications](notifications.md) stays on your desktop. You can switch tabs, wait for a remote agent to ask for attention and jump back from its banner.
 
-## Work in an SSH terminal
+## From an SSH terminal
 
-Use the remote session in any terminal. Only the server needs Ratspace. Skip `ratspace open` if the [session](sessions.md) is already running.
+Only the server needs Ratspace. SSH in and attach to the session from your terminal. Skip `ratspace open` if the [session](sessions.md) is already running.
 
 <div data-remote-demo="ssh"></div>
 
@@ -74,20 +86,6 @@ The [terminal leader](configuration.md#key-bindings) is independent of the deskt
 You can click and type in graphical apps rendered with colored blocks. For sharper graphics in a compatible terminal, try `RATSPACE_TUI_GRAPHICS=kitty ratspace attach --tui work`.
 
 </details>
-
-## Work on the full remote desktop
-
-Use Ratspace on your laptop to see all the server's tabs, panes and graphical apps. Your local tabs stay separate.
-
-On your laptop, select `work` in [Remotes](components.md#remotes) and press <kbd>a</kbd>. Or run this from a local terminal.
-
-```sh
-ratspace attach server:work
-```
-
-<div data-remote-demo="attach"></div>
-
-Press <kbd>Super</kbd>+<kbd>D</kbd> to **detach**. Your programs keep running on the server. Run the same command to come back. Ratspace starts `work` if needed.
 
 ## Pair devices
 
