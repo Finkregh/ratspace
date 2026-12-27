@@ -835,6 +835,10 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     }
     if !json_output {
         match method.as_str() {
+            "workspace.import" => {
+                println!("{}", import_summary(&result)?);
+                return Ok(());
+            }
             "config.reload" => {
                 println!("Config reloaded");
                 return Ok(());
@@ -952,6 +956,29 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn import_summary(result: &Value) -> Result<String> {
+    let target = result["target"].as_str().context("missing import target")?;
+    let count = result["panes"].as_u64().context("missing pane count")?;
+    if count == 0 {
+        return Ok(format!("Connected to {target}. No panes to import yet."));
+    }
+    let noun = if count == 1 { "pane" } else { "panes" };
+    let tabs: Vec<_> = result["local_tabs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let destination = match tabs.as_slice() {
+        [] => String::new(), // Older hosts only report counts.
+        [tab] => format!(" into local tab {tab}"),
+        [others @ .., last] => format!(" into local tabs {} and {last}", others.join(", ")),
+    };
+    Ok(format!(
+        "Imported {count} {noun} from {target}{destination}."
+    ))
 }
 
 fn connect(session: Option<crate::session::Name>, socket: Option<PathBuf>) -> Result<UnixStream> {

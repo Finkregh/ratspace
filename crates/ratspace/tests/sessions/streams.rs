@@ -481,6 +481,41 @@ fn offscreen_import_forwards_status_and_answers_only_the_current_request() {
 }
 
 #[test]
+fn import_summary_points_to_the_local_tabs_and_json_remains_opt_in() {
+    let home = Home::new();
+    home.run(&["open", "desk"]);
+    home.run(&["open", "work"]);
+    home.run(&["-s", "work", "run", "--tab", "2", "--", "sh"]);
+    let import = |args: &[&str]| {
+        let output = home
+            .binary()
+            .args(["-s", "desk", "workspace", "import", "local:work"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(
+        import(&["--pane", "pane-1"]),
+        "Imported 1 pane from local:work into local tab 1.\n"
+    );
+    let tab: serde_json::Value = serde_json::from_str(&import(&["--tab", "1", "--json"])).unwrap();
+    assert_eq!(tab["target"], "local:work");
+    assert_eq!(tab["tabs"], 1);
+    assert_eq!(tab["panes"], 1);
+    assert_eq!(tab["local_tabs"], serde_json::json!(["2"]));
+    assert_eq!(
+        import(&[]),
+        "Imported 2 panes from local:work into local tabs 2 and 3.\n"
+    );
+}
+
+#[test]
 fn selective_import_uses_one_connection_and_follows_tab_membership() {
     let home = Home::new();
     home.run(&["session", "create", "desk"]);

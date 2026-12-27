@@ -53,15 +53,14 @@ impl State {
             Pick::Workspace => true,
         };
         let tabs = meta.tabs.iter().filter(|t| group(t)).count();
-        let panes = match pick {
-            Pick::Pane(_) => 1,
+        let panes: FxHashSet<u64> = match pick {
+            Pick::Pane(n) => [n].into_iter().collect(),
             _ => meta
                 .tabs
                 .iter()
                 .filter(|t| group(t))
-                .flat_map(|t| &t.panes)
-                .collect::<FxHashSet<_>>()
-                .len(),
+                .flat_map(|t| t.panes.iter().copied())
+                .collect(),
         };
         if let Err(e) = self.project(key, meta.clone(), Some(&pick)) {
             if fresh {
@@ -75,7 +74,24 @@ impl State {
             // The first viewer resize clears any banners from the headless host.
             self.api.pending_return_hint = Some(key.into());
         }
-        Ok(json!({"target":key,"session":meta.session,"tabs":tabs,"panes":panes}))
+        // A single pane can land in the current tab, and an existing import
+        // may have moved. Report the actual local layout after projection.
+        let mut local_tabs = Vec::new();
+        if let Some(mux) = &self.multiplexer {
+            for tab in mux.tab_info() {
+                if tab.panes.iter().any(|id| {
+                    mux.pane(*id)
+                        .and_then(Pane::remote)
+                        .is_some_and(|r| r.key == key && panes.contains(&r.id))
+                }) {
+                    local_tabs.push(tab.number);
+                }
+            }
+        }
+        Ok(json!({
+            "target": key, "session": meta.session, "tabs": tabs,
+            "panes": panes.len(), "local_tabs": local_tabs,
+        }))
     }
 
     pub(in crate::compositor::state) fn show_return_hint(&mut self) {
