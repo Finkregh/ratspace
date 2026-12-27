@@ -208,6 +208,43 @@ fn pairing_is_single_use_and_revocation_disconnects_live_import() {
             .unwrap()
             .contains("through-peer")
     });
+    let inbox = b.run(&[
+        "-s",
+        "desk",
+        "component",
+        "run",
+        "notifications",
+        "--pane",
+        "pane-2",
+    ]);
+    let inbox = inbox["id"].as_str().unwrap();
+    b.run(&[
+        "-s",
+        "desk",
+        "send",
+        "-b",
+        "pane-2",
+        "--submit",
+        r#"printf '\033]9;Turn finished\007'"#,
+    ]);
+    super::until(|| {
+        b.run(&["-s", "desk", "component", "inspect", inbox])["text"]
+            .as_str()
+            .unwrap_or("")
+            .contains("Turn finished")
+    });
+    let costs = b.run(&[
+        "-s",
+        "desk",
+        "component",
+        "run",
+        "costs",
+        "--pane",
+        "pane-2",
+    ]);
+    assert_eq!(costs["remote"], "bee:work");
+    assert_eq!(costs["source_pane"], "pane-2");
+    assert_eq!(costs["ready"], true);
     use std::{
         io::{Read, Write},
         net::{TcpListener, TcpStream},
@@ -312,6 +349,13 @@ fn remote_state_replays_and_updates_an_existing_local_component() {
         })
     };
     check("first");
+    let inputs: Vec<ratspace_component::workspace::Input> =
+        serde_json::from_value(home.run(&["-s", "b", "component", "inputs", id])).unwrap();
+    let input = inputs.iter().find(|i| i.id == "pane-2").unwrap();
+    assert!(input.is_terminal());
+    let origin = input.remote.as_ref().unwrap();
+    assert_eq!(origin.target, "local:a");
+    assert_eq!(origin.pane, "pane-1");
     publish("second");
     check("second");
 }
