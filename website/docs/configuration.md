@@ -66,6 +66,17 @@ Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> to navigate scrollback. 
 
 </details>
 
+## Keyboard layout
+
+Set an XKB layout and run `ratspace reload`. Omit `layout` to use the XKB default.
+
+```toml
+[keyboard]
+layout = "fr" # or "de", "us(dvorak)"
+```
+
+Shortcuts use unshifted characters. On AZERTY, rebind the tab shortcuts to the symbols on the number row.
+
 ## Status bar
 
 Hold <kbd>Super</kbd> for tab numbers or <kbd>Super</kbd>+<kbd>Shift</kbd> for the full bar.
