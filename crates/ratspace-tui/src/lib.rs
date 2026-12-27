@@ -265,3 +265,6 @@ impl View {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod demo;
