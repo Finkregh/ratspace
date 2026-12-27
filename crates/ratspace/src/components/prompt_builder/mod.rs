@@ -56,7 +56,7 @@ impl Builder {
         let mut sources = vec![];
         let mut destinations = vec![];
         for input in inputs {
-            if input.component.is_none() && !input.dialog && input.app.is_none() {
+            if input.is_terminal() {
                 destinations.push(input.id.clone());
                 sources.push(Source::Terminal(input.id, input.title));
             }
@@ -69,6 +69,9 @@ impl Builder {
                 {
                     sources.push(Source::Text(key, value.into()));
                 }
+            }
+            if input.remote.is_some() {
+                continue;
             }
             for key in ["file", "screenshot"] {
                 if key == "file"
@@ -183,10 +186,7 @@ impl Builder {
                 && let Some(id) = &self.target
             {
                 anyhow::ensure!(
-                    inputs.iter().any(|i| i.component.is_none()
-                        && !i.dialog
-                        && i.app.is_none()
-                        && i.id == *id),
+                    inputs.iter().any(|i| i.is_terminal() && i.id == *id),
                     "Destination disconnected"
                 );
             }

@@ -153,6 +153,11 @@ impl RemotePane {
         self.size = (w, h);
         self.fit();
     }
+    pub fn source_grid(&self) -> Option<&Buffer> {
+        self.grid
+            .as_ref()
+            .filter(|_| !self.dimmed() && !self.graphical)
+    }
     pub fn grid(&self) -> Option<&Buffer> {
         self.overlay
             .as_ref()

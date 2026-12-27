@@ -256,6 +256,15 @@ impl State {
                         "cwd": cwd.as_deref().and_then(std::path::Path::to_str),
                         "data": p.output,
                     });
+                    if let Some(r) = p.remote() {
+                        input["remote"] = json!({
+                            "target": r.key,
+                            "pane": format!("pane-{}", r.id),
+                            "connected": r.sender.is_some(),
+                            "graphical": r.graphical,
+                        });
+                        input["component"] = json!(r.component);
+                    }
                     if p.component_name() == Some("explorer") && p.output.is_null() {
                         input["data"] =
                             json!({"file":state["file"].as_str().filter(|s| !s.is_empty())});

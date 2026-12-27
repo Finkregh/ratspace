@@ -197,8 +197,7 @@ impl Preview {
                             .and_then(|v| v.as_str())
                     };
                     let path = |value: &str| {
-                        Path::new(value)
-                            .is_absolute()
+                        (input.remote.is_none() && Path::new(value).is_absolute())
                             .then(|| Content::Path(value.into()))
                     };
                     let content = get("screenshot")

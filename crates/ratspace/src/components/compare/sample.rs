@@ -14,7 +14,9 @@ impl Sample {
     pub fn from(input: &Input) -> Option<Self> {
         use std::os::unix::fs::MetadataExt;
         let get = |key: &str| input.state.get(key)?.as_str().filter(|s| !s.is_empty());
-        if let Some(path) = get("screenshot").or_else(|| get("file")) {
+        if input.remote.is_none()
+            && let Some(path) = get("screenshot").or_else(|| get("file"))
+        {
             let path = PathBuf::from(path);
             if !path.is_absolute() {
                 return None;

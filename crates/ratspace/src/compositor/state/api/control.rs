@@ -16,6 +16,12 @@ pub(super) struct Completed {
 }
 
 fn capture(pane: &Pane) -> String {
+    if let Some(remote) = pane.remote() {
+        return remote
+            .source_grid()
+            .map(super::component::rendered_text)
+            .unwrap_or_default();
+    }
     let Some(terminal) = pane.terminal() else {
         return pane
             .component_frame()
