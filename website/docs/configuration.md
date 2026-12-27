@@ -92,13 +92,12 @@ font_size = 18.0
 
 ## Clipboard history
 
-Set `history_entries` to change how many copies are kept, or to `0` to disable the history.
-All sessions share the history, so the last session you start or reload sets the limit for every one.
-The clipboard history will be stored unencrypted in `~/.local/state/ratspace/clipboard.db`.
+The default behavior is to share the history between sessions, and any logout or reboot will delete it.
 
 ```toml
 [clipboard]
-history_entries = 100
+history_entries = 100 # 0 disables the history
+persist = false       # true stores the history unencrypted in ~/.local/state/ratspace/clipboard.db
 ```
 
 ## Animations
