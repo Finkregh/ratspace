@@ -20,6 +20,10 @@ impl Reload {
         wallpaper.load()?;
         Ok(Self { config, wallpaper })
     }
+
+    pub(crate) fn history_entries(&self) -> usize {
+        self.config.clipboard.history_entries
+    }
 }
 
 impl State {

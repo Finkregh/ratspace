@@ -248,6 +248,7 @@ fn dispatch(
     let deadline = Instant::now() + REQUEST_TIMEOUT;
     let mut checkpoint = None;
     let mut capture = None;
+    let mut history_entries = None;
     let delete = request.method == "session.delete";
     let transport = match request.method.as_str() {
         "app.stage" => match Paste::prepare(&request.params) {
@@ -294,7 +295,10 @@ fn dispatch(
         // Read the host's XDG config off the compositor thread. The caller
         // can request a reload but cannot supply a path or remote settings.
         "config.reload" => match crate::compositor::state::Reload::load() {
-            Ok(config) => Transport::Reload(Box::new(config)),
+            Ok(config) => {
+                history_entries = Some(config.history_entries());
+                Transport::Reload(Box::new(config))
+            }
             Err(error) => return Ok(Response::error(request.id, -32000, format!("{error:#}"))),
         },
         "session.switch" => match session::connect(&request) {
@@ -326,6 +330,16 @@ fn dispatch(
             Ok(value) => Response::success(response.id, value),
             Err(error) => Response::error(response.id, -32000, format!("{error:#}")),
         });
+    }
+    if response.error.is_none()
+        && let Some(max_entries) = history_entries
+        && let Err(error) = history.lock().unwrap().set_max_entries(max_entries)
+    {
+        return Ok(Response::error(
+            response.id,
+            -32000,
+            format!("config reloaded, but the clipboard history limit was not saved: {error}"),
+        ));
     }
     // Only the calling client waits for the durable write. A timeout or write
     // error must never turn a stop request into an unacknowledged shutdown.

@@ -133,7 +133,7 @@ impl History {
         Ok(history)
     }
 
-    fn set_max_entries(&mut self, max_entries: usize) -> Result<()> {
+    pub(crate) fn set_max_entries(&mut self, max_entries: usize) -> Result<()> {
         let max_entries = max_entries as i64;
         if saved_max_entries(&self.database)? == Some(max_entries) {
             return Ok(());
