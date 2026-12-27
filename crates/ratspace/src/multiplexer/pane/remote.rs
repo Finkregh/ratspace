@@ -19,6 +19,7 @@ pub(crate) struct RemotePane {
     pub sender: Option<Sender>,
     pub confirm: bool,
     pub graphical: bool,
+    pub space: Option<model::Area>,
     pub component: Option<String>,
     pub approval: Option<(u64, String)>,
     pub(super) size: (u16, u16),
@@ -66,6 +67,7 @@ impl Pane {
             component: meta.component.clone(),
             approval: None,
             graphical: meta.graphical,
+            space: meta.space,
             size: (1, 1),
             statuses: Statuses::default(),
             image: None,
@@ -82,6 +84,7 @@ impl Pane {
     pub(crate) fn remote_meta(&mut self, meta: &model::Pane) {
         let Some(r) = self.remote_mut() else { return };
         r.graphical = meta.graphical;
+        r.space = meta.space;
         r.approval.clone_from(&meta.approval);
         if r.reports != meta.statuses {
             r.reports.clone_from(&meta.statuses);

@@ -246,12 +246,13 @@ impl State {
                 };
                 if let Some(id) = ids.get(n) {
                     if let Some(pane) = mux.pane_mut(*id) {
+                        layout_changed |= pane.remote().is_some_and(|r| r.space != info.space);
                         pane.remote_meta(info);
-                        if let Some(remote) = pane.remote_mut() {
-                            if remote.sender.is_none() {
-                                remote.sender = Some(tx.clone());
-                                remote.fit();
-                            }
+                        if let Some(remote) = pane.remote_mut()
+                            && remote.sender.is_none()
+                        {
+                            remote.sender = Some(tx.clone());
+                            remote.fit();
                         }
                     }
                     continue;
