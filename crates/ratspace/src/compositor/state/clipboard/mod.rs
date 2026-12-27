@@ -183,6 +183,14 @@ impl State {
         );
     }
 
+    fn offer_text(&mut self, text: Arc<str>) {
+        let export = self.clipboard.host_focused;
+        self.clipboard
+            .worker
+            .transfer(Input::Text(text.clone()), Destination::Capture { export });
+        self.offer(Offer::Text(text));
+    }
+
     pub(super) fn copy_selection(&mut self) {
         let Some(id) = self.focused_pane_id() else {
             return;
@@ -195,13 +203,7 @@ impl State {
         else {
             return;
         };
-        let text: Arc<str> = text.into();
-        if self.clipboard.host_focused {
-            self.clipboard
-                .worker
-                .transfer(Input::Text(text.clone()), Destination::Host);
-        }
-        self.offer(Offer::Text(text));
+        self.offer_text(text.into());
     }
 
     pub(super) fn paste_selection(&mut self) {

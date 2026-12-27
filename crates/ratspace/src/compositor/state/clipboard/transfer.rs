@@ -203,11 +203,15 @@ mod tests {
             write_client(writer.into(), text.as_bytes()).unwrap();
             worker.transfer(Input::Client(reader), Destination::Capture { export });
         }
+        worker.transfer(
+            Input::Text("terminal".into()),
+            Destination::Capture { export: true },
+        );
         drop(worker);
         let recorded = history.lock().unwrap().list().unwrap();
         let recorded: Vec<_> = recorded.iter().map(|entry| entry.text.as_str()).collect();
-        assert_eq!(recorded, ["shared", "private"]);
-        assert_eq!(exported.iter().collect::<Vec<_>>(), ["shared"]);
+        assert_eq!(recorded, ["terminal", "shared", "private"]);
+        assert_eq!(exported.iter().collect::<Vec<_>>(), ["shared", "terminal"]);
     }
 
     #[test]
