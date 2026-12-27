@@ -4,7 +4,7 @@ use super::{Kind, PaneId, State, Value, json};
 use crate::{
     api::server::Dispatch,
     multiplexer::{Pane, SplitAxis},
-    session::remote::{Connection, Event, Message, Opened},
+    session::remote::{Connection, Event, LayoutStamp, Message, Opened, Tile},
 };
 use anyhow::{Context, Result, ensure};
 use ratspace_client::{Change, model::Workspace};
@@ -100,13 +100,11 @@ impl State {
                     mux.panes_mut()
                         .find_map(|p| p.remote_mut().filter(|r| r.id == id && r.key == key))
                 });
-                if let Some(r) = target {
-                    if r.update(update).is_err() {
-                        return;
-                    }
-                }
-                if let Some(tx) = &c.sender {
-                    let _ = tx.ack(id);
+                // Lost credit or an invalid delta needs a new full frame on reconnect.
+                if target.is_some_and(|r| r.update(update).is_err())
+                    || c.sender.as_ref().is_some_and(|tx| tx.ack(id).is_err())
+                {
+                    c.interrupt();
                 }
                 self.queue_terminal_redraw();
                 Ok(())
@@ -250,7 +248,10 @@ impl State {
                     if let Some(pane) = mux.pane_mut(*id) {
                         pane.remote_meta(info);
                         if let Some(remote) = pane.remote_mut() {
-                            remote.sender = Some(tx.clone());
+                            if remote.sender.is_none() {
+                                remote.sender = Some(tx.clone());
+                                remote.fit();
+                            }
                         }
                     }
                     continue;
@@ -274,23 +275,25 @@ impl State {
                 added.push((id, info));
             }
             if let Some(i) = index {
-                let shape = (
-                    tab.layout.clone(),
-                    tab.panes
+                let shape = LayoutStamp {
+                    layout: tab.layout.clone(),
+                    tiles: tab
+                        .panes
                         .iter()
                         .filter_map(|n| {
-                            meta.panes
-                                .iter()
-                                .find(|p| p.id == *n)
-                                .map(|p| (*n, p.area, p.floating))
+                            meta.panes.iter().find(|p| p.id == *n).map(|p| Tile {
+                                id: *n,
+                                area: p.area,
+                                floating: p.floating,
+                            })
                         })
                         .collect::<Vec<_>>(),
-                );
+                };
                 if link.layouts.get(&tab.id) != Some(&shape) {
                     let cells = shape
-                        .1
+                        .tiles
                         .iter()
-                        .filter_map(|(n, a, float)| Some((*ids.get(n)?, *a, *float)))
+                        .filter_map(|t| Some((*ids.get(&t.id)?, t.area, t.floating)))
                         .collect::<Vec<_>>();
                     layout_changed |= mux.project_layout(i, &tab.layout, &cells);
                     link.layouts.insert(tab.id.clone(), shape);

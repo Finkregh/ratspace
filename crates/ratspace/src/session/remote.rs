@@ -75,6 +75,18 @@ impl Opened {
         })
     }
 }
+#[derive(PartialEq)]
+pub(crate) struct LayoutStamp {
+    pub layout: String,
+    pub tiles: Vec<Tile>,
+}
+#[derive(PartialEq)]
+pub(crate) struct Tile {
+    pub id: u64,
+    pub area: ratspace_client::model::Area,
+    pub floating: bool,
+}
+
 pub(crate) struct Connection {
     socket: Arc<Mutex<Option<UnixStream>>>,
     pub sender: Option<Sender>,
@@ -83,8 +95,7 @@ pub(crate) struct Connection {
     pub clipboard: bool,
     pub desktop: bool,
     pub follow_new: bool,
-    pub layouts:
-        rustc_hash::FxHashMap<String, (String, Vec<(u64, ratspace_client::model::Area, bool)>)>,
+    pub layouts: rustc_hash::FxHashMap<String, LayoutStamp>,
     pub paired: bool,
     pub forwards: std::collections::BTreeMap<u16, super::forward::Forward>,
     pub ports: rustc_hash::FxHashMap<u64, Vec<String>>,
@@ -96,6 +107,11 @@ pub(crate) struct Connection {
 impl Drop for Connection {
     fn drop(&mut self) {
         let _ = self.stop.try_send(false);
+        self.interrupt();
+    }
+}
+impl Connection {
+    pub fn interrupt(&self) {
         if let Ok(socket) = self.socket.lock()
             && let Some(s) = socket.as_ref()
         {
