@@ -67,6 +67,8 @@ pub(crate) type SharedHistory = Arc<Mutex<History>>;
 
 pub(crate) struct History {
     database: Connection,
+    /// Why the history is kept only in memory.
+    pub(crate) open_error: Option<String>,
 }
 
 impl History {
@@ -87,7 +89,9 @@ impl History {
 
         opened.or_else(|error| {
             eprintln!("ratspace: clipboard history will not be saved: {error:#}");
-            Self::in_memory(max_entries)
+            let mut history = Self::in_memory(max_entries)?;
+            history.open_error = Some(format!("{error:#}"));
+            Ok(history)
         })
     }
 
@@ -128,7 +132,10 @@ impl History {
             version => bail!("unsupported clipboard history version {version}"),
         }
 
-        let mut history = Self { database };
+        let mut history = Self {
+            database,
+            open_error: None,
+        };
         history.set_max_entries(max_entries)?;
         Ok(history)
     }
@@ -404,6 +411,7 @@ mod tests {
             let before = fs::read(&path).unwrap();
             assert!(History::open_file(&path, 100).is_err());
             let mut history = History::open(Some(&path), 100).unwrap();
+            assert!(history.open_error.is_some());
             history.record("one").unwrap();
             assert_eq!(ids(&history), [1]);
             assert_eq!(fs::read(&path).unwrap(), before);
@@ -412,7 +420,7 @@ mod tests {
     }
 
     #[test]
-    fn open_applies_a_lower_limit_and_zero_removes_everything() {
+    fn changing_the_limit_applies_to_saved_and_later_copies() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("clipboard.db");
         let mut history = History::open_file(&path, 100).unwrap();
@@ -421,24 +429,9 @@ mod tests {
         }
         assert_eq!(ids(&History::open_file(&path, 2).unwrap()), [3, 2]);
 
-        let mut disabled = History::open_file(&path, 0).unwrap();
-        assert!(ids(&disabled).is_empty());
-        assert!(!contains_text(root.path(), "hunter2"));
-        disabled.record("hunter2").unwrap();
-        assert!(!contains_text(root.path(), "hunter2"));
-    }
-
-    #[test]
-    fn changing_the_limit_applies_to_saved_and_later_copies() {
-        let root = tempfile::tempdir().unwrap();
-        let mut history = History::open_file(&root.path().join("clipboard.db"), 100).unwrap();
-        for text in ["one", "two", "hunter2"] {
-            history.record(text).unwrap();
-        }
-        history.set_max_entries(2).unwrap();
-        assert_eq!(ids(&history), [3, 2]);
-
         history.set_max_entries(0).unwrap();
+        assert!(ids(&history).is_empty());
+        assert!(!contains_text(root.path(), "hunter2"));
         history.record("hunter2").unwrap();
         assert!(ids(&history).is_empty());
         assert!(!contains_text(root.path(), "hunter2"));
@@ -494,25 +487,17 @@ mod tests {
     }
 
     #[test]
-    fn deleted_text_does_not_remain_on_disk() {
-        let root = tempfile::tempdir().unwrap();
-        let mut history = History::open_file(&root.path().join("clipboard.db"), 100).unwrap();
-        let on_disk = || contains_text(root.path(), "hunter2");
-        history.record("hunter2").unwrap();
-        assert!(on_disk());
-        history.delete(1).unwrap();
-        assert!(!on_disk());
-    }
-
-    #[test]
-    fn evicted_text_does_not_remain_on_disk() {
+    fn deleted_and_evicted_text_does_not_remain_on_disk() {
         let root = tempfile::tempdir().unwrap();
         let mut history = History::open_file(&root.path().join("clipboard.db"), 1).unwrap();
-        let on_disk = || contains_text(root.path(), "hunter2");
+        let on_disk = |text| contains_text(root.path(), text);
         history.record("hunter2").unwrap();
-        assert!(on_disk());
-        history.record("two").unwrap();
-        assert!(!on_disk());
+        assert!(on_disk("hunter2"));
+        history.record("swordfish").unwrap();
+        assert!(!on_disk("hunter2"));
+        assert!(on_disk("swordfish"));
+        history.delete(2).unwrap();
+        assert!(!on_disk("swordfish"));
     }
 
     #[test]

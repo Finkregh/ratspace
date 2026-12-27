@@ -4,7 +4,9 @@ mod transfer;
 mod viewer;
 
 use super::State;
-use crate::{clipboard_history::SharedHistory, multiplexer::PaneId};
+use crate::{
+    clipboard_history::SharedHistory, multiplexer::PaneId, notifications::appearance::Kind,
+};
 use anyhow::Result;
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use smithay::{
@@ -65,6 +67,7 @@ pub(crate) enum Offer {
 enum Message {
     Copied(u64),
     Paste(PaneId, String),
+    NotSaved(String),
 }
 
 pub(super) struct Clipboard {
@@ -77,6 +80,7 @@ pub(super) struct Clipboard {
     sender: channel::Sender<Message>,
     worker: Worker,
     pub(super) history: Option<SharedHistory>,
+    history_open_error: Option<String>,
     // Keep the foreign Wayland display alive until the worker has joined.
     backend: Option<Rc<RefCell<WinitGraphicsBackend<GlesRenderer>>>>,
     host_focused: bool,
@@ -94,6 +98,14 @@ impl Clipboard {
             .handle()
             .insert_source(receiver, |event, _, state| match event {
                 channel::Event::Msg(Message::Paste(id, text)) => state.paste_text(id, &text),
+                channel::Event::Msg(Message::NotSaved(reason)) => {
+                    state.notify(
+                        Kind::Warning,
+                        "Copy not saved to clipboard history",
+                        reason,
+                        None,
+                    );
+                }
                 channel::Event::Msg(Message::Copied(generation))
                     if state.clipboard.generation == generation =>
                 {
@@ -105,6 +117,9 @@ impl Clipboard {
                 _ => {}
             })
             .map_err(|error| anyhow::anyhow!("register clipboard listener: {error:?}"))?;
+        let history_open_error = history
+            .as_ref()
+            .and_then(|history| history.lock().unwrap().open_error.take());
         Ok(Self {
             wlr: wlr_data_control::DataControlState::new::<State, _>(display, None, |_| true),
             ext: ext_data_control::DataControlState::new::<State, _>(display, None, |_| true),
@@ -114,6 +129,7 @@ impl Clipboard {
             generation: 0,
             worker: Worker::new(sender.clone(), history.clone())?,
             history,
+            history_open_error,
             sender,
             backend: None,
             host_focused: false,
@@ -156,6 +172,17 @@ impl State {
         self.forward(crate::session::wire::Request::Clipboard);
         self.forward(crate::session::wire::Request::Focus(focused));
         self.clipboard_focus(focused);
+    }
+
+    pub(super) fn notify_history_open_error(&mut self) {
+        if let Some(error) = self.clipboard.history_open_error.take() {
+            self.notify(
+                Kind::Warning,
+                "Clipboard history is kept only in memory",
+                error,
+                None,
+            );
+        }
     }
 
     pub(super) fn host_clipboard_focus(&self) -> Option<bool> {

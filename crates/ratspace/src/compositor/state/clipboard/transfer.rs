@@ -45,6 +45,7 @@ enum Job {
 }
 
 pub(super) struct Worker {
+    sender: channel::Sender<Message>,
     jobs: Option<SyncSender<Job>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -55,6 +56,7 @@ impl Worker {
         history: Option<SharedHistory>,
     ) -> io::Result<Self> {
         let (jobs, receiver) = mpsc::sync_channel(16);
+        let messages = sender.clone();
         let thread = thread::Builder::new()
             .name("ratspace-clipboard".into())
             .spawn(move || {
@@ -97,12 +99,15 @@ impl Worker {
                             if let Some(host) = host.as_mut().filter(|_| export) {
                                 let _ = host.set_contents(text.clone());
                             }
-                            if let Some(history) = &history {
-                                record(history, &text);
+                            if let Some(history) = &history
+                                && let Err(error) = history.lock().unwrap().record(&text)
+                            {
+                                eprintln!("ratspace: cannot save clipboard history: {error}");
+                                let _ = messages.send(Message::NotSaved(error.to_string()));
                             }
                         }
                         Destination::Terminal(id) => {
-                            let _ = sender.send(Message::Paste(id, text));
+                            let _ = messages.send(Message::Paste(id, text));
                         }
                         Destination::Client(fd) => {
                             let _ = write_client(fd, text.as_bytes());
@@ -111,6 +116,7 @@ impl Worker {
                 }
             })?;
         Ok(Self {
+            sender,
             jobs: Some(jobs),
             thread: Some(thread),
         })
@@ -122,8 +128,13 @@ impl Worker {
 
     pub(super) fn transfer(&self, input: Input, destination: Destination) {
         let jobs = self.jobs.as_ref().unwrap();
+        let is_copy = matches!(destination, Destination::Capture { .. });
         if let Err(error) = jobs.try_send(Job::Transfer(input, destination)) {
             eprintln!("ratspace: clipboard copy or paste was dropped: {error}");
+            if is_copy {
+                let reason = "Too many copies and pastes at once";
+                let _ = self.sender.send(Message::NotSaved(reason.into()));
+            }
         }
     }
 }
@@ -177,12 +188,6 @@ pub(super) fn write_client(fd: OwnedFd, mut data: &[u8]) -> io::Result<()> {
         }
     }
     Ok(())
-}
-
-fn record(history: &SharedHistory, text: &str) {
-    if let Err(error) = history.lock().unwrap().record(text) {
-        eprintln!("ratspace: cannot save clipboard history: {error}");
-    }
 }
 
 #[cfg(test)]

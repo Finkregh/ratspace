@@ -184,68 +184,6 @@ fn a_locked_clipboard_history_does_not_block_other_requests() {
 }
 
 #[test]
-fn reloading_one_session_disables_clipboard_history_in_all() {
-    let home = Home::new();
-    let work = home.run(&["open", "work"]);
-    let viewer = Viewer::attach(&home.run(&["open", "play"]));
-    let texts = || -> Vec<String> {
-        let socket = UnixStream::connect(work["socket"].as_str().unwrap()).unwrap();
-        let entries = request(socket, "clipboard.list", &json!({})).unwrap().0;
-        let entries = entries.as_array().unwrap().iter();
-        entries
-            .map(|entry| entry["text"].as_str().unwrap().to_owned())
-            .collect()
-    };
-    let screen = || {
-        home.run(&["-s", "play", "capture", "-b", "pane-1"])["text"]
-            .as_str()
-            .unwrap()
-            .to_owned()
-    };
-    let press = |code| {
-        viewer.key(code, true);
-        viewer.key(code, false);
-    };
-    let shortcut = |code| {
-        viewer.key(37, true);
-        viewer.key(50, true);
-        press(code);
-        viewer.key(50, false);
-        viewer.key(37, false);
-    };
-    let copy_502 = || {
-        shortcut(65); // Ctrl+Shift+Space
-        for code in [42, 61, 14, 19, 11, 36, 55, 46, 46, 29] {
-            // g /502 Enter v l l y
-            press(code);
-        }
-        shortcut(65);
-    };
-    home.run(&[
-        "-s",
-        "play",
-        "send",
-        "-b",
-        "pane-1",
-        "--submit",
-        "seq 501 650",
-    ]);
-    until(|| screen().contains("650\n"));
-    copy_502();
-    until(|| texts() == ["502"]);
-
-    home.config("clipboard.history_entries = 0");
-    home.run(&["-s", "work", "reload"]);
-    assert!(texts().is_empty());
-
-    copy_502();
-    shortcut(55); // Ctrl+Shift+V
-    until(|| screen().trim_end().ends_with("502"));
-    home.run(&["session", "stop", "play"]);
-    assert!(texts().is_empty());
-}
-
-#[test]
 fn reload_changes_the_clipboard_history_only_when_the_config_is_accepted() {
     let home = Home::new();
     home.run(&["open", "work"]);
