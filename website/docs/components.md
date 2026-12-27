@@ -144,6 +144,10 @@ Track Codex and Claude Code token usage, estimated costs and [reported totals](a
 
 Press <kbd>Super</kbd>+<kbd>Y</kbd> to search [text you copied](configuration.md#clipboard-history). <kbd>Enter</kbd> copies an entry again and <kbd>Delete</kbd> removes it.
 
+<div class="component-demo" data-example="clipboard"></div>
+
+Type words in any order to filter. Search covers the first 1 KiB of each entry.
+
 Copies marked as sensitive by a password manager aren't saved.
 
 ## Create a component

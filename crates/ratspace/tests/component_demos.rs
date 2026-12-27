@@ -305,6 +305,21 @@ fn render_examples() {
                 ("new", &[Char('n')]),
             ],
         );
+        record(
+            "clipboard",
+            6,
+            &[
+                ("test", &[]),
+                ("url", &[Down]),
+                ("code", &[Down]),
+                ("build", &[Down]),
+                (
+                    "search",
+                    &"build cargo".chars().map(Char).collect::<Vec<_>>(),
+                ),
+                ("deleted", &[Delete]),
+            ],
+        );
     }
     let mut out = Vec::new();
     writeln!(out, "{{\"styles\":{},", json!(book.styles)).unwrap();
