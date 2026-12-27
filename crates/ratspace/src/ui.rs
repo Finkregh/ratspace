@@ -1,4 +1,5 @@
 //! Space visuals shared by the desktop, session picker and native components.
+pub(crate) mod picker;
 use crate::config::ThemeConfig;
 use anyhow::{Context, Result, bail};
 use ratatui::{
