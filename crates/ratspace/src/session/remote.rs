@@ -1,5 +1,6 @@
 //! Own the network lifecycle off the compositor thread. Each received delta
 //! waits for its consumer. Input never queues across a reconnect.
+pub(crate) mod selection;
 use crate::api::server::Dispatch;
 use anyhow::{Context, Result, bail, ensure};
 use ratspace_client::{Change, Client, Sender, Target, model::Workspace};
@@ -100,7 +101,8 @@ pub(crate) struct Connection {
     pub forwards: std::collections::BTreeMap<u16, super::forward::Forward>,
     pub ports: rustc_hash::FxHashMap<u64, Vec<String>>,
     pub check: std::time::Instant,
-    pub removed: rustc_hash::FxHashSet<u64>,
+    pub selection: selection::Selection,
+    pub latest: Arc<Workspace>,
     pub epoch: u64,
     stop: mpsc::SyncSender<bool>,
 }
@@ -150,6 +152,7 @@ impl Connection {
         } = opened;
         let (stop, rx) = mpsc::sync_channel(1);
         let socket = Arc::new(Mutex::new(Some(client.socket().try_clone()?)));
+        let generation = meta.generation.clone();
         let connection = Self {
             socket: socket.clone(),
             sender: Some(client.sender.clone()),
@@ -163,7 +166,8 @@ impl Connection {
             forwards: Default::default(),
             ports: Default::default(),
             check: std::time::Instant::now(),
-            removed: Default::default(),
+            selection: Default::default(),
+            latest: Arc::new(meta),
             epoch,
             stop,
         };
@@ -203,7 +207,7 @@ impl Connection {
                         let Ok(next) = Opened::with_transport(&key, paired) else {
                             continue;
                         };
-                        if next.meta.generation != meta.generation {
+                        if next.meta.generation != generation {
                             send(Message::Replaced);
                             return;
                         }

@@ -4,27 +4,71 @@ use super::{Kind, PaneId, State, Value, json};
 use crate::{
     api::server::Dispatch,
     multiplexer::{Pane, SplitAxis},
-    session::remote::{Connection, Event, LayoutStamp, Message, Opened, Tile},
+    session::remote::{Connection, Event, LayoutStamp, Message, Opened, Tile, selection::Pick},
 };
 use anyhow::{Context, Result, ensure};
 use ratspace_client::{Change, model::Workspace};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smithay::reexports::calloop::channel;
+use std::sync::Arc;
 
 impl State {
     pub(super) fn import_workspace(
         &mut self,
+        opened: Option<Opened>,
+        tx: channel::Sender<Dispatch>,
+        params: &Value,
+    ) -> Result<Value> {
+        let key = params["target"].as_str().context("missing target")?;
+        let fresh = !self.api.imports.contains_key(key);
+        if fresh {
+            let opened = opened.context("Workspace disconnected. Try again")?;
+            Pick::parse(params, &opened.meta)?;
+            self.start_import(opened, tx, params["desktop"] == true)?;
+        }
+        let link = self.api.imports.get_mut(key).unwrap();
+        ensure!(link.sender.is_some(), "Workspace offline");
+        let meta = link.latest.clone();
+        let pick = Pick::parse(params, &meta)?;
+        let before = link.selection.clone();
+        link.selection.add(&pick, &meta);
+        ensure!(fresh || before != link.selection, "Already imported");
+        let group = |t: &ratspace_client::model::Tab| match &pick {
+            Pick::Pane(n) => t.panes.contains(n),
+            Pick::Tab(id) => &t.id == id,
+            Pick::Workspace => true,
+        };
+        let tabs = meta.tabs.iter().filter(|t| group(t)).count();
+        let panes = match pick {
+            Pick::Pane(_) => 1,
+            _ => meta
+                .tabs
+                .iter()
+                .filter(|t| group(t))
+                .flat_map(|t| &t.panes)
+                .collect::<FxHashSet<_>>()
+                .len(),
+        };
+        if let Err(e) = self.project(key, meta.clone(), Some(&pick)) {
+            if fresh {
+                let _ = self.disconnect_workspace(key);
+            } else if let Some(link) = self.api.imports.get_mut(key) {
+                link.selection = before;
+            }
+            return Err(e);
+        }
+        Ok(json!({"target":key,"session":meta.session,"tabs":tabs,"panes":panes}))
+    }
+
+    fn start_import(
+        &mut self,
         opened: Opened,
         tx: channel::Sender<Dispatch>,
         desktop: bool,
-    ) -> Result<Value> {
+    ) -> Result<()> {
         let key = opened.key.clone();
-        ensure!(
-            !self.api.imports.contains_key(&key),
-            "workspace already imported"
-        );
         ensure!(self.api.imports.len() < 16, "too many remote workspaces");
-        let meta = opened.meta.clone();
+        let meta = &opened.meta;
         ensure!(
             !self
                 .api
@@ -43,24 +87,32 @@ impl State {
         );
         let mut connection = Connection::start(opened, tx)?;
         connection.desktop = desktop;
-        self.api.imports.insert(key.clone(), connection);
-        if let Err(e) = self.project(&key, &meta, true) {
-            let _ = self.disconnect_workspace(&key);
-            return Err(e);
-        }
-        Ok(
-            json!({"target":key,"session":meta.session,"tabs":meta.tabs.len(),"panes":meta.panes.len()}),
-        )
+        self.api.imports.insert(key, connection);
+        Ok(())
     }
 
     pub(super) fn imported_workspaces(&self) -> Value {
-        Value::Array(
-            self.api
-                .imports
-                .iter()
-                .map(|(key, c)| json!({"target":key,"connected":c.sender.is_some(),"clipboard":c.clipboard,"transport":if c.paired{"p2p"}else{"ssh"},"forwards":c.forwards.iter().map(|(local,f)|json!({"local":local,"remote":f.remote})).collect::<Vec<_>>()}))
-                .collect(),
-        )
+        let entries = self
+            .api
+            .imports
+            .iter()
+            .map(|(key, c)| {
+                let forwards: Vec<_> = c
+                    .forwards
+                    .iter()
+                    .map(|(local, f)| json!({"local":local,"remote":f.remote}))
+                    .collect();
+                let panes: Value = self
+                    .remote_ids(key)
+                    .into_iter()
+                    .map(|(remote, local)| (format!("pane-{remote}"), json!(local.external())))
+                    .collect();
+                json!({"target":key, "connected":c.sender.is_some(), "clipboard":c.clipboard,
+                "transport":if c.paired{"p2p"}else{"ssh"}, "forwards":forwards,
+                "all": c.selection.all, "tabs":c.selection.tabs, "panes":panes})
+            })
+            .collect();
+        Value::Array(entries)
     }
 
     pub(super) fn disconnect_workspace(&mut self, key: &str) -> Result<Value> {
@@ -94,7 +146,7 @@ impl State {
             return;
         };
         let result = match message {
-            Message::Update(Change::Workspace(meta)) => self.project(&key, &meta, false),
+            Message::Update(Change::Workspace(meta)) => self.project(&key, Arc::new(meta), None),
             Message::Update(Change::Grid(id, update)) => {
                 let target = self.multiplexer.as_mut().and_then(|mux| {
                     mux.panes_mut()
@@ -132,6 +184,10 @@ impl State {
                                 .and_then(|s| s.strip_prefix("pane-")?.parse::<u64>().ok())
                                 .and_then(|i| self.remote_ids(&key).get(&i).copied())
                                 .map(PaneId::external);
+                            if n.pane.is_some() && pane.is_none() {
+                                let _ = done.send(());
+                                return;
+                            }
                             let content = Notification {
                                 app: format!("{} · {key}", clean(&n.app, 80)),
                                 summary: clean(&n.summary, 160),
@@ -187,7 +243,7 @@ impl State {
                 }
                 c.sender = Some(sender);
                 self.notify(Kind::Success, "Workspace reconnected", &key, None);
-                self.project(&key, &meta, false)
+                self.project(&key, Arc::new(meta), None)
             }
         };
         if let Err(e) = result {
@@ -196,7 +252,7 @@ impl State {
         let _ = done.send(());
     }
 
-    fn project(&mut self, key: &str, meta: &Workspace, initial: bool) -> Result<()> {
+    fn project(&mut self, key: &str, meta: Arc<Workspace>, pick: Option<&Pick>) -> Result<()> {
         let mut ids = self.remote_ids(key);
         ensure!(
             meta.panes.len() <= 512
@@ -205,11 +261,11 @@ impl State {
             "remote workspace too large"
         );
         let mut layout_changed = false;
-        let gone = ids
-            .iter()
-            .filter(|(n, _)| !meta.panes.iter().any(|p| p.id == **n))
-            .map(|(_, i)| *i)
-            .collect::<Vec<_>>();
+        let grid = if self.space.visible {
+            self.space.layout_size
+        } else {
+            self.terminal_size()
+        };
         let link = self.api.imports.get_mut(key).context("disconnected")?;
         let tx = link.sender.as_ref().context("disconnected")?;
         ensure!(
@@ -220,25 +276,59 @@ impl State {
         let previous = mux.active_pane_id();
         let mut first = None;
         let mut added = vec![];
-        let additions = meta
-            .panes
+        let selected: FxHashSet<u64> = meta
+            .tabs
             .iter()
-            .filter(|p| !ids.contains_key(&p.id) && !link.removed.contains(&p.id))
-            .count();
+            .flat_map(|t| {
+                t.panes
+                    .iter()
+                    .copied()
+                    .filter(|&n| link.selection.includes(t, n))
+            })
+            .collect();
+        let gone: Vec<_> = ids
+            .iter()
+            .filter(|(n, _)| !selected.contains(n))
+            .map(|(_, i)| *i)
+            .collect();
+        ids.retain(|n, _| selected.contains(n));
+        let additions = selected.len() - ids.len();
         ensure!(
             mux.panes().count() + additions <= 512,
             "too many panes to import"
         );
+        link.latest = meta.clone();
         link.layouts
             .retain(|name, _| meta.tabs.iter().any(|t| t.id == *name));
         for tab in &meta.tabs {
+            let whole = link.selection.whole_tab(tab);
+            // Expanding a single-pane import to its whole tab keeps the same
+            // local IDs and connections, without splitting unrelated local panes.
+            if whole && pick.is_some() && !link.layouts.contains_key(&tab.id) {
+                let number = mux.next_tab_number();
+                for n in tab
+                    .panes
+                    .iter()
+                    .filter(|n| link.selection.panes.contains(n))
+                {
+                    if let Some(&id) = ids.get(n) {
+                        layout_changed |= mux.move_to_tab(id, number, grid, self.output_size);
+                        first.get_or_insert(id);
+                    }
+                }
+            }
+            if whole && pick.is_some() {
+                for n in &tab.panes {
+                    link.selection.panes.remove(n);
+                }
+            }
             let mut index = tab
                 .panes
                 .iter()
                 .find_map(|n| mux.tab_for_pane(*ids.get(n)?));
 
             for n in &tab.panes {
-                if link.removed.contains(n) {
+                if !link.selection.includes(tab, *n) {
                     continue;
                 }
                 let Some(info) = meta.panes.iter().find(|p| p.id == *n) else {
@@ -258,7 +348,11 @@ impl State {
                     continue;
                 }
                 let pane = Pane::imported(key, &meta.host, &meta.generation, info, tx.clone());
-                let id = if let Some(i) = index {
+                let id = if !whole {
+                    let (_, axis) = mux.tab_split(mux.active_tab_index(), grid, self.output_size);
+                    mux.split_active(pane, axis)
+                        .context("cannot split current tab")?
+                } else if let Some(i) = index {
                     let axis = if info.area.y > 0 {
                         SplitAxis::TopBottom
                     } else {
@@ -275,7 +369,7 @@ impl State {
                 ids.insert(*n, id);
                 added.push((id, info));
             }
-            if let Some(i) = index {
+            if whole && let Some(i) = index {
                 let shape = LayoutStamp {
                     layout: tab.layout.clone(),
                     tiles: tab
@@ -321,6 +415,7 @@ impl State {
                     .collect();
             }
         }
+        let initial = pick.is_some();
         let follow = link.follow_new;
         if first.is_some() {
             link.follow_new = false;
@@ -350,7 +445,8 @@ impl State {
             self.queue_terminal_redraw();
         }
         for id in gone {
-            self.finish_close_pane(id)?
+            // A pane that leaves a followed tab may come back later.
+            self.finish_close_pane(id)?;
         }
         Ok(())
     }
@@ -362,8 +458,18 @@ impl State {
             .and_then(|m| m.pane(id))
             .and_then(Pane::remote)
             && let Some(c) = self.api.imports.get_mut(&r.key)
+            && c.latest
+                .tabs
+                .iter()
+                .any(|t| t.panes.contains(&r.id) && c.selection.includes(t, r.id))
         {
-            c.removed.insert(r.id);
+            c.selection.removed.insert(r.id);
+            c.layouts.retain(|name, _| {
+                !c.latest
+                    .tabs
+                    .iter()
+                    .any(|t| t.id == *name && t.panes.contains(&r.id))
+            });
         }
     }
 

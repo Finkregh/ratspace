@@ -35,8 +35,23 @@ fn stalled_viewer_does_not_block_input_or_other_subscribers() {
     let mut first = connect(&info);
     let mut second = connect(&info);
     let (mut a, mut b) = (None, None);
-    next(&mut first, &mut a);
-    next(&mut second, &mut b);
+    // The PTY can echo keystrokes before the shell has even drawn its
+    // prompt. Do not compare two different stages of shell startup.
+    for (client, grid) in [(&mut first, &mut a), (&mut second, &mut b)] {
+        loop {
+            next(client, grid);
+            if grid
+                .as_ref()
+                .unwrap()
+                .content
+                .iter()
+                .any(|cell| !cell.symbol().trim().is_empty())
+            {
+                break;
+            }
+            client.sender.ack(1).unwrap();
+        }
+    }
     second.sender.ack(1).unwrap();
     for (client, ch) in [(first.sender.clone(), 'x'), (second.sender.clone(), 'y')] {
         client
@@ -358,4 +373,61 @@ fn offscreen_import_forwards_status_and_answers_only_the_current_request() {
         true
     );
     home.fails(&answer);
+}
+
+#[test]
+fn selective_import_uses_one_connection_and_follows_tab_membership() {
+    let home = Home::new();
+    home.run(&["session", "create", "desk"]);
+    home.run(&["session", "create", "work"]);
+    let local = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    let host = |args: &[&str]| home.run(&[&["-s", "work"][..], args].concat());
+    let spawn = |tab: &str, name: &str| host(&["run", "--tab", tab, "--label", name, "--", "sh"]);
+    spawn("2", "build");
+    spawn("2", "logs");
+    let list = local(&["workspace", "browse", "local:work"]);
+    let tab = &list["tabs"][1];
+    let tab_id = tab["id"].as_str().unwrap();
+    let pane = tab["panes"][0]["id"].as_str().unwrap();
+    assert_eq!(tab["panes"].as_array().unwrap().len(), 2);
+    assert_eq!(local(&["workspace", "imports"]), serde_json::json!([]));
+    home.fails(&[
+        "-s",
+        "desk",
+        "workspace",
+        "import",
+        "local:work",
+        "--tab",
+        "99",
+    ]);
+    assert_eq!(local(&["workspace", "imports"]), serde_json::json!([]));
+    let import =
+        |args: &[&str]| local(&[&["workspace", "import", "local:work"][..], args].concat());
+    import(&["--pane", pane]);
+    let snapshot = || local(&["workspace", "snapshot"]);
+    let start = snapshot();
+    assert_eq!(start["tabs"].as_array().unwrap().len(), 1);
+    assert_eq!(start["panes"].as_array().unwrap().len(), 2);
+    let links = || local(&["workspace", "imports"]);
+    let id = links()[0]["panes"][pane].clone();
+    assert!(id.is_string());
+    import(&["--tab", tab_id]);
+    let next = snapshot();
+    assert_eq!(next["tabs"].as_array().unwrap().len(), 2);
+    assert_eq!(next["tabs"][1]["panes"].as_array().unwrap().len(), 2);
+    assert_eq!(links()[0]["panes"][pane], id);
+    spawn("1", "unrelated");
+    spawn("2", "tests");
+    let count = || snapshot()["panes"].as_array().unwrap().len();
+    super::until(|| count() == 4);
+    host(&["move", "tests", "--tab", "1"]);
+    super::until(|| count() == 3);
+    host(&["move", "tests", "--tab", "2"]);
+    super::until(|| count() == 4);
+    import(&[]);
+    assert_eq!(count(), 6);
+    assert_eq!(links().as_array().unwrap().len(), 1);
+    local(&["workspace", "disconnect", "local:work"]);
+    assert_eq!(count(), 1);
+    assert_eq!(host(&["pane", "list"]).as_array().unwrap().len(), 5);
 }

@@ -30,6 +30,10 @@ use std::{
 const MAX_CONNECTIONS: usize = 16;
 
 pub(crate) enum Dispatch {
+    Remote(
+        String,
+        mpsc::SyncSender<Option<Arc<ratspace_client::model::Workspace>>>,
+    ),
     Import(Box<crate::session::remote::Event>),
     Stream(stream::Command),
     Call(Message),
@@ -45,7 +49,7 @@ pub(crate) struct Message {
 
 pub(crate) enum Transport {
     Import(
-        Box<crate::session::remote::Opened>,
+        Option<Box<crate::session::remote::Opened>>,
         channel::Sender<Dispatch>,
     ),
     Request,
@@ -236,7 +240,10 @@ fn dispatch(
     events: &mut Option<subscription::Events>,
 ) -> Result<Response> {
     let deadline = Instant::now()
-        + if request.method == "workspace.import" {
+        + if matches!(
+            request.method.as_str(),
+            "workspace.import" | "workspace.browse"
+        ) {
             std::time::Duration::from_secs(29)
         } else {
             REQUEST_TIMEOUT
@@ -245,12 +252,32 @@ fn dispatch(
     let mut capture = None;
     let delete = request.method == "session.delete";
     let transport = match request.method.as_str() {
-        "workspace.import" => match crate::session::remote::Opened::new(
-            request.params["target"].as_str().unwrap_or_default(),
-        ) {
-            Ok(open) => Transport::Import(Box::new(open), sender.clone()),
-            Err(e) => return Ok(Response::error(request.id, -32000, format!("{e:#}"))),
-        },
+        "workspace.import" | "workspace.browse" => {
+            use crate::session::remote::{Opened, selection};
+            let key = request.params["target"].as_str().unwrap_or_default();
+            let (reply, rx) = mpsc::sync_channel(1);
+            sender
+                .send(Dispatch::Remote(key.to_owned(), reply))
+                .map_err(|_| anyhow::anyhow!("compositor unavailable"))?;
+            let cached = wait_for_reply(rx, Some(deadline)).context("remote lookup timed out")?;
+            // Only dial on this worker, and only for the first import.
+            let opened = if cached.is_none() {
+                match Opened::new(key) {
+                    Ok(open) => Some(Box::new(open)),
+                    Err(e) => return Ok(Response::error(request.id, -32000, format!("{e:#}"))),
+                }
+            } else {
+                None
+            };
+            if request.method == "workspace.browse" {
+                let meta = cached
+                    .as_deref()
+                    .or_else(|| opened.as_ref().map(|o| &o.meta))
+                    .context("remote unavailable")?;
+                return Ok(Response::success(request.id, selection::catalog(meta)));
+            }
+            Transport::Import(opened, sender.clone())
+        }
         "app.stage" => match Paste::prepare(&request.params) {
             Ok(paste) => Transport::Paste(paste),
             Err(error) => return Ok(Response::error(request.id, -32602, error.to_string())),

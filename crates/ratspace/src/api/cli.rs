@@ -294,8 +294,16 @@ pub(crate) enum WorkspaceCommand {
         #[arg(long)]
         target: Option<String>,
     },
-    /// Add all remote tabs to this desktop.
-    Import { target: String },
+    /// List the remote tabs and panes without importing them.
+    Browse { target: String },
+    /// Import a session, one tab or a single pane into the current tab.
+    Import {
+        target: String,
+        #[arg(long, conflicts_with = "pane")]
+        tab: Option<String>,
+        #[arg(long)]
+        pane: Option<String>,
+    },
     /// Disconnect locally, leaving remote processes running.
     Disconnect { target: String },
     /// List connected or offline workspaces.
@@ -723,9 +731,21 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             ("workspace.reconnect".into(), None)
         }
         Command::Workspace {
-            command: WorkspaceCommand::Import { target },
+            command: WorkspaceCommand::Browse { target },
         } => {
             params = json!({"target":target});
+            ("workspace.browse".into(), None)
+        }
+        Command::Workspace {
+            command: WorkspaceCommand::Import { target, tab, pane },
+        } => {
+            params = json!({"target":target});
+            if let Some(id) = tab {
+                params["tab"] = json!(id);
+            }
+            if let Some(id) = pane {
+                params["pane"] = json!(id);
+            }
             ("workspace.import".into(), None)
         }
         Command::Workspace {

@@ -118,6 +118,10 @@ impl State {
             .handle()
             .insert_source(receiver, move |event, _, state| {
                 if let channel::Event::Msg(dispatch) = event {
+                    if let server::Dispatch::Remote(key, reply) = dispatch {
+                        let _ = reply.send(state.api.imports.get(&key).map(|c| c.latest.clone()));
+                        return;
+                    }
                     if let server::Dispatch::Import(event) = dispatch {
                         state.import_event(*event);
                         return;
@@ -137,7 +141,7 @@ impl State {
                     let mut request = message.request;
                     let result = match message.transport {
                         server::Transport::Import(open, tx) => state
-                            .import_workspace(*open, tx, request.params["desktop"] == true)
+                            .import_workspace(open.map(|o| *o), tx, &request.params)
                             .map_err(RpcError::from),
                         server::Transport::Paste(paste) => state.api_stage_paste(&request, paste),
                         server::Transport::Capture(reply) => state.queue_capture(&request, reply),
@@ -357,7 +361,8 @@ impl State {
                 {"method":"snapshot.delete","description":"Remove a saved workflow without closing panes"},
                 {"method":"snapshot.save","description":"Save a selection of Space panes"},
                 {"method":"snapshot.restore","description":"Restore a fresh copy of a workflow"},
-                {"method":"workspace.import","description":"Import all tabs from a live HOST:SESSION"},
+                {"method":"workspace.browse","description":"List remote tabs and panes without importing them"},
+                {"method":"workspace.import","description":"Import HOST:SESSION with an optional tab or pane selector"},
                 {"method":"workspace.reconnect","description":"Retry an offline import"},
                 {"method":"workspace.forward","description":"Forward or stop a loopback port"},
                 {"method":"workspace.clipboard","description":"Opt in to clipboard sharing for the host or a named import"},

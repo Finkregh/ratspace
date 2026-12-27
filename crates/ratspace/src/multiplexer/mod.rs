@@ -523,7 +523,7 @@ impl Multiplexer {
         self.open_tab(Tab::empty(id, number), number);
     }
 
-    fn next_tab_number(&self) -> usize {
+    pub(crate) fn next_tab_number(&self) -> usize {
         (1..)
             .find(|&n| {
                 self.numbered_tab(n)
