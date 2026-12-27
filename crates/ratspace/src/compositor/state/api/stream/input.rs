@@ -1,3 +1,4 @@
+mod app;
 use super::{PaneId, State};
 use crossterm::event::{Event, MouseEventKind};
 
@@ -30,7 +31,8 @@ impl State {
         }
     }
     pub(super) fn stream_input(&mut self, id: PaneId, event: Event) {
-        if self.visible_app(id).is_some() {
+        if let Some(surface) = self.visible_app(id).cloned() {
+            self.stream_app(surface, event);
             return;
         }
         let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id)) else {
@@ -54,6 +56,40 @@ impl State {
                 Some(bytes)
             }
             Event::Mouse(mouse) => {
+                use crossterm::event::{KeyModifiers as K, MouseButton as B};
+                use fux_vt::keys::{
+                    Modifiers,
+                    mouse::{MouseAction as A, MouseButton as Button, MouseEvent, ScrollLines},
+                };
+                let button = |b| match b {
+                    B::Left => Button::Left,
+                    B::Middle => Button::Middle,
+                    B::Right => Button::Right,
+                };
+                let action = match mouse.kind {
+                    MouseEventKind::Down(b) => A::Press(button(b)),
+                    MouseEventKind::Up(b) => A::Release(Some(button(b))),
+                    MouseEventKind::Drag(b) => A::Motion(Some(button(b))),
+                    MouseEventKind::ScrollUp => A::Press(Button::WheelUp),
+                    MouseEventKind::ScrollDown => A::Press(Button::WheelDown),
+                    _ => return,
+                };
+                let mods = Modifiers {
+                    ctrl: mouse.modifiers.contains(K::CONTROL),
+                    alt: mouse.modifiers.contains(K::ALT),
+                    shift: mouse.modifiers.contains(K::SHIFT),
+                };
+                let event = MouseEvent {
+                    row: mouse.row,
+                    col: mouse.column,
+                    action,
+                    mods,
+                };
+                if let Some(chunks) = t.screen().encode_mouse(event, ScrollLines::new(3).unwrap()) {
+                    let bytes: Vec<_> = chunks.flatten().collect();
+                    let _ = pane.write_to_shell(&bytes);
+                    return;
+                }
                 match mouse.kind {
                     MouseEventKind::ScrollUp => t.scroll(3),
                     MouseEventKind::ScrollDown => t.scroll(-3),

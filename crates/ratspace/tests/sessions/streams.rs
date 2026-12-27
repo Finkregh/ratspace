@@ -31,7 +31,7 @@ fn next(c: &mut Client, b: &mut Option<ratatui::buffer::Buffer>) {
 #[test]
 fn stalled_viewer_does_not_block_input_or_other_subscribers() {
     let home = Home::new();
-    let info = home.run(&["session", "create", "streams"]);
+    let info = home.run(&["session", "create", "streams", "--size", "1280x720"]);
     let mut first = connect(&info);
     let mut second = connect(&info);
     let (mut a, mut b) = (None, None);
@@ -63,5 +63,40 @@ fn stalled_viewer_does_not_block_input_or_other_subscribers() {
     assert_eq!(a, b);
     drop(first);
     drop(second);
+    home.run(&["session", "stop", "streams"]);
+}
+
+#[test]
+fn graphical_preview_is_downsampled_and_accepts_input() {
+    let home = Home::new();
+    let info = home.run(&["session", "create", "streams", "--size", "1280x720"]);
+    let mut viewer = connect(&info);
+    let mut grid = None;
+    next(&mut viewer, &mut grid);
+    viewer.sender.ack(1).unwrap();
+    let socket =
+        std::os::unix::net::UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap();
+    let keys = super::client::exercise_with_buffer(socket, (320, 160), |roundtrip| {
+        loop {
+            if let Change::Grid(1, update) = viewer.receive().unwrap() {
+                viewer.sender.ack(1).unwrap();
+                if let Some(Some(image)) = update.image {
+                    assert!(image.width <= 120 && image.height <= 60);
+                    break;
+                }
+            }
+        }
+        viewer
+            .sender
+            .input(
+                1,
+                &Event::Key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE)),
+            )
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(80));
+        roundtrip();
+        viewer.sender.close(1).unwrap();
+    });
+    assert!(keys.windows(2).any(|p| p == [45, 45]), "{keys:?}");
     home.run(&["session", "stop", "streams"]);
 }
