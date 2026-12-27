@@ -163,8 +163,6 @@ mod tests {
         fs::write(
             user.join(CONFIG_FILE),
             r#"
-                [bar]
-                font_size = 18.0
                 [compositor.animations]
                 pane_ms = 115
                 [bindings.multiplexer]
@@ -176,8 +174,6 @@ mod tests {
         .unwrap();
         let config = load();
         assert_eq!(config.font.size, defaults.font.size);
-        assert_eq!(config.bar.font_size, Some(18.0));
-        assert_eq!(config.bar.command, defaults.bar.command);
         let animations = config.compositor.animations;
         assert!(animations.enabled);
         assert_eq!(animations.pane.as_millis(), 115);

@@ -68,23 +68,9 @@
               wayland
             ]
           );
-          # Ratspace reads i3bar JSON, which i3status cannot auto-detect here.
-          statusConfig = pkgs.writeText "i3status.conf" ''
-            general {
-              output_format = "i3bar"
-            }
-            order += "load"
-            order += "memory"
-            order += "tztime local"
-            tztime local {
-              format = "%Y-%m-%d %H:%M"
-            }
-          '';
-          statusCommand = pkgs.writeShellScriptBin "i3status" ''
-            exec ${lib.getExe pkgs.i3status} -c ${statusConfig} "$@"
-          '';
           systemdRun = lib.getExe' pkgs.systemdMinimal "systemd-run";
-          testFonts = pkgs.makeFontsConf { fontDirectories = [ pkgs.nerd-fonts.jetbrains-mono ]; };
+          # Viewer tests use pixel coordinates to hit pane borders in a fixed-size display.
+          testFonts = pkgs.makeFontsConf { fontDirectories = [ pkgs.hack-font ]; };
           cargoArgs = {
             pname = "ratspace";
             version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
@@ -109,9 +95,6 @@
               nativeBuildInputs = cargoArgs.nativeBuildInputs ++ [ pkgs.patchelf ];
               nativeCheckInputs = [ pkgs.gitMinimal ];
               postPatch = ''
-                # Keep bin/ratspace unwrapped so the $SHELL recursion guard sees the real executable.
-                substituteInPlace crates/ratspace/config/ratspace.toml \
-                  --replace-fail '# command = ["i3status"]' 'command = ["${lib.getExe statusCommand}"]'
                 # Use a separate user scope for named sessions even without /usr/bin on NixOS.
                 substituteInPlace crates/ratspace/src/session/launch.rs \
                   --replace-fail '/usr/bin/systemd-run' '${systemdRun}'
@@ -192,16 +175,10 @@
                   grep -Fq 'default shell points to Ratspace' error
                 )
 
-                # Headless sessions don't start the bar. Check its embedded command separately.
-                grep -aFq '${lib.getExe statusCommand}' "$bin"
-                ${lib.getExe statusCommand} --run-once > status
-                head -n1 status | jq -e '.version == 1'
-                tail -n1 status | jq -e 'any(.[]; .full_text != null)'
                 touch "$out"
               '';
           devShells.default = (craneFor devToolchain).devShell {
             inputsFrom = [ ratspace ];
-            packages = [ statusCommand ];
             LD_LIBRARY_PATH = dlopenPath;
             RUST_SRC_PATH = "${devToolchain}/lib/rustlib/src/rust/library";
           };
