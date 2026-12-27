@@ -44,6 +44,7 @@ raw-window-handle = "0.6"
 ratatui = { workspace = true, features = ["crossterm","unstable-rendered-line-info"] }
 ratatui-smithay.workspace = true
 ratspace-component = { version = "0.4.0", path = "../ratspace-component" }
+ratspace-protocol = { version = "0.4.0", path = "../ratspace-protocol" }
 regex = "1"
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 rustc-hash.workspace = true
@@ -71,4 +72,5 @@ xcursor = { version = "0.3.11", optional = true }
 zbus = "5.19"
 
 [dev-dependencies]
+ratspace-client = { version = "0.4.0", path = "../ratspace-client" }
 wayland-protocols = { version = "0.32", features = ["client"] }

@@ -1,5 +1,6 @@
 //! Local socket transport. Workspace calls run on the compositor loop.
 mod paste;
+pub(crate) mod stream;
 pub(crate) use paste::Paste;
 mod screenshot;
 pub(crate) use screenshot::{Frame, save_capture};
@@ -29,6 +30,7 @@ use std::{
 const MAX_CONNECTIONS: usize = 16;
 
 pub(crate) enum Dispatch {
+    Stream(stream::Command),
     Call(Message),
     Stop,
 }
@@ -178,6 +180,7 @@ fn serve(stream: UnixStream, sender: channel::Sender<Dispatch>) -> Result<()> {
     let mut stop = false;
     let mut delete = false;
     let response = match read_request(&stream) {
+        Ok(request) if request.method == "session.stream" => return stream::serve(stream, sender),
         Ok(request)
             if matches!(
                 request.method.as_str(),

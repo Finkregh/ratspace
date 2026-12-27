@@ -272,6 +272,12 @@ impl Pane {
         }
     }
 
+    pub(crate) fn component_revision(&self) -> u64 {
+        match &self.content {
+            Content::Component(c) => c.revision,
+            _ => 0,
+        }
+    }
     pub(crate) fn component_frame(&self) -> Option<&Buffer> {
         match &self.content {
             Content::Component(c) => c

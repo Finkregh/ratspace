@@ -171,6 +171,9 @@ impl PaneId {
     pub(crate) fn first() -> Self {
         Self(0)
     }
+    pub(crate) fn number(self) -> u64 {
+        self.0 as u64 + 1
+    }
     pub(crate) fn external(self) -> String {
         format!("pane-{}", self.0 + 1)
     }

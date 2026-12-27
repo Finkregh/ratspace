@@ -1,0 +1,217 @@
+//! A subscriber has its own visibility and flow-control window. Nothing is
+//! sampled when no remote or TUI viewer is connected.
+mod input;
+mod metadata;
+use super::{PaneId, Request, State};
+use crate::api::server::stream::{Command, Message, Sample};
+use ratatui::{buffer::Buffer, layout::Rect, style::Modifier};
+use ratspace_protocol::{Subscription, flow::Window, model::Workspace};
+use rustc_hash::FxHashMap;
+use std::{
+    sync::mpsc::{self, SyncSender},
+    time::{Duration, Instant},
+};
+
+pub(super) struct Peer {
+    id: u64,
+    tx: SyncSender<Sample>,
+    caps: u32,
+    meta: Option<Workspace>,
+    check: Instant,
+    draw: Instant,
+    window: Window,
+    view: Subscription,
+    seen: FxHashMap<u64, Stamp>,
+}
+#[derive(PartialEq, Eq)]
+enum Stamp {
+    Grid(u64, usize, u16, u16),
+    App(u64, Option<usize>),
+}
+impl State {
+    pub(super) fn stream_command(&mut self, cmd: Command) {
+        let now = Instant::now();
+        match cmd.message {
+            Message::Open(tx, caps) => self.api.peers.push(Peer {
+                id: cmd.id,
+                tx,
+                caps,
+                meta: None,
+                check: now,
+                draw: now,
+                window: Window::default(),
+                view: Subscription {
+                    panes: vec![],
+                    max_width: 0,
+                    max_height: 0,
+                },
+                seen: FxHashMap::default(),
+            }),
+            Message::End => self.api.peers.retain(|p| p.id != cmd.id),
+            message => {
+                let Some(peer) = self.api.peers.iter_mut().find(|p| p.id == cmd.id) else {
+                    return;
+                };
+                match message {
+                    Message::Subscribe(mut view) => {
+                        view.panes.sort_unstable();
+                        view.panes.dedup();
+                        peer.seen.retain(|id, _| {
+                            view.panes.contains(id)
+                                && (peer.view.max_width, peer.view.max_height)
+                                    == (view.max_width, view.max_height)
+                        });
+                        peer.view = view;
+                        peer.draw = now;
+                    }
+                    Message::Ack(id) => {
+                        peer.window.acknowledge(id);
+                    }
+                    Message::Input(id, event)
+                        if peer.caps & ratspace_protocol::INPUT != 0
+                            && peer.view.panes.contains(&id) =>
+                    {
+                        if let Some(pane) = PaneId::from_external(id) {
+                            self.stream_input(pane, event);
+                        }
+                    }
+                    Message::Close(id)
+                        if peer.caps & ratspace_protocol::INPUT != 0
+                            && peer
+                                .meta
+                                .as_ref()
+                                .is_some_and(|m| m.panes.iter().any(|p| p.id == id)) =>
+                    {
+                        if let Some(pane) = PaneId::from_external(id) {
+                            let _ = self.request_close_pane(pane);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if let Some(done) = cmd.done {
+            let _ = done.send(());
+        }
+    }
+
+    pub(in crate::compositor) fn publish_streams(&mut self, now: Instant) -> Option<Instant> {
+        if self.api.peers.is_empty() {
+            return None;
+        }
+        let mut peers = std::mem::take(&mut self.api.peers);
+        let mut next = now + Duration::from_secs(1);
+        let mut meta = None;
+        for peer in &mut peers {
+            if now >= peer.check {
+                let current = meta.get_or_insert_with(|| self.stream_metadata());
+                if peer.meta.as_ref() != Some(current)
+                    && peer.tx.try_send(Sample::Workspace(current.clone())).is_ok()
+                {
+                    peer.meta = Some(current.clone());
+                }
+                peer.check = now + Duration::from_millis(250);
+            }
+            next = next.min(peer.check);
+            if now >= peer.draw {
+                peer.draw = now + Duration::from_millis(16);
+                for i in 0..peer.view.panes.len() {
+                    let id = peer.view.panes[i];
+                    if peer.window.available(id) {
+                        self.sample_pane(peer, id);
+                    }
+                }
+            } else {
+                next = next.min(peer.draw);
+            }
+        }
+        self.api.peers = peers;
+        Some(next)
+    }
+
+    fn sample_pane(&mut self, peer: &mut Peer, n: u64) {
+        let Some(id) = PaneId::from_external(n) else {
+            return;
+        };
+        let Some(pane) = self.multiplexer.as_ref().and_then(|mux| mux.pane(id)) else {
+            return;
+        };
+        if !pane.is_open() {
+            return;
+        }
+        let (cols, rows) = pane.size();
+        let (stamp, sample, cost) = if let Some(surface) = self.visible_app(id) {
+            if peer.caps & ratspace_protocol::GRAPHICS == 0 || self.api.capture.is_some() {
+                return;
+            }
+            let app = self.api.app_number(surface);
+            let revision =
+                smithay::backend::renderer::utils::with_renderer_surface_state(surface, |state| {
+                    state.current_commit().distance(Some(0.into()))
+                })
+                .flatten();
+            let stamp = Stamp::App(app, revision);
+            if peer.seen.get(&n) == Some(&stamp) {
+                return;
+            }
+            let (tx, rx) = mpsc::sync_channel(1);
+            let request = Request {
+                jsonrpc: "2.0".into(),
+                method: "app.screenshot".into(),
+                id: serde_json::Value::Null,
+                params: serde_json::json!({"id":format!("app-{app}")}),
+            };
+            if self.queue_capture(&request, tx).is_err() {
+                return;
+            }
+            (
+                stamp,
+                Sample::Picture(n, rx, peer.view.max_width, peer.view.max_height),
+                6 * 1024 * 1024,
+            )
+        } else {
+            let area = Rect::new(0, 0, cols, rows);
+            if area.is_empty()
+                || u32::from(cols) * u32::from(rows) > ratspace_component::protocol::MAX_CELLS
+            {
+                return;
+            }
+            let stamp = if let Some(t) = pane.terminal() {
+                Stamp::Grid(t.revision, t.scroll_offset(), cols, rows)
+            } else {
+                Stamp::Grid(pane.component_revision(), 0, cols, rows)
+            };
+            if peer.seen.get(&n) == Some(&stamp) {
+                return;
+            }
+            let grid = if let Some(t) = pane.terminal() {
+                let mut b = Buffer::empty(area);
+                crate::terminal::buffer::render_clipped(t, (0, 0), (cols, rows), &mut b);
+                let (row, col) = t.screen().cursor_position();
+                if t.scroll_offset() == 0
+                    && t.screen().mode(fux_vt::Mode::ShowCursor)
+                    && row < rows
+                    && col < cols
+                {
+                    b[(col, row)].modifier.toggle(Modifier::REVERSED);
+                }
+                b
+            } else if let Some(b) = pane.component_frame() {
+                b.clone()
+            } else {
+                return;
+            };
+            let cost = grid.content.len() * std::mem::size_of::<ratatui::buffer::Cell>();
+            (
+                stamp,
+                Sample::Cells(n, grid, pane.component_image().cloned()),
+                cost,
+            )
+        };
+        if peer.tx.try_send(sample).is_ok() {
+            peer.window
+                .reserve(n, cost.min(ratspace_protocol::MAX_FRAME));
+            peer.seen.insert(n, stamp);
+        }
+    }
+}

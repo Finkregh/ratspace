@@ -26,6 +26,7 @@ mod paste;
 mod ports;
 mod program;
 mod snapshot;
+mod stream;
 mod timeline;
 
 // Expand each entry separately so the catalog can grow without hitting
@@ -41,6 +42,7 @@ struct App {
 
 #[derive(Default)]
 pub(super) struct WorkspaceApi {
+    peers: Vec<stream::Peer>,
     costs: crate::api::cost::Ledger,
     ports: ports::Router,
     timeline: timeline::Timeline,
@@ -112,6 +114,10 @@ impl State {
             .handle()
             .insert_source(receiver, move |event, _, state| {
                 if let channel::Event::Msg(dispatch) = event {
+                    if let server::Dispatch::Stream(command) = dispatch {
+                        state.stream_command(command);
+                        return;
+                    }
                     let server::Dispatch::Call(message) = dispatch else {
                         state.stop();
                         return;
