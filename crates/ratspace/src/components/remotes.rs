@@ -64,6 +64,9 @@ impl Remotes {
     fn discover(&mut self) -> Result<()> {
         self.profiles = profiles::load().unwrap_or_default();
         self.tree.devices = discovery::devices(&self.profiles, self.show_ssh)?;
+        let current = std::env::var_os("RATSPACE_SOCKET");
+        let names = discovery::local_sessions(current.as_deref())?;
+        self.tree.set_sessions("local", names);
         Ok(())
     }
 
@@ -139,6 +142,10 @@ impl Remotes {
             'n' => return self.add_remote(&text),
             'i' => return self.import(false),
             'w' if target.contains(':') => return self.import(true),
+            'a' if let Some(name) = target.strip_prefix("local:") => {
+                workspace::call("session.switch", &json!({"name":name}))?;
+                return Ok(());
+            }
             'a' if target.contains(':') => self.request(move || {
                 let result = std::process::Command::new(std::env::current_exe()?)
                     .args(["attach", &target])
@@ -350,11 +357,10 @@ impl Remotes {
                     .filter_map(|s| s.as_str().map(String::from))
                     .collect();
                 let empty = names.is_empty();
+                self.tree.set_sessions(&host, names);
                 if empty {
-                    self.tree.sessions.remove(&host);
                     self.tree.hosts.remove(&host);
                 } else {
-                    self.tree.sessions.insert(host.clone(), names);
                     self.tree.hosts.insert(host.clone());
                 }
                 self.rebuild();

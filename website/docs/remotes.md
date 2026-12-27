@@ -5,7 +5,7 @@
 **Where are you starting?**
 
 - On my Ratspace desktop
-  - [Mix local and remote panes → **Import**](#import-into-your-current-desktop)
+  - [Bring in panes from another session → **Import**](#import-into-your-current-desktop)
   - [Switch to the remote desktop → **Attach**](#open-the-full-remote-desktop)
 - In a regular terminal
   - [Connect without a local install → **SSH terminal**](#from-an-ssh-terminal)
@@ -14,12 +14,13 @@
 
 ## From Ratspace
 
-Press <kbd>Super</kbd>+<kbd>C</kbd> and choose [Remotes](components.md#remotes). Both **Import** and **Attach** work over SSH or P2P.
+Press <kbd>Super</kbd>+<kbd>C</kbd> and open [Remotes](components.md#remotes).
 
+- **This machine** lists your other running sessions.
 - **SSH** works without pairing if you can log in without a prompt. Press <kbd>n</kbd> to add `user@server` or <kbd>S</kbd> to show SSH aliases.
 - **P2P** works without SSH. [Pair your devices](#pair-devices) once.
 
-Press <kbd>Enter</kbd> on a machine to list sessions.
+Press <kbd>Enter</kbd> on a machine to list sessions. Press <kbd>r</kbd> to refresh.
 
 <details>
 <summary>Install Ratspace over SSH or forget a host</summary>
@@ -47,9 +48,11 @@ List devices with `ratspace devices`. Revoke access with `ratspace devices --rev
 
 ### Import into your current desktop
 
-To keep server logs beside your local editor, [open Remotes](#from-ratspace) and expand a session. Press <kbd>i</kbd> on a pane or tab, or <kbd>w</kbd> for the whole workspace.
+[Open Remotes](#from-ratspace), expand a machine and press <kbd>i</kbd> on a session, tab or pane. Press <kbd>w</kbd> anywhere inside a session to import it all.
 
 <div data-remote-demo="import"></div>
+
+Repeat to keep a tab from `server:work` beside a pane from `server:logs`. Each pane title shows its source.
 
 Press <kbd>Super</kbd>+<kbd>Q</kbd> to remove a pane locally (<kbd>R</kbd>) or close it on the server (<kbd>C</kbd>).
 
@@ -65,7 +68,7 @@ ratspace workspace import server:work --tab 1
 ratspace workspace import server:work
 ```
 
-To import in reverse, run `ratspace workspace import laptop:personal` on the server.
+For a session on this machine, use `ratspace workspace import local:work`. To import in reverse, run `ratspace workspace import laptop:personal` on the server.
 
 </details>
 
@@ -132,7 +135,7 @@ Graphical apps use colored blocks and accept clicks and typing. For a sharper fo
 
 ## Share text or a port
 
-After [importing](#import-into-your-current-desktop), select the connection in Remotes.
+After [importing](#import-into-your-current-desktop), select the session in Remotes.
 
 ### Share clipboard text
 

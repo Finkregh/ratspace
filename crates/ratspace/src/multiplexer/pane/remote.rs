@@ -142,7 +142,8 @@ impl Pane {
             }
         }
         let title = meta.title.replace(char::is_control, "");
-        self.title = format!("{} · {title}", r.display_name());
+        let (_, session) = r.key.split_once(':').unwrap();
+        self.title = format!("{}:{session} · {title}", r.display_name());
     }
 
     pub(crate) fn update_remote_profile(&mut self, profiles: &Profiles) {

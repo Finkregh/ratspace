@@ -246,6 +246,7 @@ impl Remotes {
         let link = current
             .map(|r| connection(&self.imports, &r.target))
             .unwrap_or(&Value::Null);
+        let local = current.is_some_and(|row| row.host() == "local");
         let mut keys = Vec::with_capacity(16);
         match current.map(|r| &r.item) {
             Some(Item::Machine(_)) => keys.push(("Enter", "Sessions")),
@@ -253,7 +254,7 @@ impl Remotes {
             Some(Item::Session) => keys.extend([
                 ("Enter", "Tabs"),
                 ("i", "Import workspace"),
-                ("a", "Attach"),
+                ("a", if local { "Switch" } else { "Attach" }),
             ]),
             Some(Item::Tab(_)) => keys.extend([
                 ("i", "Import tab"),
@@ -284,12 +285,10 @@ impl Remotes {
             }
         }
         if matches!(current.map(|r| &r.item), Some(Item::Session)) && !link.is_null() {
-            keys.extend([
-                ("d", "Disconnect"),
-                ("c", "Clipboard"),
-                ("f", "Forward port"),
-                ("s", "Stop forwarding"),
-            ]);
+            keys.extend([("d", "Disconnect"), ("c", "Clipboard")]);
+            if !local {
+                keys.extend([("f", "Forward port"), ("s", "Stop forwarding")]);
+            }
         }
         if link["connected"] != false {
             keys.push(("r", "Refresh"));

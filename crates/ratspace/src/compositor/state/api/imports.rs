@@ -175,9 +175,16 @@ impl State {
                     .map(|(remote, local)| (format!("pane-{remote}"), json!(local.external())))
                     .collect();
                 let host = key.split_once(':').unwrap().0;
+                let transport = if host == "local" {
+                    "local"
+                } else if c.paired {
+                    "p2p"
+                } else {
+                    "ssh"
+                };
                 json!({"target":key, "profile":self.api.profiles.get(host),
                 "catalog_revision":c.catalog_revision, "connected":c.sender.is_some(), "clipboard":c.clipboard,
-                "transport":if c.paired{"p2p"}else{"ssh"}, "forwards":forwards,
+                "transport":transport, "forwards":forwards,
                 "all": c.selection.all, "tabs":c.selection.tabs, "panes":panes})
             })
             .collect();

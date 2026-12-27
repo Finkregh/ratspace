@@ -10,6 +10,8 @@ Closing the window stops your programs. To detach instead, set `detach_on_close 
 
 Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Sessions**, or run `ratspace open`. Switching keeps the previous session running. One local display and multiple [remote or terminal viewers](remotes.md) can share a session.
 
+To use two sessions side by side, [import panes](remotes.md#import-into-your-current-desktop) from **Remotes → This machine**.
+
 [![Sessions with running and saved desktops](../components/sessions.png)](../components/sessions.png)
 
 | Key | Action |

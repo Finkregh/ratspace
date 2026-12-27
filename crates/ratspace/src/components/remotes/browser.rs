@@ -90,6 +90,20 @@ fn session_detail(c: &Value) -> String {
 }
 
 impl Tree {
+    pub fn set_sessions(&mut self, host: &str, names: Vec<String>) {
+        // Drop stale browse results, but keep live imports in the tree until disconnected.
+        if let Some(previous) = self.sessions.remove(host) {
+            for name in previous {
+                if !names.contains(&name) {
+                    self.forget(&format!("{host}:{name}"));
+                }
+            }
+        }
+        if !names.is_empty() {
+            self.sessions.insert(host.into(), names);
+        }
+    }
+
     pub fn forget(&mut self, target: &str) {
         self.open.remove(target);
         self.catalogs.remove(target);
@@ -177,6 +191,9 @@ impl Remotes {
             }
         }
         for (host, names) in &self.tree.sessions {
+            if host == "local" {
+                devices.insert(host.clone(), "local".into());
+            }
             for name in names {
                 targets.insert((host.as_str(), name.as_str()));
             }
@@ -190,13 +207,12 @@ impl Remotes {
         for (host, transport) in devices {
             let default = Profile::default();
             let profile = self.profiles.get(&host).unwrap_or(&default);
-            let name = profile.label(&host);
-            let transport = if host == "local" {
-                "local"
+            let name = profile.label(if host == "local" {
+                "This machine"
             } else {
-                transport.as_str()
-            };
-            let detail = if name == host {
+                &host
+            });
+            let detail = if name == host || host == "local" {
                 transport.to_uppercase()
             } else {
                 format!("{} · {host}", transport.to_uppercase())
@@ -262,16 +278,21 @@ impl Remotes {
             return Ok(());
         };
         let target = &row.target;
+        // Restored imports only tell us about their own sessions. Enter on the
+        // machine should also discover its other sessions on the first visit.
+        if matches!(row.item, Item::Machine(_))
+            && target != "local"
+            && !self.tree.sessions.contains_key(target)
+        {
+            self.sessions(target.clone());
+            return Ok(());
+        }
         if row.expanded {
             self.select_child();
             return Ok(());
         }
         match &row.item {
             Item::Machine(_) => {
-                if target != "local" && !self.tree.sessions.contains_key(target) {
-                    self.sessions(target.clone());
-                    return Ok(());
-                }
                 self.tree.hosts.insert(target.clone());
             }
             Item::Session => return self.browse(target.clone()),

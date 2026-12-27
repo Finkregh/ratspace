@@ -2483,7 +2483,7 @@ fn remotes_browses_expands_and_focuses_a_live_import() {
         viewer.key(code, false);
     };
     assert!(
-        text().contains("local") && text().contains("work"),
+        text().contains("This machine") && text().contains("work"),
         "{}",
         text()
     );
@@ -2499,7 +2499,7 @@ fn remotes_browses_expands_and_focuses_a_live_import() {
         desk(&["pane", "inspect", "pane-2"])["title"]
             .as_str()
             .unwrap()
-            .starts_with("lab · ")
+            .starts_with("lab:work · ")
     });
     assert_eq!(desk(&["workspace", "imports"])[0]["target"], "local:work");
     press(36); // Enter
@@ -2521,7 +2521,10 @@ fn remotes_browses_expands_and_focuses_a_live_import() {
     let imports = || desk(&["workspace", "imports"]);
     assert_eq!(imports()[0]["panes"].as_object().unwrap().len(), 2);
     let local = imports()[0]["panes"]["pane-2"].as_str().unwrap().to_owned();
-    assert_eq!(desk(&["pane", "inspect", &local])["title"], "lab · logs");
+    assert_eq!(
+        desk(&["pane", "inspect", &local])["title"],
+        "lab:work · logs"
+    );
     desk(&["pane", "focus", id]);
     press(9); // Escape
     until(|| text().contains("i Import"));
@@ -2567,10 +2570,89 @@ fn remotes_browses_expands_and_focuses_a_live_import() {
         "pane-2",
     ]);
     let second = || home.run(&["-s", "second", "pane", "inspect", "pane-2"])["title"].clone();
-    assert_eq!(second(), "lab · logs");
+    assert_eq!(second(), "lab:work · logs");
     desk(&["pane", "focus", id]);
     press(26);
     press(119); // Delete resets the profile
     press(36);
-    until(|| second() == "local · logs");
+    until(|| second() == "local:work · logs");
+}
+
+#[test]
+fn remotes_imports_sibling_sessions_independently_on_this_machine() {
+    let home = Home::new();
+    let info = home.run(&["open", "desk"]);
+    let viewer = Viewer::attach(&info);
+    for name in ["build", "logs"] {
+        home.run(&["session", "create", name]);
+    }
+    assert_eq!(
+        home.run(&["remotes", "local"]),
+        json!(["build", "desk", "logs"])
+    );
+    let desk = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    let picker = desk(&["component", "run", "remotes"]);
+    let id = picker["id"].as_str().unwrap();
+    let text = || {
+        desk(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let press = |code| {
+        viewer.key(code, true);
+        viewer.key(code, false);
+    };
+    until(|| text().contains("This machine"));
+    press(36); // Enter
+    until(|| text().contains("build") && text().contains("logs"));
+    assert!(!text().contains("desk"));
+    let imports = || desk(&["workspace", "imports"]);
+    press(31); // i
+    until(|| imports().as_array().unwrap().len() == 1);
+    desk(&["pane", "focus", id]);
+    until(|| text().contains("Imported"));
+    press(44); // j
+    press(31);
+    until(|| imports().as_array().unwrap().len() == 2);
+    let links = imports();
+    let pane = |target: &str| {
+        let link = links
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["target"] == target)
+            .unwrap();
+        assert_eq!(link["transport"], "local");
+        link["panes"]["pane-1"].as_str().unwrap()
+    };
+    let build = pane("local:build");
+    let logs = pane("local:logs");
+    assert_ne!(build, logs);
+    for (name, local) in [("build", build), ("logs", logs)] {
+        let title = desk(&["pane", "inspect", local])["title"].clone();
+        assert!(
+            title
+                .as_str()
+                .unwrap()
+                .starts_with(&format!("local:{name} · ")),
+            "{title}"
+        );
+    }
+    desk(&["workspace", "disconnect", "local:build"]);
+    assert_eq!(imports()[0]["panes"]["pane-1"], logs);
+    home.run(&[
+        "-s",
+        "logs",
+        "status",
+        "--pane",
+        "pane-1",
+        "working",
+        "Reading logs",
+    ]);
+    until(|| desk(&["pane", "inspect", logs])["statuses"][0]["message"] == "Reading logs");
+    assert_eq!(
+        home.run(&["-s", "build", "pane", "inspect"])["id"],
+        "pane-1"
+    );
 }

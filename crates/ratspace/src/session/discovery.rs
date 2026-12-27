@@ -56,12 +56,24 @@ pub fn devices(
     Ok(hosts)
 }
 
+/// Compare stable sockets rather than names, which can change while attached.
+pub fn local_sessions(exclude: Option<&std::ffi::OsStr>) -> Result<Vec<String>> {
+    Ok(super::list()?
+        .into_iter()
+        .filter(|s| Some(s.socket.as_os_str()) != exclude)
+        .map(|s| s.name.to_string())
+        .collect())
+}
+
 pub fn sessions(host: &str) -> Result<Value> {
     try_sessions(host)?.with_context(|| format!("Ratspace is not installed on {host}"))
 }
 
 /// None means the remote shell explicitly reported no Ratspace executable.
 pub fn try_sessions(host: &str) -> Result<Option<Value>> {
+    if host == "local" {
+        return Ok(Some(json!(local_sessions(None)?)));
+    }
     let _: ratspace_client::Target = format!("{host}:test").parse()?;
     #[cfg(feature = "p2p")]
     if crate::p2p::paired(host)? {
