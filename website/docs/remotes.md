@@ -1,10 +1,12 @@
 # Remotes
 
-Keep a build running on a server and watch it from your laptop. Bring just the logs into your desktop, [use a terminal](#inside-a-terminal) or [open the whole desktop](#open-a-remote-desktop).
+You can use the same remote session three ways. [Mix remote and local panes](#work-with-local-and-remote-panes), [connect from a terminal](#work-in-an-ssh-terminal) or [use the full graphical desktop](#work-on-the-full-remote-desktop).
 
 In `server:work`, replace `server` with your SSH alias or paired device name and `work` with your session name.
 
-## Import a workspace
+## Work with local and remote panes
+
+Import a pane, a tab or a whole workspace into your current desktop. For example, keep server logs beside your local editor.
 
 Open [Remotes](components.md#remotes) with <kbd>Super</kbd>+<kbd>C</kbd>. Pick a machine or press <kbd>N</kbd> and enter `server:work`. Use <kbd>Enter</kbd> to browse, <kbd>I</kbd> to import and <kbd>Esc</kbd> to go back.
 
@@ -35,15 +37,15 @@ Use the IDs from `browse`. To share in the other direction, run `ratspace worksp
 
 </details>
 
-## Use components with remote panes
+### Use components with remote panes
 
 Focus an imported pane and press <kbd>Super</kbd>+<kbd>C</kbd>. [Explorer](components.md#explorer) opens the server's directory. [Processes and ports](components.md#processes-and-ports) and [Costs](components.md#costs) inspect the server too.
 
 [Notifications](notifications.md) stays on your desktop. You can switch tabs, wait for a remote agent to ask for attention and jump back from its banner.
 
-## Inside a terminal
+## Work in an SSH terminal
 
-Only the server needs Ratspace. SSH in, start a [headless session](sessions.md) and attach. Skip `open` if the session is running.
+Use the remote session in any terminal. Only the server needs Ratspace. Skip `ratspace open` if the [session](sessions.md) is already running.
 
 <div data-remote-demo="ssh"></div>
 
@@ -73,9 +75,9 @@ You can click and type in graphical apps rendered with colored blocks. For sharp
 
 </details>
 
-## Open a remote desktop
+## Work on the full remote desktop
 
-**Attach** to pick up where you left off on another machine. You see the whole remote desktop, and your local tabs stay separate. To put a remote pane beside a local one, [import it instead](#import-a-workspace).
+Use Ratspace on your laptop to see all the server's tabs, panes and graphical apps. Your local tabs stay separate.
 
 On your laptop, select `work` in [Remotes](components.md#remotes) and press <kbd>a</kbd>. Or run this from a local terminal.
 

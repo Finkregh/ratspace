@@ -55,4 +55,4 @@ The [notification feed](../../crates/ratspace/src/notifications/remote.rs) start
 
 If the link drops, native imports dim and [retry](../../crates/ratspace/src/session/remote.rs) with increasing delays. The session **generation** identifies a particular run of `work`. If it matches, the viewer resubscribes and gets fresh frames. If it changed, import again. Ratspace never replays queued keystrokes into a replacement session.
 
-For a disconnected terminal viewer, run [attach](remotes.md#inside-a-terminal) again.
+For a disconnected terminal viewer, run [attach](remotes.md#work-in-an-ssh-terminal) again.
