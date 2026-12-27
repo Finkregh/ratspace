@@ -126,11 +126,15 @@ function tuiGrid(rows, mode, width) {
   for (const row of rows) {
     const line = document.createElement('div')
     for (const [x, color, text] of row) {
-      const run = document.createElement('span')
-      run.style.left = x + 'ch'
-      run.style.color = color
-      run.textContent = text
-      line.append(run)
+      // Keep symbols on their own columns. A wider fallback glyph (e.g. ⠿)
+      // must not push the rest of the header past the pane's right edge.
+      for (const part of text.matchAll(/[ -~]+|─+|./gu)) {
+        const run = document.createElement('span')
+        run.style.left = (x + part.index) + 'ch'
+        run.style.color = color
+        run.textContent = part[0]
+        line.append(run)
+      }
     }
     grid.append(line)
   }
