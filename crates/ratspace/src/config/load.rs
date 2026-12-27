@@ -69,6 +69,10 @@ impl Config {
     #[optimize(size)]
     fn validate(&self) -> Result<()> {
         self.notifications.validate()?;
+        anyhow::ensure!(
+            !self.keyboard.layout.contains('\0'),
+            "keyboard.layout cannot contain a NUL character"
+        );
         if let Some(opacity) = self.theme.pane_opacity {
             anyhow::ensure!(
                 (0.0..=1.0).contains(&opacity),
@@ -206,7 +210,11 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join(CONFIG_FILE);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        for contents in ["[font", "font.size = false"] {
+        for contents in [
+            "[font",
+            "font.size = false",
+            r#"keyboard.layout = "fr\u0000""#,
+        ] {
             fs::write(&path, contents).unwrap();
             let error = Config::load_from([root.path().to_owned()]).unwrap_err();
             assert!(error.to_string().contains(path.to_str().unwrap()));
