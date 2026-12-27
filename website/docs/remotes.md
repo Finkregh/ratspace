@@ -1,17 +1,17 @@
 # Remotes
 
 <nav class="remote-tree" aria-label="Choose a remote workflow">
-  <strong>In Ratspace?</strong>
+  <strong>Are you running Ratspace on this device?</strong>
   <ul>
     <li>
       <small>Yes</small>
-      <strong>Keep local panes?</strong>
+      <strong>Do you want to keep your local panes visible?</strong>
       <ul>
-        <li><small>Yes</small> <a href="#import-into-your-current-desktop">Import</a></li>
-        <li><small>No</small> <a href="#open-the-full-remote-desktop">Attach</a></li>
+        <li><small>Yes</small> <a href="#import-into-your-current-desktop">Import panes</a></li>
+        <li><small>No</small> <a href="#open-the-full-remote-desktop">Full desktop</a></li>
       </ul>
     </li>
-    <li><small>No</small> <a href="#from-an-ssh-terminal">SSH terminal</a></li>
+    <li><small>No</small> <a href="#from-an-ssh-terminal">Use an SSH terminal</a></li>
   </ul>
 </nav>
 
