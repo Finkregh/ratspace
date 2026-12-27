@@ -577,6 +577,11 @@ impl State {
             }
             return vt_switch;
         }
+        if let Some(action) = binding_action
+            && self.remote_shortcut(action)
+        {
+            return None;
+        }
         // Both directory choices use the same layout, focus and camera transitions.
         let (binding_action, shell) = match binding_action {
             Some(MultiplexerAction::SpawnTerminal) => (

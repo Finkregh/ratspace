@@ -1075,3 +1075,57 @@ fn arrange_master_stack(ids: &[PaneId], area: Rect) -> Vec<(PaneId, Rect)> {
     }
     panes
 }
+
+impl Multiplexer {
+    /// Apply a host layout only while the whole tab still belongs to it.
+    /// A locally rearranged mixed tab always keeps its own layout.
+    pub(crate) fn project_layout(
+        &mut self,
+        index: usize,
+        name: &str,
+        cells: &[(PaneId, ratspace_client::model::Area, bool)],
+    ) -> bool {
+        let Some(tab) = self.tabs.get_mut(index) else {
+            return false;
+        };
+        let ids = tab.layout.pane_ids();
+        if ids.len() != cells.len() || !ids.iter().all(|id| cells.iter().any(|(i, _, _)| i == id)) {
+            return false;
+        }
+        tab.mode = match name {
+            "grid" => LayoutMode::Grid,
+            "master-stack" => LayoutMode::MasterStack,
+            "scrolling" => LayoutMode::Scrolling,
+            _ => LayoutMode::Bsp,
+        };
+        tab.floating.clear();
+        let mut tiles = vec![];
+        let mut bounds = Rect::default();
+        for &(id, r, float) in cells {
+            if float {
+                tab.floating.insert(id);
+                continue;
+            }
+            let rect = Rect::new(
+                r.x.clamp(0, 65535) as u16,
+                r.y.clamp(0, 65535) as u16,
+                r.width,
+                r.height,
+            );
+            if rect.is_empty() {
+                continue;
+            }
+            bounds = bounds.union(rect);
+            tiles.push((id, rect));
+        }
+        tab.resized_layout = if tab.mode != LayoutMode::Scrolling
+            && tiles.len() + tab.floating.len() == ids.len()
+            && tiles.len() <= 128
+        {
+            PaneLayout::from_rectangles(&tiles, bounds)
+        } else {
+            None
+        };
+        true
+    }
+}

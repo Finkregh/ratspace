@@ -26,8 +26,12 @@ impl State {
             "r-right" => self.apply_pane_action(ResizeRight),
             "r-up" => self.apply_pane_action(ResizeUp),
             "r-down" => self.apply_pane_action(ResizeDown),
-            "tab" => self.spawn_tab(None, None),
-            "split" => self.split_active_pane(Split::Shell(None)),
+            "tab" => self.spawn_tab(None, self.shell_in_active_directory().as_ref()),
+            "tab-home" => self.spawn_tab(None, None),
+            "split-home" => self.split_active_pane(Split::Shell(None)),
+            "split" => {
+                self.split_active_pane(Split::Shell(self.shell_in_active_directory().as_ref()))
+            }
             "picker" => self.toggle_component("picker"),
             "layout" => self.cycle_layout(),
             _ => Ok(()),

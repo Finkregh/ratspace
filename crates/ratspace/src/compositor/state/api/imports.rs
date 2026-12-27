@@ -16,6 +16,7 @@ impl State {
         &mut self,
         opened: Opened,
         tx: channel::Sender<Dispatch>,
+        desktop: bool,
     ) -> Result<Value> {
         let key = opened.key.clone();
         ensure!(
@@ -40,9 +41,9 @@ impl State {
                 != Some(&meta.generation),
             "cannot import a session into itself"
         );
-        self.api
-            .imports
-            .insert(key.clone(), Connection::start(opened, tx)?);
+        let mut connection = Connection::start(opened, tx)?;
+        connection.desktop = desktop;
+        self.api.imports.insert(key.clone(), connection);
         if let Err(e) = self.project(&key, &meta, true) {
             let _ = self.disconnect_workspace(&key);
             return Err(e);
@@ -199,12 +200,19 @@ impl State {
 
     fn project(&mut self, key: &str, meta: &Workspace, initial: bool) -> Result<()> {
         let mut ids = self.remote_ids(key);
+        ensure!(
+            meta.panes.len() <= 512
+                && meta.tabs.len() <= 512
+                && meta.tabs.iter().map(|t| t.panes.len()).sum::<usize>() <= 4096,
+            "remote workspace too large"
+        );
+        let mut layout_changed = false;
         let gone = ids
             .iter()
             .filter(|(n, _)| !meta.panes.iter().any(|p| p.id == **n))
             .map(|(_, i)| *i)
             .collect::<Vec<_>>();
-        let link = self.api.imports.get(key).context("disconnected")?;
+        let link = self.api.imports.get_mut(key).context("disconnected")?;
         let tx = link.sender.as_ref().context("disconnected")?;
         ensure!(
             meta.generation == link.generation,
@@ -214,12 +222,23 @@ impl State {
         let previous = mux.active_pane_id();
         let mut first = None;
         let mut added = vec![];
+        let additions = meta
+            .panes
+            .iter()
+            .filter(|p| !ids.contains_key(&p.id) && !link.removed.contains(&p.id))
+            .count();
+        ensure!(
+            mux.panes().count() + additions <= 512,
+            "too many panes to import"
+        );
+        link.layouts
+            .retain(|name, _| meta.tabs.iter().any(|t| t.id == *name));
         for tab in &meta.tabs {
             let mut index = tab
                 .panes
                 .iter()
                 .find_map(|n| mux.tab_for_pane(*ids.get(n)?));
-            let new_tab = index.is_none();
+
             for n in &tab.panes {
                 if link.removed.contains(n) {
                     continue;
@@ -248,32 +267,59 @@ impl State {
                 } else {
                     let id = mux.add_tab(pane);
                     index = mux.tab_for_pane(id);
-                    for _ in 0..4 {
-                        if mux.layout_mode().name() == tab.layout {
-                            break;
-                        }
-                        mux.cycle_layout();
-                    }
                     id
                 };
-                if new_tab && info.floating {
-                    mux.select_pane_anywhere(id);
-                    mux.toggle_active_floating();
-                }
                 first.get_or_insert(id);
                 ids.insert(*n, id);
                 added.push((id, info));
             }
+            if let Some(i) = index {
+                let shape = (
+                    tab.layout.clone(),
+                    tab.panes
+                        .iter()
+                        .filter_map(|n| {
+                            meta.panes
+                                .iter()
+                                .find(|p| p.id == *n)
+                                .map(|p| (*n, p.area, p.floating))
+                        })
+                        .collect::<Vec<_>>(),
+                );
+                if link.layouts.get(&tab.id) != Some(&shape) {
+                    let cells = shape
+                        .1
+                        .iter()
+                        .filter_map(|(n, a, float)| Some((*ids.get(n)?, *a, *float)))
+                        .collect::<Vec<_>>();
+                    layout_changed |= mux.project_layout(i, &tab.layout, &cells);
+                    link.layouts.insert(tab.id.clone(), shape);
+                }
+            }
         }
-        for (id, info) in &added {
-            if let Some(p) = mux.pane_mut(*id) {
+        for info in &meta.panes {
+            let Some(&id) = ids.get(&info.id) else {
+                continue;
+            };
+            let local = mux
+                .pane(id)
+                .into_iter()
+                .flat_map(|p| p.sources.iter().copied())
+                .filter(|s| mux.pane(*s).is_some_and(|p| p.remote().is_none()))
+                .collect::<Vec<_>>();
+            if let Some(p) = mux.pane_mut(id) {
                 p.sources = info
                     .sources
                     .iter()
                     .filter_map(|n| ids.get(n).copied())
-                    .filter(|p| p != id)
+                    .filter(|s| *s != id)
+                    .chain(local)
                     .collect();
             }
+        }
+        let follow = link.follow_new;
+        if first.is_some() {
+            link.follow_new = false;
         }
         for info in &meta.panes {
             if let Some(id) = ids.get(&info.id) {
@@ -283,15 +329,17 @@ impl State {
         if let Some(c) = self.api.imports.get_mut(key) {
             c.check = std::time::Instant::now();
         }
-        if initial && let Some(id) = first {
+        if (initial || follow)
+            && let Some(id) = first
+        {
             mux.select_pane_anywhere(id);
         } else if first.is_some() {
             mux.select_pane_anywhere(previous);
         }
-        if !added.is_empty() {
+        if !added.is_empty() || layout_changed {
             self.dismiss_splash();
             self.refresh_membership()?;
-            if self.space.visible {
+            if self.space.visible && (initial || follow) {
                 self.pan_space_tab();
             }
         } else {
@@ -361,5 +409,44 @@ impl State {
             }
         }
         self.api.imports = imports;
+    }
+}
+impl State {
+    pub(in crate::compositor::state) fn remote_shortcut(
+        &mut self,
+        action: crate::multiplexer::MultiplexerAction,
+    ) -> bool {
+        use crate::multiplexer::MultiplexerAction::*;
+        let command = match action {
+            SpawnTerminal | NewPane => "split",
+            NewPaneHome => "split-home",
+            NewTab => "tab",
+            NewTabHome => "tab-home",
+            ToggleComponent => "picker",
+            CycleLayout => "layout",
+            _ => return false,
+        };
+        if self.api.imports.is_empty() {
+            return false;
+        }
+        let Some(remote) = self
+            .multiplexer
+            .as_ref()
+            .and_then(|m| m.active_pane())
+            .and_then(|p| p.remote())
+        else {
+            return false;
+        };
+        let Some(c) = self.api.imports.get_mut(&remote.key).filter(|c| c.desktop) else {
+            return false;
+        };
+        if let Some(tx) = &c.sender
+            && tx
+                .send(ratspace_protocol::Kind::Action, remote.id, command)
+                .is_ok()
+        {
+            c.follow_new = command != "layout";
+        }
+        true
     }
 }

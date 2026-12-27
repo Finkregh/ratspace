@@ -136,9 +136,9 @@ impl State {
                     }
                     let mut request = message.request;
                     let result = match message.transport {
-                        server::Transport::Import(open, tx) => {
-                            state.import_workspace(*open, tx).map_err(RpcError::from)
-                        }
+                        server::Transport::Import(open, tx) => state
+                            .import_workspace(*open, tx, request.params["desktop"] == true)
+                            .map_err(RpcError::from),
                         server::Transport::Paste(paste) => state.api_stage_paste(&request, paste),
                         server::Transport::Capture(reply) => state.queue_capture(&request, reply),
                         server::Transport::Subscribe(subscription) => {
