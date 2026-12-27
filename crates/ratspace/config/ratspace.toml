@@ -46,8 +46,8 @@ max_visible = 3
 
 [bindings.terminal]
 keys = [
-  { key = "c", with = "ctrl|shift", action = "Copy" },
-  { key = "v", with = "ctrl|shift", action = "Paste" },
+  { key = "c", with = "ctrl|alt", action = "Copy" },
+  { key = "v", with = "ctrl|alt", action = "Paste" },
   { key = "Space", with = "ctrl|shift", action = "ToggleViMode" },
 ]
 

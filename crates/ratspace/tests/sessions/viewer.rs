@@ -2000,17 +2000,28 @@ fn snapshot_selection_and_management_are_separate() {
 
 #[test]
 fn vi_mode_searches_history_and_yanks_without_typing_into_the_shell() {
+    check_scrollback_copy(false);
+}
+
+#[test]
+fn ctrl_alt_c_and_v_copy_and_paste_the_selection() {
+    check_scrollback_copy(true);
+}
+
+fn check_scrollback_copy(use_shortcut: bool) {
+    const SHIFT_L: u32 = 50;
+    const ALT_L: u32 = 64;
     let home = Home::new();
     let viewer = Viewer::attach(&home.run(&["open", "work"]));
     let press = |code| {
         viewer.key(code, true);
         viewer.key(code, false);
     };
-    let shortcut = |code| {
+    let shortcut = |modifier, code| {
         viewer.key(37, true);
-        viewer.key(50, true);
+        viewer.key(modifier, true);
         press(code);
-        viewer.key(50, false);
+        viewer.key(modifier, false);
         viewer.key(37, false);
     };
     let capture = || {
@@ -2021,14 +2032,19 @@ fn vi_mode_searches_history_and_yanks_without_typing_into_the_shell() {
     };
     home.run(&["send", "-b", "pane-1", "--submit", "seq 501 650"]);
     until(|| capture().contains("650\n"));
-    shortcut(65); // Ctrl+Shift+Space
-    for code in [42, 61, 14, 19, 11, 36, 55, 46, 46, 29] {
-        // g /502 Enter v l l y
+    shortcut(SHIFT_L, 65); // Ctrl+Shift+Space
+    for code in [42, 61, 14, 19, 11, 36, 55, 46, 46] {
+        // g /502 Enter v l l
         press(code);
     }
+    if use_shortcut {
+        shortcut(ALT_L, 54); // Ctrl+Alt+C
+    } else {
+        press(29); // y
+    }
     until(|| capture().contains("502\n"));
-    shortcut(65);
-    shortcut(55); // Ctrl+Shift+V
+    shortcut(SHIFT_L, 65);
+    shortcut(ALT_L, 55); // Ctrl+Alt+V
     until(|| capture().trim_end().ends_with("502"));
     let live = capture();
     assert!(live.contains("650\n"));

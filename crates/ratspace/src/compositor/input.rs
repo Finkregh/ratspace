@@ -86,15 +86,15 @@ pub(super) fn terminal_bindings(
 ) -> Result<Vec<KeyBinding>> {
     let Some(list) = list else {
         return Ok([
-            ('c', MultiplexerAction::Copy),
-            ('v', MultiplexerAction::Paste),
-            (' ', MultiplexerAction::ToggleViMode),
+            ('c', KeyModifiers::ALT, MultiplexerAction::Copy),
+            ('v', KeyModifiers::ALT, MultiplexerAction::Paste),
+            (' ', KeyModifiers::SHIFT, MultiplexerAction::ToggleViMode),
         ]
         .into_iter()
-        .map(|(key, action)| KeyBinding {
+        .map(|(key, modifier, action)| KeyBinding {
             component: None,
             key: KeyCode::Char(key),
-            modifiers: KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            modifiers: KeyModifiers::CONTROL | modifier,
             action,
         })
         .collect());
