@@ -333,13 +333,9 @@ fn dispatch(
     }
     if response.error.is_none()
         && let Some(max_entries) = history_entries
-        && let Err(error) = history.lock().unwrap().set_max_entries(max_entries)
+        && let Err(error) = clipboard::set_limit(history, max_entries)
     {
-        return Ok(Response::error(
-            response.id,
-            -32000,
-            format!("config reloaded, but the clipboard history limit was not saved: {error}"),
-        ));
+        return Ok(Response::error(response.id, error.code, error.message));
     }
     // Only the calling client waits for the durable write. A timeout or write
     // error must never turn a stop request into an unacknowledged shutdown.

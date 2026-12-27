@@ -51,6 +51,16 @@ pub(super) fn text(request: &Request, history: &SharedHistory) -> Result<Arc<str
     text.ok_or_else(|| RpcError::not_found("clipboard entry"))
 }
 
+pub(super) fn set_limit(history: &SharedHistory, max_entries: usize) -> Result<(), RpcError> {
+    let saved = history.lock().unwrap().set_max_entries(max_entries);
+    saved.map_err(|error| {
+        RpcError::new(
+            -32000,
+            format!("config reloaded, but the clipboard history limit was not saved: {error}"),
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
