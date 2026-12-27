@@ -343,6 +343,40 @@ fn session_pacing_respects_both_display_and_config() {
 }
 
 #[test]
+fn layout_reload_keeps_caps_and_num_lock() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let viewer = Viewer::attach(&info);
+    let types = |code, text: &str| {
+        viewer.key(code, true);
+        viewer.key(code, false);
+        until(|| {
+            home.run(&["-s", "work", "capture", "-b", "pane-1"])["text"]
+                .as_str()
+                .unwrap()
+                .trim_end()
+                .ends_with(text)
+        });
+    };
+    for lock in [66, 77] {
+        viewer.key(lock, true);
+        viewer.key(lock, false);
+    }
+    types(38, "A");
+    types(79, "A7"); // Keypad 7
+    let config = home.0.path().join("ratspace");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("ratspace.toml"),
+        "[keyboard]\nlayout = \"fr\"\n",
+    )
+    .unwrap();
+    home.run(&["-s", "work", "reload"]);
+    types(38, "A7Q");
+    types(79, "A7Q7");
+}
+
+#[test]
 fn single_viewer_backpressure_resize_and_detach() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);
