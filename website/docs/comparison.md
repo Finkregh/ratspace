@@ -20,6 +20,7 @@ Ratspace brings terminals, graphical apps and [coding tools](components.md) toge
 | Tool | Session host | Reattach and mobile access |
 | --- | --- | --- |
 | [Ratspace](sessions.md) | Linux (Wayland or [headless](sessions.md#run-without-a-display)) | Locally or over [SSH and P2P](remotes.md). iOS and Android planned. |
+| [Tern](https://github.com/stencil-hq/tern) | macOS, Linux, Windows | Desktop or browser. [iPhone and iPad via TestFlight, Android via APK](https://docs.stencil.so/tern/guides/mobile.html) |
 | [Rex](https://www.superlogical.com/rex/docs/what-is-rex) | macOS, Linux, FreeBSD, Windows | SSH or Tailscale. iPhone and iPad. |
 | [Herdr](https://herdr.dev/core/) | macOS, Linux, Windows | Locally or over SSH, including [iPhone, iPad and Android](https://herdr.dev/mobile/) |
 | [Zellij](https://zellij.dev/documentation/installation.html) | Linux, macOS, Windows | [Terminal](https://zellij.dev/documentation/cli-actions.html#detach) or [web browser](https://zellij.dev/documentation/web-client.html) |
@@ -35,3 +36,11 @@ Ratspace brings terminals, graphical apps and [coding tools](components.md) toge
 | [niri](https://github.com/niri-wm/niri) | Wayland | Scroll horizontally through columns |
 | [Emacs + EXWM](https://github.com/emacs-exwm/exwm) | X11 | Manage graphical apps alongside editor buffers in Emacs |
 | [ratpoison](https://ratpoison.sourceforge.net/docs/Commands.html) | X11 | Split the screen into frames and switch windows by number |
+
+## Working with agents
+
+| Tool | Where it fits | What you can do |
+| --- | --- | --- |
+| [Ratspace](remotes.md) | Your desktop | Run an agent on a server and bring its live pane into your local workspace |
+| [T3 Chat](https://t3.chat/) | Browser chat | [Start a chat from a link](https://t3.chat/faq) with a preset model and prompt |
+| [t3os](https://t3os.dev/) | Headless Ubuntu server | [Set up a spare PC](https://github.com/pingdotgg/t3os) to run T3 Code, Claude Code and Codex |
