@@ -290,6 +290,8 @@ impl State {
         let mut vt_switch = None;
         let mut splash_key = None;
         let mut snapshot_key = None;
+        let before = keyboard.modifier_state();
+        let mut link_modifier_changed = false;
         keyboard.input::<(), _>(
             self,
             key_code,
@@ -297,6 +299,8 @@ impl State {
             serial,
             time,
             |state, modifiers, sym| {
+                link_modifier_changed =
+                    (before.shift || before.ctrl) != (modifiers.shift || modifiers.ctrl);
                 let held = compositor_input::held_modifiers(modifiers);
                 let down = held.contains(state.bindings.multiplexer.leader);
                 let was_down = state.leader_pressed_at.is_some();
@@ -555,6 +559,13 @@ impl State {
             },
         );
 
+        if link_modifier_changed {
+            if self.refresh_link_hover() {
+                self.queue_terminal_redraw();
+            } else if self.hovered_terminal.is_some() {
+                self.request_redraw();
+            }
+        }
         if let Some(key) = snapshot_key {
             self.snapshot_key(key);
             return vt_switch;

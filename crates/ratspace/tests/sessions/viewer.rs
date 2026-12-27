@@ -1468,9 +1468,10 @@ fn tty_viewer_gets_pointer_reload_only_after_valid_settings() {
 }
 
 #[test]
-fn ctrl_click_opens_one_osc8_url_in_the_source_desktop() {
+fn modified_click_opens_one_url_in_the_source_desktop() {
     use std::fs;
     const CTRL_L: u32 = 37;
+    const SHIFT_L: u32 = 50;
     let home = Home::new();
     let dir = home.0.path();
     let opener = dir.join("xdg-open");
@@ -1530,6 +1531,46 @@ printf '%s %s %s %s\n' "$#" "$1" "$RATSPACE_PANE" "$WAYLAND_DISPLAY" >> "$HOME/o
         assert_eq!(fs::read_to_string(dir.join("opened")).unwrap(), expected);
     }
     peer.key(CTRL_L, false);
+    home.run(&["mode", "multiplexer"]);
+    // No OSC 8 markup. Moving over text before pressing Shift must work too.
+    let plain = r#"i=0; while [ "$i" -lt 80 ]; do printf '(https://example.invalid/a).\n'; i=$((i+1)); done; printf 'PLAIN\n'"#;
+    home.run(&["send", "-b", "pane-1", "--submit", plain]);
+    until(|| {
+        home.run(&["capture", "-b", "pane-1"])["text"]
+            .as_str()
+            .unwrap()
+            .contains("\nPLAIN")
+    });
+    motion(0.2);
+    peer.key(SHIFT_L, true);
+    button(true);
+    button(false);
+    peer.key(SHIFT_L, false);
+    expected.push_str(&format!(
+        "1 https://example.invalid/a pane-1 {}\n",
+        info["wayland_display"].as_str().unwrap()
+    ));
+    until(|| fs::read_to_string(dir.join("opened")).is_ok_and(|s| s == expected));
+}
+
+#[test]
+fn shift_updates_link_cursor_without_motion() {
+    const SHIFT_L: u32 = 50;
+    let home = Home::new();
+    let peer = Viewer::attach(&home.run(&["open", "work"]));
+    let output = r#"i=0; while [ "$i" -lt 80 ]; do printf 'https://example.invalid/\n'; i=$((i+1)); done; printf 'DONE\n'"#;
+    home.run(&["send", "-b", "pane-1", "--submit", output]);
+    until(|| {
+        home.run(&["capture", "-b", "pane-1"])["text"]
+            .as_str()
+            .unwrap()
+            .contains("\nDONE")
+    });
+    peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[0.2,0.5]}}}));
+    peer.key(SHIFT_L, true);
+    assert_eq!(peer.receive().0, json!({"Cursor":"pointer"}));
+    peer.key(SHIFT_L, false);
+    assert_eq!(peer.receive().0, json!({"Cursor":"default"}));
 }
 
 #[test]

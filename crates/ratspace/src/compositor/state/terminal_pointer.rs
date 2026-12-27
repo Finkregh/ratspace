@@ -2,7 +2,10 @@
 use super::{State, space::Target, touchpad};
 use crate::{
     multiplexer::{Pane, PaneId},
-    terminal::{links::FileReference, selection::Selection},
+    terminal::{
+        links::{FileReference, WebId},
+        selection::Selection,
+    },
 };
 use fux_vt::keys::{
     Modifiers,
@@ -39,14 +42,14 @@ impl Scroll {
 
 #[derive(PartialEq, Eq)]
 enum Link {
-    Web(u64),
+    Web(WebId, String),
     File(FileReference),
 }
 
 fn link_at(pane: &Pane, row: u16, col: u16) -> Option<Link> {
     let terminal = pane.terminal()?;
-    if let Some(link) = terminal.web_link(row, col) {
-        return Some(Link::Web(link.key()));
+    if let Some((id, uri)) = terminal.web_link(row, col) {
+        return Some(Link::Web(id, uri));
     }
     terminal
         .file_reference(row, col, pane.working_directory().as_deref())
@@ -60,6 +63,58 @@ pub(super) struct Drag {
 }
 
 impl State {
+    pub(super) fn link_modifier(&self) -> bool {
+        self.seat.get_keyboard().is_some_and(|keyboard| {
+            let mods = keyboard.modifier_state();
+            mods.shift || mods.ctrl
+        })
+    }
+
+    // Hover never resolves paths or runs an opener. Change the frame only when
+    // entering or leaving a link, not for each pixel crossed inside its label.
+    pub(super) fn update_link_hover(&mut self, position: Option<(PaneId, u16, u16)>) -> bool {
+        let next = position.and_then(|(id, row, col)| {
+            let terminal = self.multiplexer.as_ref()?.pane(id)?.terminal()?;
+            terminal.web_id(row, col).map(|key| (id, key))
+        });
+        let Some(mux) = self.multiplexer.as_mut() else {
+            return self.hovered_terminal.take().is_some();
+        };
+        if let Some(old) = self.hovered_terminal
+            && let Some(t) = mux.pane_mut(old).and_then(Pane::terminal_mut)
+        {
+            if t.hovered_link.map(|key| (old, key)) == next {
+                return false;
+            }
+            t.hovered_link = None;
+        } else if next.is_none() {
+            return self.hovered_terminal.take().is_some();
+        }
+        self.hovered_terminal = next.map(|(id, _)| id);
+        if let Some((id, key)) = next
+            && let Some(t) = mux.pane_mut(id).and_then(Pane::terminal_mut)
+        {
+            t.hovered_link = Some(key);
+        }
+        true
+    }
+
+    pub(super) fn refresh_link_hover(&mut self) -> bool {
+        let position = self
+            .pointer_location
+            .filter(|_| {
+                self.dragged_pane.is_none()
+                    && self.resize_drag.is_none()
+                    && self.space.drag.is_none()
+                    && self.space.wire.is_none()
+                    && self.space.snapshots.is_none()
+                    && self.splash.is_none()
+                    && !self.terminal_grabbed()
+            })
+            .and_then(|location| self.terminal_pointer_position(location));
+        self.update_link_hover(position)
+    }
+
     pub(super) fn terminal_grabbed(&self) -> bool {
         self.terminal_mouse_button.is_some() || self.selecting.is_some()
     }
@@ -69,6 +124,9 @@ impl State {
             return false;
         };
         self.space.pointer_to_app.remove(&0x110);
+        if self.refresh_link_hover() {
+            self.queue_terminal_redraw();
+        }
         // Only a release on the original cell and link can activate it. Output
         // may have scrolled or replaced the target since the button went down.
         if let Some(link) = drag.link
@@ -78,15 +136,12 @@ impl State {
             && (row, col) == drag.anchor
             && let Some(pane) = self.multiplexer.as_ref().and_then(|mux| mux.pane(id))
         {
+            if link_at(pane, row, col).as_ref() != Some(&link) {
+                return true;
+            }
             match &link {
-                Link::Web(key) => {
-                    if let Some(link) = pane.terminal().and_then(|t| t.web_link(row, col))
-                        && link.key() == *key
-                    {
-                        self.host.open_web_link(id, link.uri());
-                    }
-                }
-                Link::File(file) if link_at(pane, row, col).as_ref() == Some(&link) => {
+                Link::Web(_, uri) => self.host.open_web_link(id, uri),
+                Link::File(file) => {
                     let launch = crate::components::Launch {
                         name: "explorer",
                         scope: Default::default(),
@@ -104,7 +159,6 @@ impl State {
                         }
                     }
                 }
-                _ => {}
             }
         }
         true
@@ -132,16 +186,22 @@ impl State {
             return None;
         }
         if self.space.visible {
-            let id = match (&self.selecting, self.space.focus.as_ref()) {
-                (Some(drag), _) => drag.id,
-                (_, Some(Target::Terminal(id))) => *id,
-                _ => return None,
+            let (px, py) = self.space_point(location);
+            let id = if let Some(drag) = &self.selecting {
+                drag.id
+            } else {
+                let Target::Terminal(id) =
+                    self.space
+                        .at(px, py, &self.window_panes, &self.terminal_visible_panes)?
+                else {
+                    return None;
+                };
+                id
             };
             let item = self.space.item(&Target::Terminal(id))?;
             let (x, y, width, height) = self.space.geometry(item);
             let (inset_x, inset_y, content_width, content_height) =
                 self.pane_style.space_content(width, height);
-            let (px, py) = self.space_point(location);
             return self.pane_cell(
                 id,
                 (
@@ -304,7 +364,7 @@ impl State {
             .expect("keyboard was created")
             .modifier_state();
         let pane = self.multiplexer.as_ref().and_then(|mux| mux.pane(id));
-        let link = if button == MouseButton::Left && modifiers.ctrl && !modifiers.shift {
+        let link = if button == MouseButton::Left && (modifiers.shift || modifiers.ctrl) {
             pane.and_then(|p| link_at(p, row, col))
         } else {
             None
@@ -332,6 +392,9 @@ impl State {
 
     pub(super) fn terminal_pointer_motion(&mut self, location: (f64, f64)) {
         let position = self.terminal_pointer_position(location);
+        if self.update_link_hover(position.filter(|_| !self.terminal_grabbed())) {
+            self.queue_terminal_redraw();
+        }
         if let Some(drag) = &mut self.selecting {
             if let Some((id, row, col)) = position {
                 if drag.link.is_some() && drag.anchor == (row, col) {
@@ -352,7 +415,9 @@ impl State {
                 self.terminal_mouse_button = Some((id, button, row, col));
                 self.terminal_mouse_event(id, row, col, MouseAction::Motion(Some(button)));
             }
-        } else if let Some((id, row, col)) = position {
+        } else if let Some((id, row, col)) = position
+            && (!self.space.visible || self.space.focus == Some(Target::Terminal(id)))
+        {
             self.terminal_mouse_event(id, row, col, MouseAction::Motion(None));
         }
     }
@@ -370,6 +435,9 @@ impl State {
         let Some((id, row, col)) = self.terminal_pointer_position(location) else {
             return false;
         };
+        if self.space.visible && self.space.focus != Some(Target::Terminal(id)) {
+            return false;
+        }
         let smooth = wheel.is_none() && touchpad::continuous(event.source());
         let rows = smooth
             && self
@@ -422,6 +490,7 @@ impl State {
             let selected = terminal.selection.is_some();
             terminal.scroll(-(steps as isize) * if rows { 1 } else { 3 });
             if before != terminal.scroll_offset() || selected {
+                self.refresh_link_hover();
                 self.queue_terminal_redraw();
             }
         }

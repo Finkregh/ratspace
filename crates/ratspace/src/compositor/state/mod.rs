@@ -173,6 +173,7 @@ pub(crate) struct State {
     tab_swipe: touchpad::TabSwipe,
     shell_poll_cursor: usize,
     next_title_check: Instant,
+    hovered_terminal: Option<PaneId>,
     selecting: Option<terminal_pointer::Drag>,
     terminal_mouse_button: Option<(PaneId, fux_vt::keys::mouse::MouseButton, u16, u16)>,
     /// Drag from the header or with the leader, keeping the grab point under the pointer.
@@ -458,6 +459,7 @@ impl State {
             tab_swipe: touchpad::TabSwipe::default(),
             shell_poll_cursor: 0,
             next_title_check: Instant::now(),
+            hovered_terminal: None,
             selecting: None,
             terminal_mouse_button: None,
             dragged_pane: None,
@@ -723,6 +725,10 @@ impl State {
                 .is_some_and(|pointer| pointer.is_grabbed() && pointer.current_focus().is_some())
         {
             self.cursor_image.clone()
+        } else if self.hovered_terminal.is_some() && self.link_modifier() {
+            smithay::input::pointer::CursorImageStatus::Named(
+                smithay::input::pointer::CursorIcon::Pointer,
+            )
         } else {
             smithay::input::pointer::CursorImageStatus::default_named()
         };

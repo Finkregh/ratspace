@@ -119,6 +119,9 @@ impl State {
         if self.detached() || self.viewing_session() {
             return Ok(());
         }
+        if self.hovered_terminal.is_some() {
+            self.refresh_link_hover();
+        }
         let Some(multiplexer) = &self.multiplexer else {
             return Ok(());
         };

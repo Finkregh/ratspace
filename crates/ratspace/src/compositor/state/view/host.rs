@@ -301,6 +301,9 @@ impl State {
                     KeyState::Released
                 };
                 self.process_key(code.into(), key_state, time, false);
+                if self.hovered_terminal.is_some() {
+                    self.sync_viewer_cursor()?;
+                }
                 self.display_handle.flush_clients()?;
             }
             Request::Pointer(pointer) => {
