@@ -298,10 +298,13 @@ fn restored_windows_receive_the_pane_size_on_first_configure() {
 
 #[test]
 fn reload_changes_the_keyboard_layout_sent_to_apps() {
+    use smithay::input::keyboard::xkb;
+
+    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
     let host = Workspace::start();
     let config = host.home.path().join("ratspace");
     fs::create_dir_all(&config).unwrap();
-    for (layout, first_letter) in [("fr", "a"), ("us(dvorak)", "apostrophe"), ("us", "q")] {
+    for (layout, expected) in [("fr", "a"), ("us(dvorak)", "'"), ("us", "q")] {
         fs::write(
             config.join("ratspace.toml"),
             format!("[keyboard]\nlayout = \"{layout}\"\n"),
@@ -309,10 +312,20 @@ fn reload_changes_the_keyboard_layout_sent_to_apps() {
         .unwrap();
         host.cli(&["reload"]);
         let socket = UnixStream::connect(host.ready["wayland_display"].as_str().unwrap()).unwrap();
-        let keymap = client::keymap(socket);
-        let (_, key) = keymap.split_once("key <AD01>").unwrap();
-        let (_, symbols) = key.split_once("[").unwrap();
-        assert_eq!(symbols.split(',').next().unwrap().trim(), first_letter);
+        // XKB can serialize the same symbol as a name or a number.
+        let keymap = xkb::Keymap::new_from_string(
+            &context,
+            client::keymap(socket).trim_end_matches('\0').to_owned(),
+            xkb::KEYMAP_FORMAT_TEXT_V1,
+            xkb::KEYMAP_COMPILE_NO_FLAGS,
+        )
+        .unwrap();
+        let key = keymap.key_by_name("AD01").unwrap();
+        assert_eq!(
+            xkb::State::new(&keymap).key_get_utf8(key),
+            expected,
+            "{layout}"
+        );
     }
 }
 

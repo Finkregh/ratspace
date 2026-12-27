@@ -41,6 +41,7 @@ struct Client {
     keymap: Option<String>,
 }
 
+#[allow(dead_code)] // Only the headless layout test reads the keymap.
 pub(super) fn keymap(socket: UnixStream) -> String {
     let connection = Connection::from_socket(socket).unwrap();
     let (registry, mut queue) = registry_queue_init::<Client>(&connection).unwrap();
