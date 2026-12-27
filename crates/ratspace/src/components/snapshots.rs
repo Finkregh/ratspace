@@ -119,7 +119,7 @@ impl Component for Snapshots {
 
     fn event(&mut self, event: Event) -> bool {
         let key = match event {
-            Event::Key(key) if key.kind == crossterm::event::KeyEventKind::Press => key.code,
+            Event::Key(key) if key.kind != crossterm::event::KeyEventKind::Release => key.code,
             Event::FocusGained => return self.tick(),
             Event::Mouse(mouse) if matches!(self.mode, Mode::Browse) => match mouse.kind {
                 MouseEventKind::ScrollUp => KeyCode::Up,
