@@ -46,7 +46,7 @@ pub(crate) struct Config {
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct ClipboardConfig {
     /// Number of recent copies to keep; zero disables the history.
-    #[serde(deserialize_with = "history_entries_within_limit")]
+    #[serde(deserialize_with = "parse_history_entries")]
     pub(crate) history_entries: usize,
 }
 
@@ -58,9 +58,7 @@ impl Default for ClipboardConfig {
     }
 }
 
-fn history_entries_within_limit<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<usize, D::Error> {
+fn parse_history_entries<'de, D: Deserializer<'de>>(deserializer: D) -> Result<usize, D::Error> {
     let entries = usize::deserialize(deserializer)?;
     if entries > MAX_HISTORY_ENTRIES {
         return Err(D::Error::custom(format!(

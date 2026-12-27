@@ -12,7 +12,7 @@ use std::{
 
 const MAX_TOTAL_BYTES: usize = 16 * 1024 * 1024;
 const MAX_PREVIEW_BYTES: usize = 1024;
-const BUSY_TIMEOUT: Duration = Duration::from_millis(100);
+const LOCK_TIMEOUT: Duration = Duration::from_millis(100);
 const OPEN_TIMEOUT: Duration = Duration::from_millis(500);
 const OPEN_RETRY_DELAY: Duration = Duration::from_millis(5);
 const SCHEMA_VERSION: i64 = 1;
@@ -38,20 +38,18 @@ const INSERT_AT_TOP: &str = "
     INSERT INTO entries (text, lines, position)
     SELECT ?1, ?2, coalesce(max(position), 0) + 1 FROM entries";
 
-const EVICT_OLDEST: &str = "
-    DELETE FROM entries WHERE id IN (
-        SELECT id FROM (
-            SELECT
-                id,
-                row_number() OVER newest AS entry_count,
-                sum(octet_length(text)) OVER newest AS total_bytes
-            FROM entries
-            WINDOW newest AS (ORDER BY position DESC)
-        )
-        WHERE entry_count > ?1 OR total_bytes > ?2
-    )";
+const FIND_OVER_LIMIT: &str = "
+    SELECT max(position) FROM (
+        SELECT
+            position,
+            row_number() OVER newest AS entry_count,
+            sum(octet_length(text)) OVER newest AS total_bytes
+        FROM entries
+        WINDOW newest AS (ORDER BY position DESC)
+    )
+    WHERE entry_count > ?1 OR total_bytes > ?2";
 
-const LIST_NEWEST: &str = "
+const LIST_ENTRIES: &str = "
     SELECT id, substr(CAST(text AS BLOB), 1, ?1), lines FROM entries
     ORDER BY position DESC";
 
@@ -71,7 +69,18 @@ impl History {
         Some(dirs::state_dir()?.join("ratspace/clipboard.db"))
     }
 
-    pub(super) fn open(path: &Path, max_entries: usize) -> anyhow::Result<Self> {
+    pub(super) fn open(path: Option<&Path>, max_entries: usize) -> anyhow::Result<Self> {
+        let opened = path
+            .context("no state directory")
+            .and_then(|path| Self::open_file(path, max_entries));
+
+        opened.or_else(|error| {
+            eprintln!("ratspace: clipboard history will not be saved: {error:#}");
+            Self::in_memory(max_entries)
+        })
+    }
+
+    fn open_file(path: &Path, max_entries: usize) -> anyhow::Result<Self> {
         if let Some(directory) = path.parent() {
             DirBuilder::new()
                 .recursive(true)
@@ -93,7 +102,7 @@ impl History {
         let deadline = Instant::now() + OPEN_TIMEOUT;
         loop {
             let database = Connection::open(path).with_context(context)?;
-            match Self::with_database(database, max_entries) {
+            match Self::setup(database, max_entries) {
                 Err(error) if is_locked(&error) && Instant::now() < deadline => {
                     thread::sleep(OPEN_RETRY_DELAY);
                 }
@@ -102,18 +111,24 @@ impl History {
         }
     }
 
-    pub(super) fn in_memory(max_entries: usize) -> anyhow::Result<Self> {
-        Self::with_database(Connection::open_in_memory()?, max_entries)
+    fn in_memory(max_entries: usize) -> anyhow::Result<Self> {
+        Self::setup(Connection::open_in_memory()?, max_entries)
     }
 
-    fn with_database(mut database: Connection, max_entries: usize) -> anyhow::Result<Self> {
-        database.busy_timeout(BUSY_TIMEOUT)?;
+    fn setup(mut database: Connection, max_entries: usize) -> anyhow::Result<Self> {
+        database.busy_timeout(LOCK_TIMEOUT)?;
         database.execute_batch(CONFIGURE)?;
 
         match schema_version(&database)? {
             0 => create_schema(&mut database)?,
             SCHEMA_VERSION => {}
             version => bail!("unsupported clipboard history version {version}"),
+        }
+
+        match delete_oldest(&database, max_entries).map_err(anyhow::Error::from) {
+            Ok(true) => clear_log(&database)?,
+            Err(error) if !is_locked(&error) => return Err(error),
+            _ => {}
         }
 
         Ok(Self {
@@ -123,7 +138,7 @@ impl History {
     }
 
     pub(super) fn record(&mut self, text: &str) -> Result<()> {
-        if text.trim().is_empty() || text.len() > MAX_TOTAL_BYTES {
+        if self.max_entries == 0 || text.trim().is_empty() || text.len() > MAX_TOTAL_BYTES {
             return Ok(());
         }
 
@@ -134,10 +149,7 @@ impl History {
 
         if !already_recorded {
             transaction.execute(INSERT_AT_TOP, params![text, text.lines().count() as i64])?;
-            transaction.execute(
-                EVICT_OLDEST,
-                [self.max_entries as i64, MAX_TOTAL_BYTES as i64],
-            )?;
+            delete_oldest(&transaction, self.max_entries)?;
         }
 
         transaction.commit()
@@ -145,7 +157,7 @@ impl History {
 
     pub(super) fn list(&self) -> Result<Vec<Preview>> {
         self.database
-            .prepare(LIST_NEWEST)?
+            .prepare(LIST_ENTRIES)?
             .query_map([MAX_PREVIEW_BYTES as i64], |row| {
                 let bytes: Vec<u8> = row.get(1)?;
                 let text = bytes.utf8_chunks().next().map_or("", |chunk| chunk.valid());
@@ -170,9 +182,7 @@ impl History {
         let deleted = self
             .database
             .execute("DELETE FROM entries WHERE id = ?1", [id])?;
-        // The deleted text stays in the write-ahead log until a checkpoint.
-        self.database
-            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")?;
+        clear_log(&self.database)?;
         Ok(deleted > 0)
     }
 }
@@ -189,6 +199,22 @@ fn create_schema(database: &mut Connection) -> Result<()> {
     }
 
     transaction.commit()
+}
+
+fn delete_oldest(database: &Connection, max_entries: usize) -> Result<bool> {
+    let limits = [max_entries as i64, MAX_TOTAL_BYTES as i64];
+    let position: Option<i64> = database.query_row(FIND_OVER_LIMIT, limits, |row| row.get(0))?;
+    let Some(position) = position else {
+        return Ok(false);
+    };
+
+    database.execute("DELETE FROM entries WHERE position <= ?1", [position])?;
+    Ok(true)
+}
+
+/// Deleted text stays in the write-ahead log until a checkpoint.
+fn clear_log(database: &Connection) -> Result<()> {
+    database.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
 }
 
 fn is_locked(error: &anyhow::Error) -> bool {
@@ -215,6 +241,13 @@ mod tests {
         previews.iter().map(|preview| preview.id).collect()
     }
 
+    fn contains_text(directory: &Path, text: &str) -> bool {
+        fs::read_dir(directory).unwrap().any(|file| {
+            let bytes = fs::read(file.unwrap().path()).unwrap();
+            memchr::memmem::find(&bytes, text.as_bytes()).is_some()
+        })
+    }
+
     #[test]
     fn list_newest_first_without_blank_text() {
         let history = history_of(100, &["one", "", " \n\t", "two\nlines"]);
@@ -233,7 +266,7 @@ mod tests {
     }
 
     #[test]
-    fn entry_limit_evicts_the_oldest() {
+    fn entry_limit_deletes_the_oldest() {
         let history = history_of(2, &["one", "two", "three"]);
         assert_eq!(ids(&history), [3, 2]);
         assert_eq!(history.get(1).unwrap(), None);
@@ -242,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn byte_limit_evicts_the_oldest_but_skips_a_single_oversized_copy() {
+    fn byte_limit_deletes_the_oldest_but_skips_a_single_oversized_copy() {
         let half = MAX_TOTAL_BYTES / 2;
         let mut history = history_of(100, &["a".repeat(half).as_str(), &"b".repeat(half)]);
         assert_eq!(ids(&history), [2, 1]);
@@ -279,7 +312,7 @@ mod tests {
     fn open_keeps_entries_in_a_file_only_the_user_can_read() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("state/ratspace/clipboard.db");
-        let mut history = History::open(&path, 100).unwrap();
+        let mut history = History::open_file(&path, 100).unwrap();
         history.record("one").unwrap();
         history.record("two").unwrap();
         let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
@@ -288,7 +321,7 @@ mod tests {
             assert_eq!(mode(&file.unwrap().path()), 0o600);
         }
         drop(history);
-        assert_eq!(ids(&History::open(&path, 100).unwrap()), [2, 1]);
+        assert_eq!(ids(&History::open_file(&path, 100).unwrap()), [2, 1]);
     }
 
     #[test]
@@ -298,7 +331,7 @@ mod tests {
             let path = root.path().join(format!("{round}.db"));
             thread::scope(|scope| {
                 for _ in 0..4 {
-                    scope.spawn(|| History::open(&path, 100).unwrap());
+                    scope.spawn(|| History::open_file(&path, 100).unwrap());
                 }
             });
         }
@@ -308,21 +341,94 @@ mod tests {
     fn open_succeeds_while_another_instance_is_writing() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("clipboard.db");
-        let other = History::open(&path, 100).unwrap();
+        let other = History::open_file(&path, 100).unwrap();
         other.database.execute_batch("BEGIN IMMEDIATE").unwrap();
-        History::open(&path, 100).unwrap();
+        History::open_file(&path, 100).unwrap();
+    }
+
+    #[test]
+    fn instances_record_to_the_same_list() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("clipboard.db");
+        let mut first = History::open_file(&path, 100).unwrap();
+        let mut second = History::open_file(&path, 100).unwrap();
+        first.record("one").unwrap();
+        second.record("two").unwrap();
+        second.record("one").unwrap();
+        assert_eq!(ids(&first), [1, 2]);
+        assert_eq!(ids(&second), [1, 2]);
+
+        thread::scope(|scope| {
+            for (name, history) in [("first", &mut first), ("second", &mut second)] {
+                scope.spawn(move || {
+                    for number in 0..20 {
+                        history.record(&format!("{name} {number}")).unwrap();
+                        history.record(&format!("shared {number}")).unwrap();
+                    }
+                });
+            }
+        });
+        let texts = |history: &History| -> Vec<_> {
+            let previews = history.list().unwrap();
+            previews.into_iter().map(|preview| preview.text).collect()
+        };
+        let mut recorded = texts(&first);
+        assert_eq!(recorded, texts(&second));
+        recorded.sort();
+        recorded.dedup();
+        assert_eq!(recorded.len(), 2 + 3 * 20);
+        assert_eq!(ids(&first).len(), recorded.len());
+    }
+
+    #[test]
+    fn unusable_files_are_left_alone_and_replaced_by_memory() {
+        let root = tempfile::tempdir().unwrap();
+        let damaged = root.path().join("damaged.db");
+        fs::write(&damaged, "not a database".repeat(100)).unwrap();
+        let newer = root.path().join("newer.db");
+        let database = History::open_file(&newer, 100).unwrap().database;
+        database
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
+        drop(database);
+
+        for path in [damaged, newer] {
+            let before = fs::read(&path).unwrap();
+            assert!(History::open_file(&path, 100).is_err());
+            let mut history = History::open(Some(&path), 100).unwrap();
+            history.record("one").unwrap();
+            assert_eq!(ids(&history), [1]);
+            assert_eq!(fs::read(&path).unwrap(), before);
+        }
+        assert!(History::open(None, 100).is_ok());
+    }
+
+    #[test]
+    fn open_applies_a_lower_limit_and_zero_removes_everything() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("clipboard.db");
+        let mut history = History::open_file(&path, 100).unwrap();
+        for text in ["one", "two", "hunter2"] {
+            history.record(text).unwrap();
+        }
+        assert_eq!(ids(&History::open_file(&path, 2).unwrap()), [3, 2]);
+
+        history.database.execute_batch("BEGIN IMMEDIATE").unwrap();
+        assert_eq!(ids(&History::open_file(&path, 1).unwrap()), [3, 2]);
+        history.database.execute_batch("COMMIT").unwrap();
+
+        let mut disabled = History::open_file(&path, 0).unwrap();
+        assert!(ids(&disabled).is_empty());
+        assert!(!contains_text(root.path(), "hunter2"));
+        disabled.record("hunter2").unwrap();
+        assert!(!contains_text(root.path(), "hunter2"));
     }
 
     #[test]
     fn deleted_text_does_not_remain_on_disk() {
         let root = tempfile::tempdir().unwrap();
-        let mut history = History::open(&root.path().join("clipboard.db"), 100).unwrap();
-        let on_disk = || {
-            fs::read_dir(root.path()).unwrap().any(|file| {
-                let bytes = fs::read(file.unwrap().path()).unwrap();
-                memchr::memmem::find(&bytes, b"hunter2").is_some()
-            })
-        };
+        let mut history = History::open_file(&root.path().join("clipboard.db"), 100).unwrap();
+        let on_disk = || contains_text(root.path(), "hunter2");
         history.record("hunter2").unwrap();
         assert!(on_disk());
         history.delete(1).unwrap();
