@@ -100,6 +100,14 @@ h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
 }
 .button:hover { color: #16120d; background: #ffda9d }
 .links a span { padding-left: 4px }
+.comparison-link {
+  display: inline-block;
+  margin-top: 14px;
+  font-size: 15px;
+  color: var(--dim);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
 .pane {
   position: absolute;
   color: #d3dfea;

@@ -48,6 +48,7 @@ async function introduceDesktop() {
   }
   reveal(document.querySelector('.lede'), time - 130)
   reveal(document.querySelector('.links'), time)
+  reveal(document.querySelector('.comparison-link'), time)
   reveal(document.querySelector('.powered'), time + 80)
   const astronaut = document.querySelector('.astronaut')
   astronaut.inert = true
