@@ -15,7 +15,7 @@ use std::{
 };
 
 mod ssh;
-pub use ssh::{Target, ssh};
+pub use ssh::{SSH_RATSPACE, Target, ssh, ssh_command};
 
 /// Upgrade only a local, owner-private socket. SSH and P2P use a restricted
 /// session bridge, never an unrestricted proxy to the local JSON API.

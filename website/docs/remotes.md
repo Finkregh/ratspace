@@ -4,7 +4,7 @@ Use the same session [from Ratspace](#from-ratspace) on your laptop or [from an 
 
 ## From Ratspace
 
-Install [Ratspace](README.md) on both machines. Pair them over P2P or [skip pairing](#open-the-full-remote-desktop) if SSH connects without a prompt.
+Install [Ratspace](README.md) locally. Use [SSH](#open-the-full-remote-desktop) if you can log in without a prompt. For P2P, install Ratspace on both machines and pair them.
 
 ### Pair devices
 
@@ -21,6 +21,8 @@ List trusted devices with `ratspace devices`. Revoke access with `ratspace devic
 Press <kbd>Super</kbd>+<kbd>C</kbd> and choose [Remotes](components.md#remotes). Press <kbd>n</kbd> to save an SSH host like `user@server`, or enter `server:work` to open a session directly.
 
 <kbd>S</kbd> shows or hides hosts from `~/.ssh/config`. Press <kbd>Enter</kbd> on a machine to list sessions. <kbd>Delete</kbd> forgets a saved host without changing your SSH config or disconnecting live panes.
+
+If the server has no Ratspace binary, press <kbd>y</kbd> to copy your local build to `~/.local/bin/ratspace` over SSH or <kbd>Esc</kbd> to cancel. The server needs a compatible Linux system and libraries.
 
 Press <kbd>a</kbd> to **attach**. You see the server's tabs, panes and graphical apps in a separate session. Your local desktop stays as you left it.
 

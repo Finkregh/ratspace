@@ -1,7 +1,7 @@
 //! Local aliases are cheap to list. Contact a machine only when selected.
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, process::Command};
+use std::{collections::BTreeMap, process::Output};
 
 pub fn machines() -> Result<Value> {
     let hosts = devices(&super::profiles::load().unwrap_or_default(), true)?;
@@ -57,33 +57,33 @@ pub fn devices(
 }
 
 pub fn sessions(host: &str) -> Result<Value> {
+    try_sessions(host)?.with_context(|| format!("Ratspace is not installed on {host}"))
+}
+
+/// None means the remote shell explicitly reported no Ratspace executable.
+pub fn try_sessions(host: &str) -> Result<Option<Value>> {
     let _: ratspace_client::Target = format!("{host}:test").parse()?;
     #[cfg(feature = "p2p")]
     if crate::p2p::paired(host)? {
-        return Ok(crate::p2p::call(json!({"cmd":"sessions","host":host}))?.0);
+        return Ok(Some(
+            crate::p2p::call(json!({"cmd":"sessions","host":host}))?.0,
+        ));
     }
-    let result = Command::new("ssh")
-        .args([
-            "-T",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout=10",
-            "--",
-            host,
-            "ratspace",
-            "--json",
-            "session",
-            "list",
-        ])
-        .output()?;
-    ensure!(
-        result.status.success(),
-        "Could not list sessions. Check SSH and install Ratspace on {host}"
-    );
+    let result = ratspace_client::ssh_command(host)?
+        .args([ratspace_client::SSH_RATSPACE, "--json", "session", "list"])
+        .output()
+        .context("Start OpenSSH")?;
+    session_list(host, result)
+}
+
+fn session_list(host: &str, result: Output) -> Result<Option<Value>> {
+    if result.status.code() == Some(127) && result.stderr.ends_with(b"RATSPACE_MISSING\n") {
+        return Ok(None);
+    }
+    check_output(host, &result)?;
     let list: Vec<Value> =
         serde_json::from_slice(&result.stdout).context("invalid session list")?;
-    Ok(Value::Array(
+    Ok(Some(Value::Array(
         list.into_iter()
             .filter_map(|s| {
                 s["name"]
@@ -93,5 +93,106 @@ pub fn sessions(host: &str) -> Result<Value> {
                     .map(|n| json!(n))
             })
             .collect(),
-    ))
+    )))
+}
+
+fn check_output(host: &str, output: &Output) -> Result<()> {
+    if output.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let reason: String = stderr
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("SSH command failed")
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(512)
+        .collect();
+    anyhow::bail!("{host}: {reason}")
+}
+
+/// Copy this exact build over the authenticated SSH connection. Validate it
+/// before publishing with a no-replace hard link on the same filesystem.
+pub fn install(host: &str) -> Result<()> {
+    let binary = std::fs::File::open("/proc/self/exe")?;
+    let size = binary.metadata()?.len();
+    let script = shell_words::quote(include_str!("install-remote.sh"));
+    let result = ratspace_client::ssh_command(host)?
+        .arg(format!("sh -c {script} ratspace-install {size}"))
+        .stdin(binary)
+        .output()
+        .context("Start OpenSSH")?;
+    check_output(host, &result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::process::ExitStatusExt, process::Command};
+
+    #[test]
+    fn only_a_missing_executable_prompts_for_installation() {
+        for (code, stderr) in [
+            (255, "Permission denied"),
+            (127, "libseat.so missing"),
+            (255, "RATSPACE_MISSING\n"),
+        ] {
+            let result = Output {
+                status: std::process::ExitStatus::from_raw(code << 8),
+                stdout: vec![],
+                stderr: stderr.as_bytes().into(),
+            };
+            assert!(session_list("lab", result).is_err());
+        }
+    }
+
+    #[test]
+    fn install_checks_the_transfer_and_the_executable_and_never_overwrites() {
+        let home = tempfile::tempdir().unwrap();
+        // Keep a system-wide Ratspace installation out of this fake SSH host.
+        for tool in ["sh", "mkdir", "mktemp", "rm", "cat", "wc", "chmod", "ln"] {
+            std::os::unix::fs::symlink(format!("/bin/{tool}"), home.path().join(tool)).unwrap();
+        }
+        let file = home.path().join("upload");
+        let target = home.path().join(".local/bin/ratspace");
+        let shell = |command: &str| {
+            let mut sh = Command::new("/bin/sh");
+            sh.env_clear()
+                .env("HOME", home.path())
+                .env("PATH", home.path())
+                .args(["-c", command]);
+            sh
+        };
+        let probe = || {
+            let command = format!("{} --json session list", ratspace_client::SSH_RATSPACE);
+            session_list("lab", shell(&command).output().unwrap()).unwrap()
+        };
+        let upload = |bytes: &[u8], size| {
+            fs::write(&file, bytes).unwrap();
+            let script = shell_words::quote(include_str!("install-remote.sh"));
+            shell(&format!("sh -c {script} ratspace-install {size}"))
+                .stdin(fs::File::open(&file).unwrap())
+                .output()
+                .unwrap()
+                .status
+                .success()
+        };
+        let binary = b"#!/bin/sh\nif [ \"$*\" = '--json session list' ]; then echo '[{\"name\":\"work\"}]'; fi\n";
+        assert!(probe().is_none());
+        assert!(!upload(binary, binary.len() + 1));
+        assert!(!upload(b"#!/bin/false\n", 13));
+        assert!(!target.exists());
+        assert!(upload(binary, binary.len()));
+        assert_eq!(probe(), Some(json!(["work"])));
+        assert!(!upload(b"#!/bin/true\n", 12));
+        assert_eq!(fs::read(target).unwrap(), binary);
+        assert_eq!(
+            fs::read_dir(home.path().join(".local/bin"))
+                .unwrap()
+                .count(),
+            1
+        );
+    }
 }

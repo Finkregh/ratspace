@@ -1,6 +1,7 @@
 //! Remote requests run off the component's input loop and never on the desktop.
 mod bookmarks;
 mod browser;
+mod connect;
 mod edit;
 mod view;
 use crate::session::{
@@ -10,6 +11,7 @@ use crate::session::{
 use crate::ui::picker::{Panel, PickerTheme};
 use anyhow::{Context, Result, ensure};
 use browser::{Item, Row, Tree, connection};
+use connect::{Install, Reply};
 use ratspace_component::EventSender;
 use ratspace_component::prelude::*;
 use serde_json::{Value, json};
@@ -26,7 +28,8 @@ struct Remotes {
     profiles: Profiles,
     editor: Option<edit::Editor>,
     imports: Value,
-    events: Option<EventSender<Result<Value>>>,
+    events: Option<EventSender<Result<Reply>>>,
+    install: Option<Install>,
     list: Rect,
     add_button: Rect,
     ssh_button: Rect,
@@ -102,17 +105,6 @@ impl Remotes {
         Ok(true)
     }
 
-    fn browse(&mut self, target: String) -> Result<()> {
-        let _: ratspace_client::Target = target.parse()?;
-        self.request(move || {
-            let mut catalog: Value =
-                workspace::call("workspace.browse", &json!({"target":target}))?;
-            catalog["target"] = json!(target);
-            Ok(catalog)
-        });
-        Ok(())
-    }
-
     fn import(&mut self, whole: bool) -> Result<()> {
         let row = self.rows.get(self.selected).context("Select a session")?;
         let mut params = json!({"target":row.target});
@@ -136,15 +128,6 @@ impl Remotes {
         }
         self.request(move || Ok(workspace::call("workspace.import", &params)?));
         Ok(())
-    }
-
-    fn request(&mut self, job: impl FnOnce() -> Result<Value> + Send + 'static) {
-        let tx = self.events.clone().expect("component started");
-        self.pending = true;
-        self.message = "Connecting…".into();
-        std::thread::spawn(move || {
-            let _ = tx.send(job());
-        });
     }
 
     fn act(&mut self, key: char, text: String) -> Result<()> {
@@ -233,14 +216,14 @@ impl Remotes {
         Ok(())
     }
 
-    fn sessions(&mut self, host: String) {
-        self.request(move || Ok(json!({"host":host,"sessions":discovery::sessions(&host)?})));
-    }
-
     fn key(&mut self, key: KeyCode) -> Result<()> {
         use KeyCode::*;
         if self.editor.is_some() {
             return self.edit_key(key);
+        }
+        if self.install.is_some() && !matches!(key, Up | Down | Char('j' | 'k')) {
+            self.confirm_install(key);
+            return Ok(());
         }
         if let Some(offset) = &mut self.message_scroll {
             match key {
@@ -259,6 +242,9 @@ impl Remotes {
                 }
                 _ => self.message_scroll = None,
             }
+        }
+        if self.install.is_some() {
+            return Ok(());
         }
         if let Some(offset) = &mut self.help_offset {
             match key {
@@ -338,16 +324,24 @@ impl Remotes {
         Ok(())
     }
 
-    fn complete(&mut self, result: Result<Value>) -> bool {
+    fn complete(&mut self, result: Result<Reply>) -> bool {
         self.pending = false;
         self.message_scroll = None;
         self.message = match result {
             Err(e) => e.to_string(),
-            Ok(v) if v["invitation"].is_string() => {
+            Ok(Reply::Missing(install)) => {
+                self.message = format!(
+                    "Ratspace is missing on {}. Copy this binary to ~/.local/bin/ratspace there?\ny Install    Esc Cancel",
+                    install.host
+                );
+                self.install = Some(install);
+                return true;
+            }
+            Ok(Reply::Data(v)) if v["invitation"].is_string() => {
                 self.ticket = v["invitation"].as_str().map(String::from);
                 String::new()
             }
-            Ok(v) if v["sessions"].is_array() => {
+            Ok(Reply::Data(v)) if v["sessions"].is_array() => {
                 let host = v["host"].as_str().unwrap_or_default().to_owned();
                 let names: Vec<String> = v["sessions"]
                     .as_array()
@@ -356,20 +350,25 @@ impl Remotes {
                     .filter_map(|s| s.as_str().map(String::from))
                     .collect();
                 let empty = names.is_empty();
-                self.tree.sessions.insert(host.clone(), names);
-                self.tree.hosts.insert(host.clone());
+                if empty {
+                    self.tree.sessions.remove(&host);
+                    self.tree.hosts.remove(&host);
+                } else {
+                    self.tree.sessions.insert(host.clone(), names);
+                    self.tree.hosts.insert(host.clone());
+                }
                 self.rebuild();
                 if let Some(i) = self.rows.iter().position(|r| r.target == host) {
                     self.selected = i;
                     self.select_child();
                 }
                 if empty {
-                    "No sessions. Press n to browse by name.".into()
+                    format!("No sessions. Press n and enter {host}:work.")
                 } else {
                     String::new()
                 }
             }
-            Ok(v) if v["tabs"].is_array() => {
+            Ok(Reply::Data(v)) if v["tabs"].is_array() => {
                 let target = v["target"].as_str().unwrap_or_default().to_owned();
                 let host = target.split(':').next().unwrap_or_default();
                 if self
@@ -390,8 +389,8 @@ impl Remotes {
                 }
                 String::new()
             }
-            Ok(v) if v["panes"].is_number() => "Imported".into(),
-            Ok(v) => {
+            Ok(Reply::Data(v)) if v["panes"].is_number() => "Imported".into(),
+            Ok(Reply::Data(v)) => {
                 let _ = self.discover();
                 self.rebuild();
                 v.as_str().unwrap_or("Done").into()
@@ -406,7 +405,11 @@ impl Remotes {
 
 impl Component for Remotes {
     fn tick(&mut self) -> bool {
-        if self.pending || self.editor.is_some() || self.editing.is_some() || self.ticket.is_some()
+        if self.pending
+            || self.install.is_some()
+            || self.editor.is_some()
+            || self.editing.is_some()
+            || self.ticket.is_some()
         {
             return false;
         }
@@ -438,6 +441,15 @@ impl Component for Remotes {
                     s.push_str(text.trim());
                 }
                 return true;
+            }
+            Event::Mouse(m)
+                if self.install.is_some()
+                    && !matches!(
+                        m.kind,
+                        MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+                    ) =>
+            {
+                return false;
             }
             Event::Mouse(m) => match m.kind {
                 MouseEventKind::ScrollUp => KeyCode::Up,

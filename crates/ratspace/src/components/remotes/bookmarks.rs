@@ -13,14 +13,13 @@ impl Remotes {
             );
             input.to_owned()
         };
-        if host != "local"
-            && !self
+        let ssh = host != "local"
+            && self
                 .tree
                 .devices
                 .get(&host)
-                .is_some_and(|kind| kind == "p2p")
-            && !self.profiles.get(&host).is_some_and(|p| p.saved_ssh)
-        {
+                .is_none_or(|kind| kind != "p2p");
+        if ssh && !self.profiles.get(&host).is_some_and(|p| p.saved_ssh) {
             self.profiles = profiles::remember(&host, true)?;
             self.tree.devices.insert(host.clone(), "ssh".into());
             self.rebuild();
@@ -28,12 +27,11 @@ impl Remotes {
         if let Some(i) = self.rows.iter().position(|r| r.target == host) {
             self.selected = i;
         }
-        if input.contains(':') {
-            self.browse(input.into())
-        } else {
-            self.sessions(host);
-            Ok(())
+        if input.contains(':') && !ssh {
+            return self.browse(input.into());
         }
+        self.probe(host, input.contains(':').then(|| input.into()));
+        Ok(())
     }
 
     pub(super) fn can_forget(&self, row: &Row) -> bool {

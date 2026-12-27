@@ -45,28 +45,43 @@ impl FromStr for Target {
     }
 }
 
+/// Non-interactive OpenSSH transport. The remote shell joins all trailing arguments.
+pub fn ssh_command(host: &str) -> Result<Command> {
+    ensure!(valid_host(host), "invalid SSH host");
+    let mut command = Command::new("ssh");
+    command.args([
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "ServerAliveInterval=10",
+        "-o",
+        "ServerAliveCountMax=3",
+        "--",
+        host,
+    ]);
+    Ok(command)
+}
+
+/// A non-interactive SSH shell often skips the user's PATH setup. Keep system
+/// commands first, then check both user installation locations. The marker
+/// distinguishes a missing executable from a failed login or broken binary.
+pub const SSH_RATSPACE: &str = r#"sh -c 'PATH="$PATH:$HOME/.local/bin:$HOME/.cargo/bin"
+if ! command -v ratspace >/dev/null; then
+    echo RATSPACE_MISSING >&2
+    exit 127
+fi
+exec ratspace "$@"' ratspace"#;
+
 pub fn ssh(target: &Target) -> Result<UnixStream> {
     // OpenSSH joins the remote command into a shell string. Validate even
     // manually constructed targets and keep all other data on the stream.
     let safe: Target = format!("{}:{}", target.host, target.session).parse()?;
     let (client, child) = UnixStream::pair()?;
-    let mut process = Command::new("ssh")
-        .args([
-            "-T",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout=10",
-            "-o",
-            "ServerAliveInterval=10",
-            "-o",
-            "ServerAliveCountMax=3",
-            "--",
-            &safe.host,
-            "ratspace",
-            "bridge",
-            &safe.session,
-        ])
+    let mut process = ssh_command(&safe.host)?
+        .args([SSH_RATSPACE, "bridge", &safe.session])
         .stdin(OwnedFd::from(child.try_clone()?))
         .stdout(OwnedFd::from(child))
         .spawn()

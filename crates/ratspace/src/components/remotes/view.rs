@@ -53,9 +53,17 @@ impl Remotes {
             mut table,
             mut footer,
         } = theme.panel(buf, "Remotes", 60, self.rows.len(), self.selected, 3);
-        let toolbar = table.y >= 2 && buf.area.height >= 6;
-        if toolbar && !self.pending && self.editing.is_none() {
+        let toolbar = self.message.is_empty() && self.editing.is_none();
+        if toolbar && table.y > 0 {
             self.draw_toolbar(buf, Rect::new(table.x, table.y - 1, table.width, 1));
+        } else if toolbar
+            && table.height >= 2
+            && table.width >= 10
+            && (table.height > 3 || current.is_none_or(|r| matches!(r.item, Item::Machine(_))))
+        {
+            self.draw_toolbar(buf, Rect::new(table.x, table.y, table.width, 1));
+            table.y += 1;
+            table.height -= 1;
         }
         let theme = &self.theme;
         if !self.message.is_empty() && self.editing.is_none() {
@@ -65,8 +73,6 @@ impl Remotes {
             let lines = message.line_count(footer.width);
             if lines > usize::from(buf.area.bottom().saturating_sub(table.y + 1)) {
                 // In a short split even the whole picker may be smaller than the error.
-                self.add_button = Rect::default();
-                self.ssh_button = Rect::default();
                 self.draw_detail(buf);
                 return;
             }
@@ -142,10 +148,6 @@ impl Remotes {
                 .bg(theme.ui.selected)
                 .render(footer, buf);
         } else if self.message.is_empty() {
-            if !toolbar {
-                self.draw_toolbar(buf, footer);
-                return;
-            }
             let mut hints = Line::default();
             for (key, action) in actions {
                 if matches!(key, "n" | "S") {
@@ -384,6 +386,24 @@ mod tests {
     }
 
     #[test]
+    fn installation_requires_explicit_confirmation_even_in_a_short_split() {
+        let mut ui = tree();
+        ui.complete(Ok(Reply::Missing(Install {
+            host: "user@lab".into(),
+            target: None,
+        })));
+        let frame = render(&mut ui, 54, 16);
+        assert!(frame.contains("user@lab") && frame.contains("y Install"));
+        ui.key(KeyCode::Enter).unwrap();
+        assert!(!ui.pending && ui.install.is_some());
+        render(&mut ui, 16, 4);
+        ui.key(KeyCode::Down).unwrap();
+        assert_eq!(ui.message_scroll, Some(1));
+        ui.key(KeyCode::Esc).unwrap();
+        assert!(ui.message.is_empty() && ui.install.is_none() && !ui.pending);
+    }
+
+    #[test]
     fn add_and_ssh_actions_are_visible_and_clickable_without_hosts() {
         let mut ui = Remotes::default();
         for width in [38, 80] {
@@ -425,6 +445,17 @@ mod tests {
         ui.key(KeyCode::Esc).unwrap();
         assert!(ui.message.is_empty());
         assert_eq!(ui.selected, 0);
+    }
+
+    #[test]
+    fn short_splits_keep_the_selected_pane_action() {
+        let mut ui = tree();
+        ui.selected = 3;
+        let frame = render(&mut ui, 32, 5);
+        assert!(
+            frame.contains("Focus pane") && frame.contains("Add remote"),
+            "{frame}"
+        );
     }
 
     #[test]
