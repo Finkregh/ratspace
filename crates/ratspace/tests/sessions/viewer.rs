@@ -2425,6 +2425,41 @@ fn capture_pastes_the_png_once_into_the_connected_app() {
 }
 
 #[test]
+fn imported_terminal_tracks_the_viewer_size_and_yields_to_a_local_display() {
+    let home = Home::new();
+    let work = home.run(&["open", "work"]);
+    let pid = home.run(&["-s", "work", "pane", "list"])[0]["pid"]
+        .as_u64()
+        .unwrap();
+    // Read the kernel PTY dimensions seen by an application, not just the layout.
+    let tty = File::open(format!("/proc/{pid}/fd/0")).unwrap();
+    let size = || {
+        let win = rustix::termios::tcgetwinsize(&tty).unwrap();
+        (win.ws_col, win.ws_row)
+    };
+    let desk = home.run(&["open", "desk"]);
+    let viewer = Viewer::attach(&desk);
+    home.run(&["-s", "desk", "workspace", "import", "local:work"]);
+    let expected = || {
+        let pane = home.run(&["-s", "desk", "pane", "inspect", "pane-2"]);
+        let cells = |field: &str| pane["geometry"][field].as_u64().unwrap() as u16 - 2;
+        (cells("width"), cells("height"))
+    };
+    let small = expected();
+    until(|| size() == small);
+    viewer.send(json!({"Resize":{"width":1280,"height":720,"scale":1.0}}));
+    viewer.send(json!("Ready"));
+    until(|| expected() != small);
+    let large = expected();
+    until(|| size() == large);
+
+    let local = Viewer::attach(&work);
+    until(|| size() == small);
+    drop(local);
+    until(|| size() == large);
+}
+
+#[test]
 fn remotes_browses_expands_and_focuses_a_live_import() {
     let home = Home::new();
     let info = home.run(&["open", "desk"]);

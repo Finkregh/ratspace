@@ -40,6 +40,8 @@ Keep server logs beside your local editor. In [Remotes](components.md#remotes), 
 
 <div data-remote-demo="import"></div>
 
+Resizing an imported terminal also resizes programs like Zellij on the server. If someone is using the desktop directly on the server, their display sets the size.
+
 <details>
 <summary>Import from the CLI</summary>
 

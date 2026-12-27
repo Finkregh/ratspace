@@ -231,8 +231,8 @@ impl State {
                                     && u32::from(w) * u32::from(h)
                                         <= ratspace_component::protocol::MAX_CELLS
                                 {
+                                    // Coalesce a drag to the latest size for the next frame.
                                     peer.viewports.insert(id, (w, h));
-                                    peer.draw = now;
                                 }
                             }
                             crossterm::event::Event::FocusGained => peer.focus = Some(id),
@@ -274,7 +274,9 @@ impl State {
             return None;
         }
         let mut peers = std::mem::take(&mut self.api.peers);
-        let fit_components = peers.len() == 1 && self.detached();
+        if self.detached() {
+            self.fit_remote_grids(&peers, now);
+        }
         let mut next = now + Duration::from_secs(1);
         let mut meta = None;
         for peer in &mut peers {
@@ -312,18 +314,6 @@ impl State {
                 for i in 0..peer.view.panes.len() {
                     let id = peer.view.panes[i];
                     if peer.window.available(id) {
-                        // Only the sole viewer of a detached session controls a
-                        // component's grid. Never resize the PTY or a local desktop.
-                        if fit_components
-                            && let Some(&(w, h)) = peer.viewports.get(&id)
-                            && let Some(pane) = PaneId::from_external(id)
-                                .and_then(|id| self.multiplexer.as_mut()?.pane_mut(id))
-                            && pane.remote().is_none()
-                            && pane.component_name().is_some()
-                            && pane.size() != (w, h)
-                        {
-                            let _ = pane.resize(w, h);
-                        }
                         self.sample_pane(peer, id, now);
                         if peer.pictures.get(&id) == Some(&now) {
                             sampled = Some(i);
@@ -342,6 +332,42 @@ impl State {
         }
         self.api.peers = peers;
         Some(next)
+    }
+
+    // A PTY has one size. Prefer the focused viewer for each pane, breaking
+    // ties by connection order so mirrors cannot continually resize each other.
+    fn fit_remote_grids(&mut self, peers: &[Peer], now: Instant) {
+        for peer in peers.iter().filter(|p| now >= p.draw) {
+            for (&n, &(w, h)) in &peer.viewports {
+                let Some(id) = PaneId::from_external(n) else {
+                    continue;
+                };
+                let Some(pane) = self.multiplexer.as_ref().and_then(|m| m.pane(id)) else {
+                    continue;
+                };
+                if pane.size() == (w, h)
+                    || !pane.is_open()
+                    || pane.remote().is_some()
+                    || self.visible_app(id).is_some()
+                {
+                    continue;
+                }
+                if peers.len() > 1
+                    && peers
+                        .iter()
+                        .filter(|p| p.viewports.contains_key(&n))
+                        .max_by_key(|p| p.focus == Some(n))
+                        .is_some_and(|owner| owner.id != peer.id)
+                {
+                    continue;
+                }
+                if let Some(pane) = self.multiplexer.as_mut().and_then(|m| m.pane_mut(id))
+                    && let Err(error) = pane.resize(w, h)
+                {
+                    eprintln!("ratspace: resize remote pane {n}: {error:#}");
+                }
+            }
+        }
     }
 
     pub(super) fn stream_picture(&mut self, peer: u64, n: u64, pixels: Option<image::RgbaImage>) {

@@ -666,24 +666,15 @@ impl State {
                     c.focus = c.focus.filter(|n| c.visible.contains(n));
                 }
             }
-            if check_sizes && c.capabilities & ratspace_protocol::COMPONENTS != 0 {
+            if check_sizes && c.capabilities & ratspace_protocol::INPUT != 0 {
                 for (_, p) in mux.panes() {
-                    let Some(r) = p
-                        .remote()
-                        .filter(|r| &r.key == key && r.component.is_some())
-                    else {
+                    let Some(r) = p.remote().filter(|r| &r.key == key) else {
                         continue;
                     };
-                    if !c.visible.contains(&r.id) {
+                    if c.visible.contains(&r.id) {
+                        r.sync_viewport();
+                    } else {
                         r.viewport.set(None);
-                    } else if r.viewport.get() != Some(p.size()) {
-                        let (w, h) = p.size();
-                        if sender
-                            .input(r.id, &crossterm::event::Event::Resize(w, h))
-                            .is_ok()
-                        {
-                            r.viewport.set(Some((w, h)));
-                        }
                     }
                 }
             }

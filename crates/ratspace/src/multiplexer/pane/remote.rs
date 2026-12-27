@@ -1,5 +1,5 @@
-//! A local layout leaf with a remote owner. No child process, PTY or server-side
-//! resize is needed to move the leaf between local tabs.
+//! A local layout leaf with a remote owner. The owner fits the PTY or component
+//! to the visible grid, while graphical apps keep their own surface size.
 mod dialog;
 
 use super::{Content, Pane, PaneId, Statuses};
@@ -190,7 +190,23 @@ impl RemotePane {
             return;
         }
         self.size = (w, h);
+        if self.viewport.get().is_some() {
+            self.sync_viewport();
+        }
         self.fit();
+    }
+
+    // Only send after the host has subscribed this pane. Failed sends stay
+    // pending for the next subscription check instead of blocking the UI.
+    pub(crate) fn sync_viewport(&self) {
+        let (w, h) = self.size;
+        if !self.graphical
+            && self.viewport.get() != Some(self.size)
+            && let Some(sender) = &self.sender
+            && sender.input(self.id, &Event::Resize(w, h)).is_ok()
+        {
+            self.viewport.set(Some(self.size));
+        }
     }
 
     pub fn source_grid(&self) -> Option<&Buffer> {

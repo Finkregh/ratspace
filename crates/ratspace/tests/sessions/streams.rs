@@ -29,6 +29,33 @@ fn next(c: &mut Client, b: &mut Option<ratatui::buffer::Buffer>) {
 }
 
 #[test]
+fn the_focused_import_controls_the_grid_until_it_unsubscribes() {
+    let home = Home::new();
+    let info = home.run(&["open", "streams"]);
+    let first = connect(&info);
+    let mut second = connect(&info);
+    let tx = second.sender.clone();
+    let mut grid = None;
+    let mut wait_for_grid = |cols, rows| loop {
+        next(&mut second, &mut grid);
+        second.sender.ack(1).unwrap();
+        let area = grid.as_ref().unwrap().area;
+        if (area.width, area.height) == (cols, rows) {
+            break;
+        }
+    };
+    // The first viewer never acknowledges its frame. It can still control
+    // the PTY without blocking delivery of resized grids to the other viewer.
+    tx.input(1, &Event::Resize(72, 18)).unwrap();
+    wait_for_grid(72, 18);
+    first.sender.input(1, &Event::Resize(101, 28)).unwrap();
+    first.sender.input(1, &Event::FocusGained).unwrap();
+    wait_for_grid(101, 28);
+    first.sender.subscribe(vec![], 120, 60).unwrap();
+    wait_for_grid(72, 18);
+}
+
+#[test]
 fn stalled_viewer_does_not_block_input_or_other_subscribers() {
     let home = Home::new();
     let info = home.run(&["session", "create", "streams", "--size", "1280x720"]);
