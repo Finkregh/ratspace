@@ -233,6 +233,12 @@ fn pairing_is_single_use_and_revocation_disconnects_live_import() {
         client.write_all(&buf).unwrap();
     });
     assert_eq!(read().unwrap(), *b"ping");
+    a.run(&["allow-port", "laptop", &port, "--remove"]);
+    assert!(read().is_err(), "removed grant still permits new tunnels");
+    assert_eq!(
+        b.run(&["-s", "desk", "workspace", "imports"])[0]["connected"],
+        true
+    );
     b.run(&[
         "-s",
         "desk",

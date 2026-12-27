@@ -22,11 +22,16 @@ use tokio::{
 };
 const ALPN: &[u8] = b"ratspace/workspace/1";
 const WAIT: Duration = Duration::from_secs(15);
+#[derive(Clone, Copy)]
+enum Revoked {
+    Device(EndpointId),
+    Port(EndpointId, u16),
+}
 struct State {
     endpoint: Endpoint,
     devices: Mutex<Devices>,
     invite: Mutex<Option<(Instant, String)>>,
-    revoked: broadcast::Sender<EndpointId>,
+    revoked: broadcast::Sender<Revoked>,
     grants: Mutex<std::collections::HashSet<(EndpointId, u16)>>,
 }
 impl State {
@@ -66,35 +71,27 @@ pub(super) async fn serve() -> Result<()> {
     let limit = Arc::new(Semaphore::new(64));
     loop {
         tokio::select! {
-            _=tokio::time::sleep(Duration::from_secs(300))=>{
-                if state.devices.lock().unwrap().0.is_empty(){ break; }
+            _ = tokio::time::sleep(Duration::from_secs(300)) => {
+                if state.devices.lock().unwrap().0.is_empty() { break; }
             }
-            local=listener.accept()=>{
-                let (mut socket,_)=local?;
-                let state=state.clone();
-                tokio::spawn(async move{
-                    let res=timeout(Duration::from_secs(20),local_request(&mut socket,&state)).await;
-                    match res{
-                        Ok(Ok((result,stream)))=>{
-                            if send(&mut socket,&json!({"ok":result})).await.is_ok() && let Some((conn,tx,rx))=stream{
-                                if result=="tcp" {let _=authorized(&state,&conn,tunnel(socket,tx,rx)).await;}else{let _=authorized(&state,&conn,channels::receive(socket,&conn,tx,rx)).await;}
-                            }
-                        }
-                        error=>{
-                            let msg=match error {Ok(Err(e))=>e.to_string(),_=>"P2P request timed out".into()};
-                            let _=send(&mut socket,&json!({"error":msg})).await;
-                        }
-                    }
+            local = listener.accept() => {
+                let (socket, _) = local?;
+                let state = state.clone();
+                tokio::spawn(async move {
+                    let _ = handle_local(socket, &state).await;
                 });
             }
-            incoming=state.endpoint.accept()=>{
-                let Some(incoming)=incoming else {break};
-                let Ok(permit)=limit.clone().try_acquire_owned() else {incoming.refuse();continue};
-                let state=state.clone();
-                tokio::spawn(async move{
-                    let _permit=permit;
-                    if let Ok(Ok(conn))=timeout(WAIT,async{incoming.await}).await{
-                        let _=incoming_request(&state,&conn).await;
+            incoming = state.endpoint.accept() => {
+                let Some(incoming) = incoming else { break };
+                let Ok(permit) = limit.clone().try_acquire_owned() else {
+                    incoming.refuse();
+                    continue;
+                };
+                let state = state.clone();
+                tokio::spawn(async move {
+                    let _permit = permit;
+                    if let Ok(Ok(conn)) = timeout(WAIT, async { incoming.await }).await {
+                        let _ = incoming_request(&state, &conn).await;
                     }
                 });
             }
@@ -102,6 +99,30 @@ pub(super) async fn serve() -> Result<()> {
     }
     Ok(())
 }
+
+async fn handle_local(mut socket: UnixStream, state: &State) -> Result<()> {
+    let (result, bridge) =
+        match timeout(Duration::from_secs(20), local_request(&mut socket, state)).await {
+            Ok(Ok(response)) => response,
+            error => {
+                let msg = match error {
+                    Ok(Err(e)) => e.to_string(),
+                    _ => "P2P request timed out".into(),
+                };
+                return send(&mut socket, &json!({"error":msg})).await;
+            }
+        };
+    send(&mut socket, &json!({"ok":result})).await?;
+    if let Some(Bridge { conn, tx, rx }) = bridge {
+        if result == "tcp" {
+            authorized(state, &conn, None, tunnel(socket, tx, rx)).await?;
+        } else {
+            authorized(state, &conn, None, channels::receive(socket, &conn, tx, rx)).await?;
+        }
+    }
+    Ok(())
+}
+
 async fn send(stream: &mut (impl AsyncWrite + Unpin), value: &Value) -> Result<()> {
     let bytes = serde_json::to_vec(value)?;
     ensure!(bytes.len() <= 65536, "message too large");
@@ -119,27 +140,43 @@ async fn read(stream: &mut (impl AsyncRead + Unpin)) -> Result<Value> {
 async fn authorized(
     state: &State,
     conn: &Connection,
+    granted_port: Option<u16>,
     work: impl Future<Output = Result<()>>,
 ) -> Result<()> {
     let mut revoked = state.revoked.subscribe();
     let id = conn.remote_id();
     ensure!(state.trusted(id), "device not paired");
+    if let Some(port) = granted_port {
+        ensure!(
+            state.grants.lock().unwrap().contains(&(id, port)),
+            "port no longer granted"
+        );
+    }
     tokio::pin!(work);
     loop {
         tokio::select! {
-            result=&mut work=>return result,
-            _=conn.closed()=>return Ok(()),
-            result=revoked.recv()=>if result.is_err()||result.ok()==Some(id){
-                conn.close(0u32.into(),b"revoked");return Ok(());
+            result = &mut work => return result,
+            _ = conn.closed() => return Ok(()),
+            result = revoked.recv() => {
+                let stop = match result {
+                    Ok(Revoked::Device(peer)) => peer == id,
+                    Ok(Revoked::Port(peer, port)) => peer == id && granted_port == Some(port),
+                    Err(_) => true,
+                };
+                if stop {
+                    conn.close(0u32.into(), b"revoked");
+                    return Ok(());
+                }
             }
         }
     }
 }
-type Bridge = (
-    Connection,
-    iroh::endpoint::SendStream,
-    iroh::endpoint::RecvStream,
-);
+
+struct Bridge {
+    conn: Connection,
+    tx: iroh::endpoint::SendStream,
+    rx: iroh::endpoint::RecvStream,
+}
 async fn local_request(socket: &mut UnixStream, state: &State) -> Result<(Value, Option<Bridge>)> {
     let req = read(socket).await?;
     let devices = || state.devices.lock().unwrap();
@@ -165,7 +202,7 @@ async fn local_request(socket: &mut UnixStream, state: &State) -> Result<(Value,
         "revoke" => {
             let id = devices().revoke(host)?;
             state.grants.lock().unwrap().retain(|(d, _)| *d != id);
-            let _ = state.revoked.send(id);
+            let _ = state.revoked.send(Revoked::Device(id));
             json!(format!("Revoked {host}"))
         }
         "allow" => {
@@ -174,7 +211,7 @@ async fn local_request(socket: &mut UnixStream, state: &State) -> Result<(Value,
             let id = devices().0.get(host).context("unknown device")?.id;
             if req["remove"] == true {
                 state.grants.lock().unwrap().remove(&(id, port));
-                let _ = state.revoked.send(id);
+                let _ = state.revoked.send(Revoked::Port(id, port));
                 json!("Port access removed")
             } else {
                 state.grants.lock().unwrap().insert((id, port));
@@ -233,7 +270,7 @@ async fn local_request(socket: &mut UnixStream, state: &State) -> Result<(Value,
                     json!(format!("Paired with {name}"))
                 }
                 "sessions" => reply["sessions"].clone(),
-                _ => return Ok((json!(cmd), Some((conn, tx, rx)))),
+                _ => return Ok((json!(cmd), Some(Bridge { conn, tx, rx }))),
             }
         }
         _ => bail!("unknown P2P request"),
@@ -275,7 +312,7 @@ async fn incoming_request(state: &State, conn: &Connection) -> Result<()> {
             );
             let socket = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
             send(&mut tx, &reply).await?;
-            return authorized(state, conn, tunnel(socket, tx, rx)).await;
+            return authorized(state, conn, Some(port), tunnel(socket, tx, rx)).await;
         }
         Some("open") if state.trusted(id) => {
             let name = req["session"]
@@ -297,6 +334,7 @@ async fn incoming_request(state: &State, conn: &Connection) -> Result<()> {
             return authorized(
                 state,
                 conn,
+                None,
                 channels::publish(UnixStream::from_std(socket)?, conn, tx, rx),
             )
             .await;
