@@ -1,10 +1,6 @@
-# Workspace API and CLI
+# API and CLI
 
-Ratspace starts its API when you open the desktop. You can use the CLI from
-any shell on the same machine. For a [named session](sessions.md),
-add `-s NAME` before the command.
-
-If you use `cargo run`, substitute `"$RATSPACE_BIN"` for `ratspace` inside a pane.
+Control a running desktop from any local shell. Use `ratspace -s work …` to target the [session](sessions.md) named `work`. Add `--json` for scripts.
 
 ## Find a pane
 
@@ -14,22 +10,23 @@ ratspace pane list
 ratspace app list
 ```
 
-Use the IDs from the lists in place of `pane-1` and `app-1`. IDs last until
-Ratspace exits. You can also focus a tab by its number.
+Replace the example IDs below with yours. IDs last until Ratspace exits.
 
-| To | Run |
+| Action | Command |
 | --- | --- |
-| Switch to the second tab | `ratspace tab focus 2` |
+| Switch tabs | `ratspace tab focus 2` |
 | Reveal a terminal | `ratspace pane focus pane-1` |
-| Bring a window forward | `ratspace app focus app-1` |
-| Fit the current tab in Space | `ratspace mode space --fit` |
-| Tile the panes again | `ratspace mode multiplexer` |
+| Focus an app | `ratspace app focus app-1` |
+| Save a PNG | `ratspace screenshot app-1` or `ratspace screenshot pane-1` |
+| Fit the tab in Space | `ratspace mode space --fit` |
+| Return to tiles | `ratspace mode multiplexer` |
 | Inspect the current pane | `ratspace pane inspect` |
-| Get the entire workspace | `ratspace workspace snapshot --json` |
+| Check the rendering path, frame counts and cumulative host render time | `ratspace workspace stats` |
+| Inspect the desktop | `ratspace workspace snapshot --json` |
 
 ## Drive a terminal
 
-Start a command in a new tab, answer its prompt and read the result.
+Start a command, answer its prompt and read the output.
 
 ```sh
 ratspace run --label greet -- sh -c 'echo "Name?"; read -r name; echo "Hello, $name!"'
@@ -38,125 +35,153 @@ ratspace wait greet --timeout 30
 ratspace capture -b greet
 ```
 
-You should see `Hello, Ada!`. The label lets you refer to the same command
-after it exits. Use the pane ID if you plan to reuse the label.
+- `send` types text. Add `--submit` for <kbd>Enter</kbd> or use `--key ctrl+c` to interrupt.
+- `wait` returns the exit code. A timeout leaves the command running.
+- `capture` reads visible text. Both `send` and `capture` target the shell even when an app covers it.
 
-- `send` types one line. Use `--submit` for <kbd>Enter</kbd> or `--key ctrl+c` for <kbd>Ctrl</kbd>+<kbd>C</kbd>.
-- `wait` returns the command's exit code. A timeout leaves it running.
-- `capture` reads visible text. If a graphical app covers the terminal,
-  `send` and `capture` still target the terminal underneath.
-
-In a named session, [use `run --resume`](sessions.md#resume-a-command) to
-save the command and ask before running it again after a restart.
+Use [`--resume`](sessions.md#resume-a-command) to offer a restart after reboot.
 
 ## Group windows by tab
 
-Use a tab to keep related terminals and apps together. An app moves with
-the shell that launched it.
-
 ### Move a window with the keyboard
 
-Focus a pane and press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>3</kbd> to move it
-to tab 3 and follow it. Pick any number from 1 to 9. Ratspace creates the tab
-if needed.
+Press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd> through <kbd>9</kbd> to move and follow a pane. Its apps move with it.
 
 ### Group panes from a script
 
-Give commands the same `--tab` number to start them together.
+Start two panes on tab 3, then move the server to tab 2 without restarting it.
 
 ```sh
 ratspace run --tab 3 --label server -- python3 -m http.server --bind 127.0.0.1
 ratspace run --tab 3 -- sh
+ratspace move server --tab 2
 ```
 
-Move the server without restarting it. You can also use a [pane or app ID](#find-a-pane)
-instead of the label.
+### Sticky panes
+
+<kbd>Super</kbd>+<kbd>P</kbd> pins a pane to all tabs, including new ones. Press again to keep it here. Closing the pane closes it everywhere.
 
 ```sh
-ratspace move server --tab 2
+ratspace pin pane-1 --tabs 1,3
+ratspace pin pane-1 --all
+ratspace unpin pane-1
 ```
 
 ### Group apps automatically
 
-Find each app's Wayland `app_id` with `ratspace app list --json`. Map the
-exact IDs to tab numbers in [ratspace.toml](./#configuration).
+Find the exact `app_id` with `ratspace app list --json`. Add rules to [ratspace.toml](configuration.md) and run `ratspace reload`.
 
 ```toml
 [window_groups]
 firefox = 2
-discord = 2
+discord = [1, 3]
+spotify = "*"
 ```
 
-Run `ratspace reload`, then launch Firefox and Discord from separate shells.
-Both panes move to tab 2. Rules apply to the first window opened from each
-shell. An explicit `--tab` takes priority.
+`"*"` means all tabs. Rules apply to the first window from each shell. An explicit `--tab` wins.
+
+## Snapshots
+
+[Save and reuse a group of panes](snapshots.md) in Space.
+
+```sh
+ratspace snapshot save review --panes pane-1,pane-2
+ratspace snapshot list
+ratspace snapshot duplicate review second
+ratspace snapshot restore second
+ratspace snapshot delete second
+```
 
 ## Native components
 
-Open [Explorer and Preview](components.md#explore-a-project) beside the same pane.
+Run `ratspace component list` for available [components](components.md). Use the IDs each command prints.
 
 ```sh
 ratspace component run explorer --pane pane-1
-ratspace component run preview --pane pane-1
+ratspace component run diff --pane pane-1
+ratspace component connect pane-2 pane-3
 ```
 
-Use the two IDs printed above. If Explorer is `pane-2` and Preview is
-`pane-3`, connect them with these commands.
+Select a modified file in Explorer to see its patch in Diff. Replace `connect` with `disconnect` to unlink them.
+
+To [paste output](components.md#paste-into-a-terminal-or-app), use the same order. For example, `ratspace component connect pane-2 pane-1` sends Explorer's selection to the original terminal when you press <kbd>Ctrl</kbd>+<kbd>Y</kbd>.
+
+### Test on save
+
+Run these in a project terminal.
 
 ```sh
-ratspace component connect pane-2 pane-3
-ratspace component inputs pane-3
+ratspace component run watcher --pane "$RATSPACE_PANE"
+ratspace component run runner --pane pane-2
 ```
 
-Select a file in Explorer. Preview now follows your selection. Run
-`ratspace component disconnect pane-2 pane-3` to remove the link.
+In [Watcher](components.md#watcher), enter `**/*.rs` and press <kbd>Enter</kbd>. In [Runner](components.md#runner), type `cargo test` and press <kbd>Ctrl</kbd>+<kbd>A</kbd>. Save a Rust file to run the tests.
 
-Use `ratspace component list` for all built-ins. To monitor every pane,
-try `ratspace component run activity --scope workspace`.
+### Build a prompt
+
+Connect a browser screenshot to [Prompt Builder](components.md#prompt-builder) in an agent's pane.
+
+```sh
+ratspace component run prompt-builder --pane pane-1
+ratspace component run window-capture --pane pane-2
+ratspace component connect pane-4 pane-3
+```
+
+### Component ports
+
+Send a file to Explorer from a Ratspace terminal.
+
+```sh
+ratspace component state "$RATSPACE_PANE" file --text "$PWD/README.md"
+ratspace component run explorer --pane "$RATSPACE_PANE"
+ratspace component signal "$RATSPACE_PANE" refresh
+```
+
+Use `ratspace component ports pane-1` to inspect [ports](protocol.md#component-ports). Follow raw output with `ratspace component watch pane-1 terminal.output` **from another pane**.
 
 ## Program status
 
-Press <kbd>Super</kbd>+<kbd>A</kbd> to open Activity. Run this in the original Ratspace terminal
-and watch the build go from 37% to complete.
+Report progress to [Notifications](components.md#notifications) from a Ratspace terminal. Outside Ratspace, add `--pane pane-1`.
 
 ```sh
-(
-  ratspace status working "Compiling" --app cargo --progress 37
-  sleep 3
-  ratspace status done "Build complete"
-)
+ratspace status working "Compiling" --app cargo --progress 37
+ratspace status done "Build complete"
 ```
 
-Use `blocked` to request input, `error` to report a failure and `idle` to
-mark a task as inactive. Track multiple tasks with `--id`.
+Use `blocked` for input requests, `error` for failures and `--id` to track separate tasks.
 
 ```sh
 ratspace status blocked "Deploy?" --id deploy --kind permission
 ratspace status clear --id deploy
 ```
 
-Outside Ratspace, pass `--pane pane-1` to choose a terminal.
+<kbd>Super</kbd>+<kbd>A</kbd> jumps to a pane that needs attention. Add <kbd>Shift</kbd> to return.
+
+### Ask for approval
+
+Run tests only if you approve the request in [Notifications](notifications.md#read-and-respond).
+
+```sh
+ratspace ask "Run the UI tests?" && npm test
+```
+
+To answer from another pane, find the request number with `ratspace pane inspect pane-1`. Run `ratspace answer pane-1 1 approve` or replace `approve` with `deny`.
 
 ## Session costs
 
-[Costs](components.md#costs) reads local Codex and Claude Code logs.
-If several Codex sessions share a directory, use `codex resume <session-id>`
-to pick one. For other tools, report **cumulative** totals from their pane.
+[Costs](components.md#costs) reads local Codex and Claude Code logs. Other tools can report **cumulative totals** from their pane.
 
 ```sh
-ratspace cost report --session review --usd 0.125 --input-tokens 500 --output-tokens 80
+ratspace cost report --session-id review --usd 0.125 --input-tokens 500 --output-tokens 80
 ratspace cost list
 ```
 
-Each report replaces the previous totals for that session in that pane.
-The CLI lists explicit reports only.
+Reports replace previous totals for that session and pane. The CLI lists explicit reports only.
 
 ## Watch for changes
 
-Run `ratspace events` and open a pane. You'll get the initial workspace,
-then one JSON update per line. Use `ratspace timeline` for recent changes.
+`ratspace events` prints the workspace followed by one JSON update per line. Use `ratspace timeline` for recent changes.
 
 ## Socket protocol
 
-Add `--json` to a command for scripts. To use the API directly, see the
-[JSON-RPC reference](protocol.md) or run `ratspace api list`.
+Run `ratspace api list` or see the [JSON-RPC reference](protocol.md).

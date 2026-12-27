@@ -17,6 +17,7 @@ pub(in crate::components) struct Entry {
     pub directory: bool,
     pub depth: usize,
     pub status: char,
+    pub modified: Option<std::time::SystemTime>,
 }
 
 pub(in crate::components) struct Project {
@@ -28,6 +29,7 @@ pub(in crate::components) struct Project {
     changes: BTreeMap<PathBuf, char>,
     pub expanded: HashSet<PathBuf>,
     pub changed_only: bool,
+    pub recent: bool,
 }
 
 impl Project {
@@ -45,6 +47,7 @@ impl Project {
             changes: BTreeMap::new(),
             expanded: HashSet::new(),
             changed_only: false,
+            recent: false,
         };
         project.refresh();
         project
@@ -77,18 +80,31 @@ impl Project {
         self.changes.len()
     }
 
+    fn modified(&self, path: &Path) -> Option<std::time::SystemTime> {
+        self.root
+            .join(path)
+            .symlink_metadata()
+            .ok()?
+            .modified()
+            .ok()
+    }
     pub fn entries(&self) -> Vec<Entry> {
         if self.changed_only {
-            return self
+            let mut entries: Vec<_> = self
                 .changes
                 .iter()
                 .map(|(path, status)| Entry {
                     path: path.clone(),
                     status: *status,
+                    modified: self.modified(path),
                     depth: 0,
                     directory: false,
                 })
                 .collect();
+            if self.recent {
+                entries.sort_by_key(|e| std::cmp::Reverse(e.modified));
+            }
+            return entries;
         }
         let mut entries = vec![];
         let parent = self.cwd.strip_prefix(&self.root).unwrap_or(Path::new(""));
@@ -127,13 +143,25 @@ impl Project {
             let entry = children.entry(child).or_insert((folder, ' '));
             entry.1 = if folder { '•' } else { *status };
         }
-        let mut children: Vec<_> = children.into_iter().collect();
-        children.sort_by_key(|(_, (directory, _))| !*directory);
-        for (path, (directory, status)) in children {
+        let mut children: Vec<_> = children
+            .into_iter()
+            .map(|(p, item)| {
+                let time = self.modified(&p);
+                (p, item, time)
+            })
+            .collect();
+        children.sort_by_key(|(_, (dir, _), time)| {
+            (
+                !*dir,
+                std::cmp::Reverse(if self.recent { *time } else { None }),
+            )
+        });
+        for (path, (directory, status), modified) in children {
             out.push(Entry {
                 path: path.clone(),
                 directory,
                 depth,
+                modified,
                 status,
             });
             if directory && self.expanded.contains(&path) {
@@ -143,14 +171,11 @@ impl Project {
     }
 
     pub fn preview(&self, entry: &Entry, diff: bool) -> String {
-        if diff && self.git && entry.status != '?' {
-            let against =
-                if git(&self.root, &["rev-parse", "--verify", "HEAD"], None, 128).is_some() {
-                    "HEAD"
-                } else {
-                    // Without a first commit Git compares the index to the empty tree.
-                    "--cached"
-                };
+        if diff
+            && self.git
+            && entry.status != '?'
+            && git(&self.root, &["rev-parse", "--verify", "HEAD"], None, 128).is_some()
+        {
             return match git(
                 &self.root,
                 &[
@@ -158,7 +183,7 @@ impl Project {
                     "--no-color",
                     "--no-ext-diff",
                     "--no-textconv",
-                    against,
+                    "HEAD",
                     "--",
                 ],
                 Some(&entry.path),
@@ -184,7 +209,8 @@ impl Project {
             return "Could not read file".into();
         }
         let text = display(&bytes);
-        if diff && entry.status == '?' && !bytes.contains(&0) {
+        // Before the first commit, the entire working file is new.
+        if diff && !bytes.contains(&0) {
             text.lines().map(|s| format!("+{s}\n")).collect()
         } else {
             text
@@ -193,12 +219,21 @@ impl Project {
 }
 
 pub(in crate::components) fn display(bytes: &[u8]) -> String {
+    let text = source_text(bytes);
+    if text.contains('\t') {
+        text.replace('\t', "    ")
+    } else {
+        text
+    }
+}
+
+/// Keep tabs until diagnostic columns have been resolved in the source.
+pub(in crate::components) fn source_text(bytes: &[u8]) -> String {
     if bytes.contains(&0) {
         return "Binary file".into();
     }
-    let mut text =
-        String::from_utf8_lossy(&bytes[..bytes.len().min(PREVIEW_BYTES)]).replace('\t', "    ");
-    text.retain(|c| c == '\n' || !c.is_control());
+    let mut text = String::from_utf8_lossy(&bytes[..bytes.len().min(PREVIEW_BYTES)]).into_owned();
+    text.retain(|c| matches!(c, '\n' | '\t') || !c.is_control());
     if bytes.len() > PREVIEW_BYTES {
         text.push_str("\n… preview truncated");
     }

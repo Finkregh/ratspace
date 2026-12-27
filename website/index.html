@@ -129,20 +129,20 @@
               </button>
             </div>
             <div class="pane explorer">
-              <div class="strip" tabindex="0" aria-label="Explorer">⠿<span>Explorer</span></div>
+              <div class="strip" tabindex="0" aria-label="Explorer">⠿<span>Explorer • ~/orbit</span></div>
               <div class="body">
-                <strong>⌄ ~/orbit</strong>
+                <strong>Changes  3</strong>
                 <button type="button" aria-pressed="false">sky.css</button>
                 <button type="button" aria-pressed="false">index.html</button>
                 <button type="button" aria-pressed="true">README.md</button>
               </div>
             </div>
             <div class="pane reader">
-              <div class="strip" tabindex="0" aria-label="Preview">⠿<span>Preview · README.md</span></div>
+              <div class="strip" tabindex="0" aria-label="Diff">⠿<span>Diff • ~/orbit</span></div>
               <div class="body" aria-live="polite">
-                <div hidden><strong>.planet::before</strong> {<br> &nbsp;background: <em>#dbeafe</em>;<br> &nbsp;border-radius: <em>50%</em>;<br>}</div>
-                <div hidden><b>&lt;main&gt;</b><br> &nbsp;&lt;h1&gt;Orbit&lt;/h1&gt;<br> &nbsp;&lt;div class="planet"&gt;&lt;/div&gt;<br><b>&lt;/main&gt;</b></div>
-                <div><strong>Orbit / Launch checklist</strong><br><b>✓</b> Generate the star map<br><b>✓</b> Start the dev server<br><em>○</em> Publish the site</div>
+                <div hidden><strong>sky.css</strong><br><em>− width: 60px;</em><br><b>+ width: auto;</b></div>
+                <div hidden><strong>index.html</strong><br><em>− Book</em><br><b>+ Book a seat</b></div>
+                <div><strong>README.md</strong><br><em>− [ ] Run tests</em><br><b>+ [x] Run tests</b><br>  [ ] Publish the site</div>
               </div>
             </div>
           </div>
@@ -226,10 +226,10 @@
         <p class="eyebrow"><span class="spark">✦</span> Components</p>
         <h2 id="workflow-title">Build your own workflow.</h2>
         <p>Connect components to terminals, graphical apps or each other.</p>
-        <p>Components are native <a href="https://ratatui.rs/">Ratatui</a> panes that let you browse files, preview changes and track running tasks.</p>
+        <p>Components are native <a href="https://ratatui.rs/">Ratatui</a> panes. Capture a bug in your browser and send the screenshot to a coding agent. Watch the fix appear in the same window.</p>
       </div>
       <figure>
-        <div class="workflow" role="group" aria-label="Coding agent fixing session expiry in Space">
+        <div class="workflow" role="group" aria-label="Fixing a clipped button with a screenshot and a coding agent">
           <svg class="deck-sky" viewBox="0 0 900 540" preserveAspectRatio="none" aria-hidden="true">
             <use href="architecture/desktop.svg#skyline"/>
           </svg>
@@ -239,77 +239,65 @@
                 <path fill="#94aec9" d="M0 0L6 3.5 0 7Z"/>
               </marker>
             </defs>
-            <g stroke="#94aec9" stroke-width="2" marker-end="url(#flow-tip)">
-              <path id="activity-wire" pathLength="1" d="M480 120H570"/>
-              <path id="costs-wire" pathLength="1" d="M480 340H570"/>
-              <path id="artifacts-wire" pathLength="1" d="M260 424V504"/>
-              <path id="preview-wire" pathLength="1" d="M480 612H570"/>
+            <g stroke="#94aec9" stroke-width="2.5" fill="none" marker-end="url(#flow-tip)">
+              <path id="capture-wire" pathLength="1" d="M455 192H545"/>
+              <path id="image-wire" pathLength="1" d="M755 340V420"/>
+              <path id="prompt-wire" pathLength="1" d="M545 568H455"/>
             </g>
             <g class="signals">
-              <use href="#activity-wire"/>
-              <use href="#costs-wire"/>
-              <use href="#artifacts-wire"/>
-              <use href="#preview-wire"/>
+              <use href="#capture-wire"/>
+              <use href="#image-wire"/>
+              <use href="#prompt-wire"/>
             </g>
           </svg>
+          <div class="pane shop">
+            <div class="strip">● ● ● <span>localhost:3000</span></div>
+            <div class="ticket"><i></i><div>Moon tour<span>Book a seat</span></div></div>
+          </div>
           <div class="pane command">
             <div class="strip">⠿<span>Terminal · Codex</span></div>
             <div class="body">
-              <strong>~/auth</strong> <b>fix/expiry</b>
-              <div><b>❯</b> codex</div>
-              <div class="request">Fix session expiry</div>
-              <div class="log"><b>✓</b> Reproduced bug</div>
-              <div class="log"><b>✓</b> Fixed timeout check</div>
-              <div class="log"><b>✓</b> 42 tests passed</div>
-              <i class="caret"></i>
-            </div>
-          </div>
-          <div class="pane activity">
-            <div class="strip">⠿<span>Activity</span></div>
-            <div class="body">
-              <strong>Tests passed</strong><span>100%</span>
-              <div class="progress"></div>
-            </div>
-          </div>
-          <div class="pane spend">
-            <div class="strip">⠿<span>Costs · Codex</span></div>
-            <div class="body">
-              <div class="cost" style="--value: 23%">≈ $0.08</div>
-              <span>8,000 tokens</span>
-            </div>
-          </div>
-          <div class="pane artifacts">
-            <div class="strip">⠿<span>Artifacts</span></div>
-            <div class="body">
-              <button type="button" aria-pressed="true">report.md</button>
-              <button type="button" aria-pressed="false">src/session.js</button>
-              <button type="button" aria-pressed="false">tests/expiry.js</button>
-            </div>
-          </div>
-          <div class="pane inspect">
-            <div class="strip">⠿<span>Preview</span></div>
-            <div class="body" aria-label="File contents">
-              <div><strong>Test report</strong><br><b>✓ 42 passed</b><br>0 failed</div>
-              <div hidden><strong>const</strong> expired =<br>&nbsp; age =&gt; age <em>&gt;=</em> 60</div>
-              <div hidden><strong>expect</strong>(expired(60))<br>&nbsp; .toBe(<em>true</em>)</div>
+              <div><strong>~/orbit</strong> <b>❯</b> codex</div>
+              <div class="task">Waiting for a prompt</div>
+              <b class="outcome"></b>
             </div>
           </div>
           <div class="pane picker" aria-hidden="true">
             <div class="strip">⠿<span>Components</span></div>
             <div class="body">
-              <div>Activity</div>
-              <div>Artifacts</div>
-              <div>Preview</div>
+              <span>/ Search</span>
+              <div>Notifications</div>
+              <div>Prompt Builder</div>
+              <div class="choice">Window Capture</div>
+              <div>Processes</div>
+            </div>
+          </div>
+          <div class="pane shot">
+            <div class="strip">⠿<span><a href="docs/components.html#window-capture">Window Capture</a></span></div>
+            <div class="body">
+              <div class="ticket"><i></i><div>Moon tour<span>Book a seat</span></div></div>
+              <b>✓ tour.png</b>
+            </div>
+          </div>
+          <div class="pane builder">
+            <div class="strip">⠿<span><a href="docs/components.html#prompt-builder">Prompt Builder</a></span></div>
+            <div class="body">
+              <strong>Review → Codex</strong>
+              <div>Fix the clipped<br>button in tour.png.</div>
+              <b>Ctrl+P  Paste + Enter</b>
             </div>
           </div>
           <svg class="flow-pointer" viewBox="0 0 24 28" aria-hidden="true">
             <path d="M2 2v22l6-6 4 9 5-2-4-9 9-1z" fill="#edf3fa" stroke="#101727" stroke-width="1.5"/>
           </svg>
-          <div class="deck-bar"><b>1 fix/expiry</b> Space <span>87% &nbsp; 18:42</span></div>
+          <div class="deck-bar"><b>1 orbit</b> Space <span>87% &nbsp; 18:42</span></div>
         </div>
-        <figcaption><button type="button" hidden>Pause demo</button></figcaption>
+        <figcaption>
+          <span>The booking button cuts off its label.</span>
+          <button type="button">Pause demo</button>
+        </figcaption>
       </figure>
-      <a class="more" href="docs/components.html">Explore the components ↗</a>
+      <a class="more" href="docs/components.html">Try the components ↗</a>
     </section>
     <section id="sponsor" class="wrap">
       <svg width="48" height="42" viewBox="0 0 13 12" fill="currentColor" aria-hidden="true">

@@ -37,9 +37,10 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
             (state, GREEN, socket.local.to_string())
         };
         if scope == Scope::Workspace {
-            detail = format!("{}  {detail}", owner.pane);
+            detail = format!("{}  {detail}", snapshot.title(owner.pane));
         }
         rows.push(Row {
+            review: None,
             key: socket.inode.to_string(),
             target: owner.app.unwrap_or(owner.pane).to_owned(),
             label: format!(":{:<5}  {name}", socket.local.port()),

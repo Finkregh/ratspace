@@ -14,7 +14,7 @@ use crate::{
     color::ColorResolver,
     edge::Edges,
     font::{FontRenderer, GlyphKey},
-    pixels::{self, PaintCell},
+    pixels::{self, Ink, PaintCell},
 };
 
 /// Rasterizes Ratatui cells into a damage-tracked Smithay memory buffer.
@@ -29,6 +29,7 @@ pub struct RatatuiSmithay {
     font: FontRenderer,
     colors: ColorResolver,
     bottom_margin_color: Option<[u8; 3]>,
+    background_pixel: [u8; 4],
     cursor: Option<(u16, u16)>,
     needs_full_redraw: bool,
 }
@@ -57,6 +58,7 @@ impl RatatuiSmithay {
             font,
             colors: ColorResolver::new(default_foreground, default_background),
             bottom_margin_color: None,
+            background_pixel: pixels::rgba(default_background, 255),
             cursor: None,
             needs_full_redraw: true,
         })
@@ -72,6 +74,23 @@ impl RatatuiSmithay {
         (self.font.cell_width(), self.font.cell_height())
     }
 
+    /// Set the alpha of the default background (0 transparent, 255 opaque).
+    /// Text, the cursor and explicit colors stay legible over the layers below.
+    pub fn set_background_alpha(&mut self, alpha: u8) {
+        if self.background_pixel[3] != alpha {
+            self.background_pixel = pixels::rgba(self.colors.background(), alpha);
+            self.needs_full_redraw = true;
+        }
+    }
+
+    fn background(&self, rgb: [u8; 3]) -> [u8; 4] {
+        if rgb == self.colors.background() {
+            self.background_pixel
+        } else {
+            pixels::rgba(rgb, 255)
+        }
+    }
+
     /// Sets the color of pixels below the last complete terminal row.
     pub fn set_bottom_margin_color(&mut self, color: [u8; 3]) {
         if self.bottom_margin_color != Some(color) {
@@ -82,11 +101,19 @@ impl RatatuiSmithay {
 
     /// Resizes the pixel buffer and resets cell history for a full repaint.
     pub fn resize(&mut self, width: i32, height: i32) {
-        self.width = width.max(1);
-        self.height = height.max(1);
-        if let Some(pixels) = self.pixels.get_mut() {
-            pixels.render().resize((self.width, self.height));
+        let (width, height) = (width.max(1), height.max(1));
+        // Smithay 0.7 only invalidates imported textures when the byte count
+        // changes. A different stride at the same pixel count needs a fresh buffer.
+        if width != self.width
+            && i64::from(width) * i64::from(height)
+                == i64::from(self.width) * i64::from(self.height)
+        {
+            self.pixels.take();
+        } else if let Some(pixels) = self.pixels.get_mut() {
+            pixels.render().resize((width, height));
         }
+        self.width = width;
+        self.height = height;
         self.edges.reset();
         self.previous_edges.reset();
         self.cursor = None;
@@ -172,14 +199,14 @@ impl RatatuiSmithay {
         rows_to_check.dedup();
 
         let mut paint_cells = Vec::new();
-        let mut damaged_rows = Vec::new();
+        let mut spans = vec![0..0; usize::from(rows)];
         for &y in &rows_to_check {
             if y >= rows {
                 continue;
             }
             let edges = self.edges.row(y);
             let previous_edges = self.previous_edges.row(y);
-            let mut row_damaged = false;
+            let span = &mut spans[usize::from(y)];
             for x in 0..cols {
                 let cell = &cells[(x, y)];
                 let cursor_cell = cursor_changed
@@ -206,41 +233,44 @@ impl RatatuiSmithay {
 
                 let columns = cell.cell_width().clamp(1, cols - x);
                 let (foreground, background) = self.colors.cell_colors(cell);
+                let background = self.background(background);
                 let modifiers = cell.modifier;
-                let blank = cell.symbol() == " "
-                    && !modifiers.intersects(Modifier::UNDERLINED | Modifier::CROSSED_OUT);
-                let glyph = if modifiers.contains(Modifier::HIDDEN) || blank {
-                    None
-                } else {
-                    Some(GlyphKey {
-                        text: Self::decorated_text(
-                            cell.symbol(),
-                            modifiers.contains(Modifier::UNDERLINED),
-                            modifiers.contains(Modifier::CROSSED_OUT),
-                        ),
-                        bold: modifiers.contains(Modifier::BOLD),
-                        italic: modifiers.contains(Modifier::ITALIC),
-                        underline: modifiers.contains(Modifier::UNDERLINED),
-                        strikeout: modifiers.contains(Modifier::CROSSED_OUT),
-                        columns,
-                    })
+                let underline = modifiers.contains(Modifier::UNDERLINED);
+                let strikeout = modifiers.contains(Modifier::CROSSED_OUT);
+                let italic = modifiers.contains(Modifier::ITALIC);
+                let plain = edge.is_none() && !underline && !strikeout && !italic;
+                let ink = match cell.symbol() {
+                    _ if modifiers.contains(Modifier::HIDDEN) => Ink::Blank,
+                    " " if !underline && !strikeout => Ink::Blank,
+                    "▀" if plain => Ink::Upper,
+                    "▄" if plain => Ink::Lower,
+                    "█" if plain => Ink::Full,
+                    text => {
+                        let key = GlyphKey {
+                            text: Self::decorated_text(text, underline, strikeout),
+                            bold: modifiers.contains(Modifier::BOLD),
+                            italic,
+                            underline,
+                            strikeout,
+                            columns,
+                        };
+                        self.font.ensure_glyph(&key)?;
+                        Ink::Text(key)
+                    }
                 };
-                if let Some(glyph) = &glyph {
-                    self.font.ensure_glyph(glyph)?;
-                }
                 paint_cells.push(PaintCell {
                     x,
                     y,
                     columns,
                     edge,
-                    glyph,
+                    ink,
                     foreground,
                     background,
                 });
-                row_damaged = true;
-            }
-            if row_damaged {
-                damaged_rows.push(y);
+                if span.start == span.end {
+                    span.start = x;
+                }
+                span.end = x + columns;
             }
         }
 
@@ -252,83 +282,78 @@ impl RatatuiSmithay {
                 paint.y == y && x >= paint.x && x < paint.x.saturating_add(paint.columns)
             })
         });
-        if cursor_changed {
-            if let Some((_, row)) = previous_cursor {
-                pixels::add_row(&mut damaged_rows, row, rows);
-            }
-            if let Some((_, row)) = cursor {
-                pixels::add_row(&mut damaged_rows, row, rows);
-            }
-        } else if cursor_overwritten && let Some((_, row)) = cursor {
-            pixels::add_row(&mut damaged_rows, row, rows);
-        }
-
         if full_redraw {
-            damaged_rows = (0..rows).collect();
-        }
-        if paint_cells.is_empty() && damaged_rows.is_empty() {
-            self.cursor = cursor;
+            spans.fill(0..cols);
+        } else if cursor_changed {
+            for (x, y) in previous_cursor.into_iter().chain(cursor) {
+                let span = &mut spans[usize::from(y)];
+                if span.start == span.end {
+                    *span = x..x + 1;
+                } else {
+                    span.start = span.start.min(x);
+                    span.end = span.end.max(x + 1);
+                }
+            }
+        } else if paint_cells.is_empty() {
             return Ok(());
         }
 
-        let mut damage = pixels::damage_rectangles(
-            self.width,
-            self.height,
-            self.font.cell_height(),
-            &damaged_rows,
+        let (cell_width, cell_height) = self.cell_pixel_size();
+        let damage = pixels::damage_rectangles(
+            (self.width, self.height),
+            (cell_width, cell_height),
+            cols,
+            &spans,
         );
         let pixel_width = self.width as usize;
         let pixel_height = self.height as usize;
-        let cell_width = self.font.cell_width();
-        let cell_height = self.font.cell_height();
+        let grid_width = cell_width * usize::from(cols);
         let grid_height = cell_height * usize::from(rows);
-        if damaged_rows.contains(&(rows - 1)) && grid_height < pixel_height {
-            damage.push(smithay::utils::Rectangle::new(
-                (0, grid_height as i32).into(),
-                (self.width, (pixel_height - grid_height) as i32).into(),
-            ));
-        }
-        let outside = self.bottom_margin_color.unwrap_or(self.colors.background());
-        let right_edge_backgrounds: Vec<_> = damaged_rows
-            .iter()
-            .map(|&row| {
+        let outside = self.background(self.bottom_margin_color.unwrap_or(self.colors.background()));
+        let mut right_edge_backgrounds = Vec::new();
+        if grid_width < pixel_width {
+            for (row, span) in spans.iter().enumerate() {
+                if span.end != cols {
+                    continue;
+                }
+                let row = row as u16;
                 let background = if self.previous_edges.ends_in_corner(row) {
                     outside
                 } else {
-                    self.colors.cell_colors(&cells[(cols - 1, row)]).1
+                    self.background(self.colors.cell_colors(&cells[(cols - 1, row)]).1)
                 };
-                (row, background)
-            })
-            .collect();
-        let bottom_edge_backgrounds: Vec<_> = if damaged_rows.contains(&(rows - 1)) {
-            (0..cols)
-                .map(|col| self.colors.cell_colors(&cells[(col, rows - 1)]).1)
-                .collect()
-        } else {
-            Vec::new()
-        };
+                right_edge_backgrounds.push((row, background));
+            }
+        }
+        let bottom = spans[usize::from(rows - 1)].clone();
+        let bottom_edge_backgrounds: Vec<_> =
+            if grid_height < pixel_height && self.bottom_margin_color.is_none() {
+                bottom
+                    .clone()
+                    .map(|col| self.background(self.colors.cell_colors(&cells[(col, rows - 1)]).1))
+                    .collect()
+            } else {
+                Vec::new()
+            };
         let font = &self.font;
         self.pixels()
             .clone()
             .render()
             .draw(|buffer| {
                 for paint in &paint_cells {
-                    let glyph = paint.glyph.as_ref().and_then(|key| font.glyph(key));
                     pixels::paint_cell(
                         buffer,
                         (pixel_width, pixel_height),
                         (cell_width, cell_height),
                         paint,
-                        glyph,
+                        font,
                         outside,
                     );
                 }
-                let grid_width = cell_width * usize::from(cols);
                 for (row, background) in &right_edge_backgrounds {
                     pixels::fill_rect(
                         buffer,
-                        pixel_width,
-                        pixel_height,
+                        (pixel_width, pixel_height),
                         grid_width,
                         usize::from(*row) * cell_height,
                         pixel_width.saturating_sub(grid_width),
@@ -336,45 +361,40 @@ impl RatatuiSmithay {
                         *background,
                     );
                 }
-                if !bottom_edge_backgrounds.is_empty() {
-                    if let Some(background) = self.bottom_margin_color {
-                        pixels::fill_rect(
-                            buffer,
-                            pixel_width,
-                            pixel_height,
-                            0,
-                            grid_height,
-                            pixel_width,
-                            pixel_height.saturating_sub(grid_height),
-                            background,
-                        );
-                    } else {
-                        for (col, background) in bottom_edge_backgrounds.iter().enumerate() {
-                            pixels::fill_rect(
-                                buffer,
-                                pixel_width,
-                                pixel_height,
-                                col * cell_width,
-                                grid_height,
-                                cell_width,
-                                pixel_height.saturating_sub(grid_height),
-                                *background,
-                            );
-                        }
-                    }
+                // A fixed margin only changes on full redraws. Otherwise the
+                // last row's backgrounds extend to the bottom of the output.
+                if full_redraw && self.bottom_margin_color.is_some() && grid_height < pixel_height {
+                    pixels::fill_rect(
+                        buffer,
+                        (pixel_width, pixel_height),
+                        0,
+                        grid_height,
+                        pixel_width,
+                        pixel_height - grid_height,
+                        outside,
+                    );
                 }
-                if cursor_changed || cursor_overwritten || full_redraw {
-                    if let Some((x, y)) = cursor {
-                        pixels::invert_cell(
-                            buffer,
-                            pixel_width,
-                            pixel_height,
-                            cell_width,
-                            cell_height,
-                            x,
-                            y,
-                        );
-                    }
+                for (col, background) in bottom.zip(&bottom_edge_backgrounds) {
+                    pixels::fill_rect(
+                        buffer,
+                        (pixel_width, pixel_height),
+                        usize::from(col) * cell_width,
+                        grid_height,
+                        cell_width,
+                        pixel_height - grid_height,
+                        *background,
+                    );
+                }
+                if (cursor_changed || cursor_overwritten || full_redraw)
+                    && let Some(cursor) = cursor
+                {
+                    pixels::invert_cell(
+                        buffer,
+                        (pixel_width, pixel_height),
+                        (cell_width, cell_height),
+                        cursor,
+                        self.colors.background(),
+                    );
                 }
                 Ok::<_, anyhow::Error>(damage)
             })
@@ -462,6 +482,41 @@ impl std::fmt::Debug for RatatuiSmithay {
 mod tests {
     use super::*;
     use ratatui::layout::Rect;
+
+    #[test]
+    fn blocks_cover_the_cell_and_preserve_transparent_backgrounds() {
+        let mut renderer =
+            RatatuiSmithay::new(160, 80, 16.0, "monospace", [255; 3], [0; 3]).unwrap();
+        renderer.set_background_alpha(0);
+        let (cols, rows) = renderer.cell_size();
+        let (w, h) = renderer.cell_pixel_size();
+        let mut cells = Buffer::empty(Rect::new(0, 0, cols, rows));
+        cells.set_string(0, 0, "▀▄█", ratatui::style::Color::Rgb(1, 2, 3));
+        renderer.draw(&cells, &[], None).unwrap();
+
+        let ink = [1, 2, 3, 255];
+        let clear = [0; 4];
+        renderer
+            .pixels()
+            .clone()
+            .render()
+            .draw(|bytes| {
+                let (pixels, _) = bytes.as_chunks::<4>();
+                for (y, row) in pixels.as_chunks::<160>().0.iter().take(h).enumerate() {
+                    let top = y < h.div_ceil(2);
+                    let expected = if top {
+                        [ink, clear, ink]
+                    } else {
+                        [clear, ink, ink]
+                    };
+                    for (cell, color) in row.chunks_exact(w).zip(expected) {
+                        assert!(cell.iter().all(|pixel| *pixel == color));
+                    }
+                }
+                Ok::<_, ()>(Vec::new())
+            })
+            .unwrap();
+    }
 
     #[test]
     fn layout_is_lazy_and_first_frame_uses_the_latest_size() {

@@ -56,7 +56,7 @@ impl State {
         };
         self.checkpoints
             .as_mut()
-            .context("only named sessions can be saved")?
+            .context("session checkpoint writer unavailable")?
             .submit(desktop, save)
     }
 }

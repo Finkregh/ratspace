@@ -97,6 +97,7 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
             .unwrap_or("unknown");
         let parent = field("PPid:");
         rows.push(Row {
+            review: None,
             key: pid.to_string(),
             target: owner.app.unwrap_or(owner.pane).into(),
             color: if state == "running" { GREEN } else { BLUE },
@@ -107,7 +108,7 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
             detail: format!(
                 "PID {pid}  ← {parent}  {state}{}",
                 if scope == Scope::Workspace {
-                    format!("  {}", owner.pane)
+                    format!("  {}", snapshot.title(owner.pane))
                 } else {
                     String::new()
                 }

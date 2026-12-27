@@ -10,12 +10,27 @@ use std::{
 
 #[derive(Subcommand)]
 pub(crate) enum ComponentCommand {
-    /// Connect a source pane to an existing component.
-    Connect { source: String, component: String },
-    /// Remove an input from a component.
-    Disconnect { source: String, component: String },
+    /// Connect a source to a component, or a component output to a receiving pane.
+    Connect { source: String, destination: String },
+    /// Disconnect a source from its destination.
+    Disconnect { source: String, destination: String },
     /// Read a component's input panes and their published data.
     Inputs { component: String },
+    /// Inspect input and output contracts and current state.
+    Ports { pane: String },
+    /// Publish or replace a retained JSON value.
+    State(Emit),
+    /// Send a one-shot action. The default payload is null.
+    Signal(Emit),
+    /// Publish an ordered stream sample or a JSON array with --batch.
+    Stream {
+        #[command(flatten)]
+        emit: Emit,
+        #[arg(long)]
+        batch: bool,
+    },
+    /// Follow an output, including any current state, as newline-delimited JSON.
+    Watch { pane: String, name: String },
     /// List built-in components.
     List,
     /// Choose a component interactively for the source pane.
@@ -38,8 +53,8 @@ pub(crate) enum ComponentCommand {
         #[arg(long)]
         file: Option<PathBuf>,
         /// Initial data scope for components that support it.
-        #[arg(long, default_value = "pane", value_parser = ["pane", "workspace"])]
-        scope: String,
+        #[arg(long, value_parser = ["pane", "workspace"])]
+        scope: Option<String>,
     },
     /// Read rendered component text by pane ID. Add --json for metadata.
     Inspect { id: String },
@@ -51,6 +66,39 @@ pub(crate) enum ComponentCommand {
         #[arg(long, value_name = "PATH")]
         sdk: Option<PathBuf>,
     },
+}
+
+#[derive(clap::Args)]
+pub(crate) struct Emit {
+    /// Source pane ID or label.
+    pub pane: String,
+    /// Output port name.
+    name: String,
+    /// A JSON value, e.g. '"hello"', 42 or '{"progress":50}'.
+    #[arg(allow_negative_numbers = true)]
+    data: Option<String>,
+    /// Send plain text instead of parsing a JSON value.
+    #[arg(long, conflicts_with = "data")]
+    text: Option<String>,
+    /// Wire type for a new terminal port. Inferred for primitives.
+    #[arg(long = "type")]
+    ty: Option<String>,
+}
+
+impl Emit {
+    pub(super) fn params(&self, kind: &str, batch: bool) -> Result<Value> {
+        let data = match &self.data {
+            Some(data) => serde_json::from_str::<Value>(data).context("invalid JSON payload")?,
+            None if let Some(text) = &self.text => Value::String(text.clone()),
+            None if kind == "signal" => Value::Null,
+            None => anyhow::bail!("a JSON value is required"),
+        };
+        let mut params = json!({"name":self.name,"kind":kind,"data":data,"batch":batch});
+        if let Some(ty) = &self.ty {
+            params["type"] = json!(ty);
+        }
+        Ok(params)
+    }
 }
 
 pub(super) fn new(path: PathBuf, sdk: Option<PathBuf>, json: bool) -> Result<()> {

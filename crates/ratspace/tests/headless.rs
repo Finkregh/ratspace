@@ -36,11 +36,14 @@ impl Workspace {
             .args(["--headless", "--json", "--size", "1280x720"])
             .env("HOME", home.path())
             .env("XDG_CONFIG_HOME", home.path())
+            .env("XDG_CACHE_HOME", home.path())
+            .env("XDG_STATE_HOME", home.path())
             .env("XDG_CONFIG_DIRS", home.path())
             .env("SHELL", "/bin/sh")
             .env("XDG_SESSION_TYPE", "tty")
             .env_remove("XDG_RUNTIME_DIR")
             .env_remove("DISPLAY")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("WAYLAND_SOCKET")
             .stdin(Stdio::null())
@@ -138,8 +141,12 @@ fn isolated_workspaces_manage_shells_components_and_the_empty_desktop() {
     let initial = host.cli(&["workspace", "snapshot"]);
     assert_eq!(
         initial["output"],
-        json!({"headless":true,"width":1280,"height":720})
+        json!({"headless":true,"attached":false,"width":1280,"height":720})
     );
+    assert!(host.ready["name"].is_string());
+    // The test workspaces share a runtime registry even with separate homes.
+    assert_ne!(host.ready["name"], other.ready["name"]);
+    assert_eq!(initial["session"], host.ready["name"]);
     assert_eq!(initial["panes"][0]["id"], "pane-1");
     let component = host.cli(&["component", "run", "explorer", "--pane", "pane-1"]);
     assert_eq!(component["ready"], true);
@@ -212,6 +219,7 @@ fn popup_receives_frames_without_an_attached_viewer() {
     let host = Workspace::start();
     client::exercise_children(
         UnixStream::connect(host.ready["wayland_display"].as_str().unwrap()).unwrap(),
+        false,
         || assert_eq!(host.cli(&["app", "list"]).as_array().unwrap().len(), 1),
         || assert_eq!(host.cli(&["app", "list"]).as_array().unwrap().len(), 2),
     );
@@ -232,7 +240,7 @@ fn app_rules_respect_explicit_tabs_and_background_focus() {
     fs::write(
         config.join("ratspace.toml"),
         r#"[window_groups]
-"org.ratspace.Test" = 4
+"org.ratspace.Test" = [4, 5]
 "#,
     )
     .unwrap();
@@ -268,10 +276,24 @@ fn app_rules_respect_explicit_tabs_and_background_focus() {
             .unwrap();
         assert_eq!(tab["panes"], json!([pane]));
         assert_eq!(tab["focused"], explicit);
+        assert_eq!(
+            tabs.as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t["number"] == "5" && t["panes"] == json!([pane])),
+            !explicit
+        );
         assert_eq!(host.cli(&["app", "list"])[0]["focused"], explicit);
         host.cli(&["close", &pane]);
         until(|| host.cli(&["app", "list"]) == json!([]));
     }
+}
+
+#[test]
+fn restored_windows_receive_the_pane_size_on_first_configure() {
+    let host = Workspace::start();
+    let socket = || UnixStream::connect(host.ready["wayland_display"].as_str().unwrap()).unwrap();
+    client::check_initial_size(socket(), (1280, 720));
 }
 
 #[test]
@@ -282,6 +304,13 @@ fn virtual_output_drives_a_native_wayland_window() {
     client::exercise(socket(), || {
         let apps = host.cli(&["app", "list"]);
         assert_eq!(apps[0]["title"], "Virtual window");
+        let png = host.cli(&["screenshot", "app-1"]);
+        let image = image::open(png["path"].as_str().unwrap())
+            .unwrap()
+            .into_rgba8();
+        assert_eq!(image.dimensions(), (64, 64));
+        assert_eq!(image.get_pixel(0, 0).0, [222, 17, 3, 255]);
+        assert_eq!(image.get_pixel(0, 63).0, [0, 0, 0, 255]);
         assert_eq!(apps[0]["pane"], "pane-1");
         host.cli(&["app", "focus", "app-1"]);
         host.cli(&["move", "app-1", "--tab", "4"]);
@@ -322,7 +351,105 @@ fn bundled_components_survive_replacing_the_executable_and_removing_the_pane_dir
     ]);
     until(|| host.home.path().join("entered").exists());
     fs::remove_dir(project).unwrap();
-    let activity = host.cli(&["component", "run", "activity", "--pane", "pane-1"]);
+    let activity = host.cli(&["component", "run", "notifications", "--pane", "pane-1"]);
     assert_eq!(activity["ready"], true);
     host.shutdown();
+}
+
+#[test]
+fn window_capture_shares_only_a_path_with_prompt_builder() {
+    let mut host = Workspace::start();
+    let socket = UnixStream::connect(host.ready["wayland_display"].as_str().unwrap()).unwrap();
+    client::exercise(socket, || {
+        let open = |name| {
+            host.cli(&["component", "run", name, "--pane", "pane-1"])["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let capture = open("window-capture");
+        let prompt = open("prompt-builder");
+        host.cli(&["component", "connect", &capture, &prompt]);
+        let key = |id: &str, key: &str| host.cli(&["send", "-b", id, "--key", key]);
+        let state = |id: &str| host.cli(&["component", "ports", id])["state"].clone();
+        until(|| state(&capture)["screenshot"].is_string());
+        let file = state(&capture)["screenshot"].as_str().unwrap().to_owned();
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o077, 0);
+        until(|| {
+            host.cli(&["component", "inspect", &prompt])["text"]
+                .as_str()
+                .unwrap()
+                .contains("PNG")
+        });
+        key(&prompt, "x");
+        key(&prompt, "Enter");
+        key(&prompt, "Enter");
+        until(|| {
+            state(&prompt)["prompt"]
+                .as_str()
+                .is_some_and(|text| text.contains(&file))
+        });
+        let diff = host.cli(&["component", "run", "diff", "--pane", &capture])["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        key(&diff, "b");
+        until(|| {
+            state(&diff)["diff"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("0 changed pixels"))
+        });
+        let previous = state(&diff)["screenshot"].clone();
+        key(&capture, "Enter");
+        until(|| state(&capture)["screenshot"] != file && state(&diff)["screenshot"] != previous);
+        let comparison = state(&diff);
+        assert!(
+            comparison["diff"]
+                .as_str()
+                .unwrap()
+                .starts_with("0 changed pixels")
+        );
+        assert!(image::open(comparison["screenshot"].as_str().unwrap()).is_ok());
+        host.cli(&["close", "pane-1"]);
+    });
+    host.shutdown();
+}
+
+#[test]
+fn snapshot_remembers_a_wayland_executable_without_its_arguments() {
+    if std::env::var_os("RATSPACE_SNAPSHOT_CLIENT").is_some() {
+        let socket = UnixStream::connect(std::env::var_os("WAYLAND_DISPLAY").unwrap()).unwrap();
+        client::exercise(socket, || {});
+        return;
+    }
+    let host = Workspace::start();
+    let exe = std::env::current_exe().unwrap();
+    let pane = host.cli(&[
+        "run",
+        "--",
+        "env",
+        "RATSPACE_SNAPSHOT_CLIENT=1",
+        exe.to_str().unwrap(),
+        "--exact",
+        "snapshot_remembers_a_wayland_executable_without_its_arguments",
+    ]);
+    until(|| host.cli(&["app", "list"])[0]["pane"] == pane["id"]);
+    host.cli(&["mode", "space"]);
+    host.cli(&[
+        "snapshot",
+        "save",
+        "gui",
+        "--panes",
+        pane["id"].as_str().unwrap(),
+    ]);
+    let saved = fs::read(host.home.path().join("ratspace/snapshots/gui.json")).unwrap();
+    let snapshot: Value = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(snapshot["panes"][0]["resume"], json!([exe]));
+    let restored = host.cli(&["snapshot", "restore", "gui"]);
+    until(|| {
+        host.cli(&["capture", "-b", restored["panes"][0].as_str().unwrap()])["text"]
+            .as_str()
+            .unwrap()
+            .contains("Run again?")
+    });
 }

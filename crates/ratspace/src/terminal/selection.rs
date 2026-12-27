@@ -1,55 +1,109 @@
-//! Selection coordinates are relative to the visible terminal, including scrollback.
+//! Mouse selections use viewport rows. Vi selections span retained history as well.
 use super::Terminal;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Selection {
-    start: (u16, u16),
-    end: (u16, u16),
+    pub(super) start: (usize, u16),
+    pub(super) end: (usize, u16),
+    pub(super) block: bool,
 }
 
 impl Selection {
     pub fn new(anchor: (u16, u16), head: (u16, u16)) -> Self {
+        let anchor = (usize::from(anchor.0), anchor.1);
+        let head = (usize::from(head.0), head.1);
         Self {
+            block: false,
             start: anchor.min(head),
             end: anchor.max(head),
         }
     }
 
-    pub fn contains(self, row: u16, col: u16, wide: bool) -> bool {
+    pub fn contains(self, row: usize, col: u16, wide: bool) -> bool {
+        if self.block {
+            return (self.start.0..=self.end.0).contains(&row)
+                && col <= self.end.1
+                && col.saturating_add(u16::from(wide)) >= self.start.1;
+        }
         (row, col) <= self.end && (row, col.saturating_add(u16::from(wide))) >= self.start
     }
 }
 
+pub(super) fn append_row(
+    text: &mut String,
+    row: fux_vt::Row<'_>,
+    cols: usize,
+    include: impl Fn(usize, bool) -> bool,
+) {
+    let width = row
+        .len()
+        .saturating_sub(usize::from(row.ends_in_spacer()))
+        .min(cols);
+    for x in 0..width {
+        let Some(cell) = row.cell(x) else { continue };
+        if !cell.is_wide_continuation() && include(x, cell.is_wide()) {
+            text.push_str(if cell.attributes().hidden() {
+                " "
+            } else {
+                cell.shown()
+            });
+        }
+    }
+}
+
 impl Terminal {
+    /// Export logical lines from the primary buffer, even while a TUI owns the screen.
+    pub(crate) fn write_scrollback(&self, mut out: impl std::io::Write) -> std::io::Result<()> {
+        let mut line = String::new();
+        let mut blanks = 0;
+        for row in self.screen().main_rows() {
+            append_row(&mut line, row, row.len(), |_, _| true);
+            if row.continues() {
+                continue;
+            }
+            let trimmed = line.trim_end_matches(' ');
+            if trimmed.is_empty() {
+                blanks += 1;
+            } else {
+                for _ in 0..blanks {
+                    writeln!(out)?;
+                }
+                blanks = 0;
+                writeln!(out, "{trimmed}")?;
+            }
+            line.clear();
+        }
+        if !line.is_empty() {
+            writeln!(out, "{}", line.trim_end_matches(' '))?;
+        }
+        out.flush()
+    }
+
     pub(crate) fn selected_text(&self) -> Option<String> {
-        let selection = self.selection?;
-        let mut text = String::new();
         let screen = self.screen();
-        let start = screen.history_len().saturating_sub(self.scroll_offset());
+        let (selection, start) = match self.vi.as_ref().and_then(|vi| vi.selection) {
+            Some(selection) => (selection, 0),
+            None => (
+                self.selection?,
+                screen.history_len().saturating_sub(self.scroll_offset()),
+            ),
+        };
+        let mut text = String::new();
         for (i, row) in screen
             .rows()
-            .skip(start + usize::from(selection.start.0))
-            .take(usize::from(selection.end.0 - selection.start.0) + 1)
+            .skip(start + selection.start.0)
+            .take(selection.end.0 - selection.start.0 + 1)
             .enumerate()
         {
-            let y = selection.start.0 + i as u16;
-            let width = row
-                .len()
-                .saturating_sub(usize::from(row.ends_in_spacer()))
-                .min(usize::from(screen.window().cols()));
+            let y = selection.start.0 + i;
             let line_start = text.len();
-            for x in 0..width {
-                let Some(cell) = row.cell(x) else { continue };
-                if cell.is_wide_continuation() || !selection.contains(y, x as u16, cell.is_wide()) {
-                    continue;
-                }
-                text.push_str(if cell.attributes().hidden() {
-                    " "
-                } else {
-                    cell.shown()
-                });
-            }
-            if !row.continues() || y == selection.end.0 {
+            append_row(
+                &mut text,
+                row,
+                usize::from(screen.window().cols()),
+                |x, wide| selection.contains(y, x as u16, wide),
+            );
+            if selection.block || !row.continues() || y == selection.end.0 {
                 text.truncate(line_start + text[line_start..].trim_end_matches(' ').len());
                 if y < selection.end.0 {
                     text.push('\n');
@@ -63,6 +117,21 @@ impl Terminal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scrollback_includes_history_and_joins_wraps_without_exporting_hidden_text() {
+        let mut term = Terminal::new(6, 3).unwrap();
+        term.process_output("first\r\n\r\n界abcdef\r\n\x1b[8mhide\x1b[28m!\r\n".as_bytes())
+            .unwrap();
+        term.scroll(1);
+        term.process_output(b"\x1b[?1049hTUI").unwrap();
+        let mut output = Vec::new();
+        term.write_scrollback(&mut output).unwrap();
+        assert_eq!(
+            String::from_utf8(output).unwrap(),
+            "first\n\n界abcdef\n    !\n"
+        );
+    }
 
     #[test]
     fn reversed_selection_joins_soft_wraps_and_preserves_line_breaks() {

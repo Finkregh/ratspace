@@ -13,7 +13,7 @@
   const chapters = [...document.querySelectorAll('.chapters button')]
   const drawLinks = trackConnections(desktop, [
     ['.project-link', shell, explorer],
-    ['.file-link', explorer, reader]
+    ['.file-link', shell, reader]
   ])
 
   // Each chapter can start directly, without playing the previous steps.
@@ -21,8 +21,8 @@
     [
       ['launch', 'firefox', 'Type the command', client],
       ['browser', 'Enter', 'Open Firefox', client],
-      ['terminal', 'Super+Enter', 'Show the shell', client],
-      ['restore', 'Super+Enter', 'Return to Firefox', client]
+      ['terminal', 'Super+Shift+Enter', 'Show the shell', client],
+      ['restore', 'Super+Shift+Enter', 'Return to Firefox', client]
     ],
     [
       ['split', 'Super+N', 'Split the pane', shell],
@@ -30,7 +30,7 @@
       ['next', 'Super+L', 'Focus the right pane', shell]
     ],
     [
-      ['explore', 'Super+E', 'Open Explorer', explorer],
+      ['explore', 'Super+C', 'Choose Explorer', explorer],
       ['select', '↓', 'Select README.md', explorer],
       ['preview', 'p', 'Preview README.md', reader, 2200]
     ],
@@ -58,7 +58,7 @@
     drawLinks()
   }
 
-  // After retiling, let the reader try moving the same four panes.
+  // After retiling, let the reader try moving the same three panes.
   enablePaneDragging(desktop, drawLinks, focusPane)
   function practice(tiled) {
     setTiled(tiled)
@@ -84,7 +84,7 @@
     setTiled(chapter !== 3 || action === 'tile')
     client.classList.toggle('show-app', action !== 'launch' && action !== 'terminal')
     shell.setAttribute('aria-hidden', chapter < 1)
-    explorer.setAttribute('aria-hidden', chapter < 2)
+    explorer.setAttribute('aria-hidden', chapter < 2 || action === 'preview' || chapter === 3)
     reader.setAttribute('aria-hidden', chapter < 3 && action !== 'preview')
     explorer.querySelectorAll('.body div').forEach((row, i) => {
       row.classList.toggle('selected', i === (action === 'explore' ? 2 : 3))

@@ -76,7 +76,6 @@ impl State {
     }
 
     pub(super) fn apply_caps_lock(&mut self, caps: bool) {
-        use smithay::input::keyboard::KeyboardTarget;
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };
@@ -86,7 +85,14 @@ impl State {
         }
         mods.caps_lock = caps;
         keyboard.set_modifier_state(mods);
-        if let Some(surface) = keyboard.current_focus() {
+        self.sync_client_modifiers();
+    }
+
+    pub(super) fn sync_client_modifiers(&mut self) {
+        use smithay::input::keyboard::KeyboardTarget;
+        if let Some(keyboard) = self.seat.get_keyboard()
+            && let Some(surface) = keyboard.current_focus()
+        {
             surface.modifiers(
                 &self.seat.clone(),
                 self,

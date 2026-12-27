@@ -70,6 +70,7 @@ impl State {
         }
         self.pane_animations = target
             .into_iter()
+            .filter(|(id, to)| old.get(id) != Some(to))
             .map(|(id, to)| {
                 (
                     id,
@@ -85,6 +86,7 @@ impl State {
 
     /// Capture the outgoing workspace before changing tabs.
     pub(super) fn capture_tab_transition(&mut self) {
+        self.floating_exit = None;
         self.tab_transition =
             if self.detached() || self.space.visible || self.animations.tab.is_zero() {
                 None
@@ -210,6 +212,7 @@ impl State {
     /// Advances pane animation frames and redraws while a transition is active.
     pub(in crate::compositor) fn animate_panes(&mut self) -> Result<()> {
         if self.pane_animations.is_empty()
+            && self.floating_exit.is_none()
             && self.tab_transition.is_none()
             && self.window_fade.is_none()
         {
@@ -225,6 +228,13 @@ impl State {
             return Ok(());
         }
         self.last_pane_animation_frame = Some(now);
+        if self
+            .floating_exit
+            .as_ref()
+            .is_some_and(|exit| exit.clock.finished(now))
+        {
+            self.floating_exit = None;
+        }
         let window_fade_finished = self.window_fade.as_ref().is_some_and(|animation| {
             animation.clock.finished(now)
                 || animation.space != self.space.visible

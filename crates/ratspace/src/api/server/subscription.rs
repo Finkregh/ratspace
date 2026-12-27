@@ -24,8 +24,9 @@ pub(super) struct Events {
     _alive: Arc<()>,
 }
 
-pub(super) fn channel() -> io::Result<(Subscriber, Events)> {
-    let (sender, receiver) = mpsc::sync_channel(CAPACITY);
+pub(super) fn channel(ports: bool) -> io::Result<(Subscriber, Events)> {
+    // A single emit can enqueue a burst of 64 small samples before the worker runs.
+    let (sender, receiver) = mpsc::sync_channel(if ports { 128 } else { CAPACITY });
     let (notify, wake) = UnixStream::pair()?;
     notify.set_nonblocking(true)?;
     let alive = Arc::new(());
@@ -89,7 +90,7 @@ mod tests {
 
     #[test]
     fn bounded_queue_flushes_in_order_to_a_half_closed_client() {
-        let (sender, events) = channel().unwrap();
+        let (sender, events) = channel(false).unwrap();
         let (client, remote) = UnixStream::pair().unwrap();
         remote.shutdown(Shutdown::Write).unwrap();
         let mut expected = String::new();
@@ -106,7 +107,7 @@ mod tests {
 
     #[test]
     fn disconnect_releases_a_quiet_subscriber() {
-        let (sender, events) = channel().unwrap();
+        let (sender, events) = channel(false).unwrap();
         let (client, remote) = UnixStream::pair().unwrap();
         drop(remote);
         events.forward(&client, io::sink()).unwrap();

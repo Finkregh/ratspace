@@ -108,7 +108,8 @@ impl State {
             .multiplexer
             .as_mut()
             .context("multiplexer unavailable")?;
-        if let Some(nearest) = nearest {
+        let empty = mux.active_tab_empty();
+        if !empty && let Some(nearest) = nearest {
             mux.select_pane_anywhere(nearest);
         }
         let id = mux
@@ -132,7 +133,9 @@ impl State {
             item.height = HEIGHT + 1 + side;
             item.moved = true;
         }
-        self.reorder_space_pane(&target);
+        if !empty {
+            self.reorder_space_pane(&target);
+        }
         self.space.selected = Some(target.clone());
         self.space_focus(Some(target));
         self.update_space_placements(true)?;

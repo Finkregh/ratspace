@@ -1,10 +1,10 @@
-use super::{Deletion, Entry, Mode, Picker};
+use super::{Entry, Mode, Picker, Target};
 use crate::ui;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
     style::{Style, Stylize},
-    text::Line,
+    text::{Line, Span},
     widgets::{Clear, Widget},
 };
 
@@ -20,7 +20,14 @@ impl Picker {
             self.confirmation_visible = self.draw_confirmation(buf, delete);
             return;
         }
-        let width = area.width.saturating_sub(2).clamp(1, 60);
+        let has_apps = self
+            .sessions
+            .iter()
+            .any(|entry| matches!(entry, Entry::Live(info) if !info.app_names.is_empty()));
+        let width = area
+            .width
+            .saturating_sub(2)
+            .clamp(1, if has_apps { 78 } else { 60 });
         let left = (area.width - width) / 2;
         let logo = width >= ui::logo_width() && area.height >= 17;
         let header = if area.height < 4 {
@@ -54,12 +61,14 @@ impl Picker {
         }
         if header > 0 {
             let y = table.y - 2;
-            let title = if self.sessions.is_empty() && self.mode != Mode::Attach {
+            let title = if self.renaming.is_some() {
+                "Rename session"
+            } else if self.sessions.is_empty() && self.mode != Mode::Attach {
                 "New session"
             } else {
                 "Sessions"
             };
-            let label = if !logo && width >= 25 {
+            let label = if !logo && usize::from(width) >= title.len() + 14 {
                 format!("ratspace / {title}")
             } else {
                 title.to_owned()
@@ -92,15 +101,16 @@ impl Picker {
             self.rows.height = 0;
         } else {
             for (row, line) in table.rows().enumerate() {
-                self.draw_row(buf, line, self.offset + row);
+                self.draw_row(buf, line, self.offset + row, has_apps);
             }
         }
+        crate::components::scrollbar(buf, table, self.count(), height.into(), self.offset);
         if footer > 0 {
             let action = match self.sessions.get(self.selected) {
                 Some(s) if self.current.as_ref() == Some(s.name()) => "Back",
                 Some(s) if s.attached() => "Details",
                 Some(Entry::Saved(_)) => "Restore",
-                Some(_) if self.mode == Mode::Switch => "Switch",
+                Some(_) if self.current.is_some() => "Switch",
                 Some(_) => "Resume",
                 None => "Create",
             };
@@ -123,6 +133,9 @@ impl Picker {
             if self.count() > 0 {
                 add(if width < 27 { "↵" } else { "Enter" }, action);
             }
+            if self.selected < self.sessions.len() {
+                add("F2", "Rename");
+            }
             if matches!(self.sessions.get(self.selected), Some(Entry::Live(_))) {
                 add("r", "Reload");
             }
@@ -138,6 +151,17 @@ impl Picker {
             add("Esc", "Cancel");
             let line = match &self.message {
                 Some(message) => Line::from(message.as_str()).fg(self.theme.accent),
+                None if self.renaming.is_some() => {
+                    let mut line = Line::from(vec![
+                        "↵".fg(self.theme.accent),
+                        " Save".fg(self.theme.ui.muted),
+                    ]);
+                    if width >= 18 {
+                        line.push_span("  Esc".fg(self.theme.accent));
+                        line.push_span(" Cancel".fg(self.theme.ui.muted));
+                    }
+                    line
+                }
                 None => hints,
             };
             let line = if line.width() <= width as usize {
@@ -149,23 +173,23 @@ impl Picker {
         }
     }
 
-    fn draw_confirmation(&self, buf: &mut Buffer, delete: &Deletion) -> bool {
+    fn draw_confirmation(&self, buf: &mut Buffer, delete: &Target) -> bool {
         let width = buf.area.width.min(60);
         let (name, detail, compact) = match delete {
-            Deletion::Saved(name, _) => (
+            Target::Saved(name, _) => (
                 name,
                 "Only the saved layout will be removed.",
                 "Saved layout",
             ),
-            Deletion::Live(info) if self.current.as_ref() == Some(&info.name) => {
+            Target::Live(info) if self.current.as_ref() == Some(&info.name) => {
                 (&info.name, "Closes this desktop", "Closes apps")
             }
-            Deletion::Live(info) if info.attached => (
+            Target::Live(info) if info.attached => (
                 &info.name,
                 "The viewer and all programs will close.",
                 "Closes apps",
             ),
-            Deletion::Live(info) => (&info.name, "All programs will stop.", "Stops apps"),
+            Target::Live(info) => (&info.name, "All programs will stop.", "Stops apps"),
         };
         let warning = if detail.len() <= usize::from(width) {
             detail
@@ -220,7 +244,7 @@ impl Picker {
         true
     }
 
-    fn draw_row(&self, buf: &mut Buffer, row: Rect, index: usize) {
+    fn draw_row(&self, buf: &mut Buffer, row: Rect, index: usize, has_apps: bool) {
         let selected = index == self.selected;
         let text = Style::default().fg(self.theme.ui.text);
         let muted = text.fg(self.theme.ui.muted);
@@ -231,6 +255,16 @@ impl Picker {
         let inset = if row.width >= 8 { 3 } else { 0 };
         let x = row.x + inset;
         let available = usize::from(row.width - inset);
+        if selected && let Some(rename) = &self.renaming {
+            let draft = &rename.draft[rename.draft.len().saturating_sub(available - 1)..];
+            let (cursor, _) = buf.set_stringn(x, row.y, draft, available, text.bold());
+            buf.set_string(cursor, row.y, "▌", accent);
+            if draft.is_empty() && available > 1 {
+                let name = self.sessions[index].name();
+                buf.set_stringn(cursor + 1, row.y, name.as_str(), available - 1, muted);
+            }
+            return;
+        }
         if let Some(s) = self.sessions.get(index) {
             let label = if self.current.as_ref() == Some(s.name()) {
                 "Current"
@@ -257,12 +291,23 @@ impl Picker {
                 end -= 9;
                 buf.set_string(end + 1, row.y, label, text.fg(dot));
             }
-            if row.width >= 45
-                && let Entry::Live(info) = s
-            {
-                let (w, h) = (info.width, info.height);
-                end -= 15;
-                buf.set_string(end, row.y, format!("{w:>4} × {h:<4}"), muted);
+            if let Entry::Live(info) = s {
+                if row.width >= 70 || (!has_apps && row.width >= 45) {
+                    let (w, h) = (info.width, info.height);
+                    end -= 15;
+                    buf.set_string(end, row.y, format!("{w:>4} × {h:<4}"), muted);
+                }
+                let gap = if row.width < 48 { 12 } else { 18 };
+                let start = x + (info.name.as_str().len() as u16 + 2).max(gap);
+                let width = end.saturating_sub(start + 1);
+                if width >= 6 && !info.app_names.is_empty() {
+                    draw_apps(
+                        buf,
+                        Rect::new(start, row.y, width, 1),
+                        &info.app_names,
+                        muted,
+                    );
+                }
             }
             if selected && inset > 0 {
                 buf.set_string(row.x, row.y, " ▸", accent);
@@ -294,7 +339,7 @@ impl Picker {
                         buf.set_stringn(
                             cursor + 1,
                             row.y,
-                            "Type a session name",
+                            "Name or Enter for random",
                             available - 1,
                             muted,
                         );
@@ -302,5 +347,42 @@ impl Picker {
                 }
             }
         }
+    }
+}
+
+/// Keep complete names where possible and count the remaining apps.
+fn draw_apps(buf: &mut Buffer, area: Rect, names: &[String], style: Style) {
+    let mut x = area.x;
+    for (index, name) in names.iter().enumerate() {
+        let remaining = names.len() - index - 1;
+        // Reserve space for " +N" if the following name won't fit.
+        let reserve = remaining.checked_ilog10().map_or(0, |n| n as usize + 3);
+        let gap = if index == 0 { "" } else { " · " };
+        let available = usize::from(area.right() - x);
+        if Span::raw(gap).width() + Span::raw(name).width() + reserve <= available {
+            x = buf.set_stringn(x, area.y, gap, available, style).0;
+            x = buf
+                .set_stringn(x, area.y, name, usize::from(area.right() - x), style)
+                .0;
+            continue;
+        }
+        let mut hidden = names.len() - index;
+        if index == 0 {
+            let max = available.saturating_sub(1 + reserve);
+            let (end, _) = buf.set_stringn(x, area.y, name, max, style);
+            buf.set_string(end, area.y, "…", style);
+            x = end + 1;
+            hidden -= 1;
+        }
+        if hidden > 0 {
+            buf.set_stringn(
+                x,
+                area.y,
+                format!(" +{hidden}"),
+                usize::from(area.right() - x),
+                style,
+            );
+        }
+        break;
     }
 }

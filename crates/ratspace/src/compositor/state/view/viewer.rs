@@ -1,9 +1,14 @@
 //! Present a session through the current winit window or DRM output.
 mod input;
+#[cfg(feature = "tty")]
+mod portals;
 mod switch;
 use super::State;
 use crate::{
-    output::shared::Frame,
+    output::{
+        headless::VirtualSize,
+        shared::{Frame, ViewFrame, gpu::GpuFrame},
+    },
     session::{
         Info,
         wire::{self, Pointer, Reply, Request},
@@ -27,8 +32,12 @@ pub(in crate::compositor) struct Viewer {
     socket: Rc<UnixStream>,
     handle: LoopHandle<'static, State>,
     pending: VecDeque<Request>,
+    closing: bool,
+    switching: bool,
+    fade: Option<crate::compositor::animation::Animation>,
+    collapse: Option<crate::compositor::animation::Animation>,
     pub(in crate::compositor::state) cursor: CursorImageStatus,
-    pub(in crate::compositor::state) frame: Option<Frame>,
+    pub(in crate::compositor::state) frame: Option<ViewFrame>,
 }
 
 impl Drop for Viewer {
@@ -51,6 +60,10 @@ impl Viewer {
             socket: Rc::new(socket),
             handle: handle.clone(),
             pending: VecDeque::new(),
+            closing: false,
+            switching: false,
+            fade: None,
+            collapse: None,
             cursor: CursorImageStatus::default_named(),
             frame: None,
         }
@@ -69,6 +82,12 @@ impl Viewer {
                         return Ok(PostAction::Remove);
                     }
                     match wire::receive(socket) {
+                        Ok((Reply::Quit, None)) => state.leave_viewer(None),
+                        Ok((Reply::Switch, Some(_)))
+                            if state.viewer.as_ref().is_some_and(|v| v.closing) =>
+                        {
+                            state.leave_viewer(None);
+                        }
                         Ok((Reply::Switch, Some(fd))) => {
                             let Some(handle) = weak.upgrade() else {
                                 return Ok(PostAction::Remove);
@@ -86,11 +105,13 @@ impl Viewer {
                         Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
                         Err(e) => state.viewer_disconnected(e),
                     }
-                    Ok(if active.strong_count() > 0 {
-                        PostAction::Continue
-                    } else {
-                        PostAction::Remove
-                    })
+                    Ok(
+                        if active.strong_count() > 0 && state.detach_progress().is_none() {
+                            PostAction::Continue
+                        } else {
+                            PostAction::Remove
+                        },
+                    )
                 },
             )
             .map_err(|e| anyhow!("watch session output: {e:?}"))?;
@@ -102,26 +123,44 @@ impl Viewer {
         (width, height): (i32, i32),
         scale: f64,
         tty: bool,
+        render_node: Option<u64>,
+        mode: Option<smithay::output::Mode>,
     ) -> Result<()> {
-        // Keep a very large or minimized viewer usable by fitting the session
-        // inside the virtual output budget. Pointer coordinates are normalized.
-        let factor = (f64::from(4096 * 2160) / (f64::from(width) * f64::from(height)))
-            .sqrt()
-            .min(8192. / f64::from(width.max(height)))
-            .min(1.);
-        let width = (f64::from(width) * factor).floor().max(320.) as i32;
-        let height = (f64::from(height) * factor).floor().max(200.) as i32;
+        let VirtualSize { width, height } = VirtualSize::fit(width, height);
         self.send(Request::Resize {
             width,
             height,
             scale,
             tty,
+            render_node,
+            refresh_mhz: mode.map_or(0, |mode| mode.refresh.max(0) as u32),
         })?;
         Ok(())
     }
 }
 
 impl State {
+    fn accept_view_frame(&mut self, resized: bool) -> Result<()> {
+        self.viewer.as_mut().unwrap().send(Request::Ready)?;
+        self.fade_in_session();
+        // A stationary pointer sends no motion when a viewer opens
+        // or resizes. Seed hit testing before the next button press.
+        if resized
+            && let Some((x, y)) = self.pointer_location
+            && let Some(size) = self
+                .output
+                .as_ref()
+                .and_then(|output| self.output_geometry_size(output))
+        {
+            self.forward(Request::Pointer(Pointer::position(
+                x / f64::from(size.w.max(1)),
+                y / f64::from(size.h.max(1)),
+            )));
+        }
+        self.request_redraw();
+        Ok(())
+    }
+
     fn receive_view(&mut self, reply: Reply, fd: Option<OwnedFd>) -> Result<()> {
         let viewer = self.viewer.as_mut().unwrap();
         match reply {
@@ -129,32 +168,55 @@ impl State {
                 width,
                 height,
                 damage,
+                regions,
             } => {
                 let resized = fd.is_some();
                 if let Some(fd) = fd {
-                    viewer.frame = Some(Frame::new(fd, width, height)?);
+                    viewer.frame =
+                        Some(ViewFrame::Memory(Box::new(Frame::new(fd, width, height)?)));
                 }
-                viewer
-                    .frame
-                    .as_mut()
-                    .context("missing initial shared frame")?
-                    .update((width, height), damage)?;
-                viewer.send(Request::Ready)?;
-                // A stationary pointer sends no motion when a viewer opens
-                // or resizes. Seed hit testing before the next button press.
-                if resized
-                    && let Some((x, y)) = self.pointer_location
-                    && let Some(size) = self
-                        .output
+                let Some(ViewFrame::Memory(frame)) = &mut viewer.frame else {
+                    bail!("missing initial shared frame")
+                };
+                let changes = if regions.is_empty() {
+                    std::slice::from_ref(&damage)
+                } else {
+                    &regions
+                };
+                frame.update((width, height), changes)?;
+                self.accept_view_frame(resized)?;
+            }
+            Reply::GpuFrame {
+                width,
+                height,
+                damage,
+                regions,
+                slot,
+                stride,
+            } => {
+                let size = (width, height);
+                let resized = slot == 0 && fd.is_some();
+                let mut fresh = resized.then(|| ViewFrame::Gpu(Box::new(GpuFrame::new(size))));
+                let Some(ViewFrame::Gpu(frame)) = fresh.as_mut().or(viewer.frame.as_mut()) else {
+                    bail!("missing initial GPU frame")
+                };
+                let changes = if regions.is_empty() {
+                    std::slice::from_ref(&damage)
+                } else {
+                    &regions
+                };
+                if !frame.update(size, changes, slot, stride, fd, |buffer| {
+                    self.dmabuf_importer
                         .as_ref()
-                        .and_then(|output| self.output_geometry_size(output))
-                {
-                    self.forward(Request::Pointer(Pointer::position(
-                        x / f64::from(size.w.max(1)),
-                        y / f64::from(size.h.max(1)),
-                    )));
+                        .is_some_and(|import| import(buffer))
+                })? {
+                    viewer.send(Request::RejectGpu)?;
+                    return Ok(());
                 }
-                self.request_redraw();
+                if fresh.is_some() {
+                    viewer.frame = fresh;
+                }
+                self.accept_view_frame(resized)?;
             }
             Reply::ReloadPointer => {
                 if let Some(reload) = &self.tty_pointer {

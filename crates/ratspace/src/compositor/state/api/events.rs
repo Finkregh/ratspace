@@ -9,8 +9,25 @@ use std::{
 impl State {
     pub(super) fn api_subscribe(&mut self, request: Request, subscriber: Subscriber) -> Response {
         self.api.prune();
-        if self.api.subscribers.len() >= 8 {
+        self.prune_approvals();
+        if self.api.approvals.len() + self.api.subscribers.len() + self.api.ports.prune_watchers()
+            >= 8
+        {
             return Response::error(request.id, -32000, "too many event subscribers");
+        }
+        if matches!(
+            request.method.as_str(),
+            "component.watch" | "approval.request"
+        ) {
+            let result = if request.method == "approval.request" {
+                self.ask(&request, subscriber)
+            } else {
+                self.watch_port(&request, subscriber)
+            };
+            return match result {
+                Ok(value) => Response::success(request.id, value),
+                Err(error) => Response::error(request.id, error.code, error.message),
+            };
         }
         let snapshot = match self.api_snapshot(None) {
             Ok(snapshot) => snapshot,
@@ -30,6 +47,7 @@ impl State {
     /// Return the end of the coalescing window so the final change is delivered
     /// even if no more events arrive. Idle subscribers need no recurring timer.
     pub(in crate::compositor) fn publish_api_events(&mut self) -> Option<Instant> {
+        self.prune_approvals();
         if self.api.subscribers.is_empty() {
             return None;
         }
@@ -80,6 +98,9 @@ impl WorkspaceApi {
 
 fn workspace_changes(previous: &Value, current: &Value) -> Vec<Value> {
     let mut changes = Vec::new();
+    if previous["session"] != current["session"] {
+        changes.push(json!({"kind":"workspace","change":"updated","fields":["session"]}));
+    }
     if previous["output"] != current["output"] {
         changes.push(json!({"kind":"workspace","change":"updated","fields":["output"]}));
     }

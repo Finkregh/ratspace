@@ -4,8 +4,18 @@ use std::{fs, path::Path};
 use super::{Content, Pane};
 
 impl Pane {
+    pub(crate) fn header_title(&self) -> &str {
+        self.terminal()
+            .and_then(|terminal| terminal.vi_title())
+            .unwrap_or_else(|| self.title())
+    }
+
     pub(crate) fn title(&self) -> &str {
-        &self.title
+        if self.editor.is_some() {
+            "Scrollback"
+        } else {
+            &self.title
+        }
     }
 
     pub(crate) fn set_component_title(&mut self, caption: &str) -> bool {
@@ -14,7 +24,7 @@ impl Pane {
         };
         let mut next = component(name);
         if !caption.is_empty() {
-            next.push_str(" · ");
+            next.push_str(" • ");
             next.push_str(caption);
         }
         if self.title == next {
@@ -56,7 +66,25 @@ fn basename(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name)
 }
 
-pub(super) fn component(name: &str) -> String {
+pub(super) fn initial_component(name: &str, cwd: &Path) -> String {
+    let mut title = component(name);
+    if matches!(
+        name,
+        "explorer" | "diff" | "watcher" | "runner" | "worktrees"
+    ) {
+        title.push_str(" • ");
+        title.push_str(&cwd.to_string_lossy().replace(char::is_control, ""));
+    }
+    title
+}
+
+fn component(name: &str) -> String {
+    if name == "prompt-builder" {
+        return "Prompt Builder".into();
+    }
+    if name == "window-capture" {
+        return "Window Capture".into();
+    }
     if name == "picker" {
         return "Components".into();
     }
@@ -91,6 +119,15 @@ pub(super) fn shell(job: Option<&str>, cwd: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_project_components_start_with_a_directory() {
+        let cwd = Path::new("/work/orbit");
+        assert_eq!(initial_component("runner", cwd), "Runner • /work/orbit");
+        assert_eq!(initial_component("notifications", cwd), "Notifications");
+        assert_eq!(initial_component("picker", cwd), "Components");
+        assert_eq!(initial_component("/opt/bin/my-view", cwd), "my-view");
+    }
 
     #[test]
     fn titles_are_single_line_and_keep_the_program_and_project() {

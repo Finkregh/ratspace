@@ -1,9 +1,12 @@
 # Summary
 
 - [Getting started](README.md)
-- [Sessions](sessions.md)
+- [Configuration](configuration.md)
 - [Components](components.md)
-- [Workspace CLI](api.md)
+- [Sessions](sessions.md)
+- [Snapshots](snapshots.md)
+- [Notifications](notifications.md)
+- [API and CLI](api.md)
 - [Comparison](comparison.md)
 
 # For developers

@@ -97,8 +97,8 @@
 .desktop[data-stage=space] .server { --x: 4%; --y: 10% }
 .desktop[data-stage=space] .client { --x: 55%; --y: 50% }
 .desktop[data-stage=explore] .explorer { --x: 23%; --y: 49% }
-.desktop[data-stage=preview] .explorer { --x: 6%; --y: 52% }
-.desktop[data-stage=preview] .reader { --x: 50%; --y: 38% }
+.desktop[data-stage=patch] .explorer { --x: 6%; --y: 52% }
+.desktop[data-stage=patch] .reader { --x: 50%; --y: 38% }
 .desktop .pane[aria-hidden=true] { opacity: 0; transform: scale(.25); pointer-events: none }
 .window-switch { opacity: 0; pointer-events: none; transition: opacity .32s }
 .client.show-app .window-switch { opacity: 1; pointer-events: auto }

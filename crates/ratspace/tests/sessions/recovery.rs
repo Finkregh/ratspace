@@ -30,7 +30,7 @@ fn restores_layout_directories_and_connected_components_without_replaying_comman
     home.send("pane-1", "cd project && echo $PWD; export SECRET=not-saved");
     until(|| home.captured("pane-1").contains(dir.to_str().unwrap()));
     home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
-    home.run(&["component", "run", "preview", "--pane", "pane-2"]);
+    home.run(&["component", "run", "diff", "--pane", "pane-2"]);
     home.run(&["component", "connect", "pane-1", "pane-3"]);
     home.run(&[
         "run",
@@ -107,11 +107,11 @@ fn autosave_survives_abrupt_exit_and_a_missing_working_directory() {
     let info = home.run(&["open", "work"]);
     home.run(&["session", "save", "work"]);
     home.send("pane-1", "cd scratch");
-    home.run(&["component", "run", "activity", "--pane", "pane-1"]);
+    home.run(&["component", "run", "notifications", "--pane", "pane-1"]);
     until(|| {
         let data: Value = serde_json::from_slice(&fs::read(home.checkpoint()).unwrap()).unwrap();
         data["layout"]["panes"][0]["cwd"] == json!(dir)
-            && data["layout"]["panes"][1]["component"]["name"] == "activity"
+            && data["layout"]["panes"][1]["component"]["name"] == "notifications"
     });
     kill_process(
         Pid::from_raw(info["pid"].as_i64().unwrap() as i32).unwrap(),
@@ -139,7 +139,7 @@ fn autosave_survives_abrupt_exit_and_a_missing_working_directory() {
     let panes = run(&["pane", "list"]);
     let size = run(&["session", "inspect", "work"]);
     run(&["session", "stop", "work"]);
-    assert_eq!(panes[1]["component"], "activity");
+    assert_eq!(panes[1]["component"], "notifications");
     assert_eq!(size["width"], 960);
 }
 
@@ -318,7 +318,7 @@ fn tiled_split_invalidates_old_space_positions_even_across_a_restart() {
     home.run(&["open", "work"]);
     home.run(&["mode", "space"]);
     home.run(&["mode", "multiplexer"]);
-    home.run(&["component", "run", "activity", "--pane", "pane-1"]);
+    home.run(&["component", "run", "notifications", "--pane", "pane-1"]);
     home.run(&["session", "stop", "work"]);
     home.run(&["open", "work"]);
     home.run(&["mode", "space"]);
@@ -336,7 +336,7 @@ fn a_cycle_in_saved_component_links_cannot_start_the_host() {
     let home = Home::new();
     home.run(&["open", "work"]);
     home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
-    home.run(&["component", "run", "preview", "--pane", "pane-2"]);
+    home.run(&["component", "run", "diff", "--pane", "pane-2"]);
     home.run(&["session", "stop", "work"]);
     let path = home.checkpoint();
     let mut data: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
@@ -476,4 +476,138 @@ fn restores_component_dimensions_before_visiting_an_inactive_tab() {
     let restored = inspect();
     assert_eq!(restored["cols"], before["cols"]);
     assert_eq!(restored["rows"], before["rows"]);
+}
+
+#[test]
+fn rename_preserves_live_endpoints_and_moves_the_saved_layout() {
+    let home = Home::new();
+    let work = home.run(&["open", "work"]);
+    home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
+    let panes = home.run(&["pane", "list"]);
+    home.run(&["session", "save", "work"]);
+    assert_eq!(
+        home.run(&["session", "rename", "work", "orbit"]),
+        json!({"name":"orbit"})
+    );
+    home.fails(&["session", "inspect", "work"]);
+    let orbit = home.run(&["open", "orbit"]);
+    for key in ["pid", "socket", "wayland_display"] {
+        assert_eq!(orbit[key], work[key]);
+    }
+    let snapshot = home.run(&[
+        "--socket",
+        work["socket"].as_str().unwrap(),
+        "workspace",
+        "snapshot",
+    ]);
+    assert_eq!(snapshot["session"], "orbit");
+    assert_eq!(snapshot["panes"][0]["pid"], panes[0]["pid"]);
+    assert_eq!(home.run(&["session", "saved"]), json!(["orbit"]));
+    home.run(&["session", "create", "work"]);
+    home.fails(&["session", "rename", "work", "orbit"]);
+    home.run(&["session", "stop", "work"]);
+    home.fails(&["session", "rename", "orbit", "work"]);
+    home.run(&["session", "stop", "orbit"]);
+    home.fails(&["session", "rename", "orbit", "work"]);
+    home.run(&["session", "rename", "orbit", "launch"]);
+    assert_eq!(home.run(&["session", "saved"]), json!(["launch", "work"]));
+    home.run(&["open", "launch"]);
+    assert_eq!(home.run(&["pane", "list"])[1]["component"], "explorer");
+}
+
+#[test]
+fn sticky_panes_share_one_process_and_restore_membership() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let state = || home.run(&["workspace", "snapshot"]);
+    let original = state()["panes"][0]["pid"].clone();
+    home.fails(&["pin", "pane-1", "--tabs", "0"]);
+    home.run(&["pin", "pane-1", "--tabs", "1,3,3"]);
+    assert_eq!(state()["tabs"].as_array().unwrap().len(), 2);
+    home.run(&["tab", "focus", "3"]);
+    assert_eq!(state()["panes"][0]["tab"], state()["tabs"][1]["id"]);
+    assert_eq!(state()["panes"][0]["pid"], original);
+    home.run(&["pin", "pane-1", "--all"]);
+    home.run(&["run", "--tab", "4", "--", "sh"]);
+    let before = state();
+    assert_eq!(before["tabs"][2]["panes"].as_array().unwrap().len(), 2);
+    assert_eq!(before["panes"].as_array().unwrap().len(), 2);
+    home.run(&["session", "stop", "work"]);
+    home.run(&["open", "work"]);
+    assert_eq!(state()["tabs"], before["tabs"]);
+    home.run(&["tab", "focus", "3"]);
+    home.run(&["unpin", "pane-1"]);
+    assert_eq!(
+        state()["panes"][0]["tabs"],
+        json!([before["tabs"][1]["id"]])
+    );
+    home.run(&["pin", "pane-1", "--all"]);
+    home.run(&["close", "pane-1"]);
+    until(|| state()["panes"].as_array().unwrap().len() == 1);
+    assert_eq!(state()["tabs"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn snapshot_frames_survive_restart_and_follow_distinct_restored_panes() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["mode", "space"]);
+    home.run(&["snapshot", "save", "review"]);
+    home.run(&["snapshot", "restore", "review"]);
+    let frames = || {
+        home.run(&["session", "save", "work"]);
+        let saved: Value = serde_json::from_slice(&fs::read(home.checkpoint()).unwrap()).unwrap();
+        saved["space"]["frames"].clone()
+    };
+    let before = frames();
+    assert_eq!(before.as_array().unwrap().len(), 2);
+    assert_eq!(before[0]["name"], "review");
+    assert_ne!(before[0]["panes"], before[1]["panes"]);
+    home.run(&["session", "stop", "work"]);
+    home.run(&["open", "work"]);
+    assert_eq!(frames(), before);
+    home.run(&["close", "pane-1"]);
+    assert_eq!(frames(), json!([before[1]]));
+    home.run(&["session", "stop", "work"]);
+    home.run(&["snapshot", "delete", "review"]);
+    home.run(&["open", "work"]);
+    assert_eq!(frames(), Value::Null);
+}
+
+#[test]
+fn program_resume_is_private_and_requires_confirmation() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.fails(&["status", "--pane", "pane-1", "working", "--resume", "echo"]);
+    home.run(&[
+        "status",
+        "--pane",
+        "pane-1",
+        "working",
+        "--session-id",
+        "run-42",
+        "--resume",
+        "touch",
+        "private-recipe",
+    ]);
+    home.run(&[
+        "status",
+        "--pane",
+        "pane-1",
+        "blocked",
+        "--session-id",
+        "run-42",
+    ]);
+    for view in [
+        home.run(&["workspace", "snapshot"]),
+        home.run(&["component", "ports", "pane-1"]),
+    ] {
+        assert!(!view.to_string().contains("private-recipe"));
+    }
+    home.run(&["session", "stop", "work"]);
+    home.run(&["open", "work"]);
+    until(|| home.captured("pane-1").contains("[y/N]"));
+    assert!(!home.0.path().join("private-recipe").exists());
+    home.send("pane-1", "y");
+    until(|| home.0.path().join("private-recipe").exists());
 }

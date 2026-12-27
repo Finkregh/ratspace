@@ -1,3 +1,5 @@
+mod markers;
+
 use std::{borrow::Cow, collections::VecDeque};
 
 use anyhow::{Context, Result, anyhow};
@@ -257,6 +259,9 @@ impl FontRenderer {
         {
             let (line, mark) = key.text.split_at(stroke.len_utf8());
             let mut glyph = self.rasterize_text(key, line)?;
+            if glyph.marker(marker) {
+                return Ok(glyph);
+            }
             let overlay = self.rasterize_text(key, mark)?;
             glyph.overlay(&overlay);
             return Ok(glyph);

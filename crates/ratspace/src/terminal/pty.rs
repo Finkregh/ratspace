@@ -270,7 +270,7 @@ impl PtySession {
     }
 
     /// Resolves a program name through PATH when it has no directory component.
-    fn resolve_program(program: &Path) -> Option<PathBuf> {
+    pub(crate) fn resolve_program(program: &Path) -> Option<PathBuf> {
         if program.components().count() > 1 {
             return Some(program.to_path_buf());
         }

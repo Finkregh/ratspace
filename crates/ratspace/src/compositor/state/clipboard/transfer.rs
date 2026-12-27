@@ -28,6 +28,7 @@ pub(super) enum Input {
     Host,
     Client(UnixStream),
     Text(Arc<str>),
+    Bytes(Arc<[u8]>),
 }
 
 pub(super) enum Destination {
@@ -64,6 +65,12 @@ impl Worker {
                     let text = match input {
                         Input::Host => host.as_mut().and_then(|host| host.get_contents().ok()),
                         Input::Client(reader) => read_client(reader).ok(),
+                        Input::Bytes(bytes) => {
+                            if let Destination::Client(fd) = destination {
+                                let _ = write_client(fd, &bytes);
+                            }
+                            continue;
+                        }
                         Input::Text(text) => {
                             if let Destination::Client(fd) = destination {
                                 let _ = write_client(fd, text.as_bytes());

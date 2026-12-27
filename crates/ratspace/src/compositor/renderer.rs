@@ -1,6 +1,8 @@
 mod connectors;
 mod header;
 mod pane_fonts;
+mod snapshots;
+pub(super) mod toast;
 pub(super) use pane_fonts::FontLayer;
 
 use crate::ui::{self, LOGO, UiPalette, color, draw_space_stars};
@@ -237,8 +239,10 @@ impl BarPalette {
 pub(super) struct TerminalRenderer {
     renderer: RatatuiSmithay,
     pub(super) transfers: super::transfers::Transfers,
+    pub(super) connections: Vec<super::state::space::links::Connection>,
     pane_fonts: pane_fonts::PaneFonts,
     tab_renderer: RatatuiSmithay,
+    pub(super) toasts: Option<toast::Toasts>,
     splash_renderer: Option<RatatuiSmithay>,
     font_family: String,
     tab_cache: Option<TabCache>,
@@ -255,6 +259,7 @@ pub(super) struct TerminalRenderer {
     ui: UiPalette,
     bar: BarPalette,
     pane_style: PaneStyle,
+    pub(super) pane_alpha: u8,
     font_size: f32,
     default_font_size: f32,
     bar_font_size: f32,
@@ -269,6 +274,17 @@ impl TerminalRenderer {
             f32::from(b) / 255.0,
             1.0,
         ]
+    }
+
+    pub(super) fn snapshot_name_renderer(&self) -> Result<RatatuiSmithay> {
+        RatatuiSmithay::new(
+            1,
+            1,
+            self.bar_font_size.clamp(12., 16.),
+            &self.font_family,
+            self.palette.foreground_rgb(),
+            self.ui.space_background,
+        )
     }
 
     pub(super) fn snapshot(&self) -> MemoryRenderBuffer {
@@ -322,16 +338,13 @@ impl TerminalRenderer {
         let style = Style::default()
             .fg(fade(self.ui.text))
             .bg(self.ui.background());
-        let prompt_y = if area.height >= 3 {
-            (area.height / 2 + 5).min(area.height - 2)
-        } else {
-            area.height
-        };
+        let menu_height = SPLASH_MENU.len() as u16;
+        let prompt_y = (area.height / 2 + 5).min(area.height.saturating_sub(menu_height));
         let logo_height = LOGO.len() as u16;
         if area.width >= ui::logo_width() && prompt_y >= logo_height {
             let y = ((area.height - logo_height) / 2).min(prompt_y - logo_height);
             ui::wordmark(&mut cells, y, style);
-        } else if area.width > 0 && area.height > 0 {
+        } else if area.width > 0 && prompt_y > 0 {
             let text = "ratspace";
             let width = usize::from(area.width).min(text.len());
             let x = (area.width - width as u16) / 2;
@@ -353,6 +366,21 @@ impl TerminalRenderer {
     pub(super) fn end_splash(&mut self) {
         self.splash_renderer = None;
     }
+    /// Empty numbered tabs show the wallpaper unobscured, or just the sky.
+    pub(super) fn draw_empty_tab(&mut self, stars: Option<u8>) -> Result<()> {
+        self.pane_fonts.begin(false);
+        let area = self.clear_cells();
+        self.renderer
+            .set_background_alpha(if stars.is_some() { 255 } else { 0 });
+        if let Some(tick) = stars {
+            self.renderer
+                .set_bottom_margin_color(self.ui.space_background);
+            self.ui.sky(&mut self.cells, tick);
+        }
+        self.renderer
+            .draw(&self.cells, &(0..area.height).collect::<Vec<_>>(), None)
+    }
+
     /// Draw the space and all live terminal screens in world coordinates.
     pub(super) fn draw_space(
         &mut self,
@@ -361,7 +389,8 @@ impl TerminalRenderer {
         hidden: &[PaneId],
     ) -> Result<()> {
         use super::state::space::Target;
-        self.pane_fonts.begin();
+        self.renderer.set_background_alpha(255);
+        self.pane_fonts.begin(false);
         let area = self.clear_cells();
         let [r, g, b] = self.ui.space_background;
         for y in 0..area.height {
@@ -382,6 +411,7 @@ impl TerminalRenderer {
             self.ui.twinkle_strength,
         );
         let now = std::time::Instant::now();
+        snapshots::draw(&mut self.cells, space, mux, &self.ui);
         let ports = connectors::draw_space(self, space, mux, hidden, now);
         for exit in &space.exits {
             let scale = exit.scale(now);
@@ -469,7 +499,7 @@ impl TerminalRenderer {
                 content_width,
                 inset_x != 0,
                 (focused, selected),
-                pane.title(),
+                pane.header_title(),
                 pane.statuses().indicator(),
             );
             if inset_x != 0 && width >= 3 && height >= 3 {
@@ -490,6 +520,14 @@ impl TerminalRenderer {
                 continue;
             }
             let Some(terminal) = pane.terminal() else {
+                self.draw_image(
+                    *id,
+                    pane,
+                    Rectangle::new(
+                        (x + i32::from(inset_x), y + i32::from(inset_y)).into(),
+                        (i32::from(content_width), i32::from(content_height)).into(),
+                    ),
+                );
                 draw_component(
                     pane,
                     (x + i32::from(inset_x), y + i32::from(inset_y)),
@@ -505,7 +543,11 @@ impl TerminalRenderer {
                 (content_width, content_height),
                 &mut self.cells,
             );
-            if focused && terminal.scroll_offset() == 0 && screen.mode(Mode::ShowCursor) {
+            if focused
+                && !terminal.vi_active()
+                && terminal.scroll_offset() == 0
+                && screen.mode(Mode::ShowCursor)
+            {
                 let (row, col) = screen.cursor_position();
                 let (sx, sy) = (
                     x + i32::from(inset_x) + i32::from(col),
@@ -561,9 +603,11 @@ impl TerminalRenderer {
 
         Ok(Self {
             renderer,
+            connections: Vec::new(),
             transfers: super::transfers::Transfers::new(config.compositor.animations.transfer),
             pane_fonts: Default::default(),
             tab_renderer,
+            toasts: None,
             splash_renderer: None,
             font_family: font.family.clone(),
             tab_cache: None,
@@ -580,6 +624,7 @@ impl TerminalRenderer {
             ui,
             bar: bar_palette,
             pane_style,
+            pane_alpha: theme.pane_alpha(),
             font_size: font.size,
             default_font_size: font.size,
             bar_font_size: bar.font_size.unwrap_or(font.size),
@@ -640,6 +685,21 @@ impl TerminalRenderer {
         self.default_font_size
     }
 
+    pub(super) fn terminal_frame(&self, pane: &Pane, size: f32) -> crate::api::server::Frame {
+        let (w, h) = pane.size();
+        let mut cells = RatatuiBuffer::empty(Rect::new(0, 0, w, h));
+        draw_pane(pane, cells.area, &mut cells);
+        self.palette
+            .resolve_rows(&mut cells, &(0..h).collect::<Vec<_>>());
+        crate::api::server::Frame::Terminal {
+            cells,
+            font: self.font_family.clone(),
+            size: (size * pane.font_scale).clamp(6.0, 96.0),
+            fg: self.palette.foreground_rgb(),
+            bg: self.palette.background_rgb(),
+        }
+    }
+
     pub(super) fn font_size(&self) -> f32 {
         self.font_size
     }
@@ -680,7 +740,8 @@ impl TerminalRenderer {
         self.renderer
             .set_bottom_margin_color(self.palette.background_rgb());
         let area = self.clear_cells();
-        self.pane_fonts.begin();
+        self.renderer.set_background_alpha(self.pane_alpha);
+        self.pane_fonts.begin(self.pane_alpha < 255);
         for floating in [false, true] {
             if floating {
                 connectors::join_tiled(self, panes, floating_panes, hidden_panes);
@@ -723,7 +784,7 @@ impl TerminalRenderer {
                 .find(|(id, pane, _)| *id == active && pane.font_scale == 1.0)
                 .and_then(|(_, pane, pane_area)| {
                     let screen = pane.terminal()?;
-                    (screen.scroll_offset() == 0)
+                    (!screen.vi_active() && screen.scroll_offset() == 0)
                         .then(|| {
                             Self::visible_cursor(
                                 screen.screen(),
@@ -959,6 +1020,10 @@ impl TerminalRenderer {
         self.tab_renderer.cell_pixel_size().0
     }
 
+    pub(super) fn tab_cell_height(&self) -> usize {
+        self.tab_renderer.cell_pixel_size().1
+    }
+
     pub(super) fn tab_pixels(&self) -> (&MemoryRenderBuffer, (usize, usize)) {
         let (_, height) = self.tab_renderer.cell_pixel_size();
         (self.tab_renderer.pixels(), (self.tab_width, height))
@@ -991,8 +1056,14 @@ impl TerminalRenderer {
     }
 }
 
+const SPLASH_MENU: [(&str, &str); 3] = [
+    ("Enter", " the space"),
+    ("o", " to open a session"),
+    ("q", " to quit"),
+];
+
 fn draw_splash_menu(cells: &mut RatatuiBuffer, y: u16, style: Style, yellow: Color) {
-    for (row, key, label) in [(y, "Enter", " the space"), (y + 1, "q", " to quit")] {
+    for (row, (key, label)) in (y..cells.area.height).zip(SPLASH_MENU) {
         let width = (key.len() + label.len()) as u16;
         let x = cells.area.width.saturating_sub(width) / 2;
         let (end, _) = cells.set_stringn(x, row, key, key.len(), style.fg(yellow));
@@ -1011,12 +1082,13 @@ mod tests {
 
     #[test]
     fn splash_centers_each_line_and_highlights_only_the_keys() {
-        let mut cells = Buffer::empty(Rect::new(0, 0, 21, 2));
+        let mut cells = Buffer::empty(Rect::new(0, 0, 21, 3));
         let text = Style::default().fg(Color::White);
         draw_splash_menu(&mut cells, 0, text, Color::Yellow);
         for (y, line, hotkey) in [
             (0, "   Enter the space   ", 3..8),
-            (1, "      q to quit      ", 6..7),
+            (1, " o to open a session ", 1..2),
+            (2, "      q to quit      ", 6..7),
         ] {
             for (x, ch) in line.char_indices() {
                 let cell = &cells[(x as u16, y)];

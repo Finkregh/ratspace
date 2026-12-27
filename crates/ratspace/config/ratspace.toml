@@ -14,6 +14,7 @@ mouse_acceleration = 0.0
 touchpad_scroll_speed = 1.5
 
 [output]
+max_fps = 60 # Session rendering ceiling, also limited by the attached display.
 scale = 1.0 # TTY only, 1.0 to 4.0. Restart or reattach to apply.
 
 [env]
@@ -22,7 +23,8 @@ XDG_SESSION_TYPE = "wayland"
 ELECTRON_OZONE_PLATFORM_HINT = "wayland"
 
 # [window_groups]
-# firefox = 2
+# firefox = [1, 2]
+# spotify = "*"
 # discord = 3
 
 [bar]
@@ -31,10 +33,20 @@ position = "top" # top or bottom
 font_size = 22.0
 status_colors = "provider" # theme or provider
 
+[notifications]
+enabled = true
+position = "top-right" # top-left, top-right, bottom-left or bottom-right
+timeout = 5 # seconds
+font_size = 26 # pixels
+width = 46 # columns
+margin = 12 # pixels
+max_visible = 3
+
 [bindings.terminal]
 keys = [
   { key = "c", with = "ctrl|shift", action = "Copy" },
   { key = "v", with = "ctrl|shift", action = "Paste" },
+  { key = "Space", with = "ctrl|shift", action = "ToggleViMode" },
 ]
 
 [bindings.multiplexer]
@@ -43,13 +55,15 @@ keys = [
   { key = "Shift", action = "ShowBar" },
   { key = "d", action = "Detach" },
   { key = "n", action = "NewPane" },
+  { key = "n", with = "shift", action = "NewPaneHome" },
+  { key = "p", action = "TogglePin" },
+  { key = "e", action = "EditScrollback" },
   { key = "c", action = "ToggleComponent", component = "picker" },
-  { key = "e", action = "ToggleComponent", component = "explorer" },
-  { key = "a", action = "ToggleComponent", component = "activity" },
-  { key = "p", action = "ToggleComponent", component = "ports" },
   { key = "q", action = "ClosePane" },
+  { key = "q", with = "shift", action = "ClosePane" },
   { key = "w", action = "CloseWindow" },
   { key = "t", action = "NewTab" },
+  { key = "t", with = "shift", action = "NewTabHome" },
   { key = "x", action = "CloseTab" },
   { key = "]", action = "NextTab" },
   { key = "[", action = "PreviousTab" },
@@ -57,7 +71,10 @@ keys = [
   { key = "f", action = "ToggleFloatingPane" },
   { key = "h", action = "FocusPreviousPane" },
   { key = "l", action = "FocusNextPane" },
-  { key = "Enter", action = "ToggleTerminalFocus" },
+  { key = "a", action = "NextAttention" },
+  { key = "a", with = "shift", action = "ReturnFromAttention" },
+  { key = "Enter", action = "SpawnTerminal" },
+  { key = "Enter", with = "shift", action = "ToggleTerminalFocus" },
   { key = "=", action = "IncreasePaneFontSize" },
   { key = "-", action = "DecreasePaneFontSize" },
   { key = "0", action = "ResetPaneFontSize" },
@@ -90,6 +107,7 @@ keys = [
 [bindings.space]
 leader = "super"
 keys = [
+  { key = "s", action = "Snapshots" },
   { key = "0", with = "ctrl", action = "ResetView" },
   { key = "f", action = "ToggleFullscreen" },
   { key = "Left", action = "PanLeft" },
@@ -135,6 +153,9 @@ keys = [
   { key = "Down", action = "MoveDown" },
 ]
 
+[compositor]
+detach_on_close = false # Set to true to keep programs running after closing the window.
+
 [compositor.animations]
 enabled = true
 # Durations in milliseconds. Use 0 to skip a transition.
@@ -145,7 +166,7 @@ space_ms = 260
 camera_ms = 320
 open_ms = 240
 close_ms = 200
-transfer_ms = 260
+transfer_ms = 480
 bar_in_ms = 180
 bar_out_ms = 200
 
@@ -155,6 +176,8 @@ active_border_color = "#74879a"
 inactive_border_color = "#465363"
 
 [theme]
+# background_image = "~/Pictures/wallpaper.jpg"
+# pane_opacity = 0.8 # 0.0 to 1.0, defaults to 0.8 with an image and 1.0 otherwise
 foreground = "#d6deeb"
 background = "#111827"
 

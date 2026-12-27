@@ -1,6 +1,5 @@
 //! Component inputs form a directed acyclic graph. Mutations run on the compositor loop.
 use super::{PaneId, Request, RpcError, State, Value, json};
-use ratspace_component::workspace::Scope;
 use rustc_hash::FxHashSet;
 
 impl State {
@@ -10,13 +9,30 @@ impl State {
         target: PaneId,
         connect: bool,
     ) -> Result<(), RpcError> {
+        if self.update_link(source, target, connect)? {
+            let summary = if connect { "Connected" } else { "Disconnected" };
+            self.notify_connection(summary, source, target);
+        }
+        Ok(())
+    }
+
+    // A rewire changes two edges, but should only report the final connection.
+    pub(in crate::compositor::state) fn update_link(
+        &mut self,
+        source: PaneId,
+        target: PaneId,
+        connect: bool,
+    ) -> Result<bool, RpcError> {
+        let app = self
+            .visible_app(target)
+            .map(|surface| self.api.app_number(surface));
         let mux = self
             .multiplexer
             .as_mut()
             .ok_or_else(|| RpcError::not_found("workspace"))?;
         let dest = mux
             .pane(target)
-            .filter(|p| p.is_open() && p.scope().is_some())
+            .filter(|p| p.is_open() && !p.is_dialog())
             .ok_or_else(|| RpcError::not_found("component"))?;
         if self.closing_panes.contains(&source)
             || self.closing_panes.contains(&target)
@@ -24,8 +40,33 @@ impl State {
         {
             return Err(RpcError::not_found("source or target"));
         }
+        // A paste endpoint receives data only. It never becomes an input,
+        // grants access to its screen, or owns the sending component.
+        if dest.scope().is_none() {
+            let sender = mux
+                .pane_mut(source)
+                .filter(|p| p.can_paste())
+                .ok_or_else(|| RpcError::invalid("This pane has no pasteable output"))?;
+            let old = sender.destination;
+            let next = connect.then_some(crate::multiplexer::Destination { pane: target, app });
+            if old == next || (!connect && old.is_none_or(|d| d.pane != target)) {
+                return Ok(false);
+            }
+            sender.destination = next;
+            sender.invalidate();
+            if let Some(renderer) = &mut self.terminal_renderer {
+                if let Some(old) = old {
+                    renderer.transfers.disconnect(source, old.pane);
+                }
+                if connect {
+                    renderer.transfers.delivery(source, target);
+                }
+            }
+            self.queue_terminal_redraw();
+            return Ok(true);
+        }
         if dest.sources.contains(&source) == connect {
-            return Ok(());
+            return Ok(false);
         }
         if connect {
             let mut seen = FxHashSet::default();
@@ -40,14 +81,13 @@ impl State {
                     stack.extend_from_slice(&p.sources);
                 }
             }
-        } else if dest.sources.len() == 1 && dest.scope() == Some(Scope::Pane) {
-            return Err(RpcError::invalid(
-                "connect another pane or switch to workspace scope first",
-            ));
         }
         let dest = mux.pane_mut(target).unwrap();
         if connect {
-            dest.sources.push(source)
+            dest.sources.push(source);
+            if let Some(renderer) = &mut self.terminal_renderer {
+                renderer.transfers.delivery(source, target);
+            }
         } else {
             dest.sources.retain(|id| *id != source);
             if let Some(renderer) = &mut self.terminal_renderer {
@@ -55,14 +95,38 @@ impl State {
             }
         }
         dest.invalidate();
-        self.redraw_terminal()?;
-        self.request_redraw();
-        Ok(())
+        if connect {
+            self.api.ports.connect(source, target, mux);
+        } else {
+            self.api.ports.disconnect(source, target, mux);
+        }
+        self.schedule_save();
+        self.queue_terminal_redraw();
+        Ok(true)
     }
 
     pub(super) fn api_links(&mut self, request: &Request) -> Result<Value, RpcError> {
         let id = PaneId::from_external(request.numeric_id("pane")?)
             .ok_or_else(|| RpcError::invalid("invalid pane id"))?;
+        if matches!(
+            request.method.as_str(),
+            "component.connect" | "component.disconnect"
+        ) {
+            let source = request.params["source"]
+                .as_str()
+                .ok_or_else(|| RpcError::invalid("source required"))?;
+            let source = source
+                .strip_prefix("pane-")
+                .and_then(|n| n.parse().ok())
+                .and_then(PaneId::from_external)
+                .or_else(|| self.pane_by_label(source))
+                .ok_or_else(|| RpcError::not_found("source"))?;
+            let connect = request.method == "component.connect";
+            self.set_link(source, id, connect)?;
+            return Ok(
+                json!({"connected": connect, "source": source.external(), "id": id.external()}),
+            );
+        }
         let mux = self
             .multiplexer
             .as_ref()
@@ -72,8 +136,30 @@ impl State {
             .filter(|p| p.component_name().is_some())
             .ok_or_else(|| RpcError::not_found("component"))?;
         match request.method.as_str() {
+            "component.received" => {
+                let sources = request.params["sources"]
+                    .as_array()
+                    .ok_or_else(|| RpcError::invalid("expected source pane IDs"))?;
+                if !self.detached()
+                    && let Some(renderer) = &mut self.terminal_renderer
+                {
+                    for &source in &pane.sources {
+                        let name = source.external();
+                        if sources.iter().any(|id| id == &name) {
+                            renderer.transfers.delivery(source, id);
+                        }
+                    }
+                }
+                Ok(json!({}))
+            }
             "component.snapshot" => {
-                let snapshot = self.api_snapshot(Some(&pane.sources))?;
+                let mut snapshot = self.snapshot_for(
+                    Some(&pane.sources),
+                    pane.component_name() == Some("window-capture"),
+                )?;
+                if let Some(d) = pane.destination {
+                    snapshot["destination"] = d.json();
+                }
                 if !self.detached()
                     && let Some(renderer) = &mut self.terminal_renderer
                 {
@@ -83,21 +169,59 @@ impl State {
             }
             "component.inputs" => {
                 let detached = self.detached();
-                let inputs = pane.sources.iter().filter_map(|&source| {
-                    let p = mux.pane(source)?;
+                let mut inputs = Vec::with_capacity(pane.sources.len());
+                for &source in &pane.sources {
+                    let Some(p) = mux.pane(source) else { continue };
                     let cwd = p.working_directory();
-                    let input = json!({
+                    let window = self.visible_app(source);
+                    let window_title = window.and_then(|surface| {
+                        use smithay::wayland::{
+                            compositor::with_states, shell::xdg::XdgToplevelSurfaceData,
+                        };
+                        with_states(surface, |states| {
+                            let attrs = states
+                                .data_map
+                                .get::<XdgToplevelSurfaceData>()?
+                                .lock()
+                                .ok()?;
+                            attrs
+                                .title
+                                .clone()
+                                .filter(|t| !t.is_empty())
+                                .or_else(|| attrs.app_id.clone())
+                        })
+                    });
+                    let title = window_title
+                        .as_deref()
+                        .or(p.label.as_deref())
+                        .unwrap_or(p.title());
+                    let state = self.api.ports.state(source);
+                    // The original Explorer contract exposed the selection under data.file.
+                    let mut input = json!({
                         "id": source.external(),
+                        "title": title.replace(char::is_control, " "),
                         "component": p.component_name(),
+                        "app": window.map(|s| format!("app-{}", self.api.app_number(s))),
+                        "dialog": p.is_dialog(),
                         "cwd": cwd.as_deref().and_then(std::path::Path::to_str),
                         "data": p.output,
                     });
+                    if p.component_name() == Some("explorer") && p.output.is_null() {
+                        input["data"] =
+                            json!({"file":state["file"].as_str().filter(|s| !s.is_empty())});
+                    }
+                    input["state"] = state;
                     if !detached && let Some(renderer) = &mut self.terminal_renderer {
                         renderer.transfers.inputs(source, id, &input);
                     }
-                    Some(input)
-                });
-                Ok(Value::Array(inputs.collect()))
+                    inputs.push(input);
+                }
+                if request.params["route"] == true {
+                    return Ok(
+                        json!({"inputs": inputs, "destination":pane.destination.map(|d|d.json())}),
+                    );
+                }
+                Ok(Value::Array(inputs))
             }
             "component.title" => {
                 let title = request.params["title"]
@@ -129,20 +253,7 @@ impl State {
                 }
                 Ok(json!({"published": true}))
             }
-            _ => {
-                let source = request.params["source"]
-                    .as_str()
-                    .ok_or_else(|| RpcError::invalid("source required"))?;
-                let source = source
-                    .strip_prefix("pane-")
-                    .and_then(|n| n.parse().ok())
-                    .and_then(PaneId::from_external)
-                    .or_else(|| self.pane_by_label(source))
-                    .ok_or_else(|| RpcError::not_found("source"))?;
-                let connect = request.method == "component.connect";
-                self.set_link(source, id, connect)?;
-                Ok(json!({"connected": connect, "source": source.external(), "id": id.external()}))
-            }
+            _ => unreachable!("checked component method"),
         }
     }
 }

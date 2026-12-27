@@ -29,7 +29,7 @@ impl tui_markdown::StyleSheet for MarkdownStyle {
     }
 }
 
-pub(super) fn render(text: &str, width: u16) -> Vec<Line<'static>> {
+pub(in crate::components) fn render(text: &str, width: u16) -> Vec<Line<'static>> {
     let options = tui_markdown::Options::new(MarkdownStyle).table_width(width.max(1));
     let rendered = tui_markdown::from_str_with_options(text, &options);
     // The parser borrows the input. Own its spans so scrolling needs no reparsing.

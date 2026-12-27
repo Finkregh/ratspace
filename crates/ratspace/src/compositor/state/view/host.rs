@@ -1,17 +1,17 @@
 //! Accept one interactive viewer. Malformed packets, a crashed window or a
 //! stalled consumer must never block PTYs or terminate the session.
-use super::State;
+use super::{State, surface::ViewSurface};
 use crate::{
-    output::shared::{self, Surface},
+    output::shared::{self, gpu::Readback},
     session::{
         Info,
         wire::{self, Pointer, Reply, Request},
     },
 };
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use rustix::net::{SocketFlags, accept_with};
 use smithay::{
-    backend::{input::KeyState, renderer::pixman::PixmanRenderer},
+    backend::{input::KeyState, renderer::Renderer},
     input::pointer::{CursorIcon, CursorImageStatus},
     output::Output,
     reexports::calloop::{
@@ -27,22 +27,62 @@ use std::{
     net::Shutdown,
     os::{fd::AsFd, unix::net::UnixStream},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub(in crate::compositor::state) struct Attachment {
     socket: Arc<UnixStream>,
     buttons: HashSet<u32>,
     cursor: Option<CursorIcon>,
-    pub(super) surface: Option<RefCell<Surface>>,
+    pub(super) surface: Option<RefCell<ViewSurface>>,
     resize: Option<(i32, i32, f64)>,
+    refresh_mhz: u32,
+    render_node: Option<u64>,
     tty: bool,
     switching: bool,
     pending: bool,
     dirty: bool,
+    stats: FrameStats,
+}
+
+// Cumulative counters only. No sampling loop or per-frame logging.
+#[derive(Default, serde::Serialize)]
+struct FrameStats {
+    sent: u64,
+    unchanged: u64,
+    backpressured: u64,
+    render_us: u64,
 }
 
 impl State {
+    pub(in crate::compositor::state) fn frame_rate_mhz(&self) -> u32 {
+        self.attachment
+            .as_ref()
+            .map_or(60_000, |peer| peer.refresh_mhz)
+            .min(u32::from(self.max_fps) * 1000)
+    }
+
+    pub(in crate::compositor::state) fn frame_stats(&self) -> serde_json::Value {
+        let Some(peer) = &self.attachment else {
+            return serde_json::json!({"attached":false});
+        };
+        let path = peer
+            .surface
+            .as_ref()
+            .map(|surface| match &*surface.borrow() {
+                ViewSurface::Software(_) => "software",
+                ViewSurface::Direct(_) => "dmabuf",
+                ViewSurface::Readback(_) => "gpu-readback",
+            });
+        serde_json::json!({
+            "attached": true,
+            "path": path,
+            "frames": peer.stats,
+            "refresh_mhz": peer.refresh_mhz,
+            "frame_limit_mhz": self.frame_rate_mhz(),
+        })
+    }
+
     pub(in crate::compositor) fn listen_for_viewer(
         event_loop: &EventLoop<'static, State>,
         info: &Info,
@@ -98,7 +138,7 @@ impl State {
                 Generic::new(socket.try_clone()?, Interest::READ, Mode::Level),
                 move |_, _, state| {
                     for _ in 0..32 {
-                        if !state.is_viewer(&peer) {
+                        if state.stopped || !state.is_viewer(&peer) {
                             return Ok(PostAction::Remove);
                         }
                         let packet = match wire::receive(&peer) {
@@ -126,26 +166,21 @@ impl State {
             cursor: Some(CursorIcon::Default),
             surface: None,
             resize: None,
+            refresh_mhz: 60_000,
+            render_node: None,
             tty: false,
             switching: false,
             pending: false,
             dirty: false,
+            stats: FrameStats::default(),
         });
         Ok(())
     }
 
     pub(in crate::compositor::state) fn switch_session(
         &mut self,
-        handle: &LoopHandle<'static, State>,
         socket: UnixStream,
     ) -> Result<()> {
-        if !self.host.headless {
-            ensure!(
-                self.viewer.is_none(),
-                "this desktop is already viewing another session"
-            );
-            return self.adopt_viewer(handle, socket);
-        }
         ensure!(!self.detached(), "this session has no viewer");
         let peer = self.attachment.as_mut().unwrap();
         ensure!(!peer.switching, "a session switch is already in progress");
@@ -187,20 +222,58 @@ impl State {
                 height,
                 scale,
                 tty,
+                render_node,
+                refresh_mhz,
             } => {
                 shared::check_size(width, height)?;
                 ensure!(width >= 320 && height >= 200, "viewer resolution too small");
                 ensure!((0.5..=8.).contains(&scale), "invalid display scale");
+                if attachment.surface.is_none() {
+                    attachment.render_node = render_node;
+                }
+                attachment.refresh_mhz = match refresh_mhz {
+                    10_000..=1_000_000 => refresh_mhz,
+                    _ => 60_000, // Older viewers omit the refresh rate.
+                };
                 attachment.tty = tty;
                 attachment.resize = Some((width, height, scale));
                 self.request_redraw();
             }
+            Request::Close => {
+                if self.detach_on_close || attachment.switching {
+                    self.detach_viewer();
+                } else {
+                    self.quit_session();
+                }
+            }
             Request::SwitchFailed => attachment.switching = false,
+            Request::RejectGpu => {
+                ensure!(
+                    attachment.pending
+                        && attachment
+                            .surface
+                            .as_ref()
+                            .is_some_and(|s| matches!(*s.borrow(), ViewSurface::Direct(_))),
+                    "unexpected GPU rejection"
+                );
+                let gpu = self.session_gpu.as_ref().context("no session GPU")?;
+                let output = self.output.as_ref().context("missing output")?;
+                let surface = Readback::new(gpu, output, self.output_size)?;
+                attachment.surface = Some(RefCell::new(ViewSurface::Readback(surface)));
+                attachment.render_node = None;
+                attachment.pending = false;
+                attachment.dirty = false;
+                self.request_redraw();
+            }
             Request::Ready => {
                 ensure!(attachment.pending, "unexpected frame acknowledgement");
                 attachment.pending = false;
-                if std::mem::take(&mut attachment.dirty) {
-                    self.request_redraw();
+                // The frame timer already fired while the viewer was reading.
+                // Reuse that tick instead of waiting a second refresh period.
+                if std::mem::take(&mut attachment.dirty)
+                    && let Some(output) = self.output.clone()
+                {
+                    self.render_view(&output)?;
                 }
             }
             Request::Clipboard => {
@@ -244,10 +317,28 @@ impl State {
         Ok(())
     }
 
+    pub(in crate::compositor::state) fn quit_session(&mut self) {
+        if let Some(peer) = &self.attachment {
+            // Skip the detach animation on a normal quit.
+            let _ = wire::send(&peer.socket, &Reply::Quit, None);
+        }
+        self.discard_checkpoint = (self.startup_splash || self.splash.is_some())
+            && self
+                .multiplexer
+                .as_ref()
+                .is_some_and(|mux| mux.panes().nth(1).is_none());
+        self.stop();
+    }
+
     fn release_buttons(&mut self) {
         let Some(attachment) = self.attachment.as_mut() else {
             return;
         };
+        // A synthetic release on focus loss must never activate a hyperlink.
+        if self.selecting.take().is_some() {
+            attachment.buttons.remove(&0x110);
+            self.space.pointer_to_app.remove(&0x110);
+        }
         for code in std::mem::take(&mut attachment.buttons) {
             self.process_input_event(Pointer::button(0, code, false).event());
         }
@@ -265,12 +356,22 @@ impl State {
         }
         let attachment = self.attachment.take().unwrap();
         let _ = attachment.socket.shutdown(Shutdown::Both);
+        drop(attachment);
+        // Let the next attached session receive desktop messages. History
+        // belongs to this host and survives the viewer going away.
+        self.inbox.signals = None;
+        self.inbox.hide_banners();
         self.status_provider = None;
         self.status_blocks.clear();
         self.status_ready_at = None;
         self.dismiss_splash();
+        self.wallpaper.image = None;
         if let Some(renderer) = &mut self.terminal_renderer {
             renderer.release_frames();
+        }
+        if let Some(gpu) = &self.session_gpu {
+            // There may be no next frame to retire these two large targets.
+            let _ = gpu.renderer.borrow_mut().cleanup_texture_cache();
         }
         // The next viewer may have a different keyboard and pointer. A modal
         // grab left behind would also block control through the workspace API.
@@ -298,8 +399,10 @@ impl State {
         self.drag_target_pane = None;
         self.resize_drag = None;
         self.cancel_link();
+        self.space.snapshots = None;
         self.pointer_location = None;
         self.pane_animations.clear();
+        self.floating_exit = None;
         self.tab_transition = None;
         self.window_fade = None;
         if self.space.visible
@@ -341,6 +444,7 @@ impl State {
             return Ok(());
         };
         if peer.pending {
+            peer.stats.backpressured += 1;
             peer.dirty = true;
             return Ok(());
         }
@@ -350,33 +454,46 @@ impl State {
                 || self.output_size != (width, height)
                 || output.current_scale().fractional_scale() != scale
             {
-                if self.pixman.is_none() {
-                    self.pixman = Some(RefCell::new(PixmanRenderer::new()?));
+                let node = peer.render_node;
+                let surface = self.new_view_surface(output, (width, height), node)?;
+                let peer = self.attachment.as_mut().unwrap();
+                if !matches!(surface, ViewSurface::Direct(_)) {
+                    peer.render_node = None;
                 }
-                peer.surface = Some(RefCell::new(Surface::new(output, width, height)?));
+                peer.surface = Some(RefCell::new(surface));
+                if first {
+                    let tty = peer.tty;
+                    self.activate_notifications(tty);
+                    self.wallpaper.load_or_warn();
+                }
                 self.set_output_size(width, height, scale)?;
                 if first
-                    && self
-                        .multiplexer
-                        .as_ref()
-                        .is_some_and(crate::multiplexer::Multiplexer::all_panes_closed)
+                    && (std::mem::take(&mut self.startup_splash)
+                        || self
+                            .multiplexer
+                            .as_ref()
+                            .is_some_and(crate::multiplexer::Multiplexer::all_panes_closed))
                 {
                     self.start_splash()?;
                 }
             }
         }
+        let start = Instant::now();
+        self.prepare_frame()?;
         self.sync_viewer_cursor()?;
         let Some(peer) = &self.attachment else {
             return Ok(());
         };
         if let Some(surface) = &peer.surface {
-            let pending = surface.borrow_mut().present(
-                &mut self.pixman.as_ref().unwrap().borrow_mut(),
-                self,
-                output,
-                &peer.socket,
-            )?;
-            self.attachment.as_mut().unwrap().pending = pending;
+            let pending = surface.borrow_mut().present(self, output, &peer.socket)?;
+            let peer = self.attachment.as_mut().unwrap();
+            peer.pending = pending;
+            peer.stats.render_us += start.elapsed().as_micros() as u64;
+            if pending {
+                peer.stats.sent += 1;
+            } else {
+                peer.stats.unchanged += 1;
+            }
         }
         Ok(())
     }

@@ -2,7 +2,10 @@
 use std::{
     fs::{self, DirBuilder, File, TryLockError},
     io::ErrorKind,
-    os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{DirBuilderExt, FileTypeExt, MetadataExt},
+    },
     path::{Path, PathBuf},
 };
 
@@ -11,6 +14,20 @@ use smithay::reexports::rustix::process::geteuid;
 
 use super::{Info, Name};
 use crate::output::headless::VirtualSize;
+
+// Keep the same cutoff as previous releases so running desktops stay
+// discoverable after an upgrade. Check each socket's full length in reserve.
+fn runtime_root() -> PathBuf {
+    const MAX_ROOT_BYTES: usize = 45;
+    dirs::runtime_dir()
+        .filter(|path| {
+            path.is_absolute()
+                && path.is_dir()
+                && path.to_str().is_some()
+                && path.as_os_str().as_bytes().len() <= MAX_ROOT_BYTES
+        })
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+}
 
 /// A short registry lock serializes lookup, stale cleanup and reservation.
 /// The compositor keeps only the individual directory locked while running.
@@ -21,7 +38,7 @@ struct Registry {
 
 impl Registry {
     fn open() -> Result<Self> {
-        Self::at(crate::runtime::root().join(format!("ratspace.{}", geteuid().as_raw())))
+        Self::at(runtime_root().join(format!("ratspace.{}", geteuid().as_raw())))
     }
 
     fn at(path: PathBuf) -> Result<Self> {
@@ -36,11 +53,6 @@ impl Registry {
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_nanos();
-        let socket = path.join(format!("api-{nonce:x}"));
-        ensure!(
-            socket.as_os_str().len() < 108,
-            "session path too long, use a shorter name or runtime directory"
-        );
         private_dir(&path)?;
         let file = File::open(&path)?;
         match file.try_lock() {
@@ -49,16 +61,24 @@ impl Registry {
             Err(TryLockError::Error(e)) => return Err(e.into()),
         }
         clean(&path)?;
+        let endpoints = socket_dir(&path)?;
+        let socket = endpoints.join(format!("api-{nonce:x}"));
+        ensure!(
+            socket.as_os_str().len() < 108,
+            "session path too long, use a shorter runtime directory"
+        );
+        private_dir(&endpoints)?;
         // Use distinct sockets on restart. A pending wait or an inherited
         // RATSPACE_SOCKET must never follow a name into a different desktop.
         let info = Info {
             name,
             pid: std::process::id(),
             socket,
-            wayland_display: path.join(format!("wl-{nonce:x}")),
+            wayland_display: endpoints.join(format!("wl-{nonce:x}")),
             width: size.width,
             height: size.height,
             attached: false,
+            app_names: Vec::new(),
         };
         Ok(Lease {
             path,
@@ -115,7 +135,23 @@ fn check_private(meta: &fs::Metadata, path: &Path) -> Result<()> {
     Ok(())
 }
 
+// Renaming a locked directory preserves its inode. Keep sockets at a stable
+// sibling path so existing shells can still use WAYLAND_DISPLAY and RATSPACE_SOCKET.
+fn socket_dir(path: &Path) -> Result<PathBuf> {
+    Ok(path.with_file_name(format!(".io-{:x}", fs::metadata(path)?.ino())))
+}
+
 fn clean(path: &Path) -> Result<()> {
+    let endpoints = socket_dir(path)?;
+    if endpoints.try_exists()? {
+        check_private(&fs::symlink_metadata(&endpoints)?, &endpoints)?;
+        clean_files(&endpoints)?;
+        fs::remove_dir(endpoints)?;
+    }
+    clean_files(path)
+}
+
+fn clean_files(path: &Path) -> Result<()> {
     for entry in fs::read_dir(path)? {
         let entry = entry?;
         let name = entry.file_name();
@@ -140,8 +176,21 @@ pub(crate) struct Lease {
 }
 
 impl Lease {
-    pub fn acquire(name: Name, size: VirtualSize) -> Result<Self> {
-        Registry::open()?.reserve(name, size)
+    pub fn acquire(name: Option<Name>, size: VirtualSize) -> Result<Self> {
+        let registry = Registry::open()?;
+        let name = match name {
+            Some(name) => name,
+            None => {
+                let saved = super::store::directory()?;
+                // Keep the registry locked through reservation. An unpublished
+                // host already owns its directory, even before it has a socket.
+                super::names::generate(|name| {
+                    Ok(!registry.path.join(name.as_str()).try_exists()?
+                        && !saved.join(format!("{name}.json")).try_exists()?)
+                })?
+            }
+        };
+        registry.reserve(name, size)
     }
 
     // A login manager can remove and recreate the runtime directory
@@ -150,6 +199,33 @@ impl Lease {
         let locked = self.lock.metadata()?;
         let current = fs::symlink_metadata(&self.path)?;
         Ok((current.dev(), current.ino()) == (locked.dev(), locked.ino()))
+    }
+
+    /// Serialize the name change with lookup and startup. If the checkpoint
+    /// cannot move, restore the old record before releasing the registry lock.
+    pub(super) fn rename(
+        &mut self,
+        name: Name,
+        checkpoint: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        let registry = Registry::at(self.path.parent().unwrap().to_owned())?;
+        ensure!(self.still_owned()?, "session directory was replaced");
+        let target = registry.path.join(name.as_str());
+        ensure!(
+            registry.get(&name)?.is_none() && !target.try_exists()?,
+            "session '{name}' is already running"
+        );
+        fs::rename(&self.path, &target)?;
+        let old_path = std::mem::replace(&mut self.path, target);
+        let old_name = std::mem::replace(&mut self.info.name, name);
+        if let Err(error) = self.publish().and_then(|()| checkpoint()) {
+            fs::rename(&self.path, &old_path).context("restore session directory")?;
+            self.path = old_path;
+            self.info.name = old_name;
+            self.publish().context("restore session name")?;
+            return Err(error);
+        }
+        Ok(())
     }
 
     pub fn publish(&self) -> Result<()> {
@@ -162,7 +238,7 @@ impl Lease {
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        // Keep the reservation until the compositor has released both listeners.
+        // Remove the endpoints before another host can reuse this name.
         if let Ok(_registry) = Registry::at(self.path.parent().unwrap().to_owned())
             && self.still_owned().unwrap_or(false)
         {
@@ -214,6 +290,24 @@ pub(crate) fn list() -> Result<Vec<Info>> {
 mod tests {
     use super::*;
     use std::os::unix::{fs::symlink, net::UnixListener};
+
+    #[test]
+    fn failed_checkpoint_move_restores_the_original_registration() {
+        let home = tempfile::tempdir().unwrap();
+        let registry = || Registry::at(home.path().join("registry")).unwrap();
+        let old = "work".parse::<Name>().unwrap();
+        let new = "orbit".parse::<Name>().unwrap();
+        let mut lease = registry()
+            .reserve(old.clone(), VirtualSize::default())
+            .unwrap();
+        lease.publish().unwrap();
+        let original = lease.info.clone();
+        let _listener = UnixListener::bind(&original.socket).unwrap();
+        assert!(lease.rename(new.clone(), || bail!("disk full")).is_err());
+        assert_eq!(registry().get(&old).unwrap(), Some(original.clone()));
+        assert!(registry().get(&new).unwrap().is_none());
+        assert!(original.socket.exists());
+    }
 
     #[test]
     fn exclusive_until_drop_and_only_visible_when_ready() {
