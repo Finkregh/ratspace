@@ -36,6 +36,7 @@ status_colors = "provider" # theme or provider
 
 [clipboard]
 history_entries = 100 # set to 0 to disable
+persist = false # set to true to keep the history after a reboot
 
 [notifications]
 enabled = true

@@ -1,4 +1,5 @@
 //! Clipboard history storage and limits.
+use crate::config::ClipboardConfig;
 use anyhow::{Context, bail};
 use rusqlite::{Connection, OptionalExtension, Result, TransactionBehavior, params};
 use std::{
@@ -72,19 +73,24 @@ pub(crate) struct History {
 }
 
 impl History {
-    fn database_path() -> Option<PathBuf> {
-        Some(dirs::state_dir()?.join("ratspace/clipboard.db"))
+    fn database_path(persist: bool) -> Option<PathBuf> {
+        let directory = if persist {
+            dirs::state_dir()
+        } else {
+            dirs::runtime_dir()
+        };
+        Some(directory?.join("ratspace/clipboard.db"))
     }
 
-    pub(crate) fn open_shared(max_entries: usize) -> anyhow::Result<SharedHistory> {
-        let path = Self::database_path();
-        let history = Self::open(path.as_deref(), max_entries)?;
+    pub(crate) fn open_shared(config: &ClipboardConfig) -> anyhow::Result<SharedHistory> {
+        let path = Self::database_path(config.persist);
+        let history = Self::open(path.as_deref(), config.history_entries)?;
         Ok(Arc::new(Mutex::new(history)))
     }
 
     pub(crate) fn open(path: Option<&Path>, max_entries: usize) -> anyhow::Result<Self> {
         let opened = path
-            .context("no state directory")
+            .context("no runtime or state directory")
             .and_then(|path| Self::open_file(path, max_entries));
 
         opened.or_else(|error| {

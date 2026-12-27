@@ -59,12 +59,15 @@ pub(crate) struct ClipboardConfig {
     /// Number of recent copies to keep; zero disables the history.
     #[serde(deserialize_with = "parse_history_entries")]
     pub(crate) history_entries: usize,
+    /// Keep the history on disk instead of in the runtime directory.
+    pub(crate) persist: bool,
 }
 
 impl Default for ClipboardConfig {
     fn default() -> Self {
         Self {
             history_entries: 100,
+            persist: false,
         }
     }
 }

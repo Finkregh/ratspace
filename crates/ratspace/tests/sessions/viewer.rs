@@ -133,12 +133,25 @@ fn attaching_does_not_change_the_saved_clipboard_limit() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(error.contains("initialize nested Winit output"), "{error}");
 
-    let path = home.0.path().join("state/ratspace/clipboard.db");
+    let path = home.0.path().join("ratspace/clipboard.db");
     let limit: i64 = rusqlite::Connection::open(path)
         .unwrap()
         .query_row("SELECT max_entries FROM settings", [], |row| row.get(0))
         .unwrap();
     assert_eq!(limit, 5);
+}
+
+#[test]
+fn clipboard_history_is_saved_to_disk_only_when_configured() {
+    let home = Home::new();
+    let on_disk = home.0.path().join("state/ratspace/clipboard.db");
+    home.run(&["open", "work"]);
+    assert!(home.0.path().join("ratspace/clipboard.db").exists());
+    assert!(!on_disk.exists());
+
+    home.config("clipboard.persist = true");
+    home.run(&["open", "saved"]);
+    assert!(on_disk.exists());
 }
 
 #[test]
@@ -154,7 +167,7 @@ fn a_locked_clipboard_history_does_not_block_other_requests() {
         let entries = entries.as_array().unwrap().iter();
         entries.map(|entry| entry["id"].clone()).collect::<Vec<_>>()
     };
-    let path = home.0.path().join("state/ratspace/clipboard.db");
+    let path = home.0.path().join("ratspace/clipboard.db");
     let database = rusqlite::Connection::open(path).unwrap();
     database
         .execute_batch(
@@ -187,7 +200,7 @@ fn a_locked_clipboard_history_does_not_block_other_requests() {
 fn holding_delete_removes_one_clipboard_entry() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);
-    let path = home.0.path().join("state/ratspace/clipboard.db");
+    let path = home.0.path().join("ratspace/clipboard.db");
     let database = rusqlite::Connection::open(path).unwrap();
     database
         .execute_batch(
@@ -217,7 +230,7 @@ fn holding_delete_removes_one_clipboard_entry() {
 fn deleting_a_clipboard_entry_that_is_already_gone_removes_its_row() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);
-    let path = home.0.path().join("state/ratspace/clipboard.db");
+    let path = home.0.path().join("ratspace/clipboard.db");
     let database = rusqlite::Connection::open(path).unwrap();
     database
         .execute_batch(
@@ -247,7 +260,7 @@ fn deleting_a_clipboard_entry_that_is_already_gone_removes_its_row() {
 fn reload_changes_the_clipboard_history_only_when_the_config_is_accepted() {
     let home = Home::new();
     home.run(&["open", "work"]);
-    let path = home.0.path().join("state/ratspace/clipboard.db");
+    let path = home.0.path().join("ratspace/clipboard.db");
     let database = rusqlite::Connection::open(path).unwrap();
     database
         .execute_batch("INSERT INTO entries (text, lines, position) VALUES ('one', 1, 1)")

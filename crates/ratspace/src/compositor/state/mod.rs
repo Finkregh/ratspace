@@ -335,7 +335,7 @@ impl State {
         let compositor_state = CompositorState::new::<Self>(&display_handle);
         let shm_state = ShmState::new::<Self>(&display_handle, vec![]);
         let history = if headless {
-            Some(History::open_shared(config.clipboard.history_entries)?)
+            Some(History::open_shared(&config.clipboard)?)
         } else {
             None
         };

@@ -104,7 +104,7 @@ fn pinning_tracks_the_pane_and_only_reports_changes() {
 #[test]
 fn a_history_kept_only_in_memory_is_reported_once_a_viewer_attaches() {
     let home = Home::new();
-    let directory = home.0.path().join("state/ratspace");
+    let directory = home.0.path().join("ratspace");
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("clipboard.db"), "not a database".repeat(100)).unwrap();
     let info = home.run(&["open", "work"]);
@@ -127,7 +127,7 @@ fn a_history_kept_only_in_memory_is_reported_once_a_viewer_attaches() {
 fn a_copy_that_cannot_be_saved_is_reported() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);
-    let path = home.0.path().join("state/ratspace/clipboard.db");
+    let path = home.0.path().join("ratspace/clipboard.db");
     let database = rusqlite::Connection::open(path).unwrap();
     database
         .execute_batch(
