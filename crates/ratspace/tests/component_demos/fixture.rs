@@ -274,14 +274,14 @@ fi
                     "workspace.import" => {
                         assert_eq!(
                             req["params"],
-                            json!({"target":"bee:work","generation":"demo","pane":"pane-2"})
+                            json!({"target":"server:work","generation":"demo","pane":"pane-2"})
                         );
                         imported["pane-2"] = json!("pane-5");
                         json!({"panes":1,"tabs":1})
                     }
                     "workspace.imports" => json!([
-                        {"target":"bee:work","panes":imported,"transport":"p2p","clipboard":true,"connected":true,"forwards":[{"local":3000,"remote":3000}]},
-                        {"target":"lab:build","connected":false,"transport":"ssh","forwards":[]}
+                        {"target":"server:work","panes":imported,"transport":"p2p","clipboard":true,"connected":true,"forwards":[{"local":3000,"remote":3000}]},
+                        {"target":"staging:build","connected":false,"transport":"ssh","forwards":[]}
                     ]),
                     "cost.list" => json!({"sessions":[
                         {"pane":"pane-1","session":"Fix expiry","model":"Codex","input_tokens":8419,"output_tokens":541,"usd_micros":240000},

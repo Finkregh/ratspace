@@ -1,34 +1,36 @@
 # Remotes
 
-Keep a build running on **bee** and watch it from your **ThinkPad**. Bring just the logs into your desktop, [use a terminal](#inside-a-terminal) or [open the whole desktop](#open-a-remote-desktop).
+Keep a build running on a server and watch it from your laptop. Bring just the logs into your desktop, [use a terminal](#inside-a-terminal) or [open the whole desktop](#open-a-remote-desktop).
+
+In `server:work`, replace `server` with your SSH alias or paired device name and `work` with your session name.
 
 ## Import a workspace
 
-Open [Remotes](components.md#remotes) with <kbd>Super</kbd>+<kbd>C</kbd>. Pick a machine or press <kbd>N</kbd> and enter `bee:work`. Use <kbd>Enter</kbd> to browse, <kbd>I</kbd> to import and <kbd>Esc</kbd> to go back.
+Open [Remotes](components.md#remotes) with <kbd>Super</kbd>+<kbd>C</kbd>. Pick a machine or press <kbd>N</kbd> and enter `server:work`. Use <kbd>Enter</kbd> to browse, <kbd>I</kbd> to import and <kbd>Esc</kbd> to go back.
 
 <div data-remote-demo="import"></div>
 
-Both machines need [Ratspace](README.md) for imports. Use a [paired device](#pair-devices) or an SSH alias that works without a prompt.
+Install [Ratspace](README.md) on both machines. [Pair them](#pair-devices) or set up SSH to connect without a prompt.
 
 <details>
 <summary>Import from the CLI</summary>
 
 ```sh
-ratspace workspace browse bee:work
-ratspace workspace import bee:work --pane pane-2
-ratspace workspace import bee:work --tab 1
-ratspace workspace import bee:work
+ratspace workspace browse server:work
+ratspace workspace import server:work --pane pane-2
+ratspace workspace import server:work --tab 1
+ratspace workspace import server:work
 ```
 
-Use the IDs from `browse`. To share in the other direction, run `ratspace workspace import thinkpad:personal` on bee. Each side shares only its own panes.
+Use the IDs from `browse`. To share in the other direction, run `ratspace workspace import laptop:personal` on the server. Each side shares only its own panes.
 
 </details>
 
 <details>
 <summary>Manage imported panes</summary>
 
-- Move a pane or [connect a component](components.md#connect-panes) locally. The programs keep running on bee.
-- Press <kbd>Super</kbd>+<kbd>Q</kbd> and choose <kbd>R</kbd> to remove locally or <kbd>C</kbd> to close on bee.
+- Move a pane or [connect a component](components.md#connect-panes) locally. The programs keep running on the server.
+- Press <kbd>Super</kbd>+<kbd>Q</kbd> and choose <kbd>R</kbd> to remove locally or <kbd>C</kbd> to close on the server.
 - Offline panes dim while Ratspace retries. In Remotes, select the connection and press <kbd>R</kbd> to retry or <kbd>D</kbd> to disconnect. If the session was replaced, import it again.
 
 </details>
@@ -40,7 +42,7 @@ Only the server needs Ratspace. SSH in, start a [headless session](sessions.md) 
 <div data-remote-demo="ssh"></div>
 
 ```sh
-ssh bee
+ssh server
 ratspace open work --headless
 ratspace attach work
 ```
@@ -67,7 +69,7 @@ You can click and type in graphical apps rendered with colored blocks. For sharp
 
 ## Open a remote desktop
 
-Run `ratspace attach bee:work` on your laptop or press <kbd>A</kbd> on a session in [Remotes](components.md#remotes). Ratspace starts `work` if needed.
+Run `ratspace attach server:work` on your laptop or press <kbd>A</kbd> on a session in [Remotes](components.md#remotes). Ratspace starts `work` if needed.
 
 <div data-remote-demo="attach"></div>
 
@@ -75,11 +77,11 @@ Each viewer controls its own focus and camera. Both type into the same programs.
 
 ## Pair devices
 
-Run `ratspace pair` on bee, then run the printed `ratspace join` command on your laptop. The invitation expires after one use or five minutes.
+Run `ratspace pair` on the server, then run the printed `ratspace join` command on your laptop. The invitation expires after one use or five minutes.
 
 > Pair only devices you control. Either device can read screens, type and run programs. Keep the invitation private.
 
-List trusted devices with `ratspace devices`. Revoke access with `ratspace devices --revoke thinkpad`. Paired names take priority over SSH aliases.
+List trusted devices with `ratspace devices`. Revoke access with `ratspace devices --revoke laptop`. Paired names take priority over SSH aliases.
 
 ## Share text or a port
 
@@ -88,18 +90,18 @@ List trusted devices with `ratspace devices`. Revoke access with `ratspace devic
 <details>
 <summary>Open a remote dev server in your browser</summary>
 
-For P2P, run `ratspace allow-port thinkpad 3000` on bee. SSH uses the server's forwarding policy.
+For P2P, run `ratspace allow-port laptop 3000` on the server. SSH uses the server's forwarding policy.
 
 While the workspace is imported, press <kbd>F</kbd> on the connection in Remotes and enter `8080:3000`. Open `http://127.0.0.1:8080` on your laptop.
 
-Press <kbd>S</kbd> and enter `8080` to stop. Disconnecting also closes the listener. Remove the P2P grant with `ratspace allow-port thinkpad 3000 --remove`.
+Press <kbd>S</kbd> and enter `8080` to stop. Disconnecting also closes the listener. Remove the P2P grant with `ratspace allow-port laptop 3000 --remove`.
 
 </details>
 
 <details>
 <summary>Share clipboard text both ways</summary>
 
-Sharing starts off. Run `ratspace -s work workspace clipboard on` on bee. On your laptop, press <kbd>C</kbd> on the connection in Remotes or run `ratspace workspace clipboard on --target bee:work`. Use `off` on either side to stop.
+Sharing starts off. Run `ratspace -s work workspace clipboard on` on the server. On your laptop, press <kbd>C</kbd> on the connection in Remotes or run `ratspace workspace clipboard on --target server:work`. Use `off` on either side to stop.
 
 </details>
 

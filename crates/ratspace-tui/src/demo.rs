@@ -18,7 +18,7 @@ fn render_ssh_walkthrough() {
             })
         };
         let meta: Workspace = serde_json::from_value(json!({
-            "host":"bee","session":"work","generation":"demo",
+            "host":"server","session":"work","generation":"demo",
             "tabs":[{"id":"tab-1","number":"1","layout":"split","panes":[1,2]}],
             "panes":[tile(1,"npm run dev",0,0),tile(2,"server logs",half,3)]
         }))

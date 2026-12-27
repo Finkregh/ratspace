@@ -192,14 +192,14 @@ Run `ratspace api list` or see the [JSON-RPC reference](protocol.md).
 
 ```sh
 ratspace remotes
-ratspace remotes bee
-ratspace -s personal workspace browse bee:work
-ratspace -s personal workspace import bee:work --pane pane-2
-ratspace -s personal workspace import bee:work --tab 1
-ratspace -s personal workspace import bee:work
+ratspace remotes server
+ratspace -s personal workspace browse server:work
+ratspace -s personal workspace import server:work --pane pane-2
+ratspace -s personal workspace import server:work --tab 1
+ratspace -s personal workspace import server:work
 ratspace -s personal workspace imports
-ratspace -s personal workspace reconnect bee:work
-ratspace -s personal workspace disconnect bee:work
+ratspace -s personal workspace reconnect server:work
+ratspace -s personal workspace disconnect server:work
 ```
 
 Reconnect retries an offline workspace immediately. Disconnect removes the imported panes and keeps the original session running.

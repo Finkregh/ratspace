@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 432" role="img" aria-labelledby="title description">
   <title id="title">One session, two display paths</title>
-  <desc id="description">The host on bee sends shared buffers to a local display. It also streams pane updates to terminal viewers and imported panes. Both paths return input to the host.</desc>
+  <desc id="description">The host on the server sends shared buffers to a local display. It also streams pane updates to terminal viewers and imported panes. Both paths return input to the host.</desc>
   <defs>
     <pattern id="stars" width="157" height="123" patternUnits="userSpaceOnUse">
       <path d="M12 27h2m76 17h2m-48 54h2m81-14h2M79 9h1" stroke="#516482" stroke-width="2"/>
@@ -24,7 +24,7 @@
   <rect width="600" height="432" rx="12" fill="#0c1423"/>
   <rect width="600" height="432" rx="12" fill="url(#stars)" opacity=".6"/>
   <rect x="18" y="18" width="564" height="94" rx="9" fill="#19273b" stroke="#ffca76" stroke-width="1.5"/>
-  <text class="name" x="300" y="55">Session host <tspan fill="#ffca76">· bee:work</tspan></text>
+  <text class="name" x="300" y="55">Session host <tspan fill="#ffca76">· server:work</tspan></text>
   <text x="300" y="87">Shells · Wayland apps · Components · Layout</text>
   <path class="data" d="M118 113V201"/>
   <path class="input" d="M139 203V115"/>

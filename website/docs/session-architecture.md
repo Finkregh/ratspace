@@ -1,6 +1,6 @@
 # Session architecture
 
-Run `ratspace open work --headless` on **bee**. The [session host](../../crates/ratspace/src/session/launch.rs) runs the Wayland compositor and owns the terminals, app surfaces, components and layout. Detaching a viewer leaves that process running.
+Run `ratspace open work --headless` on a server. The [session host](../../crates/ratspace/src/session/launch.rs) runs the Wayland compositor and owns the terminals, app surfaces, components and layout. Detaching a viewer leaves that process running.
 
 ![One host serves a local display through shared buffers and terminal viewers or imported panes through a session stream. Input travels back to the host.](session-architecture.svg)
 
@@ -12,9 +12,9 @@ The **local display** uses a [private Unix socket](../../crates/ratspace/src/ses
 
 | What you run | Where the viewer runs |
 | --- | --- |
-| `ssh bee`, then `ratspace attach work` | [ratspace-tui](../../crates/ratspace-tui/src/lib.rs) runs on bee. SSH carries the terminal display and keystrokes. |
-| `ratspace attach bee:work` from a graphical desktop | A local Ratspace session displays the remote desktop. |
-| `ratspace workspace import bee:work --tab 1` | Your current desktop adds a live tab alongside your local tabs. |
+| `ssh server`, then `ratspace attach work` | [ratspace-tui](../../crates/ratspace-tui/src/lib.rs) runs on the server. SSH carries the terminal display and keystrokes. |
+| `ratspace attach server:work` from a graphical desktop | A local Ratspace session displays the remote desktop. |
+| `ratspace workspace import server:work --tab 1` | Your current desktop adds a live tab alongside your local tabs. |
 
 ## What crosses the connection?
 

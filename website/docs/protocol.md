@@ -321,7 +321,7 @@ Runs of cells with the same style follow. The grid holds up to 262,144 cells. Se
 
 ## Remote workspaces
 
-These methods operate on the local session. A `target` is a machine and session name, for example `bee:work`.
+These methods operate on the local session. A `target` is a machine and session name, for example `server:work`.
 
 | Method | Parameters | Result |
 | --- | --- | --- |

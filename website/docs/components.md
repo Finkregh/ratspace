@@ -145,7 +145,7 @@ Track Codex and Claude Code token usage, estimated costs and [reported totals](a
 
 [Browse a remote machine](remotes.md) with <kbd>Enter</kbd>. Press <kbd>I</kbd> to import the selected session, tab or pane. A check mark means you can jump to that pane with <kbd>Enter</kbd>.
 
-Try importing **server logs** from **bee:work** below.
+Try importing **server logs** from **server:work** below.
 
 <div class="component-demo" data-example="remotes"></div>
 

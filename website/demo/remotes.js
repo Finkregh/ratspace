@@ -19,8 +19,8 @@ function device(name, body, tabs) {
 
 const scopes = {
   pane: 'Server logs open beside your editor in the current tab.',
-  tab: 'Tab 1 keeps its layout and follows new panes on bee.',
-  workspace: 'Both remote tabs join your local tabs. The programs stay on bee.'
+  tab: 'Tab 1 keeps its layout and follows new panes on the server.',
+  workspace: 'Both remote tabs join your local tabs. The programs stay on the server.'
 }
 
 function journey(scope) {
@@ -31,8 +31,8 @@ function journey(scope) {
     '<div class="r-leave">' + windowPane('editor') + '</div><div class="r-arrive">' + source + '</div>'
   const cargo = (single ? '' : windowPane('server')) + windowPane('logs') + (all ? windowPane('tests') : '')
   const tabs = single ? '<em>[1]</em>' : '1 <em class="r-arrive">[2]' + (all ? ' 3' : '') + '</em>'
-  return device('bee:work', source, '<em>[1]</em> ' + (all ? '<em>2</em>' : '2')) +
-    '<div class="r-wire"><span></span></div>' + device('thinkpad', destination, tabs) +
+  return device('server:work', source, '<em>[1]</em> ' + (all ? '<em>2</em>' : '2')) +
+    '<div class="r-wire"><span></span></div>' + device('laptop', destination, tabs) +
     '<div class="r-ship">' + cargo + '</div>'
 }
 
@@ -40,14 +40,14 @@ function mirror() {
   const liveLogs = windowPane('logs', 'r-outline').replace('GET /api', 'GET <span class="r-before">/api</span><span class="r-after">/docs</span>')
   const source = windowPane('server') + liveLogs
   const target = '<div class="r-space">' + windowPane('server', 'r-outline') + liveLogs.replace('r-outline', '') + '</div>'
-  return device('bee:work', source, '[1]  2') + '<div class="r-wire r-duplex"><span></span></div>' +
-    device('thinkpad', target, 'bee:work · Space')
+  return device('server:work', source, '[1]  2') + '<div class="r-wire r-duplex"><span></span></div>' +
+    device('laptop', target, 'server:work · Space')
 }
 
 function port() {
-  return '<div class="r-service"><strong>⠿ bee</strong><span>$ npm run dev</span><b>localhost:3000</b></div>' +
+  return '<div class="r-service"><strong>⠿ server</strong><span>$ npm run dev</span><b>localhost:3000</b></div>' +
     '<div class="r-wire r-duplex"><span></span></div>' +
-    '<div class="r-service"><strong>◉ thinkpad</strong><span>127.0.0.1:8080</span><b>200 OK</b></div>'
+    '<div class="r-service"><strong>◉ laptop</strong><span>127.0.0.1:8080</span><b>200 OK</b></div>'
 }
 
 function tuiGrid(rows, mode, width) {
@@ -69,9 +69,9 @@ function tuiGrid(rows, mode, width) {
 
 async function terminal(scene) {
   const frames = await fetch(new URL('remote-tui.json', import.meta.url)).then(r => r.json())
-  const commands = ['ssh bee', 'ratspace open work --headless', 'ratspace attach work']
+  const commands = ['ssh server', 'ratspace open work --headless', 'ratspace attach work']
   scene.innerHTML = '<div class="r-shell">' + commands.map((cmd, i) =>
-    '<div><b>' + (i ? 'bee' : 'thinkpad') + ' $</b> <span style="--n:' + cmd.length + '">' + cmd + '</span></div>'
+    '<div><b>' + (i ? 'server' : 'laptop') + ' $</b> <span style="--n:' + cmd.length + '">' + cmd + '</span></div>'
   ).join('') + '</div>'
   for (const [width, modes] of Object.entries(frames)) {
     for (const [mode, rows] of Object.entries(modes)) scene.append(tuiGrid(rows, mode, width))
@@ -124,7 +124,7 @@ async function demo(el) {
     choose('pane')
   } else if (type === 'ssh') {
     await terminal(scene)
-    caption.textContent = 'SSH into bee, attach to work and switch to Space.'
+    caption.textContent = 'SSH into the server, attach to work and switch to Space.'
   } else {
     scene.innerHTML = type === 'attach' ? mirror() : port()
     caption.remove()
