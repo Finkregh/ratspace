@@ -1,6 +1,6 @@
 # Comparison
 
-Ratspace brings terminals, graphical apps and [coding tools](components.md) together on a Linux desktop. Run `firefox` and [switch between the browser and its shell](./#try-it-out) in the same pane. Switch to Space to arrange panes freely.
+Ratspace brings terminals, graphical apps and [coding tools](components.md) together on a Linux desktop.
 
 ![Ratspace sits where terminal workspaces, coding workspaces and desktop environments overlap.](comparison.svg)
 
