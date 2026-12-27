@@ -2886,6 +2886,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ratspace-client"
+version = "0.4.0"
+dependencies = [
+ "anyhow",
+ "crossterm",
+ "ratspace-component",
+ "ratspace-protocol",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ratspace-component"
 version = "0.4.0"
 dependencies = [
