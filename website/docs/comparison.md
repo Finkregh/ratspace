@@ -36,11 +36,3 @@ Ratspace brings terminals, graphical apps and [coding tools](components.md) toge
 | [niri](https://github.com/niri-wm/niri) | Wayland | Scroll horizontally through columns |
 | [Emacs + EXWM](https://github.com/emacs-exwm/exwm) | X11 | Manage graphical apps alongside editor buffers in Emacs |
 | [ratpoison](https://ratpoison.sourceforge.net/docs/Commands.html) | X11 | Split the screen into frames and switch windows by number |
-
-## Working with agents
-
-| Tool | Where it fits | What you can do |
-| --- | --- | --- |
-| [Ratspace](remotes.md) | Your desktop | Run an agent on a server and bring its live pane into your local workspace |
-| [T3 Chat](https://t3.chat/) | Browser chat | [Start a chat from a link](https://t3.chat/faq) with a preset model and prompt |
-| [t3os](https://t3os.dev/) | Headless Ubuntu server | [Set up a spare PC](https://github.com/pingdotgg/t3os) to run T3 Code, Claude Code and Codex |

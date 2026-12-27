@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 556" width="640" role="img" aria-labelledby="title description">
   <title id="title">Where Ratspace fits</title>
-  <desc id="description">Ratspace sits at the center. Warp, cmux, Zed and Tern combine terminals and coding tools. Emacs with EXWM combines an editor and a window manager. Other examples include tmux, Zellij, Rex, Herdr, Sway, Hyprland, niri, ratpoison, Terminal Graph and Wave Terminal. Outside the circles, T3 Chat provides AI chat and t3os sets up a host for agents.</desc>
+  <desc id="description">Ratspace sits at the center. Warp, cmux, Zed and Tern combine terminals and coding tools. Emacs with EXWM combines an editor and a window manager. Other examples include tmux, Zellij, Rex, Herdr, Sway, Hyprland, niri, ratpoison, Terminal Graph and Wave Terminal.</desc>
   <defs>
     <circle id="terminal" cx="211" cy="199" r="183"/>
     <circle id="desktop" cx="429" cy="199" r="183"/>
@@ -31,11 +31,5 @@
     <text x="205" y="264">Warp<tspan x="205" dy="26">cmux</tspan><tspan x="205" dy="26">Zed</tspan><tspan x="205" dy="26">Tern</tspan></text>
     <text x="435" y="291">Emacs<tspan x="435" dy="28">+ EXWM</tspan></text>
     <text x="320" y="450">Terminal Graph<tspan x="320" dy="32">Wave Terminal</tspan></text>
-    <g fill="#a5b5cb" font-size="18">
-      <text x="82" y="452">AI chat</text>
-      <text x="558" y="452">Agent host</text>
-    </g>
-    <text x="82" y="482">T3 Chat</text>
-    <text x="558" y="482">t3os</text>
   </g>
 </svg>
