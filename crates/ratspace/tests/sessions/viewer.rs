@@ -117,6 +117,29 @@ impl Viewer {
 }
 
 #[test]
+fn attaching_does_not_change_the_saved_clipboard_limit() {
+    let home = Home::new();
+    home.config("clipboard.history_entries = 5");
+    home.run(&["open", "work"]);
+    home.config("clipboard.history_entries = 0");
+    let output = home
+        .ratspace()
+        .args(["attach", "work"])
+        .env("WAYLAND_DISPLAY", "missing")
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("initialize nested Winit output"), "{error}");
+
+    let path = home.0.path().join("state/ratspace/clipboard.db");
+    let limit: i64 = rusqlite::Connection::open(path)
+        .unwrap()
+        .query_row("SELECT max_entries FROM settings", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(limit, 5);
+}
+
+#[test]
 fn closing_stops_the_host_unless_configured_to_detach() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);

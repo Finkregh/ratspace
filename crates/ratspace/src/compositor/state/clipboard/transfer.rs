@@ -52,7 +52,7 @@ pub(super) struct Worker {
 impl Worker {
     pub(super) fn new(
         sender: channel::Sender<Message>,
-        history: SharedHistory,
+        history: Option<SharedHistory>,
     ) -> io::Result<Self> {
         let (jobs, receiver) = mpsc::sync_channel(16);
         let thread = thread::Builder::new()
@@ -97,8 +97,8 @@ impl Worker {
                             if let Some(host) = host.as_mut().filter(|_| export) {
                                 let _ = host.set_contents(text.clone());
                             }
-                            if let Err(error) = history.lock().unwrap().record(&text) {
-                                eprintln!("ratspace: cannot save clipboard history: {error}");
+                            if let Some(history) = &history {
+                                record(history, &text);
                             }
                         }
                         Destination::Terminal(id) => {
@@ -180,6 +180,12 @@ pub(super) fn write_client(fd: OwnedFd, mut data: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+fn record(history: &SharedHistory, text: &str) {
+    if let Err(error) = history.lock().unwrap().record(text) {
+        eprintln!("ratspace: cannot save clipboard history: {error}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,7 +211,7 @@ mod tests {
         let history = Arc::new(Mutex::new(history));
         let (sender, _messages) = channel::channel();
         let (host, exported) = mpsc::channel();
-        let worker = Worker::new(sender, history.clone()).unwrap();
+        let worker = Worker::new(sender, Some(history.clone())).unwrap();
         worker.install(Box::new(FakeHost(host)));
         for (text, export) in [("private", false), ("shared", true)] {
             let (reader, writer) = UnixStream::pair().unwrap();

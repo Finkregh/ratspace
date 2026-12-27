@@ -70,8 +70,14 @@ pub(crate) struct History {
 }
 
 impl History {
-    pub(crate) fn database_path() -> Option<PathBuf> {
+    fn database_path() -> Option<PathBuf> {
         Some(dirs::state_dir()?.join("ratspace/clipboard.db"))
+    }
+
+    pub(crate) fn open_shared(max_entries: usize) -> anyhow::Result<SharedHistory> {
+        let path = Self::database_path();
+        let history = Self::open(path.as_deref(), max_entries)?;
+        Ok(Arc::new(Mutex::new(history)))
     }
 
     pub(crate) fn open(path: Option<&Path>, max_entries: usize) -> anyhow::Result<Self> {

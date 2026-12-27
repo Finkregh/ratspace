@@ -30,6 +30,12 @@ impl Home {
     }
 
     fn command(&self, args: &[&str]) -> Command {
+        let mut cmd = self.ratspace();
+        cmd.arg("--json").args(args);
+        cmd
+    }
+
+    fn ratspace(&self) -> Command {
         let home = self.0.path();
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_ratspace"));
         cmd.current_dir(home)
@@ -46,9 +52,7 @@ impl Home {
             .env_remove("RATSPACE_PANE")
             .env_remove("DBUS_SESSION_BUS_ADDRESS")
             .env_remove("WAYLAND_DISPLAY")
-            .env_remove("DISPLAY")
-            .arg("--json")
-            .args(args);
+            .env_remove("DISPLAY");
         cmd
     }
 

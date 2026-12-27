@@ -8,7 +8,7 @@ use crate::{
     clipboard_history::{History, Preview, SharedHistory},
     multiplexer::PaneId,
 };
-use anyhow::Result;
+use anyhow::{Context, Result};
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use smithay::{
     backend::{renderer::gles::GlesRenderer, winit::WinitGraphicsBackend},
@@ -30,7 +30,7 @@ use std::{
     cell::RefCell,
     os::fd::OwnedFd,
     rc::Rc,
-    sync::{Arc, Mutex},
+    sync::{Arc, MutexGuard},
 };
 use transfer::{Destination, Input, Worker};
 
@@ -84,7 +84,7 @@ pub(super) struct Clipboard {
     generation: u64,
     sender: channel::Sender<Message>,
     worker: Worker,
-    history: SharedHistory,
+    history: Option<SharedHistory>,
     // Keep the foreign Wayland display alive until the worker has joined.
     backend: Option<Rc<RefCell<WinitGraphicsBackend<GlesRenderer>>>>,
     host_focused: bool,
@@ -95,7 +95,7 @@ impl Clipboard {
     pub(super) fn new(
         event_loop: &mut EventLoop<'static, State>,
         display: &DisplayHandle,
-        history_entries: usize,
+        history: Option<SharedHistory>,
     ) -> Result<Self> {
         let (sender, receiver) = channel::channel();
         event_loop
@@ -113,8 +113,6 @@ impl Clipboard {
                 _ => {}
             })
             .map_err(|error| anyhow::anyhow!("register clipboard listener: {error:?}"))?;
-        let history = History::open(History::database_path().as_deref(), history_entries)?;
-        let history = Arc::new(Mutex::new(history));
         Ok(Self {
             wlr: wlr_data_control::DataControlState::new::<State, _>(display, None, |_| true),
             ext: ext_data_control::DataControlState::new::<State, _>(display, None, |_| true),
@@ -131,13 +129,25 @@ impl Clipboard {
         })
     }
 
+    fn history(&self) -> Result<MutexGuard<'_, History>> {
+        let history = self.history.as_ref().context("no clipboard history")?;
+        Ok(history.lock().unwrap())
+    }
+
     pub(super) fn entries(&self) -> Result<Vec<Preview>> {
-        Ok(self.history.lock().unwrap().list()?)
+        let history = self.history()?;
+        Ok(history.list()?)
     }
 
     /// Returns false when the entry is no longer in the history.
     pub(super) fn delete_entry(&self, id: i64) -> Result<bool> {
-        Ok(self.history.lock().unwrap().delete(id)?)
+        let mut history = self.history()?;
+        Ok(history.delete(id)?)
+    }
+
+    fn entry_text(&self, id: i64) -> Result<Option<Arc<str>>> {
+        let history = self.history()?;
+        Ok(history.get(id)?)
     }
 }
 
@@ -224,8 +234,7 @@ impl State {
 
     /// Returns false when the entry is no longer in the history.
     pub(super) fn select_entry(&mut self, id: i64) -> Result<bool> {
-        let text = self.clipboard.history.lock().unwrap().get(id)?;
-        let Some(text) = text else {
+        let Some(text) = self.clipboard.entry_text(id)? else {
             return Ok(false);
         };
         self.offer_text(text);
