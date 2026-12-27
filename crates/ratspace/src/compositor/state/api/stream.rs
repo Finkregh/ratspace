@@ -8,7 +8,7 @@ use ratatui::{buffer::Buffer, layout::Rect, style::Modifier};
 use ratspace_protocol::{Subscription, flow::Window, model::Workspace};
 use rustc_hash::FxHashMap;
 use std::{
-    sync::mpsc::{self, SyncSender},
+    sync::mpsc::SyncSender,
     time::{Duration, Instant},
 };
 
@@ -23,6 +23,9 @@ pub(super) struct Peer {
     window: Window,
     view: Subscription,
     seen: FxHashMap<u64, Stamp>,
+    pictures: FxHashMap<u64, Instant>,
+    next_picture: Instant,
+    divisor: u16,
 }
 #[derive(PartialEq, Eq)]
 enum Stamp {
@@ -56,6 +59,9 @@ impl State {
                     max_height: 0,
                 },
                 seen: FxHashMap::default(),
+                pictures: FxHashMap::default(),
+                next_picture: now,
+                divisor: 1,
             }),
             Message::End => {
                 self.api.peers.retain(|p| p.id != cmd.id);
@@ -125,13 +131,26 @@ impl State {
                     }
                     Message::Action(n, action)
                         if peer.caps & ratspace_protocol::INPUT != 0
-                            && (peer.view.panes.contains(&n) || n == 0) =>
+                            && (peer.view.panes.contains(&n)
+                                || (n == 0
+                                    && action == "tab"
+                                    && peer.meta.as_ref().is_some_and(|m| m.panes.is_empty()))) =>
                     {
                         peer.check = now;
                         self.stream_action(n, &action);
                     }
                     Message::Ack(id) => {
                         peer.window.acknowledge(id);
+                        if let Some(sent) = peer.pictures.remove(&id) {
+                            // Include capture, compression, transport and viewer processing.
+                            // Hysteresis prevents size oscillation on variable latency links.
+                            let elapsed = now.saturating_duration_since(sent).as_millis();
+                            if elapsed > 240 {
+                                peer.divisor = (peer.divisor * 2).min(4);
+                            } else if elapsed < 45 {
+                                peer.divisor = (peer.divisor / 2).max(1);
+                            }
+                        }
                     }
                     Message::Input(id, event)
                         if peer.caps & ratspace_protocol::INPUT != 0
@@ -184,11 +203,21 @@ impl State {
             next = next.min(peer.check);
             if now >= peer.draw {
                 peer.draw = now + Duration::from_millis(16);
+                let mut sampled = None;
                 for i in 0..peer.view.panes.len() {
                     let id = peer.view.panes[i];
                     if peer.window.available(id) {
-                        self.sample_pane(peer, id);
+                        self.sample_pane(peer, id, now);
+                        if peer.pictures.get(&id) == Some(&now) {
+                            sampled = Some(i);
+                        }
                     }
+                }
+                if let Some(i) = sampled {
+                    peer.view.panes.rotate_left(i + 1);
+                }
+                if peer.next_picture > now {
+                    next = next.min(peer.next_picture);
                 }
             } else {
                 next = next.min(peer.draw);
@@ -198,7 +227,30 @@ impl State {
         Some(next)
     }
 
-    fn sample_pane(&mut self, peer: &mut Peer, n: u64) {
+    pub(super) fn stream_picture(&mut self, peer: u64, n: u64, pixels: Option<image::RgbaImage>) {
+        let Some(peer) = self.api.peers.iter_mut().find(|p| p.id == peer) else {
+            return;
+        };
+        if let Some(img) = pixels
+            && peer.view.panes.contains(&n)
+            && peer
+                .tx
+                .try_send(Sample::Picture(
+                    n,
+                    img,
+                    peer.view.max_width / peer.divisor,
+                    peer.view.max_height / peer.divisor,
+                ))
+                .is_ok()
+        {
+            return;
+        }
+        peer.pictures.remove(&n);
+        peer.window.acknowledge(n);
+        peer.seen.remove(&n);
+    }
+
+    fn sample_pane(&mut self, peer: &mut Peer, n: u64, now: Instant) {
         let Some(id) = PaneId::from_external(n) else {
             return;
         };
@@ -210,7 +262,10 @@ impl State {
         }
         let (cols, rows) = pane.size();
         let (stamp, sample, cost) = if let Some(surface) = self.visible_app(id) {
-            if peer.caps & ratspace_protocol::GRAPHICS == 0 || self.api.capture.is_some() {
+            if now < peer.next_picture
+                || peer.caps & ratspace_protocol::GRAPHICS == 0
+                || self.api.capture.is_some()
+            {
                 return;
             }
             let app = self.api.app_number(surface);
@@ -223,21 +278,16 @@ impl State {
             if peer.seen.get(&n) == Some(&stamp) {
                 return;
             }
-            let (tx, rx) = mpsc::sync_channel(1);
-            let request = Request {
-                jsonrpc: "2.0".into(),
-                method: "app.screenshot".into(),
-                id: serde_json::Value::Null,
-                params: serde_json::json!({"id":format!("app-{app}")}),
-            };
-            if self.queue_capture(&request, tx).is_err() {
-                return;
-            }
-            (
-                stamp,
-                Sample::Picture(n, rx, peer.view.max_width, peer.view.max_height),
-                6 * 1024 * 1024,
-            )
+            // Capture completes on the next render. The encoder can keep serving
+            // terminals and control messages while it waits for the GPU.
+            self.api.capture = Some(super::capture::Capture::viewer(surface.clone(), peer.id, n));
+            peer.window.reserve(n, 6 * 1024 * 1024);
+            peer.pictures.insert(n, now);
+            peer.next_picture =
+                now + Duration::from_millis(if peer.view.max_width < 512 { 65 } else { 32 });
+            peer.seen.insert(n, stamp);
+            self.request_redraw();
+            return;
         } else {
             let area = Rect::new(0, 0, cols, rows);
             if area.is_empty()

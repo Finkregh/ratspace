@@ -1,6 +1,6 @@
 //! Local host side of an authenticated session bridge. Encoding, compression
 //! and socket waits never run on the Wayland event loop.
-use super::{Dispatch, Frame};
+use super::Dispatch;
 use anyhow::{Context, Result, ensure};
 use ratatui::{buffer::Buffer, layout::Rect};
 use ratspace_component::protocol::{self, Encoder, Image};
@@ -25,7 +25,7 @@ pub(crate) enum Sample {
     Port(u64, std::sync::Arc<ratspace_component::ports::Message>),
     Notice(crate::notifications::Notification),
     Cells(u64, Buffer, Option<Image>),
-    Picture(u64, mpsc::Receiver<Result<Frame>>, u16, u16),
+    Picture(u64, image::RgbaImage, u16, u16),
 }
 pub(crate) struct Command {
     pub id: u64,
@@ -165,11 +165,7 @@ fn write(
                 continue;
             }
             Sample::Cells(p, g, i) => (p, g, i),
-            Sample::Picture(p, rx, w, h) => {
-                let Ok(Ok(Frame::Window(img))) = rx.recv_timeout(Duration::from_secs(2)) else {
-                    dispatch(tx, id, Message::Ack(p))?;
-                    continue;
-                };
+            Sample::Picture(p, img, w, h) => {
                 let (g, i) = picture(img, w, h);
                 (p, g, Some(i))
             }
