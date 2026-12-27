@@ -470,3 +470,87 @@ fn offscreen_terminal_alerts_reach_only_the_connected_pane() {
         1
     );
 }
+
+#[test]
+fn remote_graphical_actions_target_the_live_origin_and_respect_selective_imports() {
+    let home = Home::new();
+    let Some((_bus, conn)) = bus(&home) else {
+        return;
+    };
+    let work = home.run(&["session", "create", "work", "--size", "1280x720"]);
+    let desk = home.run(&["session", "create", "desk"]);
+    home.run(&[
+        "-s",
+        "desk",
+        "workspace",
+        "import",
+        "local:work",
+        "--pane",
+        "pane-1",
+    ]);
+    let proxy = Proxy::new(&conn, NAME, PATH, NAME).unwrap();
+    until(|| {
+        proxy
+            .call::<_, _, Vec<String>>("GetCapabilities", &())
+            .is_ok()
+    });
+    let signals = proxy.receive_all_signals().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for s in signals {
+            if tx.send(s).is_err() {
+                break;
+            }
+        }
+    });
+    notify(&proxy, 0, "Unrelated desktop alert", 0);
+    let find = |text: &str| {
+        list(&desk)
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["body"] == text)
+            .cloned()
+    };
+    client::exercise(
+        UnixStream::connect(work["wayland_display"].as_str().unwrap()).unwrap(),
+        || {
+            let id = notify(&proxy, 0, "From app", 0);
+            until(|| find("From app").is_some());
+            assert!(find("Unrelated desktop alert").is_none());
+            let first = find("From app").unwrap();
+            assert_eq!(first["pane"], "pane-2");
+            assert!(first["window"].is_null());
+            assert_eq!(first["actions"], json!(["Open", "Reply"]));
+            assert_eq!(notify(&proxy, id, "Updated app", 0), id);
+            until(|| find("Updated app").is_some());
+            let current = find("Updated app").unwrap();
+            assert_eq!(current["id"], first["id"]);
+            assert_ne!(current["revision"], first["revision"]);
+            assert!(find("From app").is_none());
+            let invoke = |n: &Value| {
+                ratspace_component::workspace::request(
+                    UnixStream::connect(desk["socket"].as_str().unwrap()).unwrap(),
+                    "notification.invoke",
+                    &json!({"id":n["id"],"revision":n["revision"],"action":1}),
+                )
+            };
+            assert!(invoke(&first).is_err());
+            invoke(&current).unwrap();
+            let event = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+            assert_eq!(
+                event.body().deserialize::<(u32, String)>().unwrap(),
+                (id, "reply".into())
+            );
+            let other = notify(&proxy, 0, "Closing", 0);
+            until(|| find("Closing").is_some());
+            proxy.call::<_, _, ()>("CloseNotification", &other).unwrap();
+            until(|| find("Closing").is_none());
+            notify(&proxy, 0, "Expires", 300);
+            until(|| {
+                find("Expires").is_some_and(|n| n["expired"] == true && n["actions"] == json!([]))
+            });
+            home.run(&["-s", "work", "close", "pane-1"]);
+        },
+    );
+}

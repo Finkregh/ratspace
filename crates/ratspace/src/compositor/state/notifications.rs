@@ -37,7 +37,6 @@ impl State {
                 match event {
                     channel::Event::Msg(bus::Request::Notify(mut message, reply)) => {
                         state.associate_notification(&mut message);
-                        state.forward_notice(&message.content);
                         let id = state.inbox.notify(*message, Instant::now());
                         let _ = reply.try_send(id);
                     }
@@ -119,6 +118,7 @@ impl State {
     }
 
     pub(super) fn notifications_changed(&mut self) {
+        self.refresh_notice_feeds();
         if let Some(mux) = &mut self.multiplexer {
             for pane in mux
                 .panes_mut()

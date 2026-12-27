@@ -23,6 +23,7 @@ pub(super) struct Peer {
     window: Window,
     view: Subscription,
     focus: Option<u64>,
+    notices: crate::notifications::remote::Feed,
     seen: FxHashMap<u64, Stamp>,
     pictures: FxHashMap<u64, Instant>,
     next_picture: Instant,
@@ -34,6 +35,10 @@ enum Stamp {
     App(u64, Option<usize>),
 }
 impl State {
+    pub(in crate::compositor::state) fn has_stream_viewers(&self) -> bool {
+        !self.api.peers.is_empty()
+    }
+
     pub(in crate::compositor::state) fn peer_focus(&self, id: PaneId) -> bool {
         self.api
             .peers
@@ -41,14 +46,22 @@ impl State {
             .any(|peer| peer.focus == Some(id.number()))
     }
 
-    pub(in crate::compositor::state) fn forward_notice(
-        &self,
-        n: &crate::notifications::Notification,
-    ) {
-        for peer in &self.api.peers {
-            let _ = peer.tx.try_send(Sample::Notice(n.clone()));
+    pub(in crate::compositor::state) fn refresh_notice_feeds(&mut self) {
+        for peer in &mut self.api.peers {
+            peer.notices.dirty = true;
+            // Publish new panes before their first notification.
+            peer.check = Instant::now();
         }
     }
+
+    pub(in crate::compositor::state) fn viewer_left_inbox(&mut self) {
+        // Keep a live D-Bus connection while remote viewers still need it.
+        self.api.stream_inbox = !self.api.peers.is_empty();
+        if !self.api.stream_inbox {
+            self.inbox.signals = None;
+        }
+    }
+
     pub(super) fn stream_command(&mut self, cmd: Command) {
         let now = Instant::now();
         match cmd.message {
@@ -62,6 +75,7 @@ impl State {
                 draw: now,
                 window: Window::default(),
                 focus: None,
+                notices: crate::notifications::remote::Feed::new(&self.inbox),
                 view: Subscription {
                     panes: vec![],
                     max_width: 0,
@@ -75,12 +89,34 @@ impl State {
             Message::End => {
                 self.api.peers.retain(|p| p.id != cmd.id);
                 self.api.ports.remove_peer(cmd.id);
+                if self.api.peers.is_empty() && self.api.stream_inbox {
+                    self.api.stream_inbox = false;
+                    if self.detached() {
+                        self.inbox.signals = None;
+                    }
+                }
             }
             message => {
+                // Browsing the catalog alone must not claim a notification name.
+                if matches!(message, Message::Subscribe(_) | Message::Watch(..))
+                    && self.detached()
+                    && self.inbox.signals.is_none()
+                {
+                    self.activate_notifications(false);
+                    self.api.stream_inbox = true;
+                }
                 let Some(peer) = self.api.peers.iter_mut().find(|p| p.id == cmd.id) else {
+                    if let Some(done) = cmd.done {
+                        let _ = done.send(());
+                    }
                     return;
                 };
                 match message {
+                    Message::Notice(response) if peer.caps & ratspace_protocol::INPUT != 0 => {
+                        if peer.notices.respond(&mut self.inbox, response) {
+                            self.notifications_changed();
+                        }
+                    }
                     Message::Clipboard(serde_json::Value::Bool(on)) => peer.clipboard = on,
                     Message::Clipboard(serde_json::Value::String(text))
                         if peer.clipboard && self.api.share_clipboard =>
@@ -216,7 +252,11 @@ impl State {
                 {
                     peer.meta = Some(current.clone());
                 }
-                peer.check = now + Duration::from_millis(250);
+                if peer.notices.dirty && peer.meta.as_ref() == Some(current) {
+                    peer.notices
+                        .flush(&self.inbox, |n| peer.tx.try_send(Sample::Notice(n)).is_ok());
+                }
+                peer.check = now + Duration::from_millis(if peer.notices.dirty { 32 } else { 250 });
             }
             next = next.min(peer.check);
             if now >= peer.draw {

@@ -94,7 +94,8 @@ impl State {
         pane_ids.rotate_left(start);
         let poll_start = Instant::now();
         let mut visited = 0;
-        let check_titles = !headless && now >= self.next_title_check;
+        let streaming = self.has_stream_viewers();
+        let check_titles = (!headless || streaming) && now >= self.next_title_check;
         if check_titles {
             self.next_title_check = now + Duration::from_millis(400);
         }
@@ -131,7 +132,7 @@ impl State {
                     if !received {
                         pane.report_focus(has_focus);
                     }
-                    if check_titles && !received && pane_visible {
+                    if check_titles && !received && (pane_visible || streaming) {
                         changed |= pane.refresh_title();
                     }
                     let focused = focused == Some(pane_id);

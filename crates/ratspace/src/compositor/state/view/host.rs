@@ -359,7 +359,7 @@ impl State {
         drop(attachment);
         // Let the next attached session receive desktop messages. History
         // belongs to this host and survives the viewer going away.
-        self.inbox.signals = None;
+        self.viewer_left_inbox();
         self.inbox.hide_banners();
         self.status_provider = None;
         self.status_blocks.clear();

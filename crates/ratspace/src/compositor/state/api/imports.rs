@@ -116,10 +116,14 @@ impl State {
     }
 
     pub(super) fn disconnect_workspace(&mut self, key: &str) -> Result<Value> {
-        self.api
+        let connection = self
+            .api
             .imports
             .remove(key)
             .context("workspace is not imported")?;
+        if self.inbox.retire(connection.epoch, None) {
+            self.notifications_changed();
+        }
         for (_, id) in self.remote_ids(key) {
             self.finish_close_pane(id)?;
         }
@@ -176,35 +180,26 @@ impl State {
                         }
                     }
                     ratspace_protocol::Kind::Notice => {
-                        use crate::notifications::{Incoming, Notification, clean};
-                        if let Ok(n) = serde_json::from_slice::<Notification>(&packet.bytes) {
-                            let pane = n
+                        if let Ok(notice) = serde_json::from_slice::<
+                            crate::notifications::remote::Notice,
+                        >(&packet.bytes)
+                            && let Some(sender) = c.sender.clone()
+                        {
+                            let full = c.selection.all;
+                            let pane = notice
+                                .content
                                 .pane
                                 .as_deref()
                                 .and_then(|s| s.strip_prefix("pane-")?.parse::<u64>().ok())
                                 .and_then(|i| self.remote_ids(&key).get(&i).copied())
                                 .map(PaneId::external);
-                            if n.pane.is_some() && pane.is_none() {
-                                let _ = done.send(());
-                                return;
+                            if (pane.is_some()
+                                || (notice.content.pane.is_none() && full)
+                                || notice.withdrawn)
+                                && self.inbox.mirror(epoch, &sender, &key, pane, notice)
+                            {
+                                self.notifications_changed();
                             }
-                            let content = Notification {
-                                app: format!("{} · {key}", clean(&n.app, 80)),
-                                summary: clean(&n.summary, 160),
-                                body: clean(&n.body, 1024),
-                                kind: n.kind,
-                                urgent: n.urgent,
-                                pane,
-                                ..Default::default()
-                            };
-                            self.inbox.notify(
-                                Incoming {
-                                    content,
-                                    ..Default::default()
-                                },
-                                std::time::Instant::now(),
-                            );
-                            self.notifications_changed();
                         }
                     }
                     _ => {}
@@ -217,6 +212,9 @@ impl State {
                 c.visible.clear();
                 c.focus = None;
                 c.ports.clear();
+                if self.inbox.retire(epoch, None) {
+                    self.notifications_changed();
+                }
                 if let Some(mux) = &mut self.multiplexer {
                     for p in mux.panes_mut() {
                         if let Some(r) = p.remote_mut().filter(|r| r.key == key) {
@@ -453,16 +451,21 @@ impl State {
     }
 
     pub(in crate::compositor::state) fn remove_imported(&mut self, id: PaneId) {
-        if let Some(r) = self
+        let Some(r) = self
             .multiplexer
             .as_ref()
             .and_then(|m| m.pane(id))
             .and_then(Pane::remote)
-            && let Some(c) = self.api.imports.get_mut(&r.key)
-            && c.latest
-                .tabs
-                .iter()
-                .any(|t| t.panes.contains(&r.id) && c.selection.includes(t, r.id))
+        else {
+            return;
+        };
+        let Some(c) = self.api.imports.get_mut(&r.key) else {
+            return;
+        };
+        if c.latest
+            .tabs
+            .iter()
+            .any(|t| t.panes.contains(&r.id) && c.selection.includes(t, r.id))
         {
             c.selection.removed.insert(r.id);
             c.layouts.retain(|name, _| {
@@ -471,6 +474,9 @@ impl State {
                     .iter()
                     .any(|t| t.id == *name && t.panes.contains(&r.id))
             });
+        }
+        if self.inbox.retire(c.epoch, Some(&id.external())) {
+            self.notifications_changed();
         }
     }
 

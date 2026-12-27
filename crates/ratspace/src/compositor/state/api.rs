@@ -45,6 +45,7 @@ struct App {
 #[derive(Default)]
 pub(super) struct WorkspaceApi {
     peers: Vec<stream::Peer>,
+    stream_inbox: bool,
     share_clipboard: bool,
     imports: FxHashMap<String, crate::session::remote::Connection>,
     costs: crate::api::cost::Ledger,

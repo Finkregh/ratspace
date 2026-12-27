@@ -242,6 +242,8 @@ impl View {
             }
             Change::Other(p) if p.kind == ratspace_protocol::Kind::Notice => {
                 if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&p.bytes)
+                    && value["withdrawn"] != true
+                    && value["expired"] != true
                     && let Some(s) = value["summary"].as_str()
                 {
                     self.notice = Some((s.chars().take(128).collect(), Instant::now()));
