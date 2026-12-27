@@ -1,6 +1,6 @@
 # Comparison
 
-Ratspace brings terminals, graphical apps and [coding tools](components.md) together on a Linux desktop.
+Ratspace manages shells and Wayland windows in the same tabs. See [how it compares to Sway with tmux and to EXWM](faq.md#why-use-ratspace-instead-of-sway-and-tmux) or [what components can pass between apps](faq.md#what-do-the-arrows-between-panes-do).
 
 ![Ratspace sits where terminal workspaces, coding workspaces and desktop environments overlap.](comparison.svg)
 

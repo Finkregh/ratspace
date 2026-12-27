@@ -9,6 +9,7 @@
 - [Notifications](notifications.md)
 - [API and CLI](api.md)
 - [Comparison](comparison.md)
+- [FAQ](faq.md)
 
 # For developers
 
