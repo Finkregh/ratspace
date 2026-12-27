@@ -266,9 +266,14 @@ async fn local_request(socket: &mut UnixStream, state: &State) -> Result<(Value,
                 .context("could not connect to peer")?;
             let (mut tx, mut rx) = conn.open_bi().await?;
             send(&mut tx, &request).await?;
-            let reply = read(&mut rx)
-                .await
-                .context("P2P request rejected or invitation expired")?;
+            let reply = read(&mut rx).await.context(if cmd == "join" {
+                "P2P invitation expired or was rejected"
+            } else {
+                "the peer closed the connection before replying"
+            })?;
+            if reply["error"] == "not_paired" {
+                bail!("{host} no longer trusts this device. Pair the devices again to use P2P.");
+            }
             ensure!(reply["ok"] == true, "P2P request refused");
             match cmd {
                 "join" => {
@@ -346,6 +351,9 @@ async fn incoming_request(state: &State, conn: &Connection) -> Result<()> {
                 channels::publish(UnixStream::from_std(socket)?, conn, tx, rx),
             )
             .await;
+        }
+        Some("open" | "sessions" | "tcp") => {
+            reply = json!({"ok":false,"error":"not_paired"});
         }
         _ => bail!("untrusted request"),
     }

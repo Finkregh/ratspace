@@ -362,6 +362,10 @@ fn pairing_is_single_use_and_revocation_disconnects_live_import() {
     a.run(&["devices", "--revoke", "laptop"]);
     super::until(|| b.run(&["-s", "desk", "workspace", "imports"])[0]["connected"] == false);
     assert_eq!(a.run(&["devices"]), serde_json::json!([]));
+    let out = b.command(&["remotes", "bee"]).output().unwrap();
+    assert!(!out.status.success());
+    let message = String::from_utf8(out.stderr).unwrap();
+    assert!(message.contains("Pair the devices again"), "{message}");
 }
 
 #[test]
