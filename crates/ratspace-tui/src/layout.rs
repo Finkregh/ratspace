@@ -16,7 +16,26 @@ pub(super) struct Camera {
 }
 
 impl Camera {
+    // Fit the viewer's actual world coordinates, including manually moved panes.
+    fn fit(&mut self, bounds: Rect, panes: &[u64]) {
+        let mut points = panes.iter().filter_map(|id| self.positions.get(id));
+        let Some(&[x, y, w, h]) = points.next() else {
+            return;
+        };
+        let [l, t, r, b] = points.fold([x, y, x + w, y + h], |[l, t, r, b], &[x, y, w, h]| {
+            [l.min(x), t.min(y), r.max(x + w), b.max(y + h)]
+        });
+        let (width, height) = (f64::from(bounds.width), f64::from(bounds.height));
+        self.zoom = (width / (r - l + 4.))
+            .min(height / (b - t + 2.))
+            .clamp(0.08, 1.);
+        self.x = (width - (l + r) * self.zoom) * 0.5;
+        self.y = (height - (t + b) * self.zoom) * 0.5;
+    }
     pub fn zoom_at(&mut self, x: f64, y: f64, factor: f64) {
+        if self.zoom <= 0. {
+            return;
+        }
         let new = (self.zoom * factor).clamp(0.08, 4.);
         self.x = x - (x - self.x) * new / self.zoom;
         self.y = y - (y - self.y) * new / self.zoom;
@@ -45,33 +64,41 @@ impl View {
             .unwrap_or(1)
             .max(1);
         let camera = &mut self.camera;
-        if camera.zoom == 0. {
-            camera.zoom = (bounds.width as f64 / (w + 8) as f64)
-                .min(bounds.height as f64 / (h + 5) as f64)
-                .clamp(0.08, 1.);
-            camera.x = 2. - self.tab as f64 * (w + 8) as f64 * camera.zoom;
-            camera.y = 1.;
-        }
-        for pane in &meta.panes {
-            let r = pane.area;
-            let area = if self.space {
-                let Some(t) = meta.tabs.iter().position(|t| t.panes.contains(&pane.id)) else {
-                    continue;
-                };
-                let [x, y, width, height] = *camera.positions.entry(pane.id).or_insert_with(|| {
-                    let a = pane.space.unwrap_or(r);
+        if self.space {
+            let stride = meta
+                .panes
+                .iter()
+                .map(|p| f64::from(p.area.x) + f64::from(p.area.width))
+                .fold(1., f64::max)
+                + 8.;
+            for pane in &meta.panes {
+                camera.positions.entry(pane.id).or_insert_with(|| {
+                    let a = pane.space.unwrap_or(pane.area);
                     let offset = if pane.space.is_none() {
-                        t as f64 * (w + 8) as f64
+                        meta.tabs
+                            .iter()
+                            .position(|t| t.panes.contains(&pane.id))
+                            .unwrap_or_default() as f64
+                            * stride
                     } else {
                         0.
                     };
                     [
-                        a.x as f64 + offset,
-                        a.y as f64,
-                        a.width.max(12) as f64,
-                        a.height.max(5) as f64,
+                        f64::from(a.x) + offset,
+                        f64::from(a.y),
+                        f64::from(a.width.max(12)),
+                        f64::from(a.height.max(5)),
                     ]
                 });
+            }
+            if camera.zoom == 0. {
+                camera.fit(bounds, &tab.panes);
+            }
+        }
+        for pane in &meta.panes {
+            let r = pane.area;
+            let area = if self.space {
+                let [x, y, width, height] = camera.positions[&pane.id];
                 let x = (x * camera.zoom + camera.x).round();
                 let y = (y * camera.zoom + camera.y).round();
                 let right = (x + (width * camera.zoom - 1.).max(8.)).min(bounds.width as f64);
@@ -118,4 +145,13 @@ fn zoom_preserves_the_world_point_beneath_the_mouse() {
     let point = at(&c);
     c.zoom_at(31., 9., 1.5);
     assert_eq!(at(&c), point);
+}
+
+#[test]
+fn reset_camera_finds_a_moved_tab_at_negative_coordinates() {
+    let mut c = Camera::default();
+    c.positions.insert(1, [-1500., -400., 40., 20.]);
+    c.positions.insert(2, [100., 100., 50., 30.]);
+    c.fit(Rect::new(0, 0, 100, 40), &[1]);
+    assert_eq!((-1480. * c.zoom + c.x, -390. * c.zoom + c.y), (50., 20.));
 }
