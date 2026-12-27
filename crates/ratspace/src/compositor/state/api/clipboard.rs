@@ -1,6 +1,6 @@
 //! Clipboard history methods. Entries carry previews, never the full text.
 use super::{Request, RpcError, State, Value, json};
-use crate::compositor::state::clipboard::Preview;
+use crate::clipboard_history::Preview;
 use anyhow::Result;
 
 fn entry(preview: &Preview) -> Value {

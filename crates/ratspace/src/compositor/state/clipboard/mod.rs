@@ -1,14 +1,14 @@
 //! The seat owns one clipboard shared by terminals and Wayland clients.
-mod history;
 mod staged;
 mod transfer;
 mod viewer;
 
 use super::State;
-use crate::multiplexer::PaneId;
+use crate::{
+    clipboard_history::{History, Preview, SharedHistory},
+    multiplexer::PaneId,
+};
 use anyhow::Result;
-use history::History;
-pub(super) use history::Preview;
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use smithay::{
     backend::{renderer::gles::GlesRenderer, winit::WinitGraphicsBackend},
@@ -84,7 +84,7 @@ pub(super) struct Clipboard {
     generation: u64,
     sender: channel::Sender<Message>,
     worker: Worker,
-    history: Arc<Mutex<History>>,
+    history: SharedHistory,
     // Keep the foreign Wayland display alive until the worker has joined.
     backend: Option<Rc<RefCell<WinitGraphicsBackend<GlesRenderer>>>>,
     host_focused: bool,

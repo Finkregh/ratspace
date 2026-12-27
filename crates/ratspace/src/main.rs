@@ -1,5 +1,6 @@
 mod agent;
 mod api;
+mod clipboard_history;
 mod components;
 mod compositor;
 mod config;

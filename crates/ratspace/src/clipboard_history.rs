@@ -5,7 +5,7 @@ use std::{
     fs::{DirBuilder, OpenOptions, Permissions},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -53,23 +53,25 @@ const LIST_ENTRIES: &str = "
     SELECT id, substr(CAST(text AS BLOB), 1, ?1), lines FROM entries
     ORDER BY position DESC";
 
-pub(in crate::compositor::state) struct Preview {
-    pub(in crate::compositor::state) id: i64,
-    pub(in crate::compositor::state) text: String,
-    pub(in crate::compositor::state) lines: i64,
+pub(crate) struct Preview {
+    pub(crate) id: i64,
+    pub(crate) text: String,
+    pub(crate) lines: i64,
 }
 
-pub(super) struct History {
+pub(crate) type SharedHistory = Arc<Mutex<History>>;
+
+pub(crate) struct History {
     database: Connection,
     max_entries: usize,
 }
 
 impl History {
-    pub(super) fn database_path() -> Option<PathBuf> {
+    pub(crate) fn database_path() -> Option<PathBuf> {
         Some(dirs::state_dir()?.join("ratspace/clipboard.db"))
     }
 
-    pub(super) fn open(path: Option<&Path>, max_entries: usize) -> anyhow::Result<Self> {
+    pub(crate) fn open(path: Option<&Path>, max_entries: usize) -> anyhow::Result<Self> {
         let opened = path
             .context("no state directory")
             .and_then(|path| Self::open_file(path, max_entries));
@@ -137,7 +139,7 @@ impl History {
         })
     }
 
-    pub(super) fn record(&mut self, text: &str) -> Result<()> {
+    pub(crate) fn record(&mut self, text: &str) -> Result<()> {
         if self.max_entries == 0 || text.trim().is_empty() || text.len() > MAX_TOTAL_BYTES {
             return Ok(());
         }
@@ -155,7 +157,7 @@ impl History {
         transaction.commit()
     }
 
-    pub(super) fn list(&self) -> Result<Vec<Preview>> {
+    pub(crate) fn list(&self) -> Result<Vec<Preview>> {
         self.database
             .prepare(LIST_ENTRIES)?
             .query_map([MAX_PREVIEW_BYTES as i64], |row| {
@@ -170,7 +172,7 @@ impl History {
             .collect()
     }
 
-    pub(super) fn get(&self, id: i64) -> Result<Option<Arc<str>>> {
+    pub(crate) fn get(&self, id: i64) -> Result<Option<Arc<str>>> {
         self.database
             .query_row("SELECT text FROM entries WHERE id = ?1", [id], |row| {
                 row.get(0)
@@ -178,7 +180,7 @@ impl History {
             .optional()
     }
 
-    pub(super) fn delete(&mut self, id: i64) -> Result<bool> {
+    pub(crate) fn delete(&mut self, id: i64) -> Result<bool> {
         let deleted = self
             .database
             .execute("DELETE FROM entries WHERE id = ?1", [id])?;
