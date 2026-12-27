@@ -159,7 +159,6 @@
 }
 
 [data-remote-demo=attach] .r-monitor { height: 14.6em }
-[data-remote-demo=attach] .r-bar button { text-transform: none }
 [data-remote-demo=attach] .r-caption { text-wrap: balance; min-height: 3.3em; display: grid; align-items: center }
 .r-away {
   display: grid;
@@ -193,11 +192,7 @@
 }
 @keyframes r-advance { from { transform: scaleX(0) } }
 @container (max-width: 555px) {
-  [data-remote-demo=attach] .r-bar { flex-wrap: wrap }
-  [data-remote-demo=attach] .r-bar button { padding: .3em .22em; white-space: nowrap }
   [data-remote-demo=attach] .r-caption { min-height: 3.3em; font-size: .89em }
-  [data-remote-demo=attach] .r-bar > div { justify-content: space-between; width: 100% }
-  [data-remote-demo=attach] .r-replay { margin-left: auto }
   [data-remote-demo=attach] .r-monitor { height: 13.6em }
   [data-remote-demo=attach] .r-wire { height: 2.4em }
   .r-unplugged { line-height: 1.72 }

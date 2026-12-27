@@ -44,21 +44,10 @@ function attachment(el, scene, caption, replay) {
     ['Detach', 'Press Super + D to leave. Watch the tests continue on the server.'],
     ['Return', 'Attach again to see the results in the same terminal.']
   ]
-  const controls = document.createElement('div')
-  controls.setAttribute('role', 'group')
-  controls.setAttribute('aria-label', 'Remote desktop walkthrough')
-  const buttons = steps.map(([name], index) => {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.textContent = name
-    button.onclick = () => show(index, false)
-    controls.append(button)
-    return button
-  })
-  el.querySelector('.r-bar').prepend(controls)
+  const heading = el.querySelector('.r-bar strong')
   const desktop = output => windowPane('editor') +
     '<div class="r-pane r-outline"><div>⠿ terminal</div><div>' + output + '</div></div>'
-  function show(index, autoplay) {
+  function show(index) {
     const detached = index === 2
     const counter = '<span class="r-count"><span>12<br>14<br>16<br>18<br>20<br>22</span></span>'
     const output = [
@@ -76,20 +65,22 @@ function attachment(el, scene, caption, replay) {
     const wire = detached ? '<div class="r-unplugged">×</div>' :
       '<div class="r-wire' + (index === 1 ? ' r-duplex' : '') + '"><span></span></div>'
     scene.innerHTML = server + wire + device('Your laptop', laptop, detached ? '' : '<em>[1]</em>  2')
-    buttons.forEach((button, i) => button.setAttribute('aria-pressed', i === index))
+    heading.textContent = (index + 1) + ' / ' + steps.length + ' · ' + steps[index][0]
     caption.textContent = steps[index][1]
-    if (autoplay && index < steps.length - 1) {
+    if (index < steps.length - 1) {
       const timer = document.createElement('div')
       timer.className = 'r-progress'
-      timer.onanimationend = () => show(index + 1, true)
+      timer.onanimationend = () => {
+        if (timer.isConnected) show(index + 1)
+      }
       scene.append(timer)
     }
   }
   replay.onclick = () => {
     el.classList.add('r-replaying')
-    show(0, true)
+    show(0)
   }
-  show(0, !reduce.matches)
+  show(reduce.matches ? steps.length - 1 : 0)
 }
 
 function port() {
@@ -142,11 +133,11 @@ document.addEventListener('visibilitychange', () => visible.forEach(playState))
 async function demo(el) {
   const type = el.dataset.remoteDemo
   const picker = type === 'import'
-  const label = { ssh: 'SSH terminal', port: 'Forward a port' }[type]
+  const label = { ssh: 'SSH terminal', port: 'Forward a port', attach: 'Remote desktop' }[type]
   el.innerHTML = '<div class="r-bar">' + (picker
     ? '<div role="group" aria-label="Import size">' + Object.keys(scopes).map(scope =>
       '<button type="button" data-scope="' + scope + '">' + scope + '</button>'
-    ).join('') + '</div>' : label ? '<strong>' + label + '</strong>' : '') +
+    ).join('') + '</div>' : '<strong>' + label + '</strong>') +
     '<button type="button" class="r-replay">↻ Replay</button></div>' +
     '<div class="r-scene" aria-hidden="true"></div>' +
     '<div class="r-caption" aria-live="polite"></div>'
