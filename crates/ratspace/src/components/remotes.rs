@@ -1,94 +1,84 @@
 //! Remote requests run off the component's input loop and never on the desktop.
+mod browser;
 use super::monitor::{BLUE, MUTED, PANEL, SELECTED, TEXT};
 use crate::session::discovery;
 use anyhow::{Context, Result, ensure};
+use browser::{Item, Page, Row, connection};
+use ratspace_component::EventSender;
 use ratspace_component::prelude::*;
 use serde_json::{Value, json};
-use std::sync::mpsc::{self, Receiver};
+
 #[derive(Default)]
 struct Remotes {
     rows: Vec<Row>,
     selected: usize,
     offset: usize,
-    sessions: Vec<String>,
+    heading: String,
+    page: Page,
+    history: Vec<(Page, usize)>,
+    imports: Value,
+    events: Option<EventSender<Result<Value>>>,
+    list: Rect,
     editing: Option<(char, String)>,
-    pending: Option<Receiver<Result<Value>>>,
+    pending: bool,
     message: String,
     ticket: Option<String>,
 }
-#[derive(PartialEq)]
-struct Row {
-    target: String,
-    detail: String,
-    paired: bool,
-    import: Option<Value>,
-}
-
 pub(super) fn run() -> Result<()> {
     let mut ui = Remotes::default();
     ui.refresh()?;
-    ratspace_component::run(ui)?;
+    ratspace_component::run_with_events(
+        |events| {
+            ui.events = Some(events);
+            ui
+        },
+        Remotes::complete,
+    )?;
     Ok(())
 }
 impl Remotes {
     fn refresh(&mut self) -> Result<bool> {
-        let mut rows = vec![];
         let imports = workspace::call("workspace.imports", &json!({}))?;
-        for c in imports.as_array().context("missing imports")? {
-            let target = c["target"].as_str().unwrap_or_default().to_owned();
-            let mut detail = if c["connected"] == true {
-                "online".to_owned()
-            } else {
-                "offline".to_owned()
-            };
-            if c["clipboard"] == true {
-                detail.push_str(" · clipboard")
-            }
-            if let Some(ports) = c["forwards"].as_array() {
-                for f in ports {
-                    detail.push_str(&format!(" · {}→{}", f["local"], f["remote"]));
+        self.imports = imports;
+        self.rebuild()
+    }
+    fn browse(&mut self, target: String) -> Result<()> {
+        let _: ratspace_client::Target = target.parse()?;
+        self.request(move || {
+            let mut catalog: Value =
+                workspace::call("workspace.browse", &json!({"target":target}))?;
+            catalog["target"] = json!(target);
+            Ok(catalog)
+        });
+        Ok(())
+    }
+    fn import(&mut self, whole: bool) -> Result<()> {
+        let row = self.rows.get(self.selected).context("Select a session")?;
+        let mut params = json!({"target":row.target});
+        if let Page::Catalog { data, .. } = &self.page {
+            params["generation"] = data["generation"].clone();
+        }
+        if !whole {
+            match &row.item {
+                Item::Machine(_) => return self.act('b', String::new()),
+                Item::Tab(id) => params["tab"] = json!(id),
+                Item::Pane(id) => {
+                    let local = &connection(&self.imports, &row.target)["panes"][id];
+                    if local.is_string() {
+                        workspace::call("pane.focus", &json!({"id":local}))?;
+                        return Ok(());
+                    }
+                    params["pane"] = json!(id);
                 }
-            }
-            rows.push(Row {
-                target,
-                detail,
-                paired: c["transport"] == "p2p",
-                import: Some(c.clone()),
-            });
-        }
-        rows.sort_by(|a, b| a.target.cmp(&b.target));
-        for name in &self.sessions {
-            if !rows.iter().any(|r| &r.target == name) {
-                rows.push(Row {
-                    target: name.clone(),
-                    detail: "session".into(),
-                    paired: false,
-                    import: None,
-                });
+                Item::Session => {}
             }
         }
-        for item in discovery::machines()?.as_array().unwrap() {
-            rows.push(Row {
-                target: item["host"].as_str().unwrap().into(),
-                detail: item["transport"].as_str().unwrap().to_uppercase(),
-                paired: item["transport"] == "p2p",
-                import: None,
-            });
-        }
-        if self.rows == rows {
-            return Ok(false);
-        }
-        self.selected = self
-            .rows
-            .get(self.selected)
-            .and_then(|r| rows.iter().position(|v| v.target == r.target))
-            .unwrap_or(0);
-        self.rows = rows;
-        Ok(true)
+        self.request(move || Ok(workspace::call("workspace.import", &params)?));
+        Ok(())
     }
     fn request(&mut self, job: impl FnOnce() -> Result<Value> + Send + 'static) {
-        let (tx, rx) = mpsc::channel();
-        self.pending = Some(rx);
+        let tx = self.events.clone().expect("component started");
+        self.pending = true;
         self.message = "Connecting…".into();
         std::thread::spawn(move || {
             let _ = tx.send(job());
@@ -98,18 +88,22 @@ impl Remotes {
         let row = self.rows.get(self.selected);
         let target = row.map(|r| r.target.clone()).unwrap_or_default();
         let host = target.split(':').next().unwrap().to_owned();
-        let current = row.and_then(|r| r.import.as_ref());
+        let current = connection(&self.imports, &target);
         match key {
-            'n' | 'i' => {
-                let target = if key == 'n' { text } else { target };
-                let _: ratspace_client::Target = target.parse()?;
-                self.request(move || {
-                    Ok(workspace::call(
-                        "workspace.import",
-                        &json!({"target":target}),
-                    )?)
-                });
-            }
+            'n' => return self.browse(text.trim().to_owned()),
+            'i' => return self.import(false),
+            'w' if matches!(self.page, Page::Catalog { .. }) => return self.import(true),
+            'b' => match row.map(|r| &r.item) {
+                Some(Item::Machine(_)) => self.sessions(host),
+                Some(Item::Session) => return self.browse(target),
+                Some(Item::Tab(id)) => {
+                    self.open_tab(Some(id.clone()), 0);
+                    self.rebuild()?;
+                    return Ok(());
+                }
+                Some(Item::Pane(_)) => return self.import(false),
+                None => return Ok(()),
+            },
             'a' if target.contains(':') => self.request(move || {
                 let result = std::process::Command::new(std::env::current_exe()?)
                     .args(["attach", &target])
@@ -121,9 +115,14 @@ impl Remotes {
                 );
                 Ok(json!("Attached"))
             }),
-            'l' if !target.is_empty() => self
-                .request(move || Ok(json!({"host":host,"sessions":discovery::sessions(&host)?}))),
-            'd' | 'r' if current.is_some() => {
+            'r' if current["connected"] != false => match &self.page {
+                Page::Catalog { target, .. } => return self.browse(target.clone()),
+                Page::Sessions { host, .. } => self.sessions(host.clone()),
+                Page::Devices => {}
+            },
+            'd' | 'r'
+                if !current.is_null() && matches!(row.map(|r| &r.item), Some(Item::Session)) =>
+            {
                 workspace::call(
                     if key == 'd' {
                         "workspace.disconnect"
@@ -133,10 +132,10 @@ impl Remotes {
                     &json!({"target":target}),
                 )?;
             }
-            'c' if current.is_some() => {
+            'c' if !current.is_null() => {
                 workspace::call(
                     "workspace.clipboard",
-                    &json!({"target":target,"enabled":current.unwrap()["clipboard"]!=true}),
+                    &json!({"target":target,"enabled":current["clipboard"]!=true}),
                 )?;
             }
             'C' => {
@@ -144,7 +143,7 @@ impl Remotes {
                 workspace::call("workspace.clipboard", &json!({"enabled":text=="on"}))?;
                 self.message = format!("Host clipboard {text}");
             }
-            'f' | 's' if current.is_some() => {
+            'f' | 's' if !current.is_null() => {
                 let (local, port) = text.split_once(':').unwrap_or((&text, &text));
                 workspace::call(
                     "workspace.forward",
@@ -171,15 +170,23 @@ impl Remotes {
         self.refresh()?;
         Ok(())
     }
+    fn sessions(&mut self, host: String) {
+        self.request(move || Ok(json!({"host":host,"sessions":discovery::sessions(&host)?})));
+    }
     fn key(&mut self, key: KeyCode) -> Result<()> {
         use KeyCode::*;
         if key == Esc {
-            if self.editing.take().is_none() && self.ticket.take().is_none() {
+            self.message.clear();
+            if self.editing.take().is_none()
+                && self.ticket.take().is_none()
+                && !self.pending
+                && !self.back()?
+            {
                 std::process::exit(0)
             }
             return Ok(());
         }
-        if self.pending.is_some() || self.ticket.is_some() {
+        if self.pending || self.ticket.is_some() {
             return Ok(());
         }
         self.message.clear();
@@ -197,64 +204,92 @@ impl Remotes {
             }
             return Ok(());
         }
-        let row = self.rows.get(self.selected);
         match key {
             Up | Char('k') => self.selected = self.selected.saturating_sub(1),
             Down | Char('j') => {
                 self.selected = (self.selected + 1).min(self.rows.len().saturating_sub(1))
             }
-            Enter => self.act(
-                if row.is_some_and(|r| r.import.is_some()) {
-                    'a'
-                } else if row.is_some_and(|r| r.target.contains(':')) {
-                    'i'
-                } else {
-                    'l'
-                },
-                String::new(),
-            )?,
+            Enter | Right | Char('l') => self.act('b', String::new())?,
+            Left | Char('h') => {
+                self.back()?;
+            }
             Char(c @ ('n' | '+' | 'f' | 's' | 'x' | 'g' | 'C')) => {
-                self.editing = Some((c, String::new()))
+                let initial = match (&self.page, c) {
+                    (Page::Sessions { host, .. }, 'n') => format!("{host}:"),
+                    _ => String::new(),
+                };
+                self.editing = Some((c, initial))
             }
             Char(c) => self.act(c, String::new())?,
             _ => {}
         }
         Ok(())
     }
+    fn complete(&mut self, result: Result<Value>) -> bool {
+        self.pending = false;
+        self.message = match result {
+            Err(e) => e.to_string(),
+            Ok(v) if v["invitation"].is_string() => {
+                self.ticket = v["invitation"].as_str().map(String::from);
+                String::new()
+            }
+            Ok(v) if v["sessions"].is_array() => {
+                let host = v["host"].as_str().unwrap_or_default().to_owned();
+                let names = v["sessions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|s| s.as_str().map(String::from))
+                    .collect();
+                if let Page::Sessions {
+                    names: previous, ..
+                } = &mut self.page
+                {
+                    *previous = names;
+                } else {
+                    self.enter(Page::Sessions { host, names });
+                }
+                String::new()
+            }
+            Ok(v) if v["tabs"].is_array() => {
+                let target = v["target"].as_str().unwrap_or_default().to_owned();
+                if let Page::Catalog {
+                    target: old,
+                    data,
+                    tab,
+                } = &mut self.page
+                {
+                    if *old != target
+                        || data["generation"] != v["generation"]
+                        || tab.as_ref().is_some_and(|id| {
+                            !v["tabs"].as_array().unwrap().iter().any(|t| t["id"] == *id)
+                        })
+                    {
+                        *tab = None;
+                        self.selected = 0;
+                    }
+                    *old = target;
+                    *data = v;
+                } else {
+                    self.enter(Page::Catalog {
+                        target,
+                        data: v,
+                        tab: None,
+                    });
+                }
+                String::new()
+            }
+            Ok(v) if v["panes"].is_number() => "Imported".into(),
+            Ok(v) => v.as_str().unwrap_or("Done").into(),
+        };
+        let _ = self.refresh();
+        true
+    }
 }
 impl Component for Remotes {
     fn tick(&mut self) -> bool {
-        if let Some(job) = &self.pending {
-            let result = match job.try_recv() {
-                Ok(v) => v,
-                Err(mpsc::TryRecvError::Empty) => return false,
-                Err(_) => Err(anyhow::anyhow!("request interrupted")),
-            };
-            self.pending = None;
-            self.message = match result {
-                Err(e) => e.to_string(),
-                Ok(v) if v["invitation"].is_string() => {
-                    self.ticket = v["invitation"].as_str().map(String::from);
-                    String::new()
-                }
-                Ok(v) if v["sessions"].is_array() => {
-                    let host = v["host"].as_str().unwrap_or_default();
-                    self.sessions = v["sessions"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .filter_map(|s| Some(format!("{host}:{}", s.as_str()?)))
-                        .collect();
-                    if self.sessions.is_empty() {
-                        "No sessions. Use n to start one".into()
-                    } else {
-                        "Select a session to import or attach".into()
-                    }
-                }
-                Ok(v) => v.as_str().unwrap_or("Done").into(),
-            };
-            let _ = self.refresh();
-            return true;
+        if self.pending {
+            return false;
         }
         self.refresh().unwrap_or(false)
     }
@@ -273,10 +308,20 @@ impl Component for Remotes {
                 MouseEventKind::ScrollUp => KeyCode::Up,
                 MouseEventKind::ScrollDown => KeyCode::Down,
                 MouseEventKind::Down(MouseButton::Left)
-                    if self.offset + usize::from(m.row) < self.rows.len() =>
+                    if self.list.contains((m.column, m.row).into())
+                        && !self.pending
+                        && self.ticket.is_none()
+                        && self.editing.is_none() =>
                 {
-                    self.selected = self.offset + usize::from(m.row);
-                    return true;
+                    let index = self.offset + usize::from(m.row - self.list.y);
+                    if index >= self.rows.len() {
+                        return false;
+                    }
+                    if self.selected != index {
+                        self.selected = index;
+                        return true;
+                    }
+                    KeyCode::Enter
                 }
                 _ => return false,
             },
@@ -301,31 +346,50 @@ impl Component for Remotes {
             .render(area, buf);
             return;
         }
-        let hint = match self.rows.get(self.selected) {
-            Some(r) if r.import.is_some() => {
-                " a Attach  d Disconnect  r Retry  c Clipboard  f Forward  s Stop"
+        let current = self.rows.get(self.selected);
+        let link = current
+            .map(|r| connection(&self.imports, &r.target))
+            .unwrap_or(&Value::Null);
+        let hint = match current.map(|r| &r.item) {
+            Some(Item::Machine(true)) => "↵ Sessions  x Revoke  g Grant port",
+            Some(Item::Machine(false)) => "↵ Sessions",
+            Some(Item::Session) if link["connected"] == false => "r Retry  d Disconnect",
+            Some(Item::Session) if !link.is_null() => {
+                "↵ Tabs  a Attach  d Disconnect  c Clipboard  f Forward  s Stop"
             }
-            Some(r) if r.paired => " ↵ Sessions  x Revoke  g Grant port",
-            Some(r) if r.target.contains(':') => " ↵ Import  a Attach",
-            _ => " ↵ List sessions",
+            Some(Item::Session) => "↵ Tabs  i Import workspace  a Attach",
+            Some(Item::Tab(_)) => "↵ Panes  i Import tab  w Import workspace",
+            Some(Item::Pane(id)) if link["panes"][id].is_string() => {
+                "↵ Focus pane  w Import workspace"
+            }
+            Some(Item::Pane(_)) => "↵ Import pane  w Import workspace",
+            None => "",
         };
         let wrap = |text| {
             ratatui::widgets::Paragraph::new(text).wrap(ratatui::widgets::Wrap { trim: true })
         };
         let actions_text = wrap(hint);
-        let help_text = wrap(if cfg!(feature = "p2p") {
-            " n Import  p Pair  + Join  C Host clipboard  Esc Close"
-        } else {
-            " n Import  C Host clipboard  Esc Close"
+        let help_text = wrap(match self.page {
+            Page::Devices if cfg!(feature = "p2p") => {
+                "n Browse  p Pair  + Join  C Host clipboard  Esc Close"
+            }
+            Page::Devices => "n Browse  C Host clipboard  Esc Close",
+            Page::Sessions { .. } => "n New session  r Refresh  Esc Back",
+            Page::Catalog { .. } => "a Attach  r Refresh  Esc Back",
         })
         .fg(MUTED);
-        let [list, status, actions, help] = Layout::vertical([
+        let [header, list, status, actions, help] = Layout::vertical([
+            Constraint::Length(1),
             Constraint::Fill(1),
             Constraint::Length(1),
             Constraint::Length(actions_text.line_count(area.width) as u16),
             Constraint::Length(help_text.line_count(area.width) as u16),
         ])
         .areas(area);
+        Line::from(format!(" {}", self.heading))
+            .fg(MUTED)
+            .render(header, buf);
+        self.list = list;
         self.offset = self
             .offset
             .min(self.selected)
@@ -344,16 +408,20 @@ impl Component for Remotes {
             Line::from(format!(
                 " {} {}  ·  {}",
                 if active { "✦" } else { " " },
-                r.target,
+                r.label,
                 r.detail
             ))
             .fg(if active { BLUE } else { TEXT })
             .render(row, buf);
         }
         if self.rows.is_empty() {
-            Line::from(" No devices yet. Import host:session with n.")
-                .fg(MUTED)
-                .render(list, buf);
+            Line::from(match self.page {
+                Page::Devices => " n Browse host:session",
+                Page::Sessions { .. } => " No sessions. Press n to start one.",
+                Page::Catalog { .. } => " Empty. Press r to refresh.",
+            })
+            .fg(MUTED)
+            .render(list, buf);
         }
         super::scrollbar(
             buf,
@@ -364,7 +432,7 @@ impl Component for Remotes {
         );
         if let Some((key, text)) = &self.editing {
             let label = match key {
-                'n' => "Import host:session",
+                'n' => "Browse host:session",
                 'f' => "Local:remote port",
                 's' => "Stop local port",
                 '+' => "Paste invitation",
