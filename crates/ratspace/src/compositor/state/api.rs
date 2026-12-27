@@ -51,6 +51,7 @@ pub(super) struct WorkspaceApi {
     profiles: crate::session::profiles::Profiles,
     profile_watch: Option<notify::RecommendedWatcher>,
     imports: FxHashMap<String, crate::session::remote::Connection>,
+    pending_return_hint: Option<String>,
     costs: crate::api::cost::Ledger,
     ports: ports::Router,
     timeline: timeline::Timeline,
@@ -173,7 +174,7 @@ impl State {
                                 .map_err(|error| RpcError::new(-32000, format!("{error:#}")))
                         }
                         server::Transport::Switch(socket) => state
-                            .switch_session(socket)
+                            .switch_session(socket, request.params["return_on_detach"] == true)
                             .map(|()| json!({"switching": request.params["name"]}))
                             .map_err(RpcError::from),
                         server::Transport::Checkpoint(reply) => {

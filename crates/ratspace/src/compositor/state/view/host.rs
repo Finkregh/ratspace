@@ -180,13 +180,15 @@ impl State {
     pub(in crate::compositor::state) fn switch_session(
         &mut self,
         socket: UnixStream,
+        visit: bool,
     ) -> Result<()> {
         ensure!(!self.detached(), "this session has no viewer");
         let peer = self.attachment.as_mut().unwrap();
         ensure!(!peer.switching, "a session switch is already in progress");
         // The viewer owns the window or VT. Pass the live connection to it
         // and let its normal disconnect release our input and frame buffers.
-        wire::send(&peer.socket, &Reply::Switch, Some(socket.as_fd()))?;
+        let mode = if visit { Reply::Visit } else { Reply::Switch };
+        wire::send(&peer.socket, &mode, Some(socket.as_fd()))?;
         peer.switching = true;
         Ok(())
     }
@@ -467,6 +469,9 @@ impl State {
                     self.wallpaper.load_or_warn();
                 }
                 self.set_output_size(width, height, scale)?;
+                if first {
+                    self.show_return_hint();
+                }
                 if first
                     && (std::mem::take(&mut self.startup_splash)
                         || self

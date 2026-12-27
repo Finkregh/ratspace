@@ -107,17 +107,21 @@ pub(super) fn attach(
     view(info, tty || crate::output::detect_tty(), current)
 }
 
-fn view(info: Info, tty: bool, current: Option<&Path>) -> Result<()> {
+fn switch(socket: &Path, info: &Info, return_on_detach: bool) -> Result<()> {
     // The viewer already owns the window or VT. Its host socket survives renames.
+    if socket != info.socket {
+        request(
+            UnixStream::connect(socket).context("connect to current session")?,
+            "session.switch",
+            &serde_json::json!({"name": info.name, "return_on_detach": return_on_detach}),
+        )?;
+    }
+    Ok(())
+}
+
+fn view(info: Info, tty: bool, current: Option<&Path>) -> Result<()> {
     if let Some(socket) = current {
-        if socket != info.socket {
-            request(
-                UnixStream::connect(socket).context("connect to current session")?,
-                "session.switch",
-                &serde_json::json!({"name": info.name}),
-            )?;
-        }
-        return Ok(());
+        return switch(socket, &info, false);
     }
     ensure!(
         tty || crate::output::has_display(),
@@ -296,12 +300,15 @@ pub(super) fn remote_view(target: &str, tty: bool, current: Option<&Path>) -> Re
         let start = call("workspace.snapshot", serde_json::json!({}))?;
         let imported = call(
             "workspace.import",
-            serde_json::json!({"target":target,"desktop":true}),
+            serde_json::json!({"target":target,"desktop":true,"return_on_detach":current.is_some()}),
         )?;
         if imported["panes"].as_u64().unwrap_or_default() > 0
             && let Some(pane) = start["panes"].as_array().and_then(|a| a.first())
         {
             call("pane.close", serde_json::json!({"id":pane["id"]}))?;
+        }
+        if let Some(socket) = current {
+            switch(socket, &info, true)?;
         }
         Ok(())
     };
@@ -309,5 +316,8 @@ pub(super) fn remote_view(target: &str, tty: bool, current: Option<&Path>) -> Re
         let _ = call("session.stop", serde_json::json!({"name":info.name}));
         return Err(e);
     }
-    view(info, tty, current)
+    if current.is_some() {
+        return Ok(());
+    }
+    view(info, tty, None)
 }

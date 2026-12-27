@@ -71,7 +71,37 @@ impl State {
             }
             return Err(e);
         }
+        if fresh && params["desktop"] == true && params["return_on_detach"] == true {
+            // The first viewer resize clears any banners from the headless host.
+            self.api.pending_return_hint = Some(key.into());
+        }
         Ok(json!({"target":key,"session":meta.session,"tabs":tabs,"panes":panes}))
+    }
+
+    pub(in crate::compositor::state) fn show_return_hint(&mut self) {
+        if let Some(key) = self.api.pending_return_hint.take() {
+            let shortcut = self
+                .bindings
+                .multiplexer
+                .keys
+                .iter()
+                .find(|key| key.action == crate::multiplexer::MultiplexerAction::Detach)
+                .map(|key| {
+                    let name = key.key.to_string().to_uppercase();
+                    if key.modifiers.is_empty() {
+                        name
+                    } else {
+                        format!("{}+{name}", key.modifiers)
+                    }
+                })
+                .unwrap_or_else(|| "ratspace detach".into());
+            self.notify(
+                Kind::Message,
+                &format!("Attached to {key}"),
+                format!("{shortcut} to return to your previous session"),
+                None,
+            );
+        }
     }
 
     fn start_import(

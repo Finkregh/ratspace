@@ -32,7 +32,7 @@ ratspace attach server:work
 
 <div data-remote-demo="attach"></div>
 
-Press <kbd>Super</kbd>+<kbd>D</kbd> to **detach**. Your programs keep running on the server. Run the same command to come back. Ratspace starts `work` if needed.
+Press <kbd>Super</kbd>+<kbd>D</kbd> to **detach**. If you attached from inside Ratspace, you return to your previous session. Your programs keep running on the server. Run the same command to come back.
 
 ### Import into your current desktop
 

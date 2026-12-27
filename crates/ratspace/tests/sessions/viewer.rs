@@ -635,6 +635,63 @@ fn open_picker_in_a_pane_switches_the_existing_viewer() {
 }
 
 #[test]
+#[ignore = "requires a Wayland client with EGL and software rendering"]
+fn remote_detach_returns_the_live_viewer_to_the_same_session_after_rename() {
+    let home = Home::new();
+    // Use another isolated Ratspace host as the display for a real winit viewer.
+    let outer = home.run(&["open", "outer"]);
+    let work = home.run(&["open", "work"]);
+    let remote = home.run(&["open", "remote"]);
+    let mut viewer = home
+        .binary()
+        .env(
+            "WAYLAND_DISPLAY",
+            outer["wayland_display"].as_str().unwrap(),
+        )
+        .env("LIBGL_ALWAYS_SOFTWARE", "1")
+        .env_remove("SSH_TTY")
+        .args(["attach", "work"])
+        .spawn()
+        .unwrap();
+    let inspect = |name| home.run(&["session", "inspect", name]);
+    until(|| inspect("work")["attached"] == true);
+    home.run(&[
+        "-s",
+        "work",
+        "send",
+        "-b",
+        "pane-1",
+        "--submit",
+        r#""$RATSPACE_BIN" attach local:remote"#,
+    ]);
+    until(|| inspect("work")["attached"] == false);
+    home.run(&["session", "rename", "work", "renamed"]);
+    let sessions = home.run(&["session", "list"]);
+    let projection = sessions
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] != "outer" && s["name"] != "renamed" && s["name"] != "remote")
+        .unwrap();
+    let name = projection["name"].as_str().unwrap();
+    until(|| inspect(name)["attached"] == true);
+    let socket = UnixStream::connect(projection["socket"].as_str().unwrap()).unwrap();
+    let inbox = ratspace_component::workspace::request(socket, "notification.list", &json!({}))
+        .unwrap()
+        .0;
+    assert!(
+        inbox[0]["body"].as_str().unwrap().contains("Super+D"),
+        "{inbox}"
+    );
+    home.run(&["detach", name]);
+    until(|| inspect("renamed")["attached"] == true);
+    assert_eq!(inspect("renamed")["pid"], work["pid"]);
+    assert_eq!(inspect("remote")["pid"], remote["pid"]);
+    home.run(&["detach", "renamed"]);
+    until(|| viewer.try_wait().unwrap().is_some_and(|s| s.success()));
+}
+
+#[test]
 fn switch_reserves_the_next_host_without_interrupting_a_busy_session() {
     let home = Home::new();
     let work = home.run(&["open", "work"]);
