@@ -1,6 +1,6 @@
 # Changelog
 
-### ratspace v0.5.0-rc 🐀🌌
+### ratspace v0.5.0 🐀🌌
 
 - **[Remote desktops](https://ratspace.io/docs/remotes.html)**: Connect to a running or headless Ratspace session over SSH or encrypted P2P with `ratspace attach server:work`.
 - **[Workspace imports](https://ratspace.io/docs/remotes.html#import-into-your-current-desktop)**: Bring a remote terminal, graphical app, tab or entire workspace into your desktop. Arrange remote and local panes together in Space.
