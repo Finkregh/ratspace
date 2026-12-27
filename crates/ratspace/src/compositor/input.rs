@@ -428,6 +428,34 @@ mod tests {
     }
 
     #[test]
+    fn documented_split_keys_fit_beside_the_defaults() {
+        // The bindings configuration.md suggests, added to the default list.
+        let mut config: Config =
+            toml::from_str(include_str!("../../config/ratspace.toml")).unwrap();
+        for binding in [
+            r#"key = "v"
+               action = "SplitRight""#,
+            r#"key = "s"
+               action = "SplitDown""#,
+        ] {
+            config
+                .bindings
+                .multiplexer
+                .keys
+                .push(toml::from_str(binding).unwrap());
+        }
+        let mux = ModeBindings::resolve(&config.bindings.multiplexer).unwrap();
+        let action = |c| {
+            mux.keys
+                .iter()
+                .find(|b| b.key == KeyCode::Char(c) && b.modifiers == mux.leader)
+                .map(|b| b.action)
+        };
+        assert_eq!(action('v'), Some(MultiplexerAction::SplitRight));
+        assert_eq!(action('s'), Some(MultiplexerAction::SplitDown));
+    }
+
+    #[test]
     fn shift_tab_resolves_to_back_tab() {
         use smithay::input::keyboard::Keysym;
         assert_eq!(

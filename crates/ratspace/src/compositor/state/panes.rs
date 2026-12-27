@@ -377,13 +377,16 @@ impl State {
         {
             return self.request_close_pane(id);
         }
-        self.split_active_pane(Split::Component(Launch {
-            name,
-            scope: Default::default(),
-            confirm: false,
-            file: None,
-            position: None,
-        }))
+        self.split_active_pane(
+            Split::Component(Launch {
+                name,
+                scope: Default::default(),
+                confirm: false,
+                file: None,
+                position: None,
+            }),
+            None,
+        )
     }
 
     /// Inherit only the directory, never the active command or its resume policy.
@@ -402,8 +405,13 @@ impl State {
         })
     }
 
-    /// Splits the active pane along its longer pixel dimension.
-    pub(super) fn split_active_pane(&mut self, split: Split<'_>) -> Result<()> {
+    /// Splits the active pane: side by side or stacked as `axis` says, or along its longer
+    /// pixel dimension.
+    pub(super) fn split_active_pane(
+        &mut self,
+        split: Split<'_>,
+        axis: Option<SplitAxis>,
+    ) -> Result<()> {
         if self.space.visible
             && self
                 .multiplexer
@@ -430,7 +438,8 @@ impl State {
         } else {
             return Ok(());
         };
-        let axis = SplitAxis::for_pane(active_area, self.output_size, (cols, rows));
+        let axis = axis
+            .unwrap_or_else(|| SplitAxis::for_pane(active_area, self.output_size, (cols, rows)));
         let dimension = match axis {
             SplitAxis::LeftRight => active_area.width,
             SplitAxis::TopBottom => active_area.height,
