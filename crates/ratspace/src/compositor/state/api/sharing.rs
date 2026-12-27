@@ -51,3 +51,29 @@ impl State {
         }
     }
 }
+
+impl State {
+    pub(super) fn configure_forward(&mut self, req: &Request) -> anyhow::Result<Value> {
+        use anyhow::{Context, ensure};
+        let key = req.params["target"].as_str().context("missing target")?;
+        let c = self
+            .api
+            .imports
+            .get_mut(key)
+            .context("workspace is not imported")?;
+        let port = serde_json::from_value::<u16>(req.params["port"].clone())?;
+        let local =
+            serde_json::from_value::<u16>(req.params.get("local").cloned().unwrap_or(json!(port)))?;
+        if req.params["stop"] == true {
+            c.forwards.remove(&local).context("no such forward")?;
+        } else {
+            ensure!(c.sender.is_some(), "workspace offline");
+            ensure!(c.forwards.len() < 16, "too many forwards");
+            let target: ratspace_client::Target = key.parse()?;
+            let listener =
+                crate::session::forward::Forward::start(target.host, c.paired, port, local)?;
+            c.forwards.insert(local, listener);
+        }
+        Ok(json!({"target":key,"port":port,"local":local,"stopped":req.params["stop"]==true}))
+    }
+}

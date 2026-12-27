@@ -1,4 +1,5 @@
 //! A live desktop belongs to one local compositor, independent of its callers.
+pub(crate) mod forward;
 mod launch;
 mod names;
 pub(crate) mod picker;

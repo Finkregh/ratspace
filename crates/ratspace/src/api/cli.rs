@@ -69,6 +69,14 @@ pub(crate) enum Command {
     #[cfg(feature = "p2p")]
     #[command(hide = true)]
     PeerHost,
+    /// Allow a trusted device to access a localhost port until the P2P service stops.
+    #[cfg(feature = "p2p")]
+    AllowPort {
+        device: String,
+        port: u16,
+        #[arg(long)]
+        remove: bool,
+    },
     /// Save, restore and share Space workflows.
     Snapshot {
         #[command(subcommand)]
@@ -266,6 +274,15 @@ pub(crate) enum EntityCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum WorkspaceCommand {
+    /// Forward a remote loopback port to this device.
+    Forward {
+        target: String,
+        port: u16,
+        #[arg(long)]
+        local: Option<u16>,
+        #[arg(long)]
+        stop: bool,
+    },
     /// Share new clipboard text. Enable on both the host and the import.
     Clipboard {
         #[arg(value_parser=["on","off"])]
@@ -332,6 +349,17 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     let mut params = json!({});
     let mut wait_timeout = None;
     let (method, target) = match command {
+        #[cfg(feature = "p2p")]
+        Command::AllowPort {
+            device,
+            port,
+            remove,
+        } => {
+            return crate::p2p::manage(
+                json!({"cmd":"allow","host":device,"port":port,"remove":remove}),
+                json_output,
+            );
+        }
         #[cfg(feature = "p2p")]
         Command::PeerHost => return crate::p2p::serve(),
         #[cfg(feature = "p2p")]
@@ -643,6 +671,18 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             }
             params["status"] = json!(report);
             ("pane.status".into(), Some(pane))
+        }
+        Command::Workspace {
+            command:
+                WorkspaceCommand::Forward {
+                    target,
+                    port,
+                    local,
+                    stop,
+                },
+        } => {
+            params = json!({"target":target,"port":port,"local":local.unwrap_or(port),"stop":stop});
+            ("workspace.forward".into(), None)
         }
         Command::Workspace {
             command: WorkspaceCommand::Clipboard { mode, target },

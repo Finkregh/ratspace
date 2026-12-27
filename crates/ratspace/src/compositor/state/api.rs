@@ -358,6 +358,7 @@ impl State {
                 {"method":"snapshot.save","description":"Save a selection of Space panes"},
                 {"method":"snapshot.restore","description":"Restore a fresh copy of a workflow"},
                 {"method":"workspace.import","description":"Import all tabs from a live HOST:SESSION"},
+                {"method":"workspace.forward","description":"Forward or stop a loopback port"},
                 {"method":"workspace.clipboard","description":"Opt in to clipboard sharing for the host or a named import"},
                 {"method":"workspace.imports","description":"List imported workspaces"},
                 {"method":"workspace.disconnect","description":"Remove imported panes locally"},
@@ -417,6 +418,7 @@ impl State {
             ])),
             "snapshot.list" | "snapshot.select" | "snapshot.save" | "snapshot.restore"
             | "snapshot.duplicate" | "snapshot.delete" => self.workflow_request(request),
+            "workspace.forward" => self.configure_forward(request).map_err(RpcError::from),
             "workspace.clipboard" => self.configure_clipboard(request),
             "workspace.imports" => Ok(self.imported_workspaces()),
             "workspace.disconnect" => self

@@ -27,6 +27,7 @@ struct State {
     devices: Mutex<Devices>,
     invite: Mutex<Option<(Instant, String)>>,
     revoked: broadcast::Sender<EndpointId>,
+    grants: Mutex<std::collections::HashSet<(EndpointId, u16)>>,
 }
 impl State {
     fn here(&self) -> Device {
@@ -59,6 +60,7 @@ pub(super) async fn serve() -> Result<()> {
         devices: Mutex::new(Devices::load()?),
         invite: Mutex::new(None),
         revoked: broadcast::channel(32).0,
+        grants: Mutex::default(),
     });
     let listener = UnixListener::bind(socket)?;
     let limit = Arc::new(Semaphore::new(64));
@@ -75,7 +77,7 @@ pub(super) async fn serve() -> Result<()> {
                     match res{
                         Ok(Ok((result,stream)))=>{
                             if send(&mut socket,&json!({"ok":result})).await.is_ok() && let Some((conn,tx,rx))=stream{
-                                let _=authorized(&state,&conn,channels::receive(socket,&conn,tx,rx)).await;
+                                if result=="tcp" {let _=authorized(&state,&conn,tunnel(socket,tx,rx)).await;}else{let _=authorized(&state,&conn,channels::receive(socket,&conn,tx,rx)).await;}
                             }
                         }
                         error=>{
@@ -162,10 +164,24 @@ async fn local_request(socket: &mut UnixStream, state: &State) -> Result<(Value,
         ),
         "revoke" => {
             let id = devices().revoke(host)?;
+            state.grants.lock().unwrap().retain(|(d, _)| *d != id);
             let _ = state.revoked.send(id);
             json!(format!("Revoked {host}"))
         }
-        "join" | "open" | "sessions" => {
+        "allow" => {
+            let port = serde_json::from_value::<u16>(req["port"].clone())?;
+            ensure!(port != 0, "invalid port");
+            let id = devices().0.get(host).context("unknown device")?.id;
+            if req["remove"] == true {
+                state.grants.lock().unwrap().remove(&(id, port));
+                let _ = state.revoked.send(id);
+                json!("Port access removed")
+            } else {
+                state.grants.lock().unwrap().insert((id, port));
+                json!("Port access granted")
+            }
+        }
+        "join" | "open" | "sessions" | "tcp" => {
             let (device, request) = if cmd == "join" {
                 let ticket = req["ticket"]
                     .as_str()
@@ -217,7 +233,7 @@ async fn local_request(socket: &mut UnixStream, state: &State) -> Result<(Value,
                     json!(format!("Paired with {name}"))
                 }
                 "sessions" => reply["sessions"].clone(),
-                _ => return Ok((Value::Null, Some((conn, tx, rx)))),
+                _ => return Ok((json!(cmd), Some((conn, tx, rx)))),
             }
         }
         _ => bail!("unknown P2P request"),
@@ -251,6 +267,16 @@ async fn incoming_request(state: &State, conn: &Connection) -> Result<()> {
             })
             .await??;
         }
+        Some("tcp") if state.trusted(id) => {
+            let port = serde_json::from_value::<u16>(req["port"].clone())?;
+            ensure!(
+                state.grants.lock().unwrap().contains(&(id, port)),
+                "port not granted"
+            );
+            let socket = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
+            send(&mut tx, &reply).await?;
+            return authorized(state, conn, tunnel(socket, tx, rx)).await;
+        }
         Some("open") if state.trusted(id) => {
             let name = req["session"]
                 .as_str()
@@ -280,5 +306,24 @@ async fn incoming_request(state: &State, conn: &Connection) -> Result<()> {
     send(&mut tx, &reply).await?;
     tx.finish()?;
     let _ = timeout(WAIT, tx.stopped()).await;
+    Ok(())
+}
+
+async fn tunnel(
+    socket: impl AsyncRead + AsyncWrite + Unpin,
+    mut tx: iroh::endpoint::SendStream,
+    mut rx: iroh::endpoint::RecvStream,
+) -> Result<()> {
+    let (mut reader, mut writer) = tokio::io::split(socket);
+    tokio::try_join!(
+        async {
+            tokio::io::copy(&mut reader, &mut tx).await?;
+            tx.shutdown().await
+        },
+        async {
+            tokio::io::copy(&mut rx, &mut writer).await?;
+            writer.shutdown().await
+        }
+    )?;
     Ok(())
 }

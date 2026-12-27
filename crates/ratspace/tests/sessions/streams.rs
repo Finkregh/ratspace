@@ -193,6 +193,57 @@ fn pairing_is_single_use_and_revocation_disconnects_live_import() {
             .unwrap()
             .contains("through-peer")
     });
+    use std::{
+        io::{Read, Write},
+        net::{TcpListener, TcpStream},
+    };
+    let http = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = http.local_addr().unwrap().port().to_string();
+    let local = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+        .to_string();
+    b.run(&[
+        "-s",
+        "desk",
+        "workspace",
+        "forward",
+        "bee:work",
+        &port,
+        "--local",
+        &local,
+    ]);
+    let read = || {
+        let mut client = TcpStream::connect(format!("127.0.0.1:{local}")).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        client.write_all(b"ping").unwrap();
+        let mut buf = [0; 4];
+        client.read_exact(&mut buf).map(|_| buf)
+    };
+    assert!(read().is_err(), "no port access before a grant");
+    a.run(&["allow-port", "laptop", &port]);
+    std::thread::spawn(move || {
+        let (mut client, _) = http.accept().unwrap();
+        let mut buf = [0; 4];
+        client.read_exact(&mut buf).unwrap();
+        client.write_all(&buf).unwrap();
+    });
+    assert_eq!(read().unwrap(), *b"ping");
+    b.run(&[
+        "-s",
+        "desk",
+        "workspace",
+        "forward",
+        "bee:work",
+        &port,
+        "--local",
+        &local,
+        "--stop",
+    ]);
     a.run(&["devices", "--revoke", "laptop"]);
     super::until(|| b.run(&["-s", "desk", "workspace", "imports"])[0]["connected"] == false);
     assert_eq!(a.run(&["devices"]), serde_json::json!([]));

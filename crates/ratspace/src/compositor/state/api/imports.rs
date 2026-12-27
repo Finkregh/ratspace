@@ -57,7 +57,7 @@ impl State {
             self.api
                 .imports
                 .iter()
-                .map(|(key, c)| json!({"target":key,"connected":c.sender.is_some(),"clipboard":c.clipboard}))
+                .map(|(key, c)| json!({"target":key,"connected":c.sender.is_some(),"clipboard":c.clipboard,"transport":if c.paired{"p2p"}else{"ssh"},"forwards":c.forwards.iter().map(|(local,f)|json!({"local":local,"remote":f.remote})).collect::<Vec<_>>()}))
                 .collect(),
         )
     }
@@ -158,6 +158,7 @@ impl State {
             }
             Message::Offline | Message::Replaced => {
                 c.sender = None;
+                c.forwards.clear();
                 c.visible.clear();
                 c.ports.clear();
                 if let Some(mux) = &mut self.multiplexer {
