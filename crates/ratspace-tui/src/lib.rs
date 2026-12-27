@@ -1,0 +1,233 @@
+//! An ordinary terminal is a viewer. The host owns PTYs and component processes.
+mod input;
+mod layout;
+mod render;
+
+use anyhow::{Result, bail};
+use crossterm::{
+    event::{
+        self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+        Event, KeyModifiers,
+    },
+    execute,
+};
+use ratatui::{buffer::Buffer, layout::Rect};
+use ratspace_client::{Change, Client, Image, Sender, model::Workspace};
+use rustc_hash::FxHashMap;
+use std::{
+    io::stdout,
+    net::Shutdown,
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
+
+enum Message {
+    Input(Event),
+    Update(Change),
+    Closed(anyhow::Error),
+}
+#[derive(Default)]
+struct Surface {
+    grid: Option<Buffer>,
+    image: Option<Image>,
+    changed: Option<Instant>,
+}
+#[derive(Default)]
+struct View {
+    meta: Option<Workspace>,
+    active: u64,
+    tab: usize,
+    space: bool,
+    frames: FxHashMap<u64, Surface>,
+    camera: layout::Camera,
+    last: (f64, f64),
+    drag: Option<input::Drag>,
+    confirm: Option<u64>,
+    follow_new: bool,
+    subscribed: Option<(Vec<u64>, u16, u16)>,
+    regions: Vec<layout::Region>,
+    bounds: Rect,
+    leader: Option<KeyModifiers>,
+}
+struct Restore;
+impl Drop for Restore {
+    fn drop(&mut self) {
+        let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
+        ratatui::restore();
+    }
+}
+
+pub fn run(mut client: Client, leader: &str) -> Result<()> {
+    let leader = match leader.to_ascii_lowercase().as_str() {
+        "alt" => KeyModifiers::ALT,
+        "ctrl" | "control" => KeyModifiers::CONTROL,
+        "super" => KeyModifiers::SUPER,
+        _ => bail!("TUI leader must be alt, ctrl or super"),
+    };
+    let sender = client.sender.clone();
+    let socket = client.socket().try_clone()?;
+    let (tx, rx) = mpsc::sync_channel(16);
+    let inputs = tx.clone();
+    let mut term = ratatui::try_init()?;
+    let _restore = Restore;
+    execute!(stdout(), EnableMouseCapture, EnableBracketedPaste)?;
+    thread::spawn(move || {
+        loop {
+            match client.receive() {
+                Ok(c) => {
+                    if tx.send(Message::Update(c)).is_err() {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    let _ = tx.send(Message::Closed(e));
+                    break;
+                }
+            }
+        }
+    });
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stopped = stop.clone();
+    let reader = thread::spawn(move || {
+        while !stopped.load(std::sync::atomic::Ordering::Relaxed) {
+            let result = event::poll(Duration::from_millis(100)).and_then(|ready| {
+                if ready {
+                    event::read().map(Some)
+                } else {
+                    Ok(None)
+                }
+            });
+            match result {
+                Ok(Some(e)) => {
+                    if inputs.send(Message::Input(e)).is_err() {
+                        break;
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    let _ = inputs.send(Message::Closed(e.into()));
+                    break;
+                }
+            }
+        }
+    });
+    let result = (|| -> Result<()> {
+        let mut view = View {
+            leader: Some(leader),
+            ..View::default()
+        };
+        loop {
+            let moving = view.space
+                && view.frames.values().any(|f| {
+                    f.changed
+                        .is_some_and(|t| t.elapsed() < Duration::from_millis(350))
+                });
+            let first = if moving {
+                rx.recv_timeout(Duration::from_millis(40)).ok()
+            } else {
+                Some(rx.recv()?)
+            };
+            for msg in first.into_iter().chain(rx.try_iter().take(31)) {
+                match msg {
+                    Message::Closed(e) => return Err(e),
+                    Message::Input(event) => {
+                        if !view.input(&sender, event)? {
+                            return Ok(());
+                        }
+                    }
+                    Message::Update(change) => view.update(&sender, change)?,
+                }
+            }
+            term.draw(|frame| {
+                let bounds = frame.area();
+                view.arrange(bounds);
+                view.draw(frame.buffer_mut());
+            })?;
+            view.subscribe(&sender)?;
+        }
+    })();
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    drop(rx);
+    let _ = socket.shutdown(Shutdown::Both);
+    let _ = reader.join();
+    result
+}
+
+impl View {
+    fn update(&mut self, tx: &Sender, change: Change) -> Result<()> {
+        match change {
+            Change::Workspace(meta) => {
+                self.frames
+                    .retain(|id, _| meta.panes.iter().any(|p| p.id == *id));
+                self.tab = self.tab.min(meta.tabs.len().saturating_sub(1));
+                if !meta
+                    .tabs
+                    .get(self.tab)
+                    .is_some_and(|t| t.panes.contains(&self.active))
+                {
+                    self.active = meta
+                        .tabs
+                        .get(self.tab)
+                        .and_then(|t| t.panes.first())
+                        .copied()
+                        .unwrap_or_default();
+                }
+                let new = if self.follow_new {
+                    self.meta.as_ref().and_then(|old| {
+                        meta.panes
+                            .iter()
+                            .find(|p| !old.panes.iter().any(|a| a.id == p.id))
+                            .map(|p| p.id)
+                    })
+                } else {
+                    None
+                };
+                self.meta = Some(meta);
+                if let Some(id) = new {
+                    self.select(id);
+                    self.follow_new = false;
+                }
+            }
+            Change::Grid(id, mut update) => {
+                if self
+                    .meta
+                    .as_ref()
+                    .is_some_and(|m| m.panes.iter().any(|p| p.id == id))
+                {
+                    let s = self.frames.entry(id).or_default();
+                    if let Some(image) = update.image.take() {
+                        s.image = image
+                    }
+                    update.apply(&mut s.grid)?;
+                    s.changed = Some(Instant::now());
+                }
+                tx.ack(id)?;
+            }
+            Change::Other(_) => {}
+        }
+        Ok(())
+    }
+    fn subscribe(&mut self, tx: &Sender) -> Result<()> {
+        let ids = self
+            .regions
+            .iter()
+            .map(|r| r.id)
+            .take(128)
+            .collect::<Vec<_>>();
+        let w = self.regions.iter().map(|r| r.area.width).max().unwrap_or(1);
+        let h = self
+            .regions
+            .iter()
+            .map(|r| r.area.height)
+            .max()
+            .unwrap_or(1)
+            .saturating_mul(2);
+        let next = (ids, w, h);
+        if self.subscribed.as_ref() != Some(&next) {
+            tx.subscribe(next.0.clone(), w, h)?;
+            self.subscribed = Some(next);
+        }
+        Ok(())
+    }
+}

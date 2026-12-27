@@ -72,9 +72,14 @@ pub(crate) enum Command {
     Host(crate::session::Host),
     /// Create or resume a desktop. Omit NAME for the picker or an automatic name with --headless or --json.
     Open(session::Open),
-    /// View a running session without creating one.
+    /// Restricted stdio endpoint for remote session clients.
+    #[command(hide = true)]
+    Bridge { name: crate::session::Name },
+    /// Attach to NAME or HOST:NAME. Use --tui inside a terminal.
     Attach {
-        name: Option<crate::session::Name>,
+        name: Option<String>,
+        #[arg(long, conflicts_with = "tty")]
+        tui: bool,
         /// Display the session on the current virtual console.
         #[arg(long)]
         tty: bool,
@@ -322,11 +327,29 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             }
             return session::open(start, json_output, pane_socket);
         }
-        Command::Attach { name, tty } => {
+        Command::Bridge { name } => return session::bridge(name),
+        Command::Attach { name, tty, tui } => {
             if explicit_target || json_output {
                 bail!("use ratspace attach [NAME] [--tty]");
             }
-            return session::attach(name, tty, pane_socket);
+            let terminal = tui
+                || (!tty
+                    && pane_socket.is_none()
+                    && std::io::stdin().is_terminal()
+                    && (std::env::var_os("SSH_TTY").is_some()
+                        || (!crate::output::has_display() && !crate::output::detect_tty())));
+            if let Some(target) = name.as_deref().filter(|s| s.contains(':')) {
+                let client =
+                    ratspace_client::Client::connect(ratspace_client::ssh(&target.parse()?)?)?;
+                return ratspace_tui::run(client, &crate::Config::load()?.keyboard.tui_leader);
+            }
+            return session::attach(
+                name.map(|n| n.parse().map_err(anyhow::Error::msg))
+                    .transpose()?,
+                tty,
+                terminal,
+                pane_socket,
+            );
         }
         Command::Switch { name } => {
             if !explicit_target && inherited_socket.is_none() {

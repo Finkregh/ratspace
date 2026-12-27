@@ -82,7 +82,12 @@ pub(super) fn open(options: Open, json: bool, current: Option<&Path>) -> Result<
     view(info, tty, current)
 }
 
-pub(super) fn attach(name: Option<Name>, tty: bool, current: Option<&Path>) -> Result<()> {
+pub(super) fn attach(
+    name: Option<Name>,
+    tty: bool,
+    tui: bool,
+    current: Option<&Path>,
+) -> Result<()> {
     let info = match name {
         Some(name) => existing(&name)?,
         None => {
@@ -92,6 +97,13 @@ pub(super) fn attach(name: Option<Name>, tty: bool, current: Option<&Path>) -> R
             info
         }
     };
+    if tui {
+        let socket = ratspace_client::local(&info.socket)?;
+        return ratspace_tui::run(
+            ratspace_client::Client::connect(socket)?,
+            &crate::Config::load()?.keyboard.tui_leader,
+        );
+    }
     view(info, tty || crate::output::detect_tty(), current)
 }
 
@@ -234,4 +246,32 @@ pub(super) fn run(command: SessionCommand, json: bool) -> Result<()> {
         SessionCommand::Inspect { name } => describe(&existing(&name)?, json),
         SessionCommand::Stop { name } => stop(name, json),
     }
+}
+
+/// SSH runs this restricted stdio bridge as the authenticated Unix user.
+pub(super) fn bridge(name: Name) -> Result<()> {
+    use std::{io, net::Shutdown};
+    let info = session::Host {
+        name: Some(name),
+        ..Default::default()
+    }
+    .launch()?;
+    let mut socket = ratspace_client::local(&info.socket)?;
+    let mut writer = socket.try_clone()?;
+    std::thread::spawn(move || {
+        let _ = io::copy(&mut io::stdin().lock(), &mut writer);
+        let _ = writer.shutdown(Shutdown::Both);
+    });
+    let mut out = io::stdout().lock();
+    let mut block = [0u8; 65536];
+    loop {
+        use io::{Read, Write};
+        let n = socket.read(&mut block)?;
+        if n == 0 {
+            break;
+        }
+        out.write_all(&block[..n])?;
+        out.flush()?;
+    }
+    Ok(())
 }

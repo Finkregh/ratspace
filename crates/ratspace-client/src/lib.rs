@@ -34,7 +34,12 @@ impl Sender {
             .try_send(packet)
             .map_err(|_| anyhow::anyhow!("session disconnected or input queue full"))
     }
-    pub fn send(&self, kind: Kind, id: u64, value: &impl serde::Serialize) -> Result<()> {
+    pub fn send(
+        &self,
+        kind: Kind,
+        id: u64,
+        value: &(impl serde::Serialize + ?Sized),
+    ) -> Result<()> {
         self.packet(Packet::new(kind, id, serde_json::to_vec(value)?))
     }
     pub fn input(&self, id: u64, event: &Event) -> Result<()> {

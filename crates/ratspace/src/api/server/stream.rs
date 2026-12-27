@@ -33,6 +33,7 @@ pub(crate) enum Message {
     Open(mpsc::SyncSender<Sample>, u32),
     Subscribe(Subscription),
     Ack(u64),
+    Action(u64, String),
     Input(u64, crossterm::event::Event),
     Close(u64),
     End,
@@ -87,6 +88,7 @@ fn read(mut socket: UnixStream, tx: &DispatchSender, id: u64) -> Result<()> {
                 ensure!(s.panes.len() <= 128, "too many panes");
                 Message::Subscribe(s)
             }
+            Kind::Action => Message::Action(p, serde_json::from_slice(&packet.bytes)?),
             Kind::Ack => Message::Ack(p),
             Kind::Close => Message::Close(p),
             _ => anyhow::bail!("unexpected viewer message"),

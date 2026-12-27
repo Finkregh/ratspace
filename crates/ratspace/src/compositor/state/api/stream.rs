@@ -64,6 +64,13 @@ impl State {
                         peer.view = view;
                         peer.draw = now;
                     }
+                    Message::Action(n, action)
+                        if peer.caps & ratspace_protocol::INPUT != 0
+                            && (peer.view.panes.contains(&n) || n == 0) =>
+                    {
+                        peer.check = now;
+                        self.stream_action(n, &action);
+                    }
                     Message::Ack(id) => {
                         peer.window.acknowledge(id);
                     }

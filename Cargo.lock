@@ -2865,6 +2865,7 @@ dependencies = [
  "ratspace-client",
  "ratspace-component",
  "ratspace-protocol",
+ "ratspace-tui",
  "raw-window-handle",
  "regex",
  "rusqlite",
@@ -2918,6 +2919,18 @@ version = "0.4.0"
 dependencies = [
  "lz4_flex",
  "serde",
+]
+
+[[package]]
+name = "ratspace-tui"
+version = "0.4.0"
+dependencies = [
+ "anyhow",
+ "crossterm",
+ "ratatui",
+ "ratspace-client",
+ "ratspace-protocol",
+ "rustc-hash",
 ]
 
 [[package]]
