@@ -85,24 +85,27 @@ List trusted devices with `ratspace devices`. Revoke access with `ratspace devic
 
 ## Share text or a port
 
+After importing a pane, tab or workspace, select `server:work` in [Remotes](components.md#remotes) on your laptop.
+
+### Share clipboard text
+
+Clipboard sharing is off by default. Enable it on both machines to copy text on one and paste it on the other.
+
+1. On the server, run `ratspace -s work workspace clipboard on`.
+2. On your laptop, press <kbd>c</kbd> in Remotes or run `ratspace workspace clipboard on --target server:work`.
+
+Only newly copied text is shared, up to 128 KiB at a time. Press <kbd>c</kbd> again or use `off` on either machine to stop.
+
+### Forward a port
+
+Say your dev server listens on port `3000`. Forward it to port `8080` on your laptop to open the app in your local browser.
+
 <div data-remote-demo="port"></div>
 
-<details>
-<summary>Open a remote dev server in your browser</summary>
+1. For P2P, run `ratspace allow-port laptop 3000` on the server. SSH uses the server's forwarding policy.
+2. On your laptop, press <kbd>f</kbd> in Remotes and enter `8080:3000` (local port first).
+3. Open `http://127.0.0.1:8080`. The forwarded port is only available on your laptop.
 
-For P2P, run `ratspace allow-port laptop 3000` on the server. SSH uses the server's forwarding policy.
-
-While the workspace is imported, press <kbd>F</kbd> on the connection in Remotes and enter `8080:3000`. Open `http://127.0.0.1:8080` on your laptop.
-
-Press <kbd>S</kbd> and enter `8080` to stop. Disconnecting also closes the listener. Remove the P2P grant with `ratspace allow-port laptop 3000 --remove`.
-
-</details>
-
-<details>
-<summary>Share clipboard text both ways</summary>
-
-Sharing starts off. Run `ratspace -s work workspace clipboard on` on the server. On your laptop, press <kbd>C</kbd> on the connection in Remotes or run `ratspace workspace clipboard on --target server:work`. Use `off` on either side to stop.
-
-</details>
+To stop forwarding, press <kbd>s</kbd> and enter `8080`, or disconnect. To revoke P2P access to the port, run `ratspace allow-port laptop 3000 --remove` on the server.
 
 For the implementation, see [Session architecture](session-architecture.md).
