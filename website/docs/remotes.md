@@ -102,3 +102,5 @@ Press <kbd>S</kbd> and enter `8080` to stop. Disconnecting also closes the liste
 Sharing starts off. Run `ratspace -s work workspace clipboard on` on bee. On your laptop, press <kbd>C</kbd> on the connection in Remotes or run `ratspace workspace clipboard on --target bee:work`. Use `off` on either side to stop.
 
 </details>
+
+For the implementation, see [Session architecture](session-architecture.md).

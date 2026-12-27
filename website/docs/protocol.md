@@ -337,6 +337,8 @@ Use the string IDs from `workspace.browse` and pass its `generation` to reject a
 
 ### Session stream
 
+See [Session architecture](session-architecture.md) for how the host schedules updates and how viewers reconnect.
+
 Send `session.stream` on the private socket to upgrade directly to binary frames. Use `ratspace-client` for the handshake, subscriptions and grid updates. This protocol is experimental.
 
 1. The host writes `RSPC`, a little-endian 16-bit version (1) and 32-bit capability flags. The client replies with the shared capabilities. Both ends require cell updates.

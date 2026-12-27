@@ -12,5 +12,6 @@
 
 # For developers
 
+- [Session architecture](session-architecture.md)
 - [Build a component](component-sdk.md)
 - [API reference](protocol.md)
