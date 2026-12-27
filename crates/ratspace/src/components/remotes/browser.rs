@@ -1,20 +1,16 @@
-//! Navigation is local once a session's catalog has arrived.
+//! Expand a machine or session on demand. Moving through an open branch never dials.
 use super::{Remotes, Result, Value, discovery};
-use anyhow::Context;
+use crate::session::profiles::{Accent, Profile};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
-pub(super) enum Page {
-    #[default]
-    Devices,
-    Sessions {
-        host: String,
-        names: Vec<String>,
-    },
-    Catalog {
-        target: String,
-        data: Value,
-        tab: Option<String>,
-    },
+pub(super) struct Tree {
+    pub devices: BTreeMap<String, String>,
+    pub sessions: BTreeMap<String, Vec<String>>,
+    pub catalogs: BTreeMap<String, Value>,
+    pub hosts: BTreeSet<String>,
+    pub open: BTreeSet<String>,
+    pub folded: BTreeSet<(String, String)>,
 }
 
 #[derive(PartialEq)]
@@ -30,28 +26,39 @@ pub(super) struct Row {
     pub item: Item,
     pub label: String,
     pub detail: String,
+    pub prefix: String,
+    pub parent: Option<usize>,
+    pub expanded: bool,
+    pub accent: Accent,
 }
 
 impl Row {
-    fn session(target: &str, imports: &Value) -> Self {
-        let c = connection(imports, target);
-        let mut detail = match &c["connected"] {
-            Value::Bool(true) => "online",
-            Value::Bool(false) => "offline",
-            _ => "session",
+    pub fn host(&self) -> &str {
+        self.target.split(':').next().unwrap_or_default()
+    }
+
+    fn child(&self, parent: usize, last: bool, item: Item, label: String, detail: String) -> Self {
+        let mut prefix = self.prefix.clone();
+        if self.parent.is_some() {
+            let tail = if prefix.ends_with("└─") {
+                "  "
+            } else {
+                "│ "
+            };
+            prefix.pop();
+            prefix.pop();
+            prefix.push_str(tail);
         }
-        .to_owned();
-        if c["clipboard"] == true {
-            detail.push_str(" · clipboard")
-        }
-        for f in c["forwards"].as_array().into_iter().flatten() {
-            detail.push_str(&format!(" · {}→{}", f["local"], f["remote"]));
-        }
+        prefix.push_str(if last { "└─" } else { "├─" });
         Self {
-            target: target.into(),
-            item: Item::Session,
-            label: target.into(),
+            target: self.target.clone(),
+            item,
+            label,
             detail,
+            prefix,
+            parent: Some(parent),
+            expanded: false,
+            accent: self.accent,
         }
     }
 }
@@ -65,148 +72,302 @@ pub(super) fn connection<'a>(imports: &'a Value, target: &str) -> &'a Value {
         .unwrap_or(&Value::Null)
 }
 
+fn session_detail(c: &Value) -> String {
+    let mut detail = match &c["connected"] {
+        Value::Bool(true) => "online",
+        Value::Bool(false) => "offline",
+        _ => "session",
+    }
+    .to_owned();
+    if c["clipboard"] == true {
+        detail.push_str(" · clipboard")
+    }
+    for f in c["forwards"].as_array().into_iter().flatten() {
+        detail.push_str(&format!(" · {}→{}", f["local"], f["remote"]));
+    }
+    detail
+}
+
+impl Tree {
+    pub fn forget(&mut self, target: &str) {
+        self.open.remove(target);
+        self.catalogs.remove(target);
+        self.folded.retain(|(t, _)| t != target);
+    }
+
+    pub fn discover(&mut self) -> Result<()> {
+        self.devices = discovery::machines()?
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| Some((m["host"].as_str()?.into(), m["transport"].as_str()?.into())))
+            .collect();
+        Ok(())
+    }
+
+    fn append_tabs(&self, rows: &mut Vec<Row>, parent: usize, link: &Value) {
+        let target = rows[parent].target.clone();
+        let Some(tabs) = self
+            .catalogs
+            .get(&target)
+            .and_then(|v| v["tabs"].as_array())
+        else {
+            return;
+        };
+        for (i, t) in tabs.iter().enumerate() {
+            let (Some(id), Some(panes)) = (t["id"].as_str(), t["panes"].as_array()) else {
+                continue;
+            };
+            let linked = link["all"] == true
+                || link["tabs"]
+                    .as_array()
+                    .is_some_and(|tabs| tabs.iter().any(|n| n == id));
+            let mark = if linked { "✓ " } else { "" };
+            let label = format!("{mark}Tab {}", t["number"].as_str().unwrap_or("?"));
+            let count = panes.len();
+            let detail = format!("{count} pane{}", if count == 1 { "" } else { "s" });
+            let mut row = rows[parent].child(
+                parent,
+                i + 1 == tabs.len(),
+                Item::Tab(id.into()),
+                label,
+                detail,
+            );
+            row.expanded = !self.folded.contains(&(target.clone(), id.into()));
+            let index = rows.len();
+            rows.push(row);
+            if !rows[index].expanded {
+                continue;
+            }
+            for (j, p) in panes.iter().enumerate() {
+                let Some(id) = p["id"].as_str() else { continue };
+                let title = p["title"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or(id);
+                let mark = if link["panes"][id].is_string() {
+                    "✓ "
+                } else {
+                    ""
+                };
+                rows.push(rows[index].child(
+                    index,
+                    j + 1 == panes.len(),
+                    Item::Pane(id.into()),
+                    format!("{mark}{title}"),
+                    p["kind"].as_str().unwrap_or_default().into(),
+                ));
+            }
+        }
+    }
+}
+
 impl Remotes {
-    pub(super) fn enter(&mut self, page: Page) {
-        self.history
-            .push((std::mem::replace(&mut self.page, page), self.selected));
-        self.reset(0);
-    }
-    fn reset(&mut self, selected: usize) {
-        self.selected = selected;
-        self.offset = 0;
-        self.rows.clear();
-    }
-    pub(super) fn back(&mut self) -> Result<bool> {
-        if let Page::Catalog {
-            tab: Some(id),
-            data,
-            ..
-        } = &self.page
-        {
-            let index = data["tabs"]
-                .as_array()
-                .and_then(|tabs| tabs.iter().position(|t| t["id"] == *id))
-                .unwrap_or_default();
-            self.open_tab(None, index);
-        } else if let Some((page, selected)) = self.history.pop() {
-            self.page = page;
-            self.reset(selected);
-        } else {
-            return Ok(false);
-        }
-        self.rebuild()?;
-        Ok(true)
-    }
-    pub(super) fn open_tab(&mut self, id: Option<String>, index: usize) {
-        if let Page::Catalog { tab, .. } = &mut self.page {
-            *tab = id;
-            self.reset(index);
-        }
-    }
-    pub(super) fn rebuild(&mut self) -> Result<bool> {
+    pub(super) fn rebuild(&mut self) {
         let mut rows = vec![];
-        let imports = &self.imports;
-        let mut heading = String::new();
-        match &self.page {
-            Page::Devices => {
-                heading.push_str("Connections & devices");
-                for c in imports.as_array().context("missing imports")? {
-                    rows.push(Row::session(
-                        c["target"].as_str().unwrap_or_default(),
-                        imports,
-                    ));
-                }
-                rows.sort_by(|a, b| a.target.cmp(&b.target));
-                for machine in discovery::machines()?.as_array().into_iter().flatten() {
-                    let host = machine["host"].as_str().unwrap_or_default();
-                    rows.push(Row {
-                        target: host.into(),
-                        label: host.into(),
-                        item: Item::Machine(machine["transport"] == "p2p"),
-                        detail: machine["transport"]
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_uppercase(),
-                    });
-                }
+        let mut devices = self.tree.devices.clone();
+        let mut targets = BTreeSet::new();
+        for c in self.imports.as_array().into_iter().flatten() {
+            if let Some((host, name)) = c["target"].as_str().and_then(|s| s.split_once(':')) {
+                devices.insert(
+                    host.into(),
+                    c["transport"].as_str().unwrap_or_default().into(),
+                );
+                targets.insert((host, name));
             }
-            Page::Sessions { host, names } => {
-                heading = format!("{host} / Sessions");
-                for name in names {
-                    rows.push(Row::session(&format!("{host}:{name}"), imports));
-                }
+        }
+        for (host, names) in &self.tree.sessions {
+            for name in names {
+                targets.insert((host.as_str(), name.as_str()));
             }
-            Page::Catalog { target, data, tab } => {
-                heading = format!("{target} / Tabs");
-                let link = connection(imports, target);
-                for t in data["tabs"].as_array().context("missing tabs")? {
-                    let id = t["id"].as_str().context("missing tab id")?;
-                    let label = format!("Tab {}", t["number"].as_str().unwrap_or("?"));
-                    let panes = t["panes"].as_array().context("missing panes")?;
-                    if let Some(selected) = tab {
-                        if id != selected {
-                            continue;
-                        }
-                        heading = format!("{target} / {label} / Panes");
-                        for p in panes {
-                            let id = p["id"].as_str().context("missing pane id")?;
-                            let title = p["title"]
-                                .as_str()
-                                .filter(|s| !s.trim().is_empty())
-                                .unwrap_or(id);
-                            let mark = if link["panes"][id].is_string() {
-                                "✓ "
-                            } else {
-                                ""
-                            };
-                            rows.push(Row {
-                                target: target.clone(),
-                                item: Item::Pane(id.into()),
-                                label: format!("{mark}{title}"),
-                                detail: p["kind"].as_str().unwrap_or_default().into(),
-                            });
-                        }
-                    } else {
-                        let linked = link["all"] == true
-                            || link["tabs"]
-                                .as_array()
-                                .is_some_and(|tabs| tabs.iter().any(|n| n == id));
-                        let names = panes
-                            .iter()
-                            .filter_map(|p| p["title"].as_str())
-                            .take(3)
-                            .collect::<Vec<_>>()
-                            .join(" · ");
-                        let count = panes.len();
-                        rows.push(Row {
-                            target: target.clone(),
-                            item: Item::Tab(id.into()),
-                            label: if linked {
-                                format!("✓ {label}")
-                            } else {
-                                label
-                            },
-                            detail: format!(
-                                "{count} pane{}  {names}",
-                                if count == 1 { "" } else { "s" }
-                            ),
-                        });
-                    }
+        }
+        for key in self.tree.catalogs.keys() {
+            if let Some((host, name)) = key.split_once(':') {
+                devices.entry(host.into()).or_insert_with(|| "ssh".into());
+                targets.insert((host, name));
+            }
+        }
+        for (host, transport) in devices {
+            let default = Profile::default();
+            let profile = self.profiles.get(&host).unwrap_or(&default);
+            let name = profile.label(&host);
+            let transport = if host == "local" {
+                "local"
+            } else {
+                transport.as_str()
+            };
+            let detail = if name == host {
+                transport.to_uppercase()
+            } else {
+                format!("{} · {host}", transport.to_uppercase())
+            };
+            let root = rows.len();
+            rows.push(Row {
+                label: name.into(),
+                target: host.clone(),
+                detail,
+                item: Item::Machine(transport == "p2p"),
+                prefix: String::new(),
+                parent: None,
+                expanded: self.tree.hosts.contains(&host),
+                accent: profile.color,
+            });
+            if !rows[root].expanded {
+                continue;
+            }
+            let mut sessions = targets
+                .range((host.as_str(), "")..)
+                .take_while(|(h, _)| *h == host)
+                .peekable();
+            while let Some((_, name)) = sessions.next() {
+                let target = format!("{host}:{name}");
+                let c = connection(&self.imports, &target);
+                let mut row = rows[root].child(
+                    root,
+                    sessions.peek().is_none(),
+                    Item::Session,
+                    (*name).into(),
+                    session_detail(c),
+                );
+                row.expanded = self.tree.open.contains(&target);
+                row.target = target;
+                let index = rows.len();
+                rows.push(row);
+                if rows[index].expanded {
+                    self.tree.append_tabs(&mut rows, index, c)
                 }
             }
         }
-        if rows == self.rows && heading == self.heading {
-            return Ok(false);
+        // A disappearing leaf should select its parent, never a different pane
+        // that happened to slide into the same row.
+        let mut current = self.rows.get(self.selected);
+        let mut selected = None;
+        while let Some(r) = current {
+            selected = rows.iter().position(|v| {
+                v.target == r.target
+                    && v.item == r.item
+                    && v.parent.map(|i| &rows[i].item) == r.parent.map(|i| &self.rows[i].item)
+            });
+            if selected.is_some() {
+                break;
+            }
+            current = r.parent.map(|i| &self.rows[i]);
         }
-        let current = self.rows.get(self.selected);
-        self.selected = current
-            .and_then(|r| {
-                rows.iter()
-                    .position(|v| v.target == r.target && v.item == r.item)
-            })
-            .unwrap_or(self.selected.min(rows.len().saturating_sub(1)));
-        self.heading = heading;
+        self.selected = selected.unwrap_or_default();
         self.rows = rows;
-        Ok(true)
+    }
+
+    pub(super) fn expand(&mut self) -> Result<()> {
+        let Some(row) = self.rows.get(self.selected) else {
+            return Ok(());
+        };
+        let target = &row.target;
+        if row.expanded {
+            self.select_child();
+            return Ok(());
+        }
+        match &row.item {
+            Item::Machine(_) => {
+                if target != "local" && !self.tree.sessions.contains_key(target) {
+                    self.sessions(target.clone());
+                    return Ok(());
+                }
+                self.tree.hosts.insert(target.clone());
+            }
+            Item::Session => return self.browse(target.clone()),
+            Item::Tab(id) => {
+                self.tree.folded.remove(&(target.clone(), id.clone()));
+            }
+            Item::Pane(_) => return self.import(false),
+        }
+        self.rebuild();
+        self.select_child();
+        Ok(())
+    }
+
+    pub(super) fn select_child(&mut self) {
+        if self
+            .rows
+            .get(self.selected + 1)
+            .is_some_and(|r| r.parent == Some(self.selected))
+        {
+            self.selected += 1;
+        }
+    }
+
+    pub(super) fn collapse(&mut self) {
+        let Some(row) = self.rows.get(self.selected) else {
+            return;
+        };
+        match &row.item {
+            Item::Machine(_) => {
+                self.tree.hosts.remove(&row.target);
+            }
+            Item::Session => {
+                self.tree.open.remove(&row.target);
+            }
+            Item::Tab(id) => {
+                self.tree.folded.insert((row.target.clone(), id.clone()));
+            }
+            Item::Pane(_) => return,
+        }
+        self.rebuild();
+    }
+
+    pub(super) fn back(&mut self, escape: bool) -> bool {
+        let Some(row) = self.rows.get(self.selected) else {
+            return false;
+        };
+        if row.expanded && !escape {
+            self.collapse();
+        } else if let Some(parent) = row.parent {
+            self.selected = parent;
+            if escape {
+                self.collapse();
+            }
+        } else if row.expanded {
+            self.collapse();
+        } else {
+            return false;
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn folding_one_branch_preserves_the_other_and_removal_selects_the_parent() {
+        let mut ui = Remotes::default();
+        for host in ["alpha", "beta"] {
+            let target = format!("{host}:work");
+            ui.tree.hosts.insert(host.into());
+            ui.tree.open.insert(target.clone());
+            ui.tree.catalogs.insert(
+                target,
+                json!({"tabs":[
+                    {"id":"tab-1","number":"1","panes":[{"id":"pane-1","title":"logs"}]},
+                    {"id":"tab-2","number":"2","panes":[{"id":"pane-1","title":"logs"}]}
+                ]}),
+            );
+        }
+        ui.rebuild();
+        assert_eq!(ui.rows.len(), 12);
+        assert_eq!(ui.rows[3].prefix, "  │ └─");
+        ui.selected = 2;
+        ui.collapse();
+        assert_eq!(ui.rows.len(), 11);
+        assert_eq!(ui.rows.last().unwrap().target, "beta:work");
+        ui.selected = 4;
+        ui.tree.folded.clear();
+        ui.rebuild();
+        assert_eq!(ui.selected, 5); // Same sticky pane, still under Tab 2.
+        ui.tree.catalogs.get_mut("alpha:work").unwrap()["tabs"][1]["panes"] = json!([]);
+        ui.rebuild();
+        assert_eq!(ui.selected, 4);
+        assert_eq!(ui.rows[ui.selected].label, "Tab 2");
     }
 }

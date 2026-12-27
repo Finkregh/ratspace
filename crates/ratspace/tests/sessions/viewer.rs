@@ -2390,9 +2390,33 @@ fn remotes_browses_expands_and_focuses_a_live_import() {
         viewer.key(code, true);
         viewer.key(code, false);
     };
-    assert!(text().contains("local:work"));
+    assert!(
+        text().contains("local") && text().contains("work"),
+        "{}",
+        text()
+    );
+    press(26); // e edits the whole machine, even from a session row.
+    until(|| text().contains("Edit remote"));
+    for code in [46, 38, 56, 114] {
+        // lab, right
+        press(code);
+    }
+    until(|| text().contains("lab") && text().contains("● [●]"));
+    press(36);
+    until(|| {
+        desk(&["pane", "inspect", "pane-2"])["title"]
+            .as_str()
+            .unwrap()
+            .starts_with("lab · ")
+    });
+    assert_eq!(desk(&["workspace", "imports"])[0]["target"], "local:work");
     press(36); // Enter
     until(|| text().contains("Tab 1"));
+    let tree = text();
+    assert!(
+        tree.contains("lab") && tree.contains("work") && tree.contains("└─"),
+        "{tree}"
+    );
     press(36);
     until(|| text().contains("Focus pane"));
     press(36);
@@ -2404,6 +2428,8 @@ fn remotes_browses_expands_and_focuses_a_live_import() {
     until(|| text().contains("✓ logs"));
     let imports = || desk(&["workspace", "imports"]);
     assert_eq!(imports()[0]["panes"].as_object().unwrap().len(), 2);
+    let local = imports()[0]["panes"]["pane-2"].as_str().unwrap().to_owned();
+    assert_eq!(desk(&["pane", "inspect", &local])["title"], "lab · logs");
     desk(&["pane", "focus", id]);
     press(9); // Escape
     until(|| text().contains("i Import"));
@@ -2412,4 +2438,47 @@ fn remotes_browses_expands_and_focuses_a_live_import() {
     let tabs = desk(&["tab", "list"]);
     assert_eq!(tabs.as_array().unwrap().len(), 2);
     assert_eq!(tabs[1]["panes"].as_array().unwrap().len(), 2);
+    // An open branch follows changes on the owner without another browse action.
+    desk(&["pane", "focus", id]);
+    viewer.send(json!({"Resize":{"width":1800,"height":1200,"scale":1.0}}));
+    home.run(&[
+        "-s",
+        "work",
+        "run",
+        "--tab",
+        "2",
+        "--label",
+        "new-build",
+        "--",
+        "sh",
+    ]);
+    until(|| text().contains("new-build"));
+    press(44);
+    press(44);
+    until(|| text().contains("Import pane"));
+    assert_eq!(
+        desk(&["workspace", "imports"])[0]["panes"]
+            .as_object()
+            .unwrap()
+            .len(),
+        2
+    );
+    // Another viewer gets the saved profile without starting Remotes.
+    home.run(&["session", "create", "second"]);
+    home.run(&[
+        "-s",
+        "second",
+        "workspace",
+        "import",
+        "local:work",
+        "--pane",
+        "pane-2",
+    ]);
+    let second = || home.run(&["-s", "second", "pane", "inspect", "pane-2"])["title"].clone();
+    assert_eq!(second(), "lab · logs");
+    desk(&["pane", "focus", id]);
+    press(26);
+    press(119); // Delete resets the profile
+    press(36);
+    until(|| second() == "local · logs");
 }
