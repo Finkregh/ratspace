@@ -280,8 +280,10 @@ impl State {
             }
             // Capture completes on the next render. The encoder can keep serving
             // terminals and control messages while it waits for the GPU.
+            if !peer.window.reserve(n, 6 * 1024 * 1024) {
+                return;
+            }
             self.api.capture = Some(super::capture::Capture::viewer(surface.clone(), peer.id, n));
-            peer.window.reserve(n, 6 * 1024 * 1024);
             peer.pictures.insert(n, now);
             peer.next_picture =
                 now + Duration::from_millis(if peer.view.max_width < 512 { 65 } else { 32 });
@@ -320,17 +322,21 @@ impl State {
             } else {
                 return;
             };
-            let cost = grid.content.len() * std::mem::size_of::<ratatui::buffer::Cell>();
-            (
-                stamp,
-                Sample::Cells(n, grid, pane.component_image().cloned()),
-                cost,
-            )
+            let image = pane.component_image().cloned();
+            let cost = std::mem::size_of_val(grid.content.as_slice())
+                + image.as_ref().map_or(0, |im| im.pixels.len());
+            (stamp, Sample::Cells(n, grid, image), cost)
         };
+        if !peer
+            .window
+            .reserve(n, cost.min(ratspace_protocol::MAX_FRAME))
+        {
+            return;
+        }
         if peer.tx.try_send(sample).is_ok() {
-            peer.window
-                .reserve(n, cost.min(ratspace_protocol::MAX_FRAME));
             peer.seen.insert(n, stamp);
+        } else {
+            peer.window.acknowledge(n);
         }
     }
 }

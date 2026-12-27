@@ -9,10 +9,10 @@ pub struct Window {
 }
 impl Window {
     pub fn available(&self, id: u64) -> bool {
-        self.bytes < 8 * 1024 * 1024 && self.pending.len() < 128 && !self.pending.contains_key(&id)
+        self.bytes < crate::MAX_FRAME && self.pending.len() < 128 && !self.pending.contains_key(&id)
     }
     pub fn reserve(&mut self, id: u64, bytes: usize) -> bool {
-        if !self.available(id) || bytes > crate::MAX_FRAME {
+        if !self.available(id) || bytes > crate::MAX_FRAME - self.bytes {
             return false;
         }
         self.pending.insert(id, bytes);
@@ -36,7 +36,8 @@ fn slow_pane_cannot_consume_another_panes_credit() {
     assert!(w.acknowledge(2));
     assert!(!w.acknowledge(2));
     assert!(!w.available(1));
-    assert!(w.reserve(2, crate::MAX_FRAME));
+    assert!(!w.reserve(2, crate::MAX_FRAME));
+    assert!(w.reserve(2, crate::MAX_FRAME - 800));
     assert!(!w.available(3));
     assert!(w.acknowledge(2));
     assert!(w.available(3));
