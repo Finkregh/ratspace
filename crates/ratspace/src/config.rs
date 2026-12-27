@@ -36,6 +36,7 @@ pub(crate) struct Config {
     /// Command providing status blocks for the leader overlay.
     #[serde(default)]
     pub(crate) bar: BarConfig,
+    /// Clipboard history settings.
     #[serde(default)]
     #[cfg_attr(not(test), expect(dead_code))]
     pub(crate) clipboard: ClipboardConfig,
@@ -44,8 +45,17 @@ pub(crate) struct Config {
 #[derive(Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct ClipboardConfig {
+    /// Number of recent copies to keep; zero disables the history.
     #[serde(deserialize_with = "history_entries_within_limit")]
     pub(crate) history_entries: usize,
+}
+
+impl Default for ClipboardConfig {
+    fn default() -> Self {
+        Self {
+            history_entries: 100,
+        }
+    }
 }
 
 fn history_entries_within_limit<'de, D: Deserializer<'de>>(
@@ -58,14 +68,6 @@ fn history_entries_within_limit<'de, D: Deserializer<'de>>(
         )));
     }
     Ok(entries)
-}
-
-impl Default for ClipboardConfig {
-    fn default() -> Self {
-        Self {
-            history_entries: 100,
-        }
-    }
 }
 
 #[derive(Debug, Deserialize)]

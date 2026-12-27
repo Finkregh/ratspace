@@ -58,7 +58,7 @@ enum Message {
     Export(u64),
     Paste(PaneId, String),
     #[cfg_attr(not(test), expect(dead_code))]
-    Captured(Arc<str>),
+    Captured(String),
 }
 
 pub(super) struct Clipboard {

@@ -86,10 +86,10 @@ impl Worker {
                             }
                         }
                         Destination::Capture { export } => {
-                            let _ = sender.send(Message::Captured(text.as_str().into()));
                             if let Some(host) = host.as_mut().filter(|_| export) {
-                                let _ = host.set_contents(text);
+                                let _ = host.set_contents(text.clone());
                             }
+                            let _ = sender.send(Message::Captured(text));
                         }
                         Destination::Terminal(id) => {
                             let _ = sender.send(Message::Paste(id, text));
@@ -201,7 +201,7 @@ mod tests {
         drop(worker);
         let captured: Vec<_> = std::iter::from_fn(|| messages.try_recv().ok())
             .map(|message| match message {
-                Message::Captured(text) => text.to_string(),
+                Message::Captured(text) => text,
                 _ => panic!("expected captured text"),
             })
             .collect();
