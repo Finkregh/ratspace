@@ -107,7 +107,8 @@ impl State {
                     .into_iter()
                     .map(|(remote, local)| (format!("pane-{remote}"), json!(local.external())))
                     .collect();
-                json!({"target":key, "connected":c.sender.is_some(), "clipboard":c.clipboard,
+                json!({"target":key,
+                "catalog_revision":c.catalog_revision, "connected":c.sender.is_some(), "clipboard":c.clipboard,
                 "transport":if c.paired{"p2p"}else{"ssh"}, "forwards":forwards,
                 "all": c.selection.all, "tabs":c.selection.tabs, "panes":panes})
             })
@@ -309,6 +310,20 @@ impl State {
             mux.panes().count() + additions <= 512,
             "too many panes to import"
         );
+        // The browser only needs tab membership, labels and pane kinds. Focus,
+        // geometry, progress reports and screen updates leave its tree alone.
+        let labels = |p: &ratspace_client::model::Pane| (p.id, p.graphical, p.component.is_some());
+        if link.latest.tabs != meta.tabs
+            || link.latest.panes.len() != meta.panes.len()
+            || link
+                .latest
+                .panes
+                .iter()
+                .zip(&meta.panes)
+                .any(|(a, b)| labels(a) != labels(b) || a.title != b.title)
+        {
+            link.catalog_revision += 1;
+        }
         link.latest = meta.clone();
         link.layouts
             .retain(|name, _| meta.tabs.iter().any(|t| t.id == *name));

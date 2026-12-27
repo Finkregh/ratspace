@@ -116,6 +116,7 @@ pub(crate) struct Connection {
     pub check: std::time::Instant,
     pub selection: selection::Selection,
     pub latest: Arc<Workspace>,
+    pub catalog_revision: u64,
     pub epoch: u64,
     stop: mpsc::SyncSender<bool>,
 }
@@ -184,6 +185,7 @@ impl Connection {
             check: std::time::Instant::now(),
             selection: Default::default(),
             latest: Arc::new(meta),
+            catalog_revision: 1,
             epoch,
             stop,
         };

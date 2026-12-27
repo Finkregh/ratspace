@@ -260,6 +260,17 @@ fn dispatch(
                 .send(Dispatch::Remote(key.to_owned(), reply))
                 .map_err(|_| anyhow::anyhow!("compositor unavailable"))?;
             let cached = wait_for_reply(rx, Some(deadline)).context("remote lookup timed out")?;
+            // A tree refresh must never redial a workspace just disconnected elsewhere.
+            if cached.is_none()
+                && request.method == "workspace.browse"
+                && request.params["cached"] == true
+            {
+                return Ok(Response::error(
+                    request.id,
+                    -32000,
+                    "Workspace disconnected",
+                ));
+            }
             // Only dial on this worker, and only for the first import.
             let opened = if cached.is_none() {
                 match Opened::new(key) {
