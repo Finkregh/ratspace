@@ -105,6 +105,11 @@ pub(crate) enum MultiplexerAction {
     ReturnFromAttention,
     /// Focus the previous pane and its app, when available.
     FocusPreviousPane,
+    /// Focus the pane to the left, right, above or below, across the layout's shared edges.
+    FocusLeft,
+    FocusRight,
+    FocusUp,
+    FocusDown,
     /// Increase the terminal font size.
     IncreaseFontSize,
     /// Decrease the terminal font size.
