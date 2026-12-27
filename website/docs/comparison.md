@@ -6,10 +6,9 @@ Ratspace brings terminals, graphical apps and [coding tools](components.md) toge
 
 ## Coding workspaces
 
-In Ratspace, send a browser screenshot from [Window Capture](components.md#window-capture) to [Prompt Builder](components.md#prompt-builder) and review the fix in [Diff](components.md#diff).
-
 | Tool | Where you work | What you can do |
 | --- | --- | --- |
+| [Ratspace](components.md) | Terminals, apps and components | Connect panes to run tests on save and review changes in [Diff](components.md#diff) |
 | [Terminal Graph](https://terminalgraph.com/) | A canvas on macOS | Connect terminal and browser nodes and let an agent control them over MCP |
 | [cmux](https://cmux.com/) | Split panes and vertical tabs | Keep an agent chat beside Chromium and see which tab needs attention |
 | [Warp](https://www.warp.dev/terminal) | A terminal with a code editor | Review the agent's changes and send comments back for another pass |
@@ -30,6 +29,7 @@ In Ratspace, send a browser screenshot from [Window Capture](components.md#windo
 
 | Project | Display | How you arrange windows |
 | --- | --- | --- |
+| [Ratspace](./#try-it-out) | Wayland | Tile apps alongside terminals or arrange them freely in Space |
 | [Sway](https://swaywm.org/) | Wayland | Split, stack or tab windows |
 | [Hyprland](https://wiki.hypr.land/configuring/layouts/) | Wayland | Choose a dwindle, master, scrolling or monocle layout |
 | [niri](https://github.com/niri-wm/niri) | Wayland | Scroll horizontally through columns |
