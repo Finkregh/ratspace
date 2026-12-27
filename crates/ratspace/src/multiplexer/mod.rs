@@ -127,6 +127,8 @@ pub(crate) enum MultiplexerAction {
     CycleLayout,
     /// Toggle the active pane between tiled and floating placement.
     ToggleFloatingPane,
+    /// Fill the output with the focused pane, preserving the layout underneath.
+    TogglePaneFullscreen,
 }
 
 impl MultiplexerAction {

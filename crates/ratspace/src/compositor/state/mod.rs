@@ -52,6 +52,7 @@ mod clipboard;
 mod close;
 mod floating_exit;
 mod focus;
+mod fullscreen;
 mod handlers;
 mod host_keyboard;
 mod layer_shell;
@@ -158,6 +159,7 @@ pub(crate) struct State {
     pub(super) pty_reapers: Vec<std::thread::JoinHandle<()>>,
     /// Current application keyboard focus, or none while typing into the shell.
     app_focus: Option<WlSurface>,
+    fullscreen: Option<fullscreen::Fullscreen>,
     /// Panes whose terminal is shown instead of their graphical windows.
     terminal_visible_panes: HashSet<PaneId>,
     window_fade: Option<WindowFade>,
@@ -447,6 +449,7 @@ impl State {
             closing_panes: HashSet::new(),
             pty_reapers: Vec::new(),
             app_focus: None,
+            fullscreen: None,
             terminal_visible_panes: HashSet::new(),
             window_fade: None,
             pointer_location: None,
@@ -688,6 +691,7 @@ impl State {
             return false;
         };
         self.space.visible
+            && self.fullscreen.is_none()
             && (matches!(self.space.drag, Some(space::Drag::Resize { .. })) || {
                 let world = self.space_point(location);
                 self.space
@@ -821,6 +825,7 @@ impl State {
     }
 
     fn return_to_splash(&mut self) -> Result<()> {
+        self.fullscreen = None;
         self.set_app_focus(None);
         self.shell_key_repeat = None;
         self.pane_mode = None;
@@ -921,7 +926,7 @@ impl State {
             };
             return (f64::from(size.0), f64::from(size.1));
         }
-        if self.space.visible {
+        if self.space.visible && self.fullscreen.is_none() {
             return (f64::from(self.output_size.0), f64::from(self.output_size.1));
         }
         let Some(renderer) = self.terminal_renderer.as_ref() else {

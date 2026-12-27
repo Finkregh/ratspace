@@ -217,9 +217,11 @@ impl XdgShellHandler for State {
     }
 
     fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
-        if surface.is_initial_configure_sent() {
-            surface.send_configure();
-        }
+        self.app_fullscreen_request(surface, true);
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        self.app_fullscreen_request(surface, false);
     }
 
     fn app_id_changed(&mut self, _surface: ToplevelSurface) {

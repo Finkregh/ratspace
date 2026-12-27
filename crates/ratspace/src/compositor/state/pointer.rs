@@ -128,7 +128,7 @@ impl State {
             InputEvent::PointerButton { event } => {
                 if event.button() == Some(MouseButton::Left) {
                     let location = self.pointer_location.unwrap_or((0.0, 0.0));
-                    let leader_down = self.drag_leader_down();
+                    let leader_down = self.fullscreen.is_none() && self.drag_leader_down();
                     if event.state() == ButtonState::Released && self.resize_drag.take().is_some() {
                         return None;
                     }

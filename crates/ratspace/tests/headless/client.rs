@@ -32,6 +32,7 @@ struct Client {
     scale: Option<i32>,
     configured: bool,
     maximized: bool,
+    fullscreen: bool,
     window_size: (i32, i32),
     frames: u32,
     closed: bool,
@@ -87,6 +88,7 @@ pub(super) fn check_initial_size(socket: UnixStream, expected: (i32, i32)) {
         queue.roundtrip(&mut client).unwrap();
         assert_eq!(client.window_size, expected);
         assert_eq!(client.maximized, !fullscreen);
+        assert_eq!(client.fullscreen, fullscreen);
         // The client still expects a reply, even for an unchanged size.
         client.configured = false;
         request();
@@ -511,6 +513,9 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Client {
                 states,
             } => {
                 state.window_size = (width, height);
+                state.fullscreen = states.as_chunks::<4>().0.iter().any(|bytes| {
+                    u32::from_ne_bytes(*bytes) == xdg_toplevel::State::Fullscreen as u32
+                });
                 state.maximized = states.as_chunks::<4>().0.iter().any(|bytes| {
                     u32::from_ne_bytes(*bytes) == xdg_toplevel::State::Maximized as u32
                 });

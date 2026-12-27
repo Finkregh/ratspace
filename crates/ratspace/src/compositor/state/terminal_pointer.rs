@@ -185,7 +185,7 @@ impl State {
         if self.selecting.is_none() && self.surface_at_pointer(location).is_some() {
             return None;
         }
-        if self.space.visible {
+        if self.space.visible && self.fullscreen.is_none() {
             let (px, py) = self.space_point(location);
             let id = if let Some(drag) = &self.selecting {
                 drag.id
@@ -218,6 +218,10 @@ impl State {
         let (cols, rows) = self.terminal_size();
         let col = location.0 / f64::from(size.w) * f64::from(cols);
         let row = location.1 / f64::from(size.h) * f64::from(rows);
+        if let Some(full) = &self.fullscreen {
+            full.app.is_none().then_some(())?;
+            return self.pane_cell(full.pane, (col, row), (cols, rows));
+        }
         // A floating header must not pass clicks through to a pane behind it.
         let (id, frame) = self
             .pane_arrangement()
@@ -255,11 +259,12 @@ impl State {
             return None;
         }
         let pane = self.multiplexer.as_ref()?.pane(id)?;
-        let (cols, rows) = if pane.font_scale * self.space.text_scale() == 1.0 {
-            (width, height)
-        } else {
-            pane.size()
-        };
+        let (cols, rows) =
+            if self.fullscreen.is_none() && pane.font_scale * self.space.text_scale() == 1.0 {
+                (width, height)
+            } else {
+                pane.size()
+            };
         let col = local_cell(x, width, cols);
         let row = local_cell(y, height, rows);
         Some((id, row, col))

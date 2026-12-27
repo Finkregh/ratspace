@@ -253,7 +253,7 @@ impl State {
         }
         let event = self.process_overlay_pointer(event)?;
         let event = self.process_layer_pointer(event)?;
-        let event = if self.space.visible {
+        let event = if self.space.visible && self.fullscreen.is_none() {
             self.process_space_pointer(event)?
         } else {
             event
@@ -606,6 +606,27 @@ impl State {
             }
             _ => (binding_action, None),
         };
+        if self.fullscreen.is_some()
+            && let Some(action) = binding_action
+            && !matches!(
+                action,
+                MultiplexerAction::TogglePaneFullscreen
+                    | MultiplexerAction::Copy
+                    | MultiplexerAction::Paste
+                    | MultiplexerAction::ToggleViMode
+                    | MultiplexerAction::ShowBar
+                    | MultiplexerAction::IncreasePaneFontSize
+                    | MultiplexerAction::DecreasePaneFontSize
+                    | MultiplexerAction::ResetPaneFontSize
+                    | MultiplexerAction::IncreaseFontSize
+                    | MultiplexerAction::DecreaseFontSize
+                    | MultiplexerAction::ResetFontSize
+            )
+            && let Err(error) = self.exit_fullscreen()
+        {
+            self.stop_with_error(error.context("restore pane layout"));
+            return None;
+        }
         let mut numbered_tab_changed = false;
         let refresh_space = self.space.visible
             && matches!(
@@ -722,6 +743,16 @@ impl State {
                     && let Err(error) = self.reset_space_camera(false)
                 {
                     self.stop_with_error(error.context("reset space camera"));
+                }
+            }
+            Some(MultiplexerAction::TogglePaneFullscreen) => {
+                let result = if self.fullscreen.is_some() {
+                    self.exit_fullscreen()
+                } else {
+                    self.enter_fullscreen()
+                };
+                if let Err(error) = result {
+                    self.stop_with_error(error.context("toggle pane fullscreen"));
                 }
             }
             Some(MultiplexerAction::ToggleFullscreen) => {

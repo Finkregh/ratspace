@@ -729,6 +729,12 @@ impl TerminalRenderer {
         self.renderer.resize(width, height);
     }
 
+    pub(super) fn draw_fullscreen(&mut self, id: PaneId, pane: &Pane, scale: f32) -> Result<()> {
+        let area = self.begin_grid();
+        let cursor = self.draw_grid_pane(id, pane, area, true, Some(scale))?;
+        self.finish_grid(area, cursor)
+    }
+
     /// Combines pane screens into one output buffer and repaints changed cells.
     pub(super) fn draw_panes(
         &mut self,
@@ -739,11 +745,8 @@ impl TerminalRenderer {
         grabbed_pane: Option<PaneId>,
         cursor_pane: Option<PaneId>,
     ) -> Result<()> {
-        self.renderer
-            .set_bottom_margin_color(self.palette.background_rgb());
-        let area = self.clear_cells();
-        self.renderer.set_background_alpha(self.pane_alpha);
-        self.pane_fonts.begin(self.pane_alpha < 255);
+        let area = self.begin_grid();
+        let mut cursor = None;
         for floating in [false, true] {
             if floating {
                 connectors::join_tiled(self, panes, floating_panes, hidden_panes);
@@ -759,7 +762,9 @@ impl TerminalRenderer {
                         self.cells[pos].reset();
                     }
                 }
-                self.draw_grid_pane(id, pane, frame, cursor_pane)?;
+                cursor = self
+                    .draw_grid_pane(id, pane, frame, cursor_pane == Some(id), None)?
+                    .or(cursor);
                 self.draw_grid_frame(pane, frame, id == active_pane, Some(id) == grabbed_pane);
             }
         }
@@ -777,25 +782,21 @@ impl TerminalRenderer {
                 }
             }
         }
+        self.finish_grid(area, cursor)
+    }
+
+    fn begin_grid(&mut self) -> Rect {
+        self.renderer
+            .set_bottom_margin_color(self.palette.background_rgb());
+        let area = self.clear_cells();
+        self.renderer.set_background_alpha(self.pane_alpha);
+        self.pane_fonts.begin(self.pane_alpha < 255);
+        area
+    }
+
+    fn finish_grid(&mut self, area: Rect, cursor: Option<(u16, u16)>) -> Result<()> {
         let changed_rows: Vec<_> = (0..area.height).collect();
         self.palette.resolve_rows(&mut self.cells, &changed_rows);
-
-        let cursor = cursor_pane.and_then(|active| {
-            panes
-                .iter()
-                .find(|(id, pane, _)| *id == active && pane.font_scale == 1.0)
-                .and_then(|(_, pane, pane_area)| {
-                    let screen = pane.terminal()?;
-                    (!screen.vi_active() && screen.scroll_offset() == 0)
-                        .then(|| {
-                            Self::visible_cursor(
-                                screen.screen(),
-                                self.pane_style.inner_area(*pane_area),
-                            )
-                        })
-                        .flatten()
-                })
-        });
         self.renderer.draw(&self.cells, &changed_rows, cursor)?;
         Ok(())
     }

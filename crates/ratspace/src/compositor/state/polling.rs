@@ -31,11 +31,12 @@ impl State {
                 self.request_redraw();
             }
         }
-        if self.space.visible {
+        if self.fullscreen.is_none() && self.space.visible {
             self.update_space_zoom()?;
             self.animate_space()?;
         }
-        if (self.space.visible || self.empty_tab_sky())
+        if self.fullscreen.is_none()
+            && (self.space.visible || self.empty_tab_sky())
             && self.space.transition.is_none()
             && self.animations.enabled
             && let Some(interval) = self.star_interval
@@ -104,7 +105,9 @@ impl State {
             visited += 1;
             let mut received = false;
             let visible = !headless
-                && if self.space.visible {
+                && if let Some(full) = &self.fullscreen {
+                    full.app.is_none() && full.pane == pane_id
+                } else if self.space.visible {
                     self.space_terminal_visible(pane_id)
                 } else {
                     self.multiplexer
