@@ -4,11 +4,21 @@ Use the same session [from Ratspace](#from-ratspace) on your laptop or [from an 
 
 ## From Ratspace
 
-Install [Ratspace](README.md) on both machines. [Pair them](#pair-devices) or set up SSH to connect without a prompt.
+Install [Ratspace](README.md) on both machines. Pair them over P2P or [skip pairing](#open-the-full-remote-desktop) if SSH connects without a prompt.
 
-Press <kbd>Super</kbd>+<kbd>C</kbd> and choose [Remotes](components.md#remotes). Select a session or press <kbd>n</kbd> and enter `server:work`. Replace `server` with your SSH alias or paired device name and `work` with the session name.
+### Pair devices
+
+Run `ratspace pair` on the server. Copy the full `ratspace join` command it prints and run it on your laptop. The invitation works once and expires after five minutes.
+
+<div data-remote-demo="pair"></div>
+
+> Pair only devices you control. Either device can read screens, type and run programs. Keep the invitation private.
+
+List trusted devices with `ratspace devices`. Revoke access with `ratspace devices --revoke laptop`. Paired names take priority over SSH aliases.
 
 ### Open the full remote desktop
+
+Press <kbd>Super</kbd>+<kbd>C</kbd> and choose [Remotes](components.md#remotes). Select a session or press <kbd>n</kbd> and enter `server:work`. Replace `server` with your SSH alias or paired device name and `work` with the session name.
 
 Press <kbd>a</kbd> to **attach**. You see the server's tabs, panes and graphical apps in a separate session. Your local desktop stays as you left it.
 
@@ -22,7 +32,7 @@ Press <kbd>Super</kbd>+<kbd>D</kbd> to **detach**. Your programs keep running on
 
 ### Import into your current desktop
 
-Keep server logs beside your local editor. Press <kbd>Enter</kbd> to browse, then <kbd>i</kbd> to **import** the selected tab or pane. Press <kbd>w</kbd> while browsing to import the whole workspace.
+Keep server logs beside your local editor. In [Remotes](components.md#remotes), press <kbd>Enter</kbd> to browse, then <kbd>i</kbd> to **import** the selected tab or pane. Press <kbd>w</kbd> while browsing to import the whole workspace.
 
 <div data-remote-demo="import"></div>
 
@@ -86,14 +96,6 @@ The [terminal leader](configuration.md#key-bindings) is independent of the deskt
 You can click and type in graphical apps rendered with colored blocks. For sharper graphics in a compatible terminal, try `RATSPACE_TUI_GRAPHICS=kitty ratspace attach --tui work`.
 
 </details>
-
-## Pair devices
-
-Run `ratspace pair` on the server, then run the printed `ratspace join` command on your laptop. The invitation expires after one use or five minutes.
-
-> Pair only devices you control. Either device can read screens, type and run programs. Keep the invitation private.
-
-List trusted devices with `ratspace devices`. Revoke access with `ratspace devices --revoke laptop`. Paired names take priority over SSH aliases.
 
 ## Share text or a port
 

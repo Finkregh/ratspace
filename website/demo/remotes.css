@@ -106,7 +106,7 @@
 }
 .r-shell, .r-grid { position: absolute; left: 50%; transform: translateX(-50%); top: 1lh; width: 76ch }
 .r-shell { line-height: 1.9; animation: r-command 9s both }
-.r-shell span {
+.r-shell span, .r-pair-type, .r-join {
   display: inline-block;
   vertical-align: bottom;
   width: calc(var(--n) * 1ch);
@@ -159,7 +159,7 @@
 }
 
 [data-remote-demo=attach] .r-monitor { height: 14.6em }
-[data-remote-demo=attach] .r-caption { text-wrap: balance; min-height: 3.3em; display: grid; align-items: center }
+:is([data-remote-demo=attach], [data-remote-demo=pair]) .r-caption { text-wrap: balance; min-height: 3.3em; display: grid; align-items: center }
 .r-away {
   display: grid;
   place-content: center;
@@ -192,8 +192,23 @@
 }
 @keyframes r-advance { from { transform: scaleX(0) } }
 @container (max-width: 555px) {
-  [data-remote-demo=attach] .r-caption { min-height: 3.3em; font-size: .89em }
+  :is([data-remote-demo=attach], [data-remote-demo=pair]) .r-caption { min-height: 3.3em; font-size: .89em }
   [data-remote-demo=attach] .r-monitor { height: 13.6em }
   [data-remote-demo=attach] .r-wire { height: 2.4em }
   .r-unplugged { line-height: 1.72 }
+}
+
+[data-remote-demo=pair] .r-monitor { height: 9.5em; padding: 1em }
+.r-pair-type { --n: 13 }
+.r-pair-type + .r-invite { animation: r-prompt .25s 1s backwards }
+.r-join { --n: 22; animation-delay: .95s }
+.r-ticket { display: flex; align-items: center; gap: 1em; margin: .55em 0 }
+.r-ticket span { font-size: .73em; line-height: 1; color: var(--ink) }
+.r-success { color: var(--mint); margin-top: .55em; animation: r-prompt .35s backwards }
+[data-remote-demo=pair] .r-wire span { animation-iteration-count: 1; animation-fill-mode: both }
+.r-paired, .r-paired::before, .r-paired::after { background: var(--mint) }
+.r-paired span { display: none }
+@container (max-width: 555px) {
+  [data-remote-demo=pair] .r-wire + .r-device .r-monitor { height: 5.6em }
+  [data-remote-demo=pair] .r-wire { height: 2.4em }
 }
