@@ -1,5 +1,21 @@
 # Changelog
 
+### ratspace v0.5.0-rc 🐀🌌
+
+Your desktop, wherever you are.
+
+- **[Remote desktops](https://ratspace.io/docs/remotes.html)**: Connect to a running or headless Ratspace session over SSH or encrypted P2P with `ratspace attach server:work`.
+- **[Workspace imports](https://ratspace.io/docs/remotes.html#import-into-your-current-desktop)**: Bring a remote terminal, graphical app, tab or entire workspace into your desktop. Arrange remote and local panes together in Space.
+- **[Terminal frontend](https://ratspace.io/docs/remotes.html#from-an-ssh-terminal)**: SSH into a server and run `ratspace attach work` to use Space, components and graphical apps from an ordinary terminal.
+- **[Device pairing](https://ratspace.io/docs/remotes.html#pair-devices)**: Pair trusted devices with a one-time invitation or QR code. Revoke access at any time.
+- **[Remotes component](https://ratspace.io/docs/components.html#remotes)**: Browse machines, sessions, tabs and panes in a live tree. Give each machine a name and color.
+- **[Remote components and notifications](https://ratspace.io/docs/remotes.html#use-components-with-remote-panes)**: Inspect remote files, processes and agent costs. Receive notifications and answer approval requests locally.
+- **[Clipboard and port forwarding](https://ratspace.io/docs/remotes.html#share-text-or-a-port)**: Opt in to sharing clipboard text or open a remote development server in your local browser.
+- **[Session architecture](https://ratspace.io/docs/session-architecture.html)**: Multiple viewers can share a session with independent focus, incremental updates and automatic reconnection.
+- **[API and CLI](https://ratspace.io/docs/api.html#remote-workspaces)**: Discover remote sessions, browse their contents and manage imports programmatically.
+
+> Remote connectivity is experimental. Feedback and bug reports are welcome!
+
 ### ratspace v0.4.0 🐀🌌
 
 - **[Snapshots](https://ratspace.io/docs/snapshots.html)**: Press `Super+S` in Space and draw around panes to save a workflow. Move the group together or use the [Snapshots component](https://ratspace.io/docs/components.html#snapshots) to open a fresh copy. [Share workflows as JSON](https://ratspace.io/docs/snapshots.html#share-a-workflow).
