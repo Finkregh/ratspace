@@ -42,14 +42,9 @@ For P2P, [install Ratspace](./#install-ratspace) on both machines. Run `ratspace
 
 > Only pair devices you trust. Either can see your screen and run commands. Keep the single-use invitation private. It expires in five minutes.
 
-<details>
-<summary>See pairing in action and manage access</summary>
-
 <div data-remote-demo="pair"></div>
 
 List devices with `ratspace devices`. Revoke access with `ratspace devices --revoke laptop`. Paired names take priority over SSH aliases.
-
-</details>
 
 ### Import into your current desktop
 

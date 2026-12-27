@@ -30,14 +30,6 @@ You need a component that can read what one app provides and send what the other
 
 Ordinary shell pipelines like `git log | less` stay in one pane. Ratspace doesn't draw arrows for every subprocess.
 
-## Do I need the component SDK?
-
-No. Ordinary terminal programs and Wayland apps run unchanged. Use the [built-in components](components.md) or [send data from a script](api.md#component-ports). The [SDK](component-sdk.md) lets you build your own interactive panes.
-
-## Why did Firefox open outside Ratspace?
-
-Firefox may have reused a process on your other desktop. Save your work, quit that instance and start `firefox` from a Ratspace terminal. Check which windows Ratspace manages with `ratspace app list`.
-
 ## Can I run graphical apps on a server without a monitor?
 
 Yes. [Start a headless session](sessions.md#run-without-a-display). The programs run on the server.
