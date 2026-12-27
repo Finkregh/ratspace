@@ -92,8 +92,8 @@ font_size = 18.0
 
 ## Clipboard history
 
-Set `history_entries` to change how many copies are kept, or to `0` to disable the history. Restart Ratspace to apply.
-It's stored unencrypted in `~/.local/state/ratspace/clipboard.db`.
+Set `history_entries` to change how many copies are kept, or to `0` to disable the history.
+The clipboard history will be stored unencrypted in `~/.local/state/ratspace/clipboard.db`.
 
 ```toml
 [clipboard]
