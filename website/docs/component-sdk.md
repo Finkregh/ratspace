@@ -63,30 +63,114 @@ the counter pairs `render_into` with `handle_event`.
 Call `workspace::set_title("README.md")?` when the selected file changes.
 The caption appears next to the component name. Pass `""` to clear it.
 
+For a native image, call `ratspace_component::protocol::draw_image` during each render. Reuse the same pixel `Arc` to skip unchanged image transfers. Omit the call to clear the image.
+
 Use stderr for logs. The SDK uses stdin and stdout for its
 [display protocol](protocol.md#display-protocol).
 
-## Connect panes and share data
+## Snapshot settings
 
-Explorer publishes a path whenever you select a file. Preview reads that
-path from its inputs. To send a path from your component, run
-`cargo add serde_json` inside `my-panel` and add this function.
+To keep settings in a [snapshot](snapshots.md), implement these optional methods on `Component`.
 
-```rust
-fn select_file(path: &str) -> std::io::Result<()> {
-    workspace::publish(&serde_json::json!({"file": path}))
+```rust,ignore
+fn snapshot_config(&self) -> serde_json::Value {
+    serde_json::json!({ "compact": self.compact })
+}
+
+fn restore_config(&mut self, config: &serde_json::Value) {
+    self.compact = config["compact"].as_bool().unwrap_or(false);
 }
 ```
 
-Pass an absolute path. Each update replaces the previous value (up to 8 KiB).
+Use `ratspace_component::serde_json`. The SDK sends changes with the next draw, up to 16 KiB of JSON. Return `null` to clear settings. Restore runs before the first resize. Validate imported values, leave out secrets and ask before running commands.
 
-- Read `workspace::inputs()?` in `tick` for each source's directory and latest value.
-- Store `Scope::current()` at startup. Call `scope.snapshot()?` for the panes, apps and tabs.
-- To switch views, call `Scope::Workspace.activate()?` or `Scope::Pane.activate()?`
-  before updating the stored scope.
+## Connect panes and share data
 
-Scope controls which data the SDK requests. Your component still has access
-to the [workspace API](api.md).
+A **port** is a named input or output. Connect two panes and Ratspace matches
+ports with the same name, kind and type. Each message includes the source pane ID.
+
+| Kind | Example | On connect |
+| --- | --- | --- |
+| State | Explorer's selected file | Receive the latest value |
+| Signal | Refresh Explorer | Wait for the next action |
+| Stream | Terminal output | Receive new chunks only |
+
+Every pane exposes [program reports](api.md#program-status) as JSON. Subscribe to
+`PROGRAM_STATUS` and `PROGRAM_USAGE` for current state or `PROGRAM_ATTENTION` and
+`PROGRAM_COMPLETED` for new requests, errors and completions.
+
+Try the [meter](../../crates/ratspace-component/examples/meter.rs) from a Ratspace
+terminal in the repository. It counts bytes from each connected terminal and
+publishes the total as state.
+
+```sh
+cargo build -p ratspace-component --example meter
+ratspace component run ./target/debug/examples/meter
+printf 'hello\n'
+ratspace component signal "$RATSPACE_PANE" reset
+```
+
+Explorer and Diff publish the selected path on `file`. An empty path clears
+the selection. Window Capture publishes a local PNG path on `screenshot`.
+Diff shares a patch excerpt on `diff`. Prompt Builder publishes confirmed text on `prompt`. These ports use string state.
+
+[Watcher](components.md#watcher) sends a JSON array on `changed`. [Runner](components.md#runner) streams text on `stdout` and `stderr` and signals `exit` with an `i64` code.
+
+For native worker events, use `ratspace_component::run_with_events(create, on_event)`.
+Pass the supplied `EventSender` to your worker. Its bounded queue blocks when full.
+Return `true` from `on_event` to redraw. Stop the worker when `send` returns `false`.
+
+To follow a file selection, declare a string input and handle it in your component.
+
+```rust
+use ratspace_component::prelude::*;
+
+const FILE: Port<String> = Port::state("file");
+
+#[derive(Default)]
+struct Selection(String);
+
+impl Component for Selection {
+    fn ports(&self) -> Ports {
+        Ports::new().input(FILE)
+    }
+
+    fn message(&mut self, message: &PortMessage) -> bool {
+        let Ok(Some(path)) = FILE.read(message) else { return false };
+        self.0 = path;
+        true
+    }
+
+    fn render(&mut self, buffer: &mut Buffer) {
+        Paragraph::new(self.0.as_str()).render(buffer.area, buffer);
+    }
+}
+
+fn main() -> std::io::Result<()> {
+    run(Selection::default())
+}
+```
+
+- To send a selection, declare `Ports::new().output(FILE)` and call `FILE.send(&path)?`.
+- Use `Port::<()>::signal("refresh")` for actions. Send `&()` for an empty payload.
+- Use `Port::<u64>::stream("samples")` and `send_batch(&samples)` for frequent updates.
+  Check `message.sequence` per source and port for gaps.
+- To receive raw PTY bytes, add `.input(TERMINAL_OUTPUT)` and call
+  `TERMINAL_OUTPUT.read(message)?` followed by `chunk.bytes()?`. Chunks can
+  split UTF-8 characters and contain escape sequences or private text.
+- For a custom Serde struct, implement `Payload` with a shared type name
+  such as `const TYPE: &'static str = "build.result.v1";`. Handle decoding errors
+  from `read` when the sender supplies invalid data.
+
+Return `true` to redraw once per batch. Use `disconnected(&mut self, source: &str)`
+to clear cached values for a removed or replaced source. Only live connections
+deliver messages, even with `Scope::Workspace`.
+
+`workspace::inputs()?` still returns directories, legacy `workspace::publish`
+data and a `state` map. Use `Scope::current().snapshot()?` to inspect panes, apps
+and tabs. Call `Scope::Workspace.activate()?` or `Scope::Pane.activate()?` to change scope.
+
+See the [CLI examples](api.md#component-ports) and [wire format](protocol.md#component-ports).
 
 ## Give an agent a task
 
@@ -102,7 +186,7 @@ The CLI waits up to five seconds for the first frame. If it times out, check
 
 ## Add a shortcut
 
-In [your config](./#configuration), add a binding to the `keys` array
+In [your config](configuration.md), add a binding to the `keys` array
 under `[bindings.multiplexer]`. If you don't have a `keys` array yet, copy it
 from the [default config](../../crates/ratspace/config/ratspace.toml) to keep
 the other shortcuts. Use the executable path from `component run --json`.

@@ -88,6 +88,7 @@ pub(super) fn terminal_bindings(
         return Ok([
             ('c', MultiplexerAction::Copy),
             ('v', MultiplexerAction::Paste),
+            (' ', MultiplexerAction::ToggleViMode),
         ]
         .into_iter()
         .map(|(key, action)| KeyBinding {
@@ -102,7 +103,7 @@ pub(super) fn terminal_bindings(
     for binding in &bindings {
         if !matches!(
             binding.action,
-            MultiplexerAction::Copy | MultiplexerAction::Paste
+            MultiplexerAction::Copy | MultiplexerAction::Paste | MultiplexerAction::ToggleViMode
         ) {
             bail!("unsupported terminal action {:?}", binding.action);
         }
@@ -513,7 +514,7 @@ mod tests {
         }
         let terminal = super::terminal_bindings(bindings.terminal.as_ref()).unwrap();
         let defaults = super::terminal_bindings(None).unwrap();
-        assert_eq!(terminal.len(), 2);
+        assert_eq!(terminal.len(), 3);
         for (binding, default) in terminal.iter().zip(defaults) {
             assert_eq!(binding.key, default.key);
             assert_eq!(binding.modifiers, default.modifiers);

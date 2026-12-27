@@ -23,7 +23,7 @@
     ['browser', 2050, 'Run graphical applications'],
     ['space', 1800, 'Zoom out into endless space'],
     ['explore', 1200, 'Build your own workflows via <em>components</em>'],
-    ['preview', 1250],
+    ['patch', 1500, 'Review changes as you work'],
     ['arrange', 1500, 'Arrange your workspace'],
     ['agent', 1900, 'Work with an agent'],
     ['costs', 1550, 'Track session costs'],
@@ -55,7 +55,7 @@
 
   function selectFile(index) {
     files.forEach((file, i) => file.setAttribute('aria-pressed', i === index))
-    reader.querySelector('.strip span').textContent = 'Preview · ' + files[index].textContent
+    reader.querySelector('.strip span').textContent = 'Diff • ~/orbit'
     reader.querySelectorAll('.body > div').forEach((page, i) => { page.hidden = index !== i })
     if (!reduced.matches) {
       desktop.querySelector('.file-link').animate([
@@ -98,7 +98,7 @@
     desktop.inert = !ready
     desktop.querySelector('.view-name').textContent = index < startsAt('space') ? 'Multiplexer' : 'Space'
     explorer.setAttribute('aria-hidden', index < startsAt('explore'))
-    reader.setAttribute('aria-hidden', index < startsAt('preview'))
+    reader.setAttribute('aria-hidden', index < startsAt('patch'))
     client.classList.toggle('can-toggle', ready)
     showBrowser(index >= startsAt('browser'))
     tabs[1].hidden = index < startsAt('agent')

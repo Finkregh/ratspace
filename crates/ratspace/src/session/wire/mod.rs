@@ -32,9 +32,18 @@ pub enum Request {
         scale: f64,
         #[serde(default)]
         tty: bool,
+        #[serde(default)]
+        refresh_mhz: u32,
+        /// Only a viewer advertising its DRM render node can receive GPU frames.
+        #[serde(default)]
+        render_node: Option<u64>,
     },
     Ready,
+    /// Reject the pending buffer and use shared memory for this attachment.
+    RejectGpu,
     SwitchFailed,
+    /// Explicit window close. A lost connection alone must never stop the host.
+    Close,
     Focus(bool),
     Clipboard,
     CapsLock(bool),
@@ -50,12 +59,26 @@ pub enum Request {
 pub enum Reply {
     Hello(u32),
     Busy,
+    Quit,
     /// The attached descriptor is a connected, handshaken viewer socket.
     Switch,
     Frame {
         width: i32,
         height: i32,
         damage: [i32; 4],
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        regions: Vec<[i32; 4]>,
+    },
+    /// Two alternating linear ABGR8888 buffers. Only the first use of each
+    /// slot carries a descriptor and stride. Ready releases the previous slot.
+    GpuFrame {
+        width: i32,
+        height: i32,
+        damage: [i32; 4],
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        regions: Vec<[i32; 4]>,
+        slot: usize,
+        stride: Option<u32>,
     },
     Cursor(Option<String>),
     /// Ask a TTY viewer to re-read its own local pointer settings.

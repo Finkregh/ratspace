@@ -9,14 +9,14 @@ use smithay::{
         },
         drm::{
             DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmError, DrmEvent, DrmNode, NodeType,
-            compositor::{FrameError, RenderFrameError},
+            compositor::{FrameError, FrameFlags, RenderFrameError},
             exporter::gbm::GbmFramebufferExporter,
             output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements},
         },
         egl::{EGLContext, EGLDisplay},
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
-            ImportEgl, ImportMemWl,
+            ImportDma, ImportEgl, ImportMemWl,
             element::{Kind, memory::MemoryRenderBufferRenderElement},
             gles::GlesRenderer,
         },
@@ -117,6 +117,8 @@ impl TtyOutput {
             .context("create GLES renderer for TTY output")?;
         let _ = renderer.bind_wl_display(state.display_handle());
         state.update_shm_formats(renderer.shm_formats());
+        let render_node = node.node_with_type(NodeType::Render).and_then(Result::ok);
+        let dmabuf_state = super::dmabuf_global(state, &renderer, render_node.or(Some(node)));
         let render_formats = renderer
             .egl_context()
             .dmabuf_render_formats()
@@ -167,14 +169,32 @@ impl TtyOutput {
         }));
         let loop_handle = event_loop.handle();
 
+        let dmabuf_backend = Rc::clone(&backend);
+        state.install_dmabuf_support(
+            render_node,
+            dmabuf_state,
+            Rc::new(move |buffer| {
+                dmabuf_backend
+                    .borrow_mut()
+                    .renderer
+                    .import_dmabuf(buffer, None)
+                    .is_ok()
+            }),
+        );
+
         let cursor_backend = Rc::clone(&backend);
         state.enable_software_cursor(move |settings| {
             cursor_backend.borrow_mut().pointer.reload(settings, scale)
         });
         let redraw_backend = Rc::clone(&backend);
         let redraw_handle = loop_handle.clone();
+        let signal = event_loop.get_signal();
         state.set_redraw_requester(Rc::new(move |_| {
-            Self::request_redraw(&redraw_handle, &redraw_backend);
+            // Terminal polling runs after calloop's idle phase. Wake the next
+            // dispatch for a newly scheduled frame instead of waiting a tick.
+            if Self::request_redraw(&redraw_handle, &redraw_backend) {
+                signal.wakeup();
+            }
         }));
 
         Self::insert_drm_events(event_loop, &loop_handle, &backend, drm_notifier);
@@ -391,6 +411,7 @@ impl TtyOutput {
                     backend.session_active = true;
                     drop(backend);
                     state.host_focus(true);
+                    state.activate_tty_portals();
                     Self::request_redraw(&redraw_handle, &redraw_backend);
                 }
             })
@@ -398,16 +419,19 @@ impl TtyOutput {
     }
 
     /// Marks output content dirty and schedules a render when the output is ready.
-    fn request_redraw(handle: &LoopHandle<'static, State>, backend: &Rc<RefCell<TtyBackend>>) {
+    fn request_redraw(
+        handle: &LoopHandle<'static, State>,
+        backend: &Rc<RefCell<TtyBackend>>,
+    ) -> bool {
         backend.borrow_mut().needs_redraw = true;
-        Self::schedule_pending_redraw(handle, backend);
+        Self::schedule_pending_redraw(handle, backend)
     }
 
     /// Schedules a marked repaint once the DRM output has no pageflip pending.
     fn schedule_pending_redraw(
         handle: &LoopHandle<'static, State>,
         backend: &Rc<RefCell<TtyBackend>>,
-    ) {
+    ) -> bool {
         let should_schedule = {
             let mut backend = backend.borrow_mut();
             if !backend.session_active
@@ -435,6 +459,7 @@ impl TtyOutput {
                 }
             });
         }
+        should_schedule
     }
 
     /// Paces clients after an empty frame, which has no pageflip to wait for.
@@ -494,6 +519,8 @@ impl TtyBackend {
             return Ok(false);
         }
         self.needs_redraw = false;
+        state.capture_gpu(&mut self.renderer);
+        state.prepare_frame()?;
 
         let mut elements = Vec::new();
         if let Some(((x, y), image)) = state.pointer_cursor() {
@@ -544,7 +571,9 @@ impl TtyBackend {
             &mut self.renderer,
             &elements,
             state.output_clear_color(),
-            smithay::backend::drm::compositor::FrameFlags::empty(),
+            // Let Smithay reuse a hardware cursor when supported. Session buffers
+            // still need composition because Ready does not wait for scanout.
+            FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT,
         ) {
             Ok(frame) => frame,
             Err(RenderFrameError::PrepareFrame(FrameError::DrmError(DrmError::Access(error))))

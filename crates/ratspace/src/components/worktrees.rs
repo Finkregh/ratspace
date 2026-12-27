@@ -46,6 +46,7 @@ fn parse(bytes: &[u8], cwd: &Path) -> Vec<Row> {
         }
         let current = cwd.starts_with(path);
         rows.push(Row {
+            review: None,
             key: path.into(),
             target: path.into(),
             label: branch
@@ -63,6 +64,75 @@ pub(super) fn open(path: &str) -> anyhow::Result<()> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     workspace::call("pane.run", &serde_json::json!({"cwd":path,"argv":[shell]}))?;
     Ok(())
+}
+
+/// Watch only Git's small worktree registry. The normal tick still covers
+/// branch updates, missed events and filesystems without notifications.
+pub(super) struct Changes {
+    events: ratspace_component::EventSender<()>,
+    roots: Vec<std::path::PathBuf>,
+    watcher: Option<notify::RecommendedWatcher>,
+    registries: Vec<(std::path::PathBuf, bool)>,
+}
+impl Changes {
+    pub(super) fn new(events: ratspace_component::EventSender<()>) -> Self {
+        Self {
+            events,
+            roots: Vec::new(),
+            registries: vec![],
+            watcher: None,
+        }
+    }
+    pub(super) fn follow(&mut self, dirs: &[std::path::PathBuf]) {
+        use notify::{RecursiveMode, Watcher};
+        if self.roots == dirs
+            && self
+                .registries
+                .iter()
+                .all(|(path, existed)| path.is_dir() == *existed)
+        {
+            return;
+        }
+        self.roots = dirs.to_vec();
+        self.registries.clear();
+        let events = self.events.clone();
+        let Ok(mut watcher) =
+            notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
+                if let Ok(event) = result
+                    && (event.kind.is_create() || event.kind.is_remove() || event.kind.is_modify())
+                    && event.paths.iter().any(|p| {
+                        p.file_name().is_some_and(|s| s == "worktrees")
+                            || p.parent()
+                                .and_then(Path::file_name)
+                                .is_some_and(|s| s == "worktrees")
+                    })
+                {
+                    events.send(());
+                }
+            })
+        else {
+            return;
+        };
+        for dir in dirs {
+            if let Some(path) = git(
+                dir,
+                &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+                None,
+                65536,
+            ) && let Ok(path) = std::str::from_utf8(&path)
+            {
+                let common = Path::new(path.trim_end_matches('\n'));
+                let _ = watcher.watch(common, RecursiveMode::NonRecursive);
+                let path = common.join("worktrees");
+                let exists = path.is_dir();
+                if exists {
+                    let _ = watcher.watch(&path, RecursiveMode::NonRecursive);
+                }
+                self.registries.push((path, exists));
+            }
+        }
+        self.watcher = Some(watcher);
+    }
 }
 
 #[cfg(test)]

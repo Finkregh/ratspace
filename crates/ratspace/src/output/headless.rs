@@ -9,7 +9,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, anyhow};
@@ -32,6 +32,20 @@ use crate::compositor::state::State;
 pub(crate) struct VirtualSize {
     pub width: i32,
     pub height: i32,
+}
+
+impl VirtualSize {
+    pub fn fit(width: i32, height: i32) -> Self {
+        // Keep a very large or minimized viewer usable by fitting the session
+        // inside the virtual output budget. Pointer coordinates are normalized.
+        let factor = (f64::from(4096 * 2160) / (f64::from(width) * f64::from(height)))
+            .sqrt()
+            .min(8192. / f64::from(width.max(height)))
+            .min(1.);
+        let width = (f64::from(width) * factor).floor().max(320.) as i32;
+        let height = (f64::from(height) * factor).floor().max(200.) as i32;
+        Self { width, height }
+    }
 }
 
 impl Default for VirtualSize {
@@ -74,12 +88,15 @@ pub(crate) fn init(
         1.0,
         Transform::Normal,
         "Headless",
+        60_000,
     );
 
     // Coalesce surface commits. No vblank timer runs when clients are idle.
     let pending = Rc::new(Cell::new(None::<(_, bool)>));
+    let last_frame = Rc::new(Cell::new(None::<Instant>));
     let handle = event_loop.handle().downgrade();
-    state.set_redraw_requester(Rc::new(move |background| {
+    state.set_redraw_requester(Rc::new(move |refresh| {
+        let background = refresh.is_none();
         let Some(handle) = handle.upgrade() else {
             return;
         };
@@ -93,15 +110,24 @@ pub(crate) fn init(
         }
         // Keep Wayland animations progressing at a lower rate while detached.
         // PTY, API and component wakeups are independent of this timer.
-        let period = if background {
-            Duration::from_millis(100)
-        } else {
-            Duration::from_nanos(1_000_000_000 / 60)
-        };
+        let period = Duration::from_nanos(1_000_000_000_000 / u64::from(refresh.unwrap_or(10_000)));
         let output = output.clone();
         let armed = pending.clone();
-        match handle.insert_source(Timer::from_duration(period), move |_, _, state| {
+        // Pace from frame start, so client work and rendering don't add a
+        // second delay. After idle, the next interactive frame is due now.
+        let now = Instant::now();
+        let due = if background {
+            now + period
+        } else {
+            last_frame
+                .get()
+                .map_or(now, |last| (last + period).max(now))
+        };
+        let presented = last_frame.clone();
+        match handle.insert_source(Timer::from_deadline(due), move |_, _, state| {
             armed.set(None);
+            presented.set(Some(Instant::now()));
+            state.capture_session();
             state.present_view(&output);
             state.send_frame_callbacks(&output);
             TimeoutAction::Drop
@@ -115,7 +141,7 @@ pub(crate) fn init(
 
 // Let the normal shutdown path reap children and unlink both sockets. A signal pipe
 // leaves the signal mask of subsequently launched shells and apps untouched.
-fn stop_on_signal(event_loop: &EventLoop<'static, State>) -> Result<()> {
+pub(crate) fn stop_on_signal(event_loop: &EventLoop<'static, State>) -> Result<()> {
     let (reader, writer) = UnixStream::pair().context("create shutdown signal pipe")?;
     let stopping = Arc::new(AtomicBool::new(false));
     for signal in [SIGINT, SIGTERM] {
@@ -132,8 +158,12 @@ fn stop_on_signal(event_loop: &EventLoop<'static, State>) -> Result<()> {
             move |_, reader, state| {
                 let mut pipe = &**reader;
                 let _ = pipe.read(&mut [0; 128]);
-                if stopping.load(Ordering::Relaxed) {
-                    state.stop();
+                if stopping.swap(false, Ordering::Relaxed) {
+                    if state.viewing_session() {
+                        state.close_output();
+                    } else {
+                        state.stop();
+                    }
                 }
                 Ok(PostAction::Continue)
             },
@@ -142,27 +172,15 @@ fn stop_on_signal(event_loop: &EventLoop<'static, State>) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn ready(
-    runtime: &crate::runtime::RuntimeDir,
-    size: VirtualSize,
-    json: bool,
-) -> Result<()> {
-    let socket = runtime.api_socket();
-    let display = runtime.wayland_socket();
+pub(crate) fn ready(info: &crate::session::Info, json: bool) -> Result<()> {
     let mut out = std::io::stdout().lock();
     if json {
-        let info = match runtime {
-            crate::runtime::RuntimeDir::Named(lease) => serde_json::to_value(&lease.info)?,
-            crate::runtime::RuntimeDir::Temporary(_) => serde_json::json!({
-                "pid":std::process::id(), "socket":socket, "wayland_display":display,
-                "width":size.width, "height":size.height
-            }),
-        };
-        writeln!(out, "{info}")?;
+        writeln!(out, "{}", serde_json::to_string(info)?)?;
     } else {
-        writeln!(out, "Ratspace headless ({}x{})", size.width, size.height)?;
-        writeln!(out, "RATSPACE_SOCKET={}", socket.display())?;
-        writeln!(out, "WAYLAND_DISPLAY={}", display.display())?;
+        writeln!(out, "Ratspace headless ({}x{})", info.width, info.height)?;
+        writeln!(out, "RATSPACE_SESSION={}", info.name)?;
+        writeln!(out, "RATSPACE_SOCKET={}", info.socket.display())?;
+        writeln!(out, "WAYLAND_DISPLAY={}", info.wayland_display.display())?;
     }
     out.flush().context("report headless workspace")
 }

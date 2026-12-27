@@ -1,3 +1,4 @@
+mod editor;
 mod title;
 
 use anyhow::Result;
@@ -22,19 +23,35 @@ pub(crate) struct Resume {
     pub(super) cwd: PathBuf,
 }
 
-/// A layout leaf owns a shell, a component or a transient app dialog.
+/// Live paste links bind to the exact app, never its underlying shell.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Destination {
+    pub pane: PaneId,
+    pub app: Option<u64>,
+}
+
+impl Destination {
+    pub fn json(self) -> serde_json::Value {
+        serde_json::json!({"pane": self.pane.external(), "app": self.app.map(|n| format!("app-{n}"))})
+    }
+}
+
+/// A layout leaf owns a shell, a component or a standalone Wayland surface.
 pub(crate) struct Pane {
     /// Text scale relative to the workspace grid, independent of the Space camera.
     pub font_scale: f32,
     /// An explicit CLI destination takes precedence over app placement rules.
     pub explicit_tab: bool,
+    pub pin_all: bool,
     pub label: Option<String>,
     pub command: Option<String>,
     pub resume: Option<Resume>,
+    pub destination: Option<Destination>,
     pub sources: Vec<PaneId>,
     pub output: serde_json::Value,
     title: String,
     content: Content,
+    editor: Option<Box<editor::Editor>>,
     open: bool,
 }
 
@@ -45,7 +62,10 @@ enum Content {
         reaped: bool,
     },
     Component(Box<Component>),
-    Dialog(Box<Statuses>),
+    Window {
+        dialog: bool,
+        statuses: Box<Statuses>,
+    },
 }
 
 impl Pane {
@@ -53,27 +73,37 @@ impl Pane {
         match &self.content {
             Content::Shell { pty, .. } => pty.process_id(),
             Content::Component(c) => Some(c.pid()),
-            Content::Dialog(_) => None,
+            Content::Window { .. } => None,
         }
     }
 
-    pub(crate) fn dialog(parent: PaneId) -> Self {
+    pub(super) fn window(parent: PaneId, dialog: bool) -> Self {
         Self {
             font_scale: 1.0,
             explicit_tab: false,
-            title: "Dialog".into(),
+            pin_all: false,
+            title: if dialog { "Dialog" } else { "Window" }.into(),
             label: None,
+            destination: None,
             sources: vec![parent],
             output: serde_json::Value::Null,
             resume: None,
             command: None,
-            content: Content::Dialog(Box::default()),
+            content: Content::Window {
+                dialog,
+                statuses: Box::default(),
+            },
+            editor: None,
             open: true,
         }
     }
 
     pub(crate) fn is_dialog(&self) -> bool {
-        matches!(self.content, Content::Dialog(_))
+        matches!(self.content, Content::Window { dialog: true, .. })
+    }
+
+    pub(crate) fn is_window_only(&self) -> bool {
+        matches!(self.content, Content::Window { .. })
     }
 
     pub(crate) fn new(cols: u16, rows: u16, host: &PaneHost, id: PaneId) -> Result<Self> {
@@ -90,6 +120,7 @@ impl Pane {
         Ok(Self {
             font_scale: 1.0,
             explicit_tab: false,
+            pin_all: false,
             title: match spec {
                 Some(spec) => spec.label.clone().unwrap_or_else(|| {
                     title::shell(spec.argv.first().map(String::as_str), &spec.cwd)
@@ -99,6 +130,7 @@ impl Pane {
                     .unwrap_or_default(),
             },
             label: spec.and_then(|s| s.label.clone()),
+            destination: None,
             sources: vec![],
             output: serde_json::Value::Null,
             resume: spec.filter(|s| s.resume).map(|s| Resume {
@@ -111,6 +143,7 @@ impl Pane {
                 pty: PtySession::new(cols, rows, host, &id.external(), spec)?,
                 reaped: false,
             },
+            editor: None,
             open: true,
         })
     }
@@ -126,15 +159,32 @@ impl Pane {
         Ok(Self {
             font_scale: 1.0,
             explicit_tab: false,
-            title: title::component(launch.name),
+            pin_all: false,
+            title: title::initial_component(launch.name, cwd),
             label: None,
             command: None,
             resume: None,
+            destination: None,
             sources: source.into_iter().collect(),
             output: serde_json::Value::Null,
             content: Content::Component(Box::new(component)),
+            editor: None,
             open: true,
         })
+    }
+
+    pub(crate) fn component_config(&self) -> Option<&serde_json::Value> {
+        match &self.content {
+            Content::Component(c) if !c.config.is_null() => Some(&c.config),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn restore_component_config(&mut self, config: serde_json::Value) -> Result<()> {
+        if let Content::Component(c) = &mut self.content {
+            c.restore_config(config)?;
+        }
+        Ok(())
     }
 
     pub(super) fn preview_file(&self) -> Option<String> {
@@ -180,10 +230,6 @@ impl Pane {
         let Content::Component(c) = &mut self.content else {
             anyhow::bail!("not a component")
         };
-        anyhow::ensure!(
-            !self.sources.is_empty() || scope == ratspace_component::workspace::Scope::Workspace,
-            "Source pane closed"
-        );
         c.scope = scope;
         Ok(())
     }
@@ -194,9 +240,34 @@ impl Pane {
         }
     }
 
+    pub(crate) fn deliver(&self, update: ratspace_component::ports::Update) -> bool {
+        matches!(&self.content, Content::Component(c) if c.deliver(update))
+    }
+
     pub(crate) fn component_name(&self) -> Option<&str> {
         match &self.content {
             Content::Component(c) => Some(&c.name),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn can_paste(&self) -> bool {
+        matches!(
+            self.component_name(),
+            Some("window-capture" | "explorer" | "prompt-builder" | "runner" | "diff" | "watcher")
+        )
+    }
+
+    pub(crate) fn links(&self, id: PaneId) -> impl Iterator<Item = (PaneId, PaneId)> + '_ {
+        self.sources
+            .iter()
+            .map(move |&source| (source, id))
+            .chain(self.destination.map(|d| (id, d.pane)))
+    }
+
+    pub(crate) fn component_image(&self) -> Option<&ratspace_component::protocol::Image> {
+        match &self.content {
+            Content::Component(c) if self.component_frame().is_some() => c.image.as_ref(),
             _ => None,
         }
     }
@@ -220,6 +291,9 @@ impl Pane {
     }
 
     pub(crate) fn terminal(&self) -> Option<&Terminal> {
+        if let Some(editor) = &self.editor {
+            return Some(&editor.terminal);
+        }
         match &self.content {
             Content::Shell { terminal, .. } => Some(terminal),
             _ => None,
@@ -227,6 +301,9 @@ impl Pane {
     }
 
     pub(crate) fn terminal_mut(&mut self) -> Option<&mut Terminal> {
+        if let Some(editor) = &mut self.editor {
+            return Some(&mut editor.terminal);
+        }
         match &mut self.content {
             Content::Shell { terminal, .. } => Some(terminal),
             _ => None,
@@ -237,7 +314,7 @@ impl Pane {
         match &self.content {
             Content::Shell { terminal, .. } => &terminal.statuses,
             Content::Component(c) => &c.statuses,
-            Content::Dialog(statuses) => statuses,
+            Content::Window { statuses, .. } => statuses,
         }
     }
 
@@ -245,7 +322,7 @@ impl Pane {
         match &mut self.content {
             Content::Shell { terminal, .. } => &mut terminal.statuses,
             Content::Component(c) => &mut c.statuses,
-            Content::Dialog(statuses) => statuses,
+            Content::Window { statuses, .. } => statuses,
         }
     }
 
@@ -266,9 +343,13 @@ impl Pane {
         let output = match &mut self.content {
             Content::Shell { pty, .. } => pty.poll_output(),
             Content::Component(c) => c.poll(visible, focused),
-            Content::Dialog(_) => OutputPoll::Empty,
+            Content::Window { .. } => OutputPoll::Empty,
         };
         if matches!(output, OutputPoll::Closed) {
+            // Leave the scrollback open even if the original command finishes.
+            if self.editor.is_some() {
+                return OutputPoll::Empty;
+            }
             self.open = false;
         }
         output
@@ -279,7 +360,13 @@ impl Pane {
         use std::time::{Duration, Instant};
         match &self.content {
             Content::Component(c) => Some(c.next_poll(focused)),
-            Content::Shell { pty, .. } if pty.has_pending_input() => {
+            Content::Shell { pty, .. }
+                if pty.has_pending_input()
+                    || self
+                        .editor
+                        .as_ref()
+                        .is_some_and(|e| e.pty.has_pending_input()) =>
+            {
                 Some(Instant::now() + Duration::from_millis(10))
             }
             _ => None,
@@ -291,10 +378,16 @@ impl Pane {
     }
 
     pub(crate) fn has_input_capacity(&self, len: usize) -> bool {
-        matches!(&self.content,Content::Shell {pty,..} if pty.has_input_capacity(len))
+        if let Some(editor) = &self.editor {
+            return editor.pty.has_input_capacity(len);
+        }
+        matches!(&self.content, Content::Shell { pty, .. } if pty.has_input_capacity(len))
     }
 
     pub(crate) fn write_to_shell(&mut self, bytes: &[u8]) -> Result<()> {
+        if let Some(editor) = &mut self.editor {
+            return editor.pty.write(bytes);
+        }
         if let Content::Shell { pty, .. } = &mut self.content {
             pty.write(bytes)?;
         }
@@ -304,7 +397,7 @@ impl Pane {
     pub(crate) fn size(&self) -> (u16, u16) {
         match &self.content {
             Content::Component(c) => c.size,
-            Content::Dialog(_) => (0, 0),
+            Content::Window { .. } => (0, 0),
             Content::Shell { terminal, .. } => {
                 let window = terminal.screen().window();
                 (window.cols(), window.rows())
@@ -322,6 +415,12 @@ impl Pane {
     }
 
     pub(crate) fn resize(&mut self, cols: u16, rows: u16) -> Result<()> {
+        if let Some(editor) = &mut self.editor {
+            if let Some(report) = editor.terminal.resize(cols, rows)? {
+                editor.pty.write(&report)?;
+            }
+            editor.pty.resize(cols, rows)?;
+        }
         match &mut self.content {
             Content::Shell { terminal, pty, .. } => {
                 let report = terminal.resize(cols, rows)?;
@@ -333,7 +432,7 @@ impl Pane {
                 }
             }
             Content::Component(c) => c.resize(cols, rows),
-            Content::Dialog(_) => {}
+            Content::Window { .. } => {}
         }
         Ok(())
     }
@@ -349,11 +448,12 @@ impl Pane {
         Ok(0)
     }
 
-    pub(crate) fn close(self) -> Option<thread::JoinHandle<()>> {
+    pub(crate) fn close(mut self) -> Option<thread::JoinHandle<()>> {
+        self.close_editor();
         match self.content {
             Content::Shell { pty, .. } => Some(pty.close()),
             Content::Component(c) => Some(thread::spawn(move || drop(c))),
-            Content::Dialog(_) => None,
+            Content::Window { .. } => None,
         }
     }
 }

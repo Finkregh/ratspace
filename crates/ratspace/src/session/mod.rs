@@ -1,17 +1,21 @@
 //! A live desktop belongs to one local compositor, independent of its callers.
 mod launch;
+mod names;
 pub(crate) mod picker;
 mod registry;
 pub(crate) mod resume;
+pub(crate) mod snapshots;
 pub(crate) mod store;
+mod target;
 pub(crate) mod wire;
 
 use std::{fmt, path::PathBuf, str::FromStr};
 
 use serde::{Deserialize, Serialize};
 
-pub(crate) use launch::{host, launch};
+pub(crate) use launch::Host;
 pub(crate) use registry::{Lease, list, lookup};
+pub(crate) use target::Target;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "String")]
@@ -64,6 +68,8 @@ pub(crate) struct Info {
     pub height: i32,
     #[serde(default)]
     pub attached: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub app_names: Vec<String>,
 }
 
 #[cfg(test)]

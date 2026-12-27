@@ -36,7 +36,7 @@ impl TerminalRenderer {
                 inner.width,
                 inner.x > area.x,
                 (active, grabbed),
-                pane.title(),
+                pane.header_title(),
                 pane.statuses().indicator(),
             );
         }

@@ -6,19 +6,22 @@ use toml::{Table, Value};
 use super::Config;
 
 const DEFAULT_CONFIG: &str = include_str!("../../config/ratspace.toml");
-const CONFIG_FILE: &str = "ratspace/ratspace.toml";
+pub(super) const CONFIG_FILE: &str = "ratspace/ratspace.toml";
 
 impl Config {
     /// Use the first config in XDG search order, with built-in defaults for missing settings.
     pub(crate) fn load() -> Result<Self> {
+        Self::load_from(Self::search_dirs())
+    }
+
+    pub(super) fn search_dirs() -> impl Iterator<Item = PathBuf> {
         let system = env::var_os("XDG_CONFIG_DIRS")
             .filter(|dirs| !dirs.is_empty())
             .unwrap_or_else(|| "/etc/xdg".into());
-        Self::load_from(
-            dirs::config_dir()
-                .into_iter()
-                .chain(env::split_paths(&system)),
-        )
+        dirs::config_dir()
+            .into_iter()
+            .chain(env::split_paths(&system).collect::<Vec<_>>())
+            .filter(|dir| dir.is_absolute())
     }
 
     #[optimize(size)]
@@ -37,12 +40,23 @@ impl Config {
             let overrides =
                 toml::from_str(&contents).with_context(|| format!("parse {}", path.display()))?;
             apply_overrides(&mut settings, overrides);
-            let config: Self = settings
+            let mut config: Self = settings
                 .try_into()
                 .with_context(|| format!("parse {}", path.display()))?;
             config
                 .validate()
                 .with_context(|| format!("invalid config {}", path.display()))?;
+            if let Some(image) = &mut config.theme.background_image {
+                *image = if let Ok(rest) = image.strip_prefix("~") {
+                    dirs::home_dir()
+                        .context("resolve wallpaper home directory")?
+                        .join(rest)
+                } else {
+                    path.parent()
+                        .context("resolve config directory")?
+                        .join(&*image)
+                };
+            }
             return Ok(config);
         }
         Self::builtin()
@@ -54,6 +68,13 @@ impl Config {
 
     #[optimize(size)]
     fn validate(&self) -> Result<()> {
+        self.notifications.validate()?;
+        if let Some(opacity) = self.theme.pane_opacity {
+            anyhow::ensure!(
+                (0.0..=1.0).contains(&opacity),
+                "theme.pane_opacity must be between 0.0 and 1.0"
+            );
+        }
         // Keep font sizes representable in session checkpoints.
         for (key, size) in [
             ("font.size", self.font.size),
@@ -67,6 +88,10 @@ impl Config {
                 "{key} must be between 1 and 256"
             );
         }
+        anyhow::ensure!(
+            (10..=1000).contains(&self.output.max_fps),
+            "output.max_fps must be between 10 and 1000"
+        );
         anyhow::ensure!(
             (1.0..=4.0).contains(&self.output.scale),
             "output.scale must be between 1.0 and 4.0"

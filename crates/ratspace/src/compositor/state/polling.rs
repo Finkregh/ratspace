@@ -7,8 +7,16 @@ use crate::{
 use anyhow::{Context, Result};
 use std::time::{Duration, Instant};
 
+// A single full-color redraw can span dozens of PTY reads. Bound the time
+// before yielding to input, independently of how the kernel split the writes.
+const OUTPUT_BUDGET: Duration = Duration::from_millis(4);
+
 impl State {
-    fn tick_desktop(&mut self, now: Instant) -> Result<()> {
+    pub(in crate::compositor) fn tick_desktop(&mut self, now: Instant) -> Result<()> {
+        self.animate_meteor(now);
+        if self.idle() {
+            return Ok(());
+        }
         self.repeat_pane_key(now)?;
         self.animate_bar(now);
         if let Some((started, _)) = self.notice {
@@ -26,19 +34,17 @@ impl State {
         if self.space.visible {
             self.update_space_zoom()?;
             self.animate_space()?;
-            if self.space.visible
-                && self.space.transition.is_none()
-                && self.animations.enabled
-                && let Some(interval) = self.star_interval
-            {
-                let now = Instant::now();
-                let last = self.space.last_star_update.get_or_insert(now);
-                if now.duration_since(*last) >= interval {
-                    *last = now;
-                    self.space.star_tick = self.space.star_tick.wrapping_add(1);
-                    self.redraw_terminal()?;
-                    self.request_redraw();
-                }
+        }
+        if (self.space.visible || self.empty_tab_sky())
+            && self.space.transition.is_none()
+            && self.animations.enabled
+            && let Some(interval) = self.star_interval
+        {
+            let last = self.space.last_star_update.get_or_insert(now);
+            if now.saturating_duration_since(*last) >= interval {
+                *last = now;
+                self.space.star_tick = self.space.star_tick.wrapping_add(1);
+                self.queue_terminal_redraw();
             }
         }
         let focused = self.focused_pane_id().filter(|_| self.pane_mode.is_none());
@@ -63,12 +69,8 @@ impl State {
         }
         let now = Instant::now();
         let headless = self.detached() || self.viewing_session();
-        if headless {
-            if self.space.camera_animation.is_some() {
-                self.animate_space()?;
-            }
-        } else {
-            self.tick_desktop(now)?;
+        if headless && self.space.camera_animation.is_some() {
+            self.animate_space()?;
         }
         let focused = self.focused_pane_id().filter(|_| self.pane_mode.is_none());
         let mut next = None;
@@ -78,15 +80,13 @@ impl State {
                 .terminal_renderer
                 .as_mut()
                 .is_some_and(|renderer| renderer.transfers.frame_due(now));
-        // A single libinput dispatch can deliver a burst of fractional scroll events.
-        changed |= std::mem::take(&mut self.scroll_dirty);
         let mut layout_changed = false;
         let mut pane_ids: Vec<_> = self
             .multiplexer
             .as_ref()
             .into_iter()
             .flat_map(Multiplexer::panes)
-            .filter(|(_, pane)| !pane.is_dialog())
+            .filter(|(_, pane)| !pane.is_window_only())
             .map(|(id, pane)| (id, pane.component_name().is_some()))
             .collect();
         let count = pane_ids.len();
@@ -98,21 +98,21 @@ impl State {
         if check_titles {
             self.next_title_check = now + Duration::from_millis(400);
         }
-        let tabs_visible = !headless && self.space.visible && self.tab_overlay().is_some();
+        let tabs_visible = !headless && self.bar_opacities_at(now).0 > 0.0;
         for (pane_id, component) in pane_ids {
             visited += 1;
-            let mut chunks = 0;
-            let visible =
-                !headless && (!self.space.visible || self.space_terminal_visible(pane_id));
+            let mut received = false;
+            let visible = !headless
+                && if self.space.visible {
+                    self.space_terminal_visible(pane_id)
+                } else {
+                    self.multiplexer
+                        .as_ref()
+                        .is_some_and(|mux| mux.pane_is_visible(pane_id))
+                        && !self.app_covers_terminal(pane_id)
+                };
             let watch_tab = !visible && tabs_visible;
-            let pane_visible = (headless && component)
-                || (component || check_titles)
-                    && visible
-                    && (self.space.visible
-                        || self
-                            .multiplexer
-                            .as_ref()
-                            .is_some_and(|mux| mux.pane_is_visible(pane_id)));
+            let pane_visible = visible || (headless && component);
             loop {
                 let output = {
                     let Some(pane) = self
@@ -125,10 +125,25 @@ impl State {
                     if !pane.is_open() {
                         break;
                     }
-                    if check_titles && chunks == 0 && pane_visible {
+                    if check_titles && !received && pane_visible {
                         changed |= pane.refresh_title();
                     }
                     let focused = focused == Some(pane_id);
+                    match pane.poll_editor() {
+                        Ok(true) => {
+                            if focused && !pane.editing_scrollback() {
+                                self.shell_key_repeat = None;
+                            }
+                            changed |= visible;
+                            next = Some(now);
+                        }
+                        Err(error) => {
+                            eprintln!("ratspace: scrollback editor: {error:#}");
+                            self.pty_reapers.extend(pane.close_editor());
+                            changed |= visible;
+                        }
+                        Ok(false) => {}
+                    }
                     let output = pane.poll_output(pane_visible, focused);
                     if headless
                         && !matches!(output, OutputPoll::Data(_) | OutputPoll::Closed)
@@ -140,10 +155,11 @@ impl State {
                 };
                 match output {
                     OutputPoll::Data(bytes) => {
-                        if chunks == 0 {
+                        if !received {
                             self.schedule_save();
                         }
-                        chunks += 1;
+                        received = true;
+                        self.stream_terminal(pane_id, &bytes);
                         let pane = self
                             .multiplexer
                             .as_mut()
@@ -152,12 +168,12 @@ impl State {
                         let marker = |pane: &Pane| pane.statuses().indicator().map(|r| r.state);
                         let before = if watch_tab { marker(pane) } else { None };
                         pane.process_output(&bytes)?;
-                        if let Some((state, detail)) = pane.statuses_mut().take_change() {
-                            self.api.record(pane_id, &format!("{state:?}"), detail);
-                        }
                         changed |= visible || (watch_tab && before != marker(pane));
-                        // Yield to input even if a PTY continuously produces output.
-                        if chunks >= 4 || poll_start.elapsed() >= Duration::from_millis(4) {
+                        if pane.statuses().changed() {
+                            self.publish_status(pane_id);
+                            changed |= self.space.visible;
+                        }
+                        if poll_start.elapsed() >= OUTPUT_BUDGET {
                             more = true;
                             break;
                         }
@@ -180,7 +196,7 @@ impl State {
                     }
                 }
             }
-            if (chunks > 0 || layout_changed) && poll_start.elapsed() >= Duration::from_millis(4) {
+            if more || (layout_changed && poll_start.elapsed() >= OUTPUT_BUDGET) {
                 break;
             }
         }
@@ -191,10 +207,10 @@ impl State {
                     self.sync_space_layout();
                 }
                 self.resize_terminal()?;
+                self.request_redraw();
             } else {
-                self.redraw_terminal()?;
+                self.queue_terminal_redraw();
             }
-            self.request_redraw();
         }
         if self
             .multiplexer

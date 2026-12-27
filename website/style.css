@@ -150,42 +150,60 @@ h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
   opacity: 0; stroke: var(--gold); stroke-width: 11; stroke-linecap: round; stroke-dasharray: .001 1;
   filter: drop-shadow(0 0 5px #ffbd52);
 }
-.workflow .pane { font-size: 2.45cqw; line-height: 1.45; white-space: nowrap }
-.workflow .command { left: 4%; top: 5%; width: 44%; height: 48%; background: #0e1624 }
-.workflow .activity, .workflow .spend { left: 57%; width: 39%; height: 21% }
-.workflow .activity { top: 5% }
-.workflow .spend { top: 32% }
-.workflow .artifacts, [data-launch=artifacts] .picker { left: 4%; top: 63%; width: 44%; height: 27% }
-.workflow .inspect, [data-launch=preview] .picker { left: 57%; top: 63%; width: 39%; height: 27% }
-.workflow .picker { display: none; border-color: #9dcafb }
-.workflow[data-launch] .picker { display: grid; grid-template-rows: auto 1fr }
-.workflow .picker .body { display: grid; padding: .3em .65em; align-items: center }
-.workflow .picker .body div { padding: .16em .5em }
-[data-launch=artifacts] .inspect, [data-launch=artifacts] #preview-wire { visibility: hidden }
-[data-launch=artifacts] .picker .body div:nth-child(2),
-[data-launch=preview] .picker .body div:nth-child(3) { color: var(--gold); background: #2b3d56 }
+.workflow .pane {
+  width: 42%; height: 37%; left: 3.5%; overflow: hidden;
+  font-size: 2.62cqw; line-height: 1.45; white-space: nowrap;
+  transition: opacity .25s, transform .32s ease-out, border-color .25s;
+}
+.workflow .pane.active { border-color: var(--gold) }
+.workflow .pane.pending { opacity: 0; transform: scale(.93); pointer-events: none }
+.workflow :is(.shop, .shot, .picker) { top: 5.5% }
+.workflow :is(.command, .builder) { top: 52.5% }
+.workflow :is(.shot, .picker, .builder) { left: 54.5% }
+.workflow .body { padding: .8em .85em }
+.workflow strong { color: #a4cfff }
+.workflow .task, .workflow .builder .body div { margin-block: .58em; white-space: normal }
+.workflow .task { color: var(--dim) }
+.workflow .outcome, .workflow .builder b { font-size: .94em }
+.workflow .strip a:hover, .workflow .strip a:focus-visible { color: var(--gold); text-decoration: underline }
+.workflow .command { background: #0e1624 }
+.workflow .ticket {
+  display: flex; align-items: center; justify-content: center; gap: 1em;
+  font: bold 1.28em/1.2 "Space Grotesk", sans-serif; color: #201935;
+  background: linear-gradient(115deg, #c0b9ff, #f8d7ce); height: 100%;
+}
+.workflow .shop { display: grid; grid-template-rows: auto 1fr }
+.workflow .shop .strip { color: #938bb4; font-size: .78em }
+.ticket i {
+  width: 3em; aspect-ratio: 1; border-radius: 50%; transform: rotate(-24deg);
+  background: radial-gradient(circle at 30% 27%, #eed6ff, #704aee 56%, #271750);
+}
+.ticket i::before {
+  content: ""; display: block; position: relative; top: 37%; left: -20%;
+  width: 140%; height: 21%; border-radius: 50%; border-bottom: .15em solid white;
+}
+.ticket span {
+  display: block; width: 6.4ch; white-space: nowrap; overflow: hidden; margin-top: .38em; padding: .31em .65em;
+  border-radius: .35em; color: white; font-size: .82em; background: #33265c;
+  transition: width .45s ease-out;
+}
+.workflow.fixed .shop .ticket span { width: 13ch }
+.workflow .shot .body { display: grid; gap: .55em; padding: .65em .8em }
+.workflow .shot .ticket { height: 5.4em; font-size: .97em; border-radius: .24em }
+.workflow .shot .body b { font-size: .9em }
+.workflow .picker .body { padding: .42em .72em; line-height: 1.55 }
+.workflow .picker .body span { color: var(--dim) }
+.workflow .picker .choice { color: #a4cfff; background: #334860 }
 .flow-pointer { position: absolute; width: 3.4%; opacity: 0; pointer-events: none }
-.workflow .cables path[id] { transform-box: fill-box; transform-origin: top left }
-.workflow .body { padding: .8em }
-.workflow strong { color: #91caff }
-.workflow .command .body { padding-block: .55em }
-.workflow .request {
-  margin: .7em 0; padding: .35em .55em; background: #233348; border-left: 2px solid var(--gold);
+.workflow .cables path[id] { transition: stroke-dashoffset .44s ease-out }
+.workflow .cables path.pending { stroke-dasharray: 1 1; stroke-dashoffset: 1; marker-end: none }
+.workflow .signals use { marker-end: none; fill: none }
+.workflows figcaption { display: flex; gap: 1em; justify-content: space-between; align-items: baseline }
+.workflows figcaption span { text-align: left; color: var(--dim) }
+.workflows figcaption button { white-space: nowrap }
+@media (prefers-reduced-motion: reduce) {
+  .workflow .pane, .workflow .cables path[id], .ticket span { transition: none }
 }
-.workflow .progress { margin: .65em 0 0 }
-.workflow .progress::before { width: var(--value, 100%) }
-.workflow .activity .body span { float: right }
-.workflow .cost { font-size: 1em; margin: 0 }
-.workflow .spend .body { display: flex; align-items: center; gap: .75em; padding-block: .95em }
-.workflow .spend .body span { font-size: .82em; color: var(--dim); white-space: normal; width: 6ch }
-.workflow .artifacts .body { padding-block: .4em }
-.workflow .artifacts button {
-  display: block; width: 100%; padding: .24em .44em; text-align: left; border-radius: 2px;
-}
-.workflow .artifacts button[hidden] { display: none }
-.workflow .artifacts button::before { content: '› '; color: transparent }
-.workflow .artifacts [aria-pressed=true] { color: var(--gold); background: #2b3d56 }
-.workflow .artifacts [aria-pressed=true]::before { color: inherit }
 .workflow .deck-bar b { color: var(--bg); background: var(--gold); font-weight: 400; padding: .08em .55em }
 
 .cost {
@@ -237,9 +255,7 @@ footer { border-top: 1px solid var(--line); font: 14px var(--mono); color: var(-
   .workflow { aspect-ratio: 1 }
   .workflow .pane { font-size: 2.75cqw }
   .workflow .body { padding: .7em .55em }
-  .workflow .artifacts button { padding-block: .38em }
-  .workflow .spend .body { gap: .4em }
-  .workflow .cost { gap: .5em }
+  .workflows figcaption { font-size: 13px; min-height: 3.2em }
 }
 @media (max-width: 380px) {
   nav { gap: 10px }

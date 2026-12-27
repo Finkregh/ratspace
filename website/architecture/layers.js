@@ -34,7 +34,7 @@
     },
     widgets: {
       title: 'Linked tools.',
-      text: '<a href="https://ratatui.rs/">Ratatui</a> components can share data. Select a file in Explorer and Preview shows its contents.',
+      text: '<a href="https://ratatui.rs/">Ratatui</a> components can share data. Select a changed file in Explorer to review its patch in Diff.',
       pin: [857, 408], depth: 24,
       guides: [[43, 483], [377, 483], [440, 483], [857, 483]], target: 'layout'
     },

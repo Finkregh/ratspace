@@ -1,10 +1,11 @@
 //! Live, read-only rendering. Never execute project code or shell out to a pager.
-mod markdown;
+pub(super) mod markdown;
 
 use super::{
-    explorer::project::{PREVIEW_BYTES, display},
+    explorer::project::{PREVIEW_BYTES, display, source_text},
     monitor::{BLUE, GREEN, MUTED, PANEL, TEXT},
 };
+use crate::terminal::links::FilePosition;
 use ratspace_component::prelude::*;
 use std::{
     fs,
@@ -12,42 +13,51 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(super) fn open(file: &str) -> anyhow::Result<()> {
-    let id = std::env::var("RATSPACE_PANE")?;
-    workspace::call(
-        "component.open",
-        &serde_json::json!({"id":id,"component":"preview","file":file}),
-    )?;
-    Ok(())
+impl Preview {
+    pub(super) fn new(path: PathBuf) -> Self {
+        Self::at(path, None)
+    }
+
+    pub(super) fn at(path: PathBuf, position: Option<FilePosition>) -> Self {
+        let mut view = Self {
+            position,
+            jump: position.is_some(),
+            fallback: path.clone(),
+            path,
+            ..Self::default()
+        };
+        view.read_file();
+        view
+    }
+    pub(super) fn selected(&self) -> Option<&Path> {
+        self.patch
+            .is_none()
+            .then_some(self.path.as_path())
+            .filter(|p| p.is_absolute())
+    }
+    pub(super) fn empty(&self) -> bool {
+        self.path.as_os_str().is_empty()
+    }
 }
 
-pub(super) fn run() -> anyhow::Result<()> {
-    let path = std::env::var_os("RATSPACE_PREVIEW_FILE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            ["README.md", "README", "Cargo.toml", "package.json"]
-                .into_iter()
-                .map(PathBuf::from)
-                .find(|p| p.is_file())
-                .unwrap_or_else(|| "README.md".into())
-        });
-    let mut preview = Preview {
-        fallback: path.clone(),
-        path,
-        ..Default::default()
-    };
-    preview.refresh();
-    ratspace_component::run(preview)?;
-    Ok(())
+#[derive(Clone, PartialEq)]
+enum Content {
+    Path(PathBuf),
+    Patch(String),
 }
 
 #[derive(Default)]
-struct Preview {
+pub(super) struct Preview {
     path: PathBuf,
     inline_name: Option<String>,
     fallback: PathBuf,
-    inputs: Vec<(String, Option<PathBuf>)>,
-    lines: Vec<Line<'static>>,
+    position: Option<FilePosition>,
+    jump: bool,
+    column_offset: usize,
+    inputs: Vec<(String, Option<Content>)>,
+    patch: Option<String>,
+    image: Option<super::images::Image>,
+    pub(super) lines: Vec<Line<'static>>,
     offset: usize,
     horizontal: u16,
     height: usize,
@@ -57,12 +67,15 @@ struct Preview {
     stamp: Option<(u64, u64, i64, i64)>,
 }
 
-fn read(path: &Path) -> anyhow::Result<String> {
-    let file = fs::File::open(path)?;
+fn read(path: &Path, source: bool) -> anyhow::Result<String> {
+    let file = super::images::regular(path)?;
     anyhow::ensure!(file.metadata()?.is_file(), "Not a regular file");
     let mut bytes = Vec::new();
     file.take(PREVIEW_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
+    if source {
+        return Ok(source_text(&bytes));
+    }
     if bytes.len() <= PREVIEW_BYTES
         && path
             .extension()
@@ -86,6 +99,32 @@ fn limited(lines: impl Iterator<Item = Line<'static>>) -> Vec<Line<'static>> {
 
 impl Preview {
     fn format(&mut self, text: String) -> Vec<Line<'static>> {
+        // Diagnostic coordinates refer to the raw source, before Markdown
+        // rendering or JSON pretty-printing can change line numbers.
+        if let Some(position) = self.position {
+            let expand = |text: &str| text.replace('\t', "    ");
+            return limited(text.lines().enumerate().map(|(index, line)| {
+                if index + 1 != position.line {
+                    return Line::from(expand(line));
+                }
+                let Some((start, ch)) = position
+                    .column
+                    .and_then(|n| line.char_indices().nth(n.saturating_sub(1)))
+                else {
+                    return Line::from(expand(line)).yellow().bold();
+                };
+                let end = start + ch.len_utf8();
+                let prefix = Span::raw(expand(&line[..start]));
+                self.column_offset = prefix.width();
+                Line::from(vec![
+                    prefix,
+                    expand(&line[start..end]).reversed(),
+                    Span::raw(expand(&line[end..])),
+                ])
+                .yellow()
+                .bold()
+            }));
+        }
         let ext = self
             .path
             .extension()
@@ -106,7 +145,7 @@ impl Preview {
         }
     }
 
-    fn follow(&mut self, inputs: Vec<(String, Option<PathBuf>)>) {
+    fn follow(&mut self, inputs: Vec<(String, Option<Content>)>) {
         if inputs == self.inputs {
             return;
         }
@@ -115,16 +154,29 @@ impl Preview {
             .rev()
             .find(|input| !self.inputs.contains(input) && input.1.is_some());
         let next = changed
-            .or_else(|| inputs.iter().find(|(_, p)| p.as_ref() == Some(&self.path)))
+            .or_else(|| {
+                inputs.iter().find(|(_, p)| match p {
+                    Some(Content::Path(path)) => self.patch.is_none() && path == &self.path,
+                    Some(Content::Patch(patch)) => Some(patch) == self.patch.as_ref(),
+                    None => false,
+                })
+            })
             .or_else(|| inputs.iter().rev().find(|(_, p)| p.is_some()));
-        let path = match next {
-            Some((_, Some(path))) => path.clone(),
-            _ if inputs.is_empty() => self.fallback.clone(),
-            _ => PathBuf::new(),
+        let (path, patch) = match next {
+            Some((_, Some(Content::Path(path)))) => (path.clone(), None),
+            Some((_, Some(Content::Patch(text)))) => {
+                (PathBuf::from("Changes.diff"), Some(text.clone()))
+            }
+            _ if inputs.is_empty() => (self.fallback.clone(), None),
+            _ => (PathBuf::new(), None),
         };
         self.inputs = inputs;
-        if path != self.path {
+        if path != self.path || patch != self.patch {
+            self.position = None;
+            self.jump = false;
             self.path = path;
+            self.patch = patch;
+            self.image = None;
             self.stamp = None;
             self.lines.clear();
             self.offset = 0;
@@ -134,25 +186,45 @@ impl Preview {
 
     fn refresh(&mut self) -> bool {
         if let Ok(inputs) = workspace::inputs() {
-            self.follow(
-                inputs
-                    .into_iter()
-                    .filter(|input| {
-                        input.component.as_deref() == Some("explorer")
-                            || input.data["file"].is_string()
-                    })
-                    .map(|input| {
-                        (
-                            input.id,
-                            input.data["file"]
-                                .as_str()
-                                .map(PathBuf::from)
-                                .filter(|p| p.is_absolute()),
-                        )
-                    })
-                    .collect(),
-            );
+            let paths = inputs
+                .into_iter()
+                .filter_map(|input| {
+                    let get = |key: &str| {
+                        input
+                            .state
+                            .get(key)
+                            .or_else(|| input.data.get(key))
+                            .and_then(|v| v.as_str())
+                    };
+                    let path = |value: &str| {
+                        Path::new(value)
+                            .is_absolute()
+                            .then(|| Content::Path(value.into()))
+                    };
+                    let content = get("screenshot")
+                        .and_then(path)
+                        .or_else(|| {
+                            get("diff")
+                                .filter(|s| !s.is_empty())
+                                .map(|s| Content::Patch(s.to_owned()))
+                        })
+                        .or_else(|| get("file").and_then(path));
+                    if content.is_none()
+                        && ["file", "diff", "screenshot"]
+                            .iter()
+                            .all(|key| get(key).is_none())
+                    {
+                        return None;
+                    }
+                    Some((input.id, content))
+                })
+                .collect();
+            self.follow(paths);
         }
+        self.read_file()
+    }
+
+    fn read_file(&mut self) -> bool {
         // The current selection can change even when two files have identical text.
         if self.stamp.is_none() && self.lines.is_empty() {
             let name = self
@@ -161,7 +233,22 @@ impl Preview {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .replace(char::is_control, "");
-            self.inline_name = workspace::set_title(&name).err().map(|_| name);
+            let mut title = format!(" ‹ {name}");
+            if let Some(position) = self.position {
+                title.push_str(&format!(":{}", position.line));
+                if let Some(column) = position.column {
+                    title.push_str(&format!(":{column}"));
+                }
+            }
+            self.inline_name = Some(title);
+        }
+        if let Some(patch) = &self.patch {
+            if !self.lines.is_empty() {
+                return false;
+            }
+            self.table_source = None;
+            self.lines = super::images::patch_lines(patch);
+            return true;
         }
         use std::os::unix::fs::MetadataExt;
         let stamp = fs::symlink_metadata(&self.path)
@@ -173,6 +260,7 @@ impl Preview {
         }
         self.stamp = stamp;
         self.table_source = None;
+        self.image = None;
         self.lines = if stamp.is_none() {
             vec![
                 Line::from(if self.path.as_os_str().is_empty() {
@@ -183,10 +271,25 @@ impl Preview {
                 .fg(MUTED),
             ]
         } else {
-            match read(&self.path) {
-                Ok(text) if text.is_empty() => vec![Line::from("Empty file").fg(MUTED)],
-                Ok(text) => self.format(text),
-                Err(error) => vec![Line::from(error.to_string()).fg(MUTED)],
+            if self.path.extension().is_some_and(|s| {
+                matches!(
+                    s.to_string_lossy().to_ascii_lowercase().as_str(),
+                    "png" | "jpg" | "jpeg" | "webp"
+                )
+            }) {
+                match super::images::decode(&self.path) {
+                    Ok(image) => {
+                        self.image = Some(super::images::prepare(&image, None));
+                        vec![]
+                    }
+                    Err(e) => vec![Line::from(e.to_string()).fg(MUTED)],
+                }
+            } else {
+                match read(&self.path, self.position.is_some()) {
+                    Ok(text) if text.is_empty() => vec![Line::from("Empty file").fg(MUTED)],
+                    Ok(text) => self.format(text),
+                    Err(error) => vec![Line::from(error.to_string()).fg(MUTED)],
+                }
             }
         };
         true
@@ -196,6 +299,25 @@ impl Preview {
     }
 }
 impl Component for Preview {
+    fn ports(&self) -> Ports {
+        Ports::new()
+            .input(super::FILE)
+            .input(super::SCREENSHOT)
+            .input(super::DIFF)
+            .input(super::REFRESH)
+    }
+
+    fn message(&mut self, message: &PortMessage) -> bool {
+        if let Ok(Some(())) = super::REFRESH.read(message) {
+            self.stamp = None;
+            self.lines.clear();
+        }
+        self.refresh()
+    }
+    fn disconnected(&mut self, _: &str) -> bool {
+        self.refresh()
+    }
+
     fn tick(&mut self) -> bool {
         self.refresh()
     }
@@ -251,6 +373,10 @@ impl Component for Preview {
             body.y += 1;
             body.height = body.height.saturating_sub(1);
         }
+        if let Some(image) = &self.image {
+            super::images::draw(image, body);
+            return;
+        }
         if self.width != body.width && body.width != 0 {
             self.width = body.width;
             if let Some(source) = &self.table_source {
@@ -258,8 +384,44 @@ impl Component for Preview {
             }
         }
         self.height = body.height as usize;
+        if self.jump
+            && !body.is_empty()
+            && let Some(position) = self.position
+        {
+            self.jump = false;
+            let index = position.line.saturating_sub(1);
+            self.offset = index.saturating_sub(self.height / 2);
+            if self.column_offset >= usize::from(body.width) {
+                self.horizontal = self
+                    .column_offset
+                    .saturating_sub(usize::from(body.width / 2))
+                    .min(u16::MAX as usize) as u16;
+            }
+        }
         self.offset = self.offset.min(self.end());
-        for (line, row) in self.lines.iter().skip(self.offset).zip(body.rows()) {
+        super::scrollbar(
+            buf,
+            Rect {
+                width: area.width,
+                x: area.x,
+                ..body
+            },
+            self.lines.len(),
+            self.height,
+            self.offset,
+        );
+        for (i, (line, row)) in self
+            .lines
+            .iter()
+            .skip(self.offset)
+            .zip(body.rows())
+            .enumerate()
+        {
+            if self.position.is_some_and(|p| p.line == self.offset + i + 1) && row.x > 0 {
+                buf[(row.x - 1, row.y)]
+                    .set_symbol("›")
+                    .set_fg(Color::Yellow);
+            }
             if self.horizontal == 0 {
                 line.render(row, buf);
             } else {
@@ -274,6 +436,26 @@ impl Component for Preview {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnostic_coordinates_use_raw_lines_and_source_columns() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.md");
+        fs::write(&path, "# Title\n\n\t界POINT\n").unwrap();
+        let mut view = Preview::at(
+            path,
+            Some(FilePosition {
+                line: 3,
+                column: Some(3),
+            }),
+        );
+        assert_eq!(view.lines[0].to_string(), "# Title");
+        assert_eq!(view.lines[2].spans[1].content, "P");
+        assert_eq!(view.column_offset, 6);
+        view.render(&mut Buffer::empty(Rect::new(0, 0, 8, 2)));
+        assert_eq!(view.offset, 2);
+        assert!(view.horizontal > 0);
+    }
 
     #[test]
     fn inline_styles_are_preserved_and_plain_text_is_literal() {
@@ -306,12 +488,15 @@ mod tests {
             horizontal: 2,
             ..Default::default()
         };
-        let a = ("pane-1".into(), Some(PathBuf::from("/a")));
-        let b = ("pane-2".into(), Some(PathBuf::from("/b")));
+        let a = ("pane-1".into(), Some(Content::Path("/a".into())));
+        let b = ("pane-2".into(), Some(Content::Path("/b".into())));
         p.follow(vec![a.clone(), b.clone()]);
         assert_eq!(p.path, Path::new("/b"));
         assert_eq!((p.offset, p.horizontal), (0, 0));
-        p.follow(vec![("pane-1".into(), Some("/c".into())), b.clone()]);
+        p.follow(vec![
+            ("pane-1".into(), Some(Content::Path("/c".into()))),
+            b.clone(),
+        ]);
         assert_eq!(p.path, Path::new("/c"));
         p.follow(vec![b]);
         assert_eq!(p.path, Path::new("/b"));

@@ -9,8 +9,9 @@ pub(crate) enum Edge {
 }
 
 impl Edge {
-    pub fn paint(self, row: &mut [u8], y: usize, w: usize, outside: [u8; 3]) {
+    pub fn paint(self, row: &mut [u8], y: usize, w: usize, outside: [u8; 4]) {
         let (Self::Left(stroke) | Self::Top(stroke) | Self::Right(stroke)) = self;
+        let stroke = [stroke[0], stroke[1], stroke[2], 255];
         let half = w as f32 * 0.5;
         let thickness = (w as f32 / 7.0).max(1.0);
         let radius = half + thickness * 0.5;
@@ -36,7 +37,7 @@ impl Edge {
             };
             let outer = (0.5 - depth).clamp(0.0, 1.0);
             let inner = (depth - thickness + 0.5).clamp(0.0, 1.0);
-            for c in 0..3 {
+            for c in 0..4 {
                 pixel[c] = (outer * f32::from(outside[c])
                     + inner * f32::from(pixel[c])
                     + (1.0 - inner - outer) * f32::from(stroke[c]))
@@ -133,7 +134,7 @@ mod tests {
     fn rounded_stroke_meets_the_top_and_side_and_keeps_the_fill_inside() {
         let draw = |edge: Edge, y| {
             let mut row = [[24, 24, 24, 255]; 14];
-            edge.paint(row.as_flattened_mut(), y, 14, [0; 3]);
+            edge.paint(row.as_flattened_mut(), y, 14, [0, 0, 0, 255]);
             row
         };
         let left = Edge::Left([96; 3]);

@@ -1,6 +1,6 @@
 //! Pick a session before opening a window or taking control of a VT.
 use crate::session::{
-    self, Name,
+    self, Info,
     picker::{Action, Entry, Mode, Picker, entries},
 };
 use anyhow::{Result, ensure};
@@ -10,6 +10,7 @@ use crossterm::{
 };
 use std::{
     io::{self, IsTerminal},
+    path::Path,
     time::{Duration, Instant},
 };
 
@@ -30,7 +31,11 @@ fn sessions(mode: Mode) -> Result<Vec<Entry>> {
     Ok(entries(session::list()?, saved))
 }
 
-pub(super) fn pick(mode: Mode) -> Result<Option<Name>> {
+pub(super) fn pick(
+    mode: Mode,
+    size: Option<crate::output::headless::VirtualSize>,
+    socket: Option<&Path>,
+) -> Result<Option<Info>> {
     ensure!(
         io::stdin().is_terminal() && io::stdout().is_terminal(),
         "specify a session name outside an interactive terminal"
@@ -40,7 +45,11 @@ pub(super) fn pick(mode: Mode) -> Result<Option<Name>> {
         mode == Mode::Open || !initial.is_empty(),
         "no running sessions, start one with ratspace open NAME"
     );
-    let mut picker = Picker::load(mode, None, initial)?;
+    let current = initial.iter().find_map(|entry| match entry {
+        Entry::Live(info) if Some(info.socket.as_path()) == socket => Some(info.name.clone()),
+        _ => None,
+    });
+    let mut picker = Picker::load(mode, current, initial)?;
     let _restore = Restore;
     let mut terminal = ratatui::try_init()?;
     execute!(io::stdout(), EnableMouseCapture)?;
@@ -58,8 +67,25 @@ pub(super) fn pick(mode: Mode) -> Result<Option<Name>> {
         let deadline = next_star.map_or(next_list, |time| time.min(next_list));
         if event::poll(deadline.saturating_duration_since(Instant::now()))? {
             match picker.event(event::read()?) {
-                Action::Open(name) | Action::Create(name) | Action::Restore(name) => {
-                    return Ok(Some(name));
+                Action::Open(name) => return super::session::existing(&name).map(Some),
+                Action::Create(name) => {
+                    return session::Host {
+                        name,
+                        size,
+                        create: true,
+                        ..Default::default()
+                    }
+                    .launch()
+                    .map(Some);
+                }
+                Action::Restore(name) => {
+                    return session::Host {
+                        name: Some(name),
+                        size,
+                        ..Default::default()
+                    }
+                    .launch()
+                    .map(Some);
                 }
                 Action::Cancel => return Ok(None),
                 Action::Redraw => redraw = true,

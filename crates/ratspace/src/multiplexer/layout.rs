@@ -58,7 +58,7 @@ impl SplitAxis {
 }
 
 /// Stores the recursive arrangement of panes.
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct PaneLayout {
     root: Option<Node>,
 }
@@ -401,10 +401,15 @@ impl PaneLayout {
         if first == second || !self.contains(first) || !self.contains(second) {
             return false;
         }
+        self.exchange_ids(first, second);
+        true
+    }
+
+    /// Also handles panes on different tabs, where only one ID is present.
+    pub(super) fn exchange_ids(&mut self, first: PaneId, second: PaneId) {
         if let Some(root) = self.root.as_mut() {
             Self::swap_nodes(root, first, second);
         }
-        true
     }
 
     fn visit_node(node: &Node, visit: &mut impl FnMut(PaneId)) {

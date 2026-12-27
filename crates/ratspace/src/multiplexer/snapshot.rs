@@ -1,5 +1,7 @@
 //! Durable layout and launch data. Live PTYs, buffers and process IDs never go on disk.
 mod validate;
+mod workflow;
+pub(crate) use workflow::Workflow;
 
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
@@ -22,11 +24,13 @@ pub(crate) struct Layout {
     panes: Vec<SavedPane>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 struct SavedPane {
     id: PaneId,
     cwd: Option<PathBuf>,
     font_scale: f32,
+    #[serde(default)]
+    pin_all: bool,
     label: Option<String>,
     component: Option<SavedComponent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -38,12 +42,14 @@ struct SavedPane {
     foreground: Option<u32>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 struct SavedComponent {
     name: String,
     scope: Scope,
     sources: Vec<PaneId>,
     file: Option<String>,
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    config: serde_json::Value,
 }
 
 impl Multiplexer {
@@ -52,21 +58,21 @@ impl Multiplexer {
         let mut active_tab = self.active_tab;
         let mut panes = Vec::new();
         for (id, pane) in self.panes() {
-            if pane.is_dialog() || matches!(pane.component_name(), Some("picker" | "sessions")) {
+            if pane.is_window_only()
+                || matches!(
+                    pane.component_name(),
+                    Some("picker" | "sessions" | "snapshots")
+                )
+            {
                 for tab in &mut tabs {
-                    if tab.layout.remove(id) {
-                        tab.resized_layout = None;
-                        tab.floating.remove(&id);
-                        tab.floating_positions.remove(&id);
-                        tab.floating_sizes.remove(&id);
-                        if tab.active_pane == id
-                            && let Some(next) = pane
-                                .source()
-                                .filter(|&p| tab.layout.contains(p))
-                                .or_else(|| tab.layout.pane_ids().first().copied())
-                        {
-                            tab.active_pane = next;
-                        }
+                    if tab.remove_from_layout(id)
+                        && tab.active_pane == id
+                        && let Some(next) = pane
+                            .source()
+                            .filter(|&p| tab.layout.contains(p))
+                            .or_else(|| tab.layout.pane_ids().first().copied())
+                    {
+                        tab.active_pane = next;
                     }
                 }
                 continue;
@@ -76,13 +82,19 @@ impl Multiplexer {
                 scope: pane.scope().unwrap_or_default(),
                 sources: pane.sources.clone(),
                 file: pane.preview_file(),
+                config: serde_json::Value::Null,
             });
             panes.push(SavedPane {
                 id,
                 cwd: pane.resume.as_ref().map(|r| r.cwd.clone()),
                 label: pane.label.clone(),
                 font_scale: pane.font_scale,
-                resume: pane.resume.as_ref().map(|r| r.argv.clone()),
+                pin_all: pane.pin_all,
+                resume: pane
+                    .resume
+                    .as_ref()
+                    .map(|r| r.argv.clone())
+                    .or_else(|| pane.statuses().resume().map(<[_]>::to_vec)),
                 pid: pane.process_id(),
                 foreground: pane.foreground_pid(),
                 component,
@@ -104,9 +116,6 @@ impl Multiplexer {
         for pane in &mut panes {
             if let Some(component) = &mut pane.component {
                 component.sources.retain(|id| ids.contains(id));
-                if component.sources.is_empty() && component.scope == Scope::Pane {
-                    pane.component = None;
-                }
             }
         }
         Some(Layout {
@@ -121,6 +130,7 @@ impl Layout {
     pub(crate) fn resolve(&mut self) {
         for pane in &mut self.panes {
             if pane.component.is_none()
+                && pane.resume.is_none()
                 && let Some(pid) = pane.foreground.or(pane.pid)
                 && let Some(args) = crate::agent::resume(pid)
             {
@@ -148,7 +158,9 @@ impl Layout {
         // Only the active tab gets a regular resize pass. Initialize the
         // others at their actual split sizes before their first frame.
         let area = Rect::new(0, 0, cols, rows);
-        let areas: FxHashMap<_, _> = self.tabs.iter().flat_map(|tab| tab.arrange(area)).collect();
+        let mut areas: FxHashMap<_, _> =
+            self.tabs.iter().flat_map(|tab| tab.arrange(area)).collect();
+        areas.extend(self.tabs[self.active_tab].arrange(area));
         let last = self
             .panes
             .iter()
@@ -168,13 +180,20 @@ impl Layout {
                 .or_else(|| dirs::home_dir().filter(|p| p.is_dir()))
                 .unwrap_or_else(|| PathBuf::from("/"));
             let mut pane = if let Some(c) = saved.component {
+                let name = match c.name.as_str() {
+                    "preview" | "artifacts" => "explorer",
+                    "activity" => "notifications",
+                    name => name,
+                };
                 let launch = Launch {
-                    name: &c.name,
-                    confirm: !Builtin::recognizes(&c.name),
+                    name,
+                    confirm: !Builtin::recognizes(name),
                     scope: c.scope,
                     file: c.file.as_deref(),
+                    position: None,
                 };
                 let mut pane = Pane::component(launch, &cwd, host, id, c.sources.first().copied())?;
+                pane.restore_component_config(c.config)?;
                 pane.sources = c.sources;
                 pane.resize(cols, rows)?;
                 pane
@@ -189,6 +208,7 @@ impl Layout {
                 Pane::spawn(cols, rows, host, id, Some(&spec))?
             };
             pane.font_scale = saved.font_scale;
+            pane.pin_all = saved.pin_all;
             panes.insert(id, pane);
         }
         Ok(Multiplexer {

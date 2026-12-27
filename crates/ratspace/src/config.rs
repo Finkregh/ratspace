@@ -6,6 +6,8 @@ use crate::multiplexer::MultiplexerAction;
 
 mod animations;
 mod load;
+mod notifications;
+pub(crate) use notifications::{Corner, NotificationConfig};
 
 pub(crate) use animations::Animations;
 
@@ -31,7 +33,7 @@ pub(crate) struct Config {
     pub(crate) env: HashMap<String, String>,
     /// Exact Wayland app IDs mapped to numbered tabs.
     #[serde(default)]
-    pub(crate) window_groups: HashMap<String, std::num::NonZeroUsize>,
+    pub(crate) window_groups: HashMap<String, crate::multiplexer::Membership>,
     /// Settings for the Wayland compositor and its output.
     #[serde(default)]
     pub(crate) compositor: CompositorConfig,
@@ -43,6 +45,8 @@ pub(crate) struct Config {
     /// Command providing status blocks for the leader overlay.
     #[serde(default)]
     pub(crate) bar: BarConfig,
+    #[serde(default)]
+    pub(crate) notifications: NotificationConfig,
 }
 
 #[derive(Debug, Deserialize)]
@@ -112,17 +116,21 @@ impl Default for PointerConfig {
     }
 }
 
-/// Display settings for the TTY backend.
+/// Display settings.
 #[derive(Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct OutputConfig {
+    pub(crate) max_fps: u16,
     /// Scale for Wayland apps and the cursor in the range 1.0 to 4.0.
     pub(crate) scale: f64,
 }
 
 impl Default for OutputConfig {
     fn default() -> Self {
-        Self { scale: 1.0 }
+        Self {
+            scale: 1.0,
+            max_fps: 60,
+        }
     }
 }
 
@@ -197,6 +205,9 @@ pub(crate) struct ThemeConfig {
     pub(crate) foreground: String,
     /// Default terminal background as a hex color.
     pub(crate) background: String,
+    /// Center-cropped wallpaper behind the multiplexer.
+    pub(crate) background_image: Option<std::path::PathBuf>,
+    pub(crate) pane_opacity: Option<f32>,
     /// Standard ANSI colors.
     pub(crate) normal: AnsiColors,
     /// Bright ANSI colors.
@@ -208,6 +219,17 @@ pub(crate) struct ThemeConfig {
     pub(crate) ui: UiThemeConfig,
     #[serde(default)]
     pub(crate) space: SpaceThemeConfig,
+}
+
+impl ThemeConfig {
+    pub(crate) fn pane_alpha(&self) -> u8 {
+        let default = if self.background_image.is_some() {
+            0.8
+        } else {
+            1.0
+        };
+        (self.pane_opacity.unwrap_or(default) * 255.0).round() as u8
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -284,10 +306,11 @@ pub(crate) struct AnsiColors {
     pub(crate) white: String,
 }
 
-/// Visual settings for compositor-rendered panes.
+/// Compositor behavior and appearance.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub(crate) struct CompositorConfig {
+    pub(crate) detach_on_close: bool,
     pub(crate) animations: Animations,
     /// Pane borders and focus colors.
     pub(crate) style: PaneStyleConfig,

@@ -12,15 +12,18 @@ impl State {
             return Ok(());
         }
         self.resize_drag = None;
+        self.floating_exit = None;
         self.tab_transition = None;
         self.space.drag = None;
         self.space.handle = None;
         self.space.wire = None;
+        self.space.snapshots = None;
         self.space.exits.clear();
         self.space.terminal_entrances.clear();
         self.space.last_entrance_frame = None;
         let entering = !self.space.visible;
         if entering {
+            self.space.resize_anchor = None;
             let (mux_cols, mux_rows) = self.terminal_size();
             self.space.layout_size = (mux_cols, mux_rows);
             let mux = self
@@ -60,17 +63,21 @@ impl State {
             let grid_columns = (tab_count as f64).sqrt().ceil() as usize;
             let stride_x = f64::from(group_width) + 16.0;
             let stride_y = f64::from(group_height) + 8.0;
-            let active = mux.active_tab_index();
+            let visible = mux
+                .active_tab_pane_ids()
+                .into_iter()
+                .collect::<rustc_hash::FxHashSet<_>>();
             let active_pane = mux.active_pane_id();
+            let empty = mux.active_tab_empty();
             let mut active_bounds = None;
             let mut tab_bounds: Option<(f64, f64, f64, f64)> = None;
             for (tab, panes) in &tabs {
-                if *tab != active {
-                    continue;
-                }
                 let (base, base_y) =
                     tab_grid_position(*tab, tab_count, grid_columns, stride_x, stride_y);
                 for (id, rect) in panes {
+                    if !visible.contains(id) {
+                        continue;
+                    }
                     let (x, y, width, height) = self.space.saved.get(id).copied().unwrap_or((
                         base + f64::from(rect.x),
                         base_y + f64::from(rect.y),
@@ -146,7 +153,7 @@ impl State {
                     tab_grid_position(tab, tab_count, grid_columns, stride_x, stride_y);
                 for (id, rect) in panes {
                     let target = Target::Terminal(id);
-                    let from = if tab == active {
+                    let from = if visible.contains(&id) {
                         initial.iter().find(|(p, _)| *p == id).map(|(_, r)| {
                             (
                                 self.space.x + f64::from(r.x) * sx,
@@ -210,8 +217,12 @@ impl State {
                 .or_else(|| self.focused_window_for_active_pane())
                 .map(Target::App)
                 .unwrap_or(Target::Terminal(active_pane));
-            self.space.selected = Some(target.clone());
-            self.space_focus(Some(target));
+            let target = (!empty).then_some(target);
+            self.space.selected = target.clone();
+            self.space_focus(target);
+            if empty {
+                (self.space.x, self.space.y) = self.empty_tab_origin();
+            }
             self.space.transition =
                 Some((Animation::new(Instant::now(), self.animations.space), false));
         } else {
@@ -249,7 +260,6 @@ impl State {
             );
             self.space.pending_zoom = 0.0;
             self.space.wheel_zoom_remainder = 0.0;
-            self.space.app_resize_deferred = false;
             self.space.exit_focus = self.space.focus.clone();
             let (cols, rows) = self.terminal_size();
             let target = self
@@ -376,7 +386,7 @@ impl State {
                 || font_changed
                 || old_position != (self.space.x.floor(), self.space.y.floor())
             {
-                self.update_space_placements(finished)?;
+                self.update_space_placements(false)?;
                 self.request_redraw();
             }
         }

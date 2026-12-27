@@ -1,4 +1,8 @@
 //! Local socket transport. Workspace calls run on the compositor loop.
+mod paste;
+pub(crate) use paste::Paste;
+mod screenshot;
+pub(crate) use screenshot::{Frame, save_capture};
 mod session;
 mod subscription;
 pub(crate) use subscription::Subscriber;
@@ -38,9 +42,12 @@ pub(crate) struct Message {
 
 pub(crate) enum Transport {
     Request,
+    Paste(Paste),
+    Capture(CaptureReply),
     Subscribe(Subscriber),
     Switch(UnixStream),
-    Reload(Box<crate::Config>),
+    Notifications(crate::config::NotificationConfig),
+    Reload(Box<crate::compositor::state::Reload>),
     Checkpoint(mpsc::SyncSender<Result<()>>),
 }
 
@@ -222,21 +229,49 @@ fn dispatch(
 ) -> Result<Response> {
     let deadline = Instant::now() + REQUEST_TIMEOUT;
     let mut checkpoint = None;
+    let mut capture = None;
     let delete = request.method == "session.delete";
     let transport = match request.method.as_str() {
+        "app.stage" => match Paste::prepare(&request.params) {
+            Ok(paste) => Transport::Paste(paste),
+            Err(error) => return Ok(Response::error(request.id, -32602, error.to_string())),
+        },
+        "pane.screenshot" | "app.capture" => {
+            let (reply, result) = mpsc::sync_channel(1);
+            capture = Some(result);
+            Transport::Capture(reply)
+        }
         "session.save" | "session.stop" | "session.delete" => {
             let (reply, result) = mpsc::sync_channel(1);
             checkpoint = Some(result);
             Transport::Checkpoint(reply)
         }
-        "events.subscribe" => {
-            let (subscriber, receiver) = subscription::channel()?;
+        "events.subscribe" | "component.watch" | "approval.request" => {
+            let (subscriber, receiver) =
+                subscription::channel(request.method == "component.watch")?;
             *events = Some(receiver);
             Transport::Subscribe(subscriber)
         }
+        "notification.configure" => {
+            let settings: crate::config::NotificationConfig =
+                match serde_json::from_value(request.params.clone()) {
+                    Ok(settings) => settings,
+                    Err(error) => {
+                        return Ok(Response::error(request.id, -32602, error.to_string()));
+                    }
+                };
+            if let Err(error) = settings.save() {
+                return Ok(Response::error(
+                    request.id,
+                    -32000,
+                    format!("save notification settings: {error:#}"),
+                ));
+            }
+            Transport::Notifications(settings)
+        }
         // Read the host's XDG config off the compositor thread. The caller
         // can request a reload but cannot supply a path or remote settings.
-        "config.reload" => match crate::Config::load() {
+        "config.reload" => match crate::compositor::state::Reload::load() {
             Ok(config) => Transport::Reload(Box::new(config)),
             Err(error) => return Ok(Response::error(request.id, -32000, format!("{error:#}"))),
         },
@@ -259,6 +294,17 @@ fn dispatch(
     // a delete must finish even if the client drops its socket mid-request.
     let timeout = (!delete).then_some(deadline);
     let response = wait_for_reply(receiver, timeout).context("compositor did not respond")?;
+    if response.error.is_none()
+        && let Some(result) = capture
+    {
+        let image = wait_for_reply(result, timeout)
+            .context("capture timed out")
+            .and_then(|image| image);
+        return Ok(match image.and_then(Frame::image).and_then(save_capture) {
+            Ok(value) => Response::success(response.id, value),
+            Err(error) => Response::error(response.id, -32000, format!("{error:#}")),
+        });
+    }
     // Only the calling client waits for the durable write. A timeout or write
     // error must never turn a stop request into an unacknowledged shutdown.
     if response.error.is_none()
@@ -278,3 +324,5 @@ fn dispatch(
     }
     Ok(response)
 }
+
+pub(crate) type CaptureReply = mpsc::SyncSender<Result<Frame>>;

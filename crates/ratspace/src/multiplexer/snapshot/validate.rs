@@ -1,5 +1,5 @@
 //! Check the on-disk graph before allocating panes or starting processes.
-use super::{Builtin, Layout, Scope};
+use super::{Builtin, Layout};
 use anyhow::{Context, Result, ensure};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -26,13 +26,13 @@ impl Layout {
                 "invalid tab"
             );
             let members = tab.layout.pane_ids();
+            seen.extend(members.iter().copied());
             ensure!(
-                tab.layout.valid_ratios()
+                members.iter().collect::<FxHashSet<_>>().len() == members.len()
+                    && tab.layout.valid_ratios()
                     && (0.0..=1.0).contains(&tab.scrolling_width)
                     && members.contains(&tab.active_pane)
-                    && members
-                        .iter()
-                        .all(|id| ids.contains(id) && seen.insert(*id))
+                    && members.iter().all(|id| ids.contains(id))
                     && tab.floating.iter().all(|id| members.contains(id)),
                 "invalid tab layout"
             );
@@ -81,13 +81,22 @@ impl Layout {
             }
             if let Some(c) = &pane.component {
                 ensure!(
-                    (Builtin::recognizes(&c.name)
+                    c.config.is_null()
+                        || serde_json::to_vec(&c.config)?.len()
+                            <= ratspace_component::protocol::MAX_CONFIG,
+                    "component settings exceed 16 KiB"
+                );
+                ensure!(
+                    (matches!(c.name.as_str(), "preview" | "artifacts")
+                        || Builtin::recognizes(&c.name)
                         || (std::path::Path::new(&c.name).is_absolute()
                             && !c.name.chars().any(char::is_control)))
-                        && c.file.as_ref().is_none_or(|file| c.name == "preview"
-                            && std::path::Path::new(file).is_absolute()
+                        && c.file.as_ref().is_none_or(|file| matches!(
+                            c.name.as_str(),
+                            "preview" | "explorer"
+                        ) && std::path::Path::new(file)
+                            .is_absolute()
                             && !file.contains('\0'))
-                        && (c.scope == Scope::Workspace || !c.sources.is_empty())
                         && c.sources.iter().collect::<FxHashSet<_>>().len() == c.sources.len()
                         && c.sources
                             .iter()

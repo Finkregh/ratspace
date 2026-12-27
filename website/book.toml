@@ -11,7 +11,7 @@ create-missing = false
 smart-punctuation = false
 default-theme = "navy"
 preferred-dark-theme = "navy"
-additional-css = ["docs.css"]
+additional-css = ["docs.css", "demo/components.css"]
 no-section-label = true
 
 [output.html.print]

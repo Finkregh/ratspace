@@ -29,6 +29,15 @@ impl Transfers {
         }
     }
 
+    pub(super) fn delivery(&mut self, source: PaneId, target: PaneId) {
+        if !self.duration.is_zero() {
+            self.links
+                .entry((source, target))
+                .or_default()
+                .start(&mut self.next_frame, self.duration);
+        }
+    }
+
     pub(super) fn inputs(&mut self, source: PaneId, target: PaneId, input: &Value) {
         if self.duration.is_zero() {
             return;

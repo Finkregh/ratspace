@@ -1,8 +1,12 @@
 //! Exercise independent CLI invocations against real named compositors.
 #[path = "headless/client.rs"]
 mod client;
+#[path = "sessions/ports.rs"]
+mod ports;
 #[path = "sessions/recovery.rs"]
 mod recovery;
+#[path = "sessions/snapshots.rs"]
+mod snapshots;
 #[path = "sessions/viewer.rs"]
 mod viewer;
 
@@ -32,6 +36,7 @@ impl Home {
             .env("HOME", home)
             .env("XDG_RUNTIME_DIR", home)
             .env("XDG_STATE_HOME", home.join("state"))
+            .env("XDG_CACHE_HOME", home.join("cache"))
             .env("XDG_CONFIG_HOME", home)
             .env("XDG_CONFIG_DIRS", home)
             .env("SHELL", "/bin/sh")
@@ -39,6 +44,7 @@ impl Home {
             .env_remove("CLAUDE_CONFIG_DIR")
             .env_remove("RATSPACE_SOCKET")
             .env_remove("RATSPACE_PANE")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("DISPLAY")
             .arg("--json")
@@ -66,8 +72,19 @@ impl Home {
 
 impl Drop for Home {
     fn drop(&mut self) {
-        for name in ["work", "other"] {
-            let _ = self.command(&["session", "stop", name]).output();
+        // Each test has its own registry, including any generated names.
+        if let Ok(output) = self.command(&["session", "list"]).output()
+            && let Ok(sessions) = serde_json::from_slice::<Vec<Value>>(&output.stdout)
+        {
+            for info in sessions {
+                if let Some(name) = info["name"].as_str()
+                    && info["socket"]
+                        .as_str()
+                        .is_some_and(|s| Path::new(s).starts_with(self.0.path()))
+                {
+                    let _ = self.command(&["session", "stop", name]).output();
+                }
+            }
         }
     }
 }
@@ -77,6 +94,27 @@ fn until(mut ready: impl FnMut() -> bool) {
     while !ready() {
         assert!(Instant::now() < deadline, "timed out waiting for session");
         thread::sleep(Duration::from_millis(15));
+    }
+}
+
+#[test]
+fn simultaneous_automatic_launches_create_independent_sessions() {
+    let home = Home::new();
+    let sessions = thread::scope(|scope| {
+        let calls: Vec<_> = (0..4)
+            .map(|_| scope.spawn(|| home.run(&["open", "--headless", "--size", "800x480"])))
+            .collect();
+        calls
+            .into_iter()
+            .map(|t| t.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    let list = home.run(&["session", "list"]);
+    assert_eq!(list.as_array().unwrap().len(), sessions.len());
+    for info in sessions {
+        assert!(info["name"].as_str().unwrap().contains('-'));
+        assert_eq!(info["width"], 800);
+        assert!(list.as_array().unwrap().contains(&info));
     }
 }
 
@@ -129,15 +167,7 @@ fn concurrent_open_reuses_one_live_shell_and_component_graph() {
         "--pane",
         "pane-1",
     ]);
-    home.run(&[
-        "-s",
-        "work",
-        "component",
-        "run",
-        "preview",
-        "--pane",
-        "pane-2",
-    ]);
+    home.run(&["-s", "work", "component", "run", "diff", "--pane", "pane-2"]);
     home.run(&["-s", "work", "mode", "space", "--fit"]);
     let snapshot = || home.run(&["workspace", "snapshot", "--session", "work"]);
     let before = snapshot();
@@ -188,11 +218,17 @@ fn registry_api_isolates_sessions_and_validates_shutdown() {
     };
     assert_eq!(rpc("session.get", json!({})).unwrap(), work);
     for params in [
+        json!({"name":null}),
+        json!({"name":""}),
         json!({"name":"../escape"}),
         json!({"name":"other","size":"0x0"}),
     ] {
         assert!(rpc("session.create", params).is_err());
     }
+    let generated = rpc("session.create", json!({"size":"800x480"})).unwrap();
+    assert_eq!(generated["width"], 800);
+    home.run(&["session", "stop", generated["name"].as_str().unwrap()]);
+    home.run(&["session", "forget", generated["name"].as_str().unwrap()]);
     let other = rpc("session.create", json!({"name":"other","size":"1280x720"})).unwrap();
     assert_eq!(other["width"], 1280);
     assert_eq!(rpc("session.open", json!({"name":"other"})).unwrap(), other);
@@ -245,7 +281,9 @@ fn opening_again_preserves_the_wayland_connection() {
         || {
             let apps = home.run(&["-s", "work", "app", "list"]);
             assert_eq!(apps[0]["title"], "Virtual window");
-            assert_eq!(home.run(&["open", "work"]), info);
+            let mut running = info.clone();
+            running["app_names"] = json!(["Test"]);
+            assert_eq!(home.run(&["open", "work"]), running);
             assert_eq!(home.run(&["-s", "work", "app", "list"]), apps);
             home.run(&["-s", "work", "close", "pane-1"]);
         },

@@ -18,3 +18,16 @@ python3 -m http.server 8000 --directory target/website
 Open [the homepage](http://localhost:8000/) or [the docs](http://localhost:8000/docs/).
 Run the build again after editing. GitHub Pages publishes the same output
 when website changes reach `main`.
+
+## Component examples
+
+The [Components page](docs/components.md) replays Ratatui cells from the built-in
+components. After changing a component's layout, regenerate the desktop and
+mobile examples on Linux and include the updated `demo/component-frames.json`.
+
+```sh
+cargo test -p ratspace --test component_demos -- --ignored
+```
+
+The recorder runs the built-ins in a temporary Git project with sample workspace
+data. The website build only needs the recorded frames.

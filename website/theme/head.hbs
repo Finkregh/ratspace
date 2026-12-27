@@ -17,12 +17,15 @@
 {{/if}}
 <script defer src="https://umami.orhun.dev/script.js" data-website-id="5d2e5489-caa7-475b-92a9-470005d75c2c"></script>
 <script type="module">
+    if (document.getElementById('component-picker')) import('{{path_to_root}}../demo/components.js')
+    if (document.getElementById('banner-demo')) import('{{path_to_root}}../demo/notifications.js')
     const guide = document.getElementById('walkthrough')
     if (guide) {
         const frame = document.createElement('iframe')
-        frame.title = 'Try Ratspace in four steps'
+        const snapshots = guide.dataset.demo === 'snapshots'
+        frame.title = snapshots ? 'Save and restore a workflow in Space' : 'Try Ratspace in four steps'
         frame.loading = 'lazy'
-        frame.src = '{{path_to_root}}../demo/guide.html'
+        frame.src = '{{path_to_root}}../demo/' + (snapshots ? 'snapshots.html' : 'guide.html')
         guide.replaceChildren(frame)
     }
 </script>

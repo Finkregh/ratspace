@@ -6,7 +6,7 @@ use crate::{
         server::{self, Subscriber},
     },
     multiplexer::{LayoutMode, PaneId},
-    terminal::status::Report,
+    notifications::appearance::Kind,
 };
 use anyhow::{Context, Result};
 use rustc_hash::FxHashMap;
@@ -15,12 +15,24 @@ use smithay::reexports::calloop::{EventLoop, channel};
 use smithay::reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface};
 use std::time::Instant;
 
+mod approval;
+mod attention;
+mod capture;
 mod component;
 mod control;
 mod events;
 mod links;
+mod paste;
+mod ports;
+mod program;
 mod snapshot;
 mod timeline;
+
+// Expand each entry separately so the catalog can grow without hitting
+// serde_json's recursive array macro limit.
+macro_rules! methods {
+    ([$($entry:tt),* $(,)?]) => { Value::Array(vec![$(json!($entry)),*]) };
+}
 
 struct App {
     id: u64,
@@ -29,11 +41,16 @@ struct App {
 
 #[derive(Default)]
 pub(super) struct WorkspaceApi {
-    session: Option<crate::session::Info>,
     costs: crate::api::cost::Ledger,
+    ports: ports::Router,
     timeline: timeline::Timeline,
     completed: std::collections::VecDeque<control::Completed>,
     apps: FxHashMap<WlSurface, App>,
+    pub(super) app_names_dirty: bool,
+    approvals: Vec<approval::Pending>,
+    next_approval: u64,
+    attention: attention::Navigation,
+    capture: Option<capture::Capture>,
     next_app_id: u64,
     subscribers: Vec<Subscriber>,
     snapshot: Option<Value>,
@@ -42,7 +59,12 @@ pub(super) struct WorkspaceApi {
 }
 
 impl WorkspaceApi {
+    pub(super) fn window_pid(&self, surface: &WlSurface) -> Option<u32> {
+        self.apps.get(surface)?.pid
+    }
+
     pub(super) fn register_app(&mut self, surface: WlSurface, pid: Option<u32>) {
+        self.app_names_dirty = true;
         self.next_app_id += 1;
         self.apps.insert(
             surface,
@@ -58,7 +80,7 @@ impl WorkspaceApi {
     }
 
     pub(super) fn unregister_app(&mut self, surface: &WlSurface) {
-        self.apps.remove(surface);
+        self.app_names_dirty |= self.apps.remove(surface).is_some();
     }
 }
 
@@ -66,14 +88,14 @@ impl State {
     pub(in crate::compositor) fn start_api(
         &mut self,
         event_loop: &mut EventLoop<'static, State>,
-        runtime: &crate::runtime::RuntimeDir,
+        info: &crate::session::Info,
     ) -> Result<()> {
-        let path = runtime.api_socket();
+        let path = &info.socket;
         let (sender, receiver) = channel::channel();
-        server::start(event_loop, &path, sender)?;
-        if let crate::runtime::RuntimeDir::Named(lease) = runtime {
-            self.api.session = Some(lease.info.clone());
-        }
+        server::start(event_loop, path, sender)?;
+        self.host
+            .environment
+            .insert("RATSPACE_SESSION".into(), info.name.to_string());
         if let Some(binary) = std::env::current_exe()?.to_str() {
             self.host
                 .environment
@@ -100,11 +122,17 @@ impl State {
                     }
                     let mut request = message.request;
                     let result = match message.transport {
+                        server::Transport::Paste(paste) => state.api_stage_paste(&request, paste),
+                        server::Transport::Capture(reply) => state.queue_capture(&request, reply),
                         server::Transport::Subscribe(subscription) => {
                             let _ = message
                                 .reply
                                 .send(state.api_subscribe(request, subscription));
                             return;
+                        }
+                        server::Transport::Notifications(settings) => {
+                            state.configure_notifications(settings);
+                            Ok(json!(settings))
                         }
                         server::Transport::Reload(config) => {
                             let Some(handle) = handle.upgrade() else {
@@ -115,15 +143,10 @@ impl State {
                                 .map(|()| json!({"reloaded": true}))
                                 .map_err(|error| RpcError::new(-32000, format!("{error:#}")))
                         }
-                        server::Transport::Switch(socket) => {
-                            let Some(handle) = handle.upgrade() else {
-                                return;
-                            };
-                            state
-                                .switch_session(&handle, socket)
-                                .map(|()| json!({"switching": request.params["name"]}))
-                                .map_err(RpcError::from)
-                        }
+                        server::Transport::Switch(socket) => state
+                            .switch_session(socket)
+                            .map(|()| json!({"switching": request.params["name"]}))
+                            .map_err(RpcError::from),
                         server::Transport::Checkpoint(reply) => {
                             state.api_request(&mut request).and_then(|value| {
                                 if request.method == "session.delete" {
@@ -153,21 +176,48 @@ impl State {
         Ok(())
     }
 
-    /// Keep discovery cheap for other processes. Publish a new record only
-    /// on attachment changes or when the output actually changes size.
-    pub(in crate::compositor) fn sync_session(&mut self, lease: &mut crate::session::Lease) {
+    /// Keep discovery cheap. App changes update the live registry only,
+    /// without scheduling a layout checkpoint or polling idle sessions.
+    pub(in crate::compositor) fn sync_session(&mut self) {
         let attached = !self.detached();
+        let Some(lease) = &mut self.lease else { return };
         let info = &mut lease.info;
-        if info.attached == attached && (info.width, info.height) == self.output_size {
+        let output_changed =
+            info.attached != attached || (info.width, info.height) != self.output_size;
+        let names = std::mem::take(&mut self.api.app_names_dirty)
+            .then(|| self.api.session_app_names())
+            .filter(|names| *names != info.app_names);
+        if !output_changed && names.is_none() {
             return;
         }
-        self.schedule_save();
-        info.attached = attached;
-        (info.width, info.height) = self.output_size;
-        self.api.session = Some(info.clone());
+        if let Some(names) = names {
+            info.app_names = names;
+        }
+        if output_changed {
+            info.attached = attached;
+            (info.width, info.height) = self.output_size;
+        }
         if let Err(e) = lease.publish() {
             eprintln!("ratspace: update session record: {e:#}");
         }
+        if output_changed {
+            self.schedule_save();
+        }
+    }
+
+    pub(super) fn workspace_focus_blocked(&self) -> bool {
+        self.layer_focus.is_some()
+            || self.pane_mode.is_some()
+            || self.resize_drag.is_some()
+            || self.dragged_pane.is_some()
+            || self.terminal_grabbed()
+            || self.space.snapshots.is_some()
+            || self.space.drag.is_some()
+            || self
+                .seat
+                .get_pointer()
+                .is_some_and(|pointer| pointer.is_grabbed())
+            || self.space.transition.is_some()
     }
 
     fn api_request(&mut self, request: &mut Request) -> Result<Value, RpcError> {
@@ -188,22 +238,17 @@ impl State {
                 | "pane.focus"
                 | "app.focus"
                 | "component.open"
+                | "snapshot.select"
+                | "snapshot.save"
+                | "snapshot.restore"
+                | "pane.pin"
+                | "pane.unpin"
                 | "pane.move"
                 | "app.move"
                 | "pane.run"
                 | "pane.close"
                 | "workspace.mode"
-        ) && (self.layer_focus.is_some()
-            || self.pane_mode.is_some()
-            || self.resize_drag.is_some()
-            || self.dragged_pane.is_some()
-            || self.terminal_grabbed()
-            || self.space.drag.is_some()
-            || self
-                .seat
-                .get_pointer()
-                .is_some_and(|pointer| pointer.is_grabbed())
-            || self.space.transition.is_some())
+        ) && self.workspace_focus_blocked()
         {
             return Err(RpcError::new(
                 -32000,
@@ -215,6 +260,10 @@ impl State {
             "tab.focus"
                 | "pane.focus"
                 | "app.focus"
+                | "snapshot.save"
+                | "snapshot.restore"
+                | "pane.pin"
+                | "pane.unpin"
                 | "pane.move"
                 | "app.move"
                 | "pane.run"
@@ -228,25 +277,36 @@ impl State {
             self.schedule_save();
         }
         match request.method.as_str() {
-            "session.save" => Ok(json!({"saved":self.api.session.as_ref().map(|info| &info.name)})),
-            "session.get" => Ok(json!(self.api.session)),
-            "session.detach" => {
-                if self.api.session.is_none() {
-                    return Err(RpcError::not_found("session"));
-                }
-                Ok(json!({"detached":self.detach_viewer()}))
+            "session.save" => {
+                Ok(json!({"saved":self.lease.as_ref().map(|lease| &lease.info.name)}))
             }
-            "session.stop" | "session.delete" => {
+            "session.get" => Ok(json!(self.lease.as_ref().map(|lease| &lease.info))),
+            "session.detach" => Ok(json!({"detached":self.detach_viewer()})),
+            "session.stop" | "session.delete" | "session.rename" => {
                 let name = request.params["name"]
                     .as_str()
                     .ok_or_else(|| RpcError::invalid("session name required"))?;
-                if !self
-                    .api
-                    .session
-                    .as_ref()
-                    .is_some_and(|s| s.name.as_str() == name)
-                {
-                    return Err(RpcError::not_found("session"));
+                let lease = self
+                    .lease
+                    .as_mut()
+                    .filter(|lease| lease.info.name.as_str() == name)
+                    .ok_or_else(|| RpcError::not_found("session"))?;
+                if request.method == "session.rename" {
+                    let new_name = serde_json::from_value(request.params["new_name"].clone())
+                        .map_err(|_| RpcError::invalid("invalid new session name"))?;
+                    if lease.info.name != new_name {
+                        self.checkpoints
+                            .as_mut()
+                            .context("missing checkpoint writer")?
+                            .rename(lease, new_name)?;
+                        self.automatic_session = false;
+                        self.host
+                            .environment
+                            .insert("RATSPACE_SESSION".into(), lease.info.name.to_string());
+                        let detail = format!("{name} → {}", lease.info.name);
+                        self.notify(Kind::Success, "Session renamed", detail, None);
+                    }
+                    return Ok(json!({"name": request.params["new_name"]}));
                 }
                 if request.method == "session.delete" {
                     // A viewer may have arrived while the picker was prompting.
@@ -258,7 +318,7 @@ impl State {
                 Ok(json!({"stopping": name}))
             }
             "ping" => Ok(json!({"version": 1})),
-            "api.list" => Ok(json!([
+            "api.list" => Ok(methods!([
                 {"method":"ping", "description":"Check the API version"},
                 {"method":"api.list", "description":"List API methods"},
                 {"method":"config.reload", "description":"Reload the running desktop's configuration"},
@@ -272,15 +332,26 @@ impl State {
                 {"method":"session.detach", "description":"Disconnect the current local viewer"},
                 {"method":"session.stop", "description":"Stop this session by name"},
                 {"method":"session.delete", "description":"Stop this session and discard its checkpoint"},
-                {"method":"session.get", "description":"Inspect this named session, if any"},
+                {"method":"session.rename", "description":"Rename this running session and its checkpoint (name, new_name)"},
+                {"method":"session.get", "description":"Inspect this session"},
+                {"method":"snapshot.list","description":"List saved workflows"},
+                {"method":"snapshot.select","description":"Start selecting panes in Space"},
+                {"method":"snapshot.duplicate","description":"Copy a saved workflow"},
+                {"method":"snapshot.delete","description":"Remove a saved workflow without closing panes"},
+                {"method":"snapshot.save","description":"Save a selection of Space panes"},
+                {"method":"snapshot.restore","description":"Restore a fresh copy of a workflow"},
+                {"method":"workspace.stats", "description":"Inspect session rendering counters"},
                 {"method":"workspace.snapshot", "description":"Read the workspace"},
                 {"method":"tab.list", "description":"List tabs"},
                 {"method":"tab.get", "description":"Inspect a tab"},
                 {"method":"tab.focus", "description":"Focus a tab"},
                 {"method":"pane.dismiss","description":"Discard the restart command in a restored pane"},
                 {"method":"pane.run","description":"Launch argv in a new pane, optionally in a numbered tab"},
+                {"method":"pane.pin","description":"Share a pane across tabs"},
+                {"method":"pane.unpin","description":"Keep a pane in a single tab"},
                 {"method":"pane.move","description":"Move a pane to a numbered tab"},
                 {"method":"app.move","description":"Move an app and its pane to a numbered tab"},
+                {"method":"pane.screenshot","description":"Save one visible terminal grid as a PNG"},
                 {"method":"pane.capture","description":"Read the visible terminal screen"},
                 {"method":"pane.send","description":"Type text or press a named key in a pane"},
                 {"method":"pane.wait","description":"Check completion and exit status"},
@@ -291,9 +362,19 @@ impl State {
                 {"method":"pane.cwd", "description":"Read the working directory of a pane"},
                 {"method":"cost.report","description":"Replace the running totals for a pane session"},
                 {"method":"cost.list","description":"Read reported session costs, optionally filtered by pane"},
+                {"method":"notification.settings","description":"Get current desktop banner settings"},
+                {"method":"notification.configure","description":"Save and apply desktop banner settings"},
+                {"method":"notification.list","description":"List desktop notifications, newest first"},
+                {"method":"notification.dismiss","description":"Dismiss a desktop notification by id and revision"},
+                {"method":"notification.invoke","description":"Invoke an action by id, revision and zero-based action index"},
                 {"method":"timeline.list","description":"Read recent events, optionally filtered by pane"},
-                {"method":"component.connect","description":"Connect a source pane to a component"},
-                {"method":"component.disconnect","description":"Remove a component input"},
+                {"method":"component.ports","description":"Inspect typed inputs, outputs and retained state"},
+                {"method":"component.register","description":"Declare component ports on startup"},
+                {"method":"component.emit","description":"Publish state, a signal or a stream batch"},
+                {"method":"component.watch","description":"Subscribe to one output and its latest state"},
+                {"method":"component.connect","description":"Connect a component input or paste destination"},
+                {"method":"component.disconnect","description":"Remove a component input or paste destination"},
+                {"method":"component.received","description":"Animate connected inputs updated outside the port stream"},
                 {"method":"component.inputs","description":"Read connected pane directories and published data"},
                 {"method":"component.title","description":"Set the caption next to a component name"},
                 {"method":"component.publish","description":"Publish a component value to downstream components"},
@@ -302,13 +383,20 @@ impl State {
                 {"method":"component.scope","description":"Set the component lifetime when its data scope changes"},
                 {"method":"component.get", "description":"Inspect a component pane and optionally read its rendered text"},
                 {"method":"component.open", "description":"Open or reload a component beside a pane"},
+                {"method":"approval.request","description":"Wait for a one-time decision in Activity"},
+                {"method":"approval.respond","description":"Answer a pending approval"},
                 {"method":"pane.status", "description":"Report or clear program status in a pane"},
                 {"method":"pane.focus", "description":"Focus a pane"},
+                {"method":"app.stage","description":"Stage text or a file for the next Ctrl+V in a specific app"},
+                {"method":"app.capture","description":"Save one application window as a PNG"},
                 {"method":"app.list", "description":"List graphical apps"},
                 {"method":"app.get", "description":"Inspect a graphical app"},
                 {"method":"app.focus", "description":"Focus a graphical app"},
                 {"method":"events.subscribe", "description":"Subscribe to workspace snapshots"}
             ])),
+            "snapshot.list" | "snapshot.select" | "snapshot.save" | "snapshot.restore"
+            | "snapshot.duplicate" | "snapshot.delete" => self.workflow_request(request),
+            "workspace.stats" => Ok(self.frame_stats()),
             "workspace.snapshot" => {
                 let source = if request.params.get("id").is_some() {
                     Some(
@@ -365,10 +453,14 @@ impl State {
                 self.request_redraw();
                 Ok(json!({"focused": true}))
             }
-            "pane.move" | "app.move" | "pane.run" | "pane.dismiss" | "pane.capture"
-            | "pane.send" | "pane.wait" | "pane.close" | "workspace.mode" => self.control(request),
+            "pane.pin" | "pane.unpin" | "pane.move" | "app.move" | "pane.run" | "pane.dismiss"
+            | "pane.capture" | "pane.send" | "pane.wait" | "pane.close" | "workspace.mode" => {
+                self.control(request)
+            }
+            "component.ports" | "component.register" | "component.emit" => self.api_ports(request),
             "component.connect"
             | "component.disconnect"
+            | "component.received"
             | "component.inputs"
             | "component.title"
             | "component.publish"
@@ -387,8 +479,13 @@ impl State {
                 {
                     return Err(RpcError::not_found("pane"));
                 }
-                self.api.costs.report(id.external(), &request.params)?;
+                let usage = self.api.costs.report(id.external(), &request.params)?;
+                self.program_output(id, ratspace_component::ports::PROGRAM_USAGE, usage);
                 Ok(json!({"reported":true}))
+            }
+            "notification.settings" => Ok(json!(self.inbox.settings)),
+            "notification.list" | "notification.dismiss" | "notification.invoke" => {
+                self.notification_request(request)
             }
             "timeline.list" => Ok(self.api.timeline.list(request.selector()?)),
             "component.list" => Ok(json!(crate::components::Builtin::catalog())),
@@ -406,6 +503,7 @@ impl State {
                 pane.set_scope(scope)?;
                 Ok(json!({"scope": scope}))
             }
+            "approval.respond" => self.answer(request),
             "pane.status" => self.api_report_status(request),
             "pane.cwd" => {
                 // Resolve only the requested pane, outside the snapshot/event hot path.
@@ -435,36 +533,14 @@ impl State {
         }
     }
 
-    fn api_report_status(&mut self, request: &Request) -> Result<Value, RpcError> {
-        let id = PaneId::from_external(request.numeric_id("pane")?)
-            .ok_or_else(|| RpcError::invalid("invalid pane id"))?;
-        let report: Report = serde::Deserialize::deserialize(&request.params["status"])
-            .map_err(|e| RpcError::new(-32602, format!("invalid status: {e}")))?;
-        report.validate().map_err(RpcError::invalid)?;
-        let pane = self
-            .multiplexer
-            .as_mut()
-            .and_then(|mux| mux.pane_mut(id))
-            .ok_or_else(|| RpcError::not_found("pane"))?;
-        if !pane.is_open() || self.closing_panes.contains(&id) {
-            return Err(RpcError::new(-32000, "pane is closing"));
+    fn visible_app(&self, pane: PaneId) -> Option<&WlSurface> {
+        if self.terminal_visible_panes.contains(&pane) {
+            return None;
         }
-        let statuses = pane.statuses_mut();
-        let marker = |r: &Report| (r.state, r.progress);
-        let before = statuses.indicator().map(marker);
-        let changed = statuses.report(report);
-        if let Some((state, detail)) = statuses.take_change() {
-            self.api.record(id, &format!("{state:?}"), detail);
-        }
-        let after = statuses.indicator().map(marker);
-        let space_changed =
-            before != after && self.space.visible && self.space_terminal_visible(id);
-        let bar_changed = before.map(|m| m.0) != after.map(|m| m.0) && self.tab_overlay().is_some();
-        if space_changed || bar_changed {
-            self.redraw_terminal()?;
-            self.request_redraw();
-        }
-        Ok(json!({"changed": changed}))
+        self.window_panes
+            .iter()
+            .rev()
+            .find_map(|(s, id)| (*id == pane).then_some(s))
     }
 
     fn app_target(&self, request: &Request) -> Result<(PaneId, WlSurface), RpcError> {
@@ -483,7 +559,7 @@ impl State {
         Ok((pane, surface))
     }
 
-    fn api_focus_target(
+    pub(super) fn api_focus_target(
         &mut self,
         pane: PaneId,
         surface: Option<WlSurface>,
@@ -500,7 +576,7 @@ impl State {
             self.multiplexer
                 .as_ref()?
                 .pane(pane)
-                .filter(|p| p.is_dialog())?;
+                .filter(|p| p.is_window_only())?;
             self.window_panes
                 .iter()
                 .rev()

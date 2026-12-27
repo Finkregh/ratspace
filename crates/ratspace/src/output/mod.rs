@@ -5,20 +5,47 @@ mod scene;
 pub(crate) mod shared;
 #[cfg(feature = "tty")]
 mod tty;
+pub(crate) mod wallpaper;
 mod winit;
 
 use std::{env, io, os::fd::AsFd};
 
 use crate::compositor::state::State;
 use smithay::{
+    backend::{
+        drm::DrmNode,
+        renderer::{ImportDma, gles::GlesRenderer},
+    },
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::rustix::fs,
     utils::Transform,
+    wayland::dmabuf::{DmabufFeedbackBuilder, DmabufState},
 };
 
 #[cfg(feature = "tty")]
 pub(crate) use tty::TtyOutput;
 pub(crate) use winit::WinitOutput;
+
+/// Advertise only buffers this output's GPU can sample. A software session
+/// keeps using shared memory even when its viewer runs on a GPU.
+fn dmabuf_global(state: &State, renderer: &GlesRenderer, node: Option<DrmNode>) -> DmabufState {
+    let formats: Vec<_> = renderer.dmabuf_formats().into_iter().collect();
+    let mut dmabuf = DmabufState::new();
+    if formats.is_empty() {
+        return dmabuf;
+    }
+    let feedback = node.and_then(|node| {
+        DmabufFeedbackBuilder::new(node.dev_id(), formats.iter().copied())
+            .build()
+            .ok()
+    });
+    if let Some(feedback) = feedback {
+        dmabuf.create_global_with_default_feedback::<State>(state.display_handle(), &feedback);
+    } else {
+        dmabuf.create_global::<State>(state.display_handle(), formats);
+    }
+    dmabuf
+}
 
 /// Registers an output global and maps it at the origin.
 fn virtual_output(
@@ -27,6 +54,7 @@ fn virtual_output(
     scale_factor: f64,
     transform: Transform,
     model: &str,
+    refresh: i32,
 ) -> Output {
     let output = Output::new(
         env!("CARGO_PKG_NAME").to_owned(),
@@ -38,10 +66,7 @@ fn virtual_output(
         },
     );
     output.create_global::<State>(state.display_handle());
-    let mode = Mode {
-        size,
-        refresh: 60_000,
-    };
+    let mode = Mode { size, refresh };
     output.change_current_state(
         Some(mode),
         Some(transform),

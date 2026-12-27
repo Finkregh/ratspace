@@ -17,7 +17,6 @@ use smithay::{
     output::Output,
     reexports::{calloop::EventLoop, wayland_server::Resource},
     utils::Transform,
-    wayland::dmabuf::{DmabufFeedbackBuilder, DmabufState},
 };
 
 use crate::compositor::state::State;
@@ -41,31 +40,30 @@ impl WinitOutput {
         state.update_shm_formats(backend.renderer().shm_formats());
         let size = backend.window_size();
         let scale_factor = backend.scale_factor();
-        let dmabuf_formats: Vec<_> = backend.renderer().dmabuf_formats().into_iter().collect();
-        let default_feedback =
-            EGLDevice::device_for_display(backend.renderer().egl_context().display())
-                .ok()
-                .and_then(|device| device.try_get_render_node().ok().flatten())
-                .and_then(|node| {
-                    DmabufFeedbackBuilder::new(node.dev_id(), dmabuf_formats.clone())
-                        .build()
-                        .ok()
-                });
-        let mut dmabuf_state = DmabufState::new();
-        if let Some(feedback) = default_feedback {
-            dmabuf_state
-                .create_global_with_default_feedback::<State>(state.display_handle(), &feedback);
-        } else {
-            dmabuf_state.create_global::<State>(state.display_handle(), dmabuf_formats);
-        }
-        let output =
-            super::virtual_output(state, size, scale_factor, Transform::Flipped180, "Winit");
+        let node = EGLDevice::device_for_display(backend.renderer().egl_context().display())
+            .ok()
+            .and_then(|device| device.try_get_render_node().ok().flatten());
+        let dmabuf_state = super::dmabuf_global(state, backend.renderer(), node);
+        let refresh = backend
+            .window()
+            .current_monitor()
+            .and_then(|m| m.refresh_rate_millihertz())
+            .unwrap_or(60_000);
+        let output = super::virtual_output(
+            state,
+            size,
+            scale_factor,
+            Transform::Flipped180,
+            "Winit",
+            refresh as i32,
+        );
         let mut damage_tracker = OutputDamageTracker::from_output(&output);
         let render_output = output.clone();
         let backend = Rc::new(RefCell::new(backend));
         state.install_host_clipboard(Rc::clone(&backend));
         let dmabuf_backend = Rc::clone(&backend);
         state.install_dmabuf_support(
+            node,
             dmabuf_state,
             Rc::new(move |dmabuf: &Dmabuf| {
                 dmabuf_backend
@@ -87,6 +85,7 @@ impl WinitOutput {
         }));
 
         let keyboard_backend = Rc::clone(&backend);
+        let mut resize_pending = true;
         let cursor_visible = Cell::new(true);
         let cursor_icon = Cell::new(None);
         event_loop
@@ -99,6 +98,7 @@ impl WinitOutput {
                     &mut backend,
                     &mut damage_tracker,
                     &render_output,
+                    &mut resize_pending,
                 );
                 let cursor = state
                     .pointer_cursor()
@@ -150,17 +150,32 @@ impl WinitOutput {
         backend: &mut WinitGraphicsBackend<GlesRenderer>,
         damage_tracker: &mut OutputDamageTracker,
         output: &Output,
+        resize_pending: &mut bool,
     ) {
         match event {
-            WinitEvent::Resized { size, scale_factor } => {
-                if let Err(error) = state.set_output_size(size.w, size.h, scale_factor) {
-                    state.stop_with_error(error.context("resize compositor output"));
-                } else {
-                    backend.window().request_redraw();
-                }
+            WinitEvent::Resized { .. } => {
+                *resize_pending = true;
+                backend.window().request_redraw();
             }
             WinitEvent::Input(event) => state.process_input_event(event),
             WinitEvent::Redraw => {
+                // A scale change can emit several intermediate sizes. Match the
+                // physical size Smithay binds for this frame, once per resize.
+                if *resize_pending {
+                    let size = backend.window_size();
+                    if size.w == 0 || size.h == 0 {
+                        return;
+                    }
+                    *resize_pending = false;
+                    let scale = backend.scale_factor();
+                    if (output.current_mode().is_none_or(|mode| mode.size != size)
+                        || output.current_scale().fractional_scale() != scale)
+                        && let Err(error) = state.set_output_size(size.w, size.h, scale)
+                    {
+                        state.stop_with_error(error.context("resize compositor output"));
+                        return;
+                    }
+                }
                 if let Err(error) = Self::render_frame(backend, state, damage_tracker, output) {
                     state.stop_with_error(error.context("render compositor output"));
                 }
@@ -177,6 +192,8 @@ impl WinitOutput {
         damage_tracker: &mut OutputDamageTracker,
         output: &Output,
     ) -> Result<()> {
+        state.capture_gpu(backend.renderer());
+        state.prepare_frame()?;
         // Query the age before binding because binding borrows the backend's renderer.
         let age = backend.buffer_age().unwrap_or(0);
         let damage = {

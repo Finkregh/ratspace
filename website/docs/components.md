@@ -1,142 +1,145 @@
 # Components
 
-Components are interactive panes. For example, you can connect Explorer to
-Preview to read files as you browse a project. Built-in components ship with Ratspace.
+Components are [Ratatui](https://ratatui.rs/) panes that share data with terminals, apps and each other. Try the demos below.
 
-<div class="component-grid">
+<div class="component-start">
 <section>
 
 ## Open a component
 
-Press <kbd>Super</kbd>+<kbd>C</kbd> to open the picker. Search with <kbd>/</kbd>
-or browse with <kbd>j</kbd> and <kbd>k</kbd>. Press <kbd>Enter</kbd> or click a
-component to open it beside the focused pane.
+Press <kbd>Super</kbd>+<kbd>C</kbd>. Browse with the arrows or search with <kbd>/</kbd>. Press <kbd>Enter</kbd> to open.
 
 </section>
-
-[![Component picker with Explorer selected](../components/picker.png)](../components/picker.png)
-
 <section>
 
 ## Connect panes
 
-In Space, hover over the middle of a pane's edge. Drag **⊕** to a component.
-Repeat to disconnect, or press <kbd>Esc</kbd> to cancel.
-
-You can link several panes. When the last one closes, only components in
-the workspace view stay open.
+In Space, drag **⊕** from the sender to the receiver. Yellow dots show updates. Click **⊖** to move a link. Click empty space to disconnect.
 
 </section>
 </div>
+
+## How panes share updates
+
+- **State** holds the latest value, such as a selected file.
+- **Signals** announce events, such as a save, to current connections.
+- **Streams** deliver continuous output, such as test logs.
+- **Workspace** includes every pane in the session. In Notifications, Processes and Costs, <kbd>Tab</kbd> switches between connected panes and the workspace.
+
+<details id="component-ports">
+<summary>Component inputs and outputs</summary>
+
+| Component | Input | Output |
+| --- | --- | --- |
+| [Watcher](#watcher) | Directory and glob | Watched root and file changes (signal) |
+| [Runner](#runner) | Root, file changes or run signal | Logs (streams), latest output, errors and exit signal |
+| [Window Capture](#window-capture) | App, terminal or capture trigger | PNG screenshot |
+| [Prompt Builder](#prompt-builder) | Files, screenshots, diffs, logs or text | Reviewed prompt |
+| [Diff](#diff) | Git changes, files, text or screenshots | Patch or image comparison |
+| [Explorer](#explorer) | Directory, file, screenshot, diff or refresh signal | Selected path and refresh signal |
+| [Notifications](#notifications) | Alerts, reports and requests | Dismissals and replies |
+| [Worktrees](#worktrees) | Git repository | Terminal in a worktree |
+| [Processes and ports](#processes-and-ports) | Panes or workspace | Processes and listening ports |
+| [Costs](#costs) | Usage reports | Token counts and cost estimates |
+| [Snapshots](#snapshots) | Selected panes | Reusable workflow |
+| [Sessions](#sessions) | Running and saved desktops | Attached session |
+
+</details>
+
+### Paste into a terminal or app
+
+Drag from a component to the destination pane. **Window Capture** sends its current image immediately. **Prompt Builder** waits for review. In **Explorer**, **Diff**, **Runner** or **Watcher**, press <kbd>Ctrl</kbd>+<kbd>Y</kbd> to send the selection, patch, latest output or watched directory.
+
+Terminals get a draft with file paths. Apps get text or the file through a private paste. If the app can't take focus, press <kbd>Ctrl</kbd>+<kbd>V</kbd> there.
+
+<div id="component-picker"></div>
+
+## Automate a project
+
+### Watcher
+
+Try `**/*.rs !**/generated/**` to watch Rust files outside generated directories. <kbd>Enter</kbd> starts or pauses watching. Watcher respects `.gitignore` and `.ignore`.
+
+<div class="component-demo" data-example="watcher"></div>
+
+### Runner
+
+Open Runner from Watcher. Type `cargo test` or pick a preset with <kbd>Tab</kbd>. <kbd>Enter</kbd> runs it once.
+
+For **auto-run on the next save**, press <kbd>Ctrl</kbd>+<kbd>A</kbd> while editing or <kbd>a</kbd> after a run. <kbd>Esc</kbd> stops the command and automation.
+
+<div class="component-demo" data-example="runner"></div>
+
+## Work with an agent
+
+### Window Capture
+
+Connect a pane for an instant screenshot. <kbd>Tab</kbd> switches targets, <kbd>Enter</kbd> captures again and <kbd>a</kbd> captures changes.
+
+<div class="component-demo" data-example="window-capture"></div>
+
+Press <kbd>r</kbd> to crop. Move with the arrows and hold <kbd>Shift</kbd> to resize.
+
+### Prompt Builder
+
+Connect an agent terminal and Window Capture. Type `Explain {{screenshot}}`. Review opens when all inputs are ready. Press <kbd>?</kbd> for examples or <kbd>Ctrl</kbd>+<kbd>T</kbd> for templates.
+
+<div class="component-demo" data-example="prompt-builder"></div>
+
+An output link takes priority. Use <kbd>Tab</kbd> to cycle targets or publish only. In review, <kbd>Enter</kbd> pastes a draft. **<kbd>Ctrl</kbd>+<kbd>P</kbd> submits once** to a terminal when ready. Check the target first. A shell may execute the prompt.
+
+### Notifications
+
+Review messages and [approvals](api.md#ask-for-approval) with <kbd>Enter</kbd>. Press <kbd>s</kbd> for [banner settings](notifications.md#visibility).
+
+<div class="component-demo" data-example="notifications"></div>
+
+### Diff
+
+Review Git changes or compare two files, text sources or screenshots. <kbd>b</kbd> pins a baseline. <kbd>g</kbd> returns to Git.
+
+<div class="component-demo" data-example="diff"></div>
 
 ## Explore a project
 
-<div class="component-grid">
-<section>
-
 ### Explorer
 
-[![Explorer showing Git changes in a project tree](../components/explorer.png)](../components/explorer.png)
+Browse the terminal's directory. <kbd>Enter</kbd> previews text, Markdown and images. <kbd>Esc</kbd> goes back. Use <kbd>c</kbd> for Git changes and <kbd>d</kbd> for a diff.
 
-Press <kbd>Super</kbd>+<kbd>E</kbd> to browse the terminal's current directory. Try `cd src` in
-the terminal. Explorer follows along. Press <kbd>c</kbd> to see changes and <kbd>d</kbd>
-to view a diff.
-
-</section>
-<section>
-
-### Preview
-
-[![Preview rendering a Markdown checklist and table](../components/preview.png)](../components/preview.png)
-
-Press <kbd>p</kbd> on a file in Explorer. Preview follows your selection and reloads
-the file when it changes. It supports plain text, Markdown and JSON.
-
-</section>
-<section>
-
-### Artifacts
-
-[![Artifacts listing recently changed files and their sizes](../components/artifacts.png)](../components/artifacts.png)
-
-Find the files a build or agent just changed. Artifacts lists modified and
-untracked files, newest first. Press <kbd>Enter</kbd> to preview one.
-
-</section>
-<section>
+<div class="component-demo" data-example="explorer"></div>
 
 ### Worktrees
 
-[![Worktrees showing Git branches and checkout paths](../components/worktrees.png)](../components/worktrees.png)
+Press <kbd>Enter</kbd> to open a terminal in the selected Git worktree.
 
-Select a Git worktree and press <kbd>Enter</kbd> to open a terminal there in a new
-tab. Your current checkout stays on the same branch.
-
-</section>
-</div>
+<div class="component-demo" data-example="worktrees"></div>
 
 ## Monitor your workspace
 
-Press <kbd>Tab</kbd> in any of these components to switch between the linked panes
-and the whole workspace. Press <kbd>Enter</kbd> on a row to focus its pane.
+### Processes and ports
 
-<div class="component-grid">
-<section>
+Check memory use. Press <kbd>p</kbd> to see which processes own each port.
 
-### Activity
-
-[![Activity showing an approval request and build progress](../components/activity.png)](../components/activity.png)
-
-Press <kbd>Super</kbd>+<kbd>A</kbd> to see which tasks need your attention. Activity shows
-[status reports](api.md#program-status) from programs, with blocked tasks first.
-
-</section>
-<section>
+<div class="component-demo" data-example="processes-and-ports"></div>
 
 ### Costs
 
-[![Costs showing a session breakdown and token counts](../components/costs.png)](../components/costs.png)
+Track Codex and Claude Code token usage, estimated costs and [reported totals](api.md#session-costs).
 
-Track Codex and Claude Code sessions from local logs. **≈** marks an estimate.
-For other tools, [report session totals](api.md#session-costs).
+<div class="component-demo" data-example="costs"></div>
 
-</section>
-<section>
+## Snapshots
 
-### Ports
+[Save a group of panes](snapshots.md) with <kbd>n</kbd>. Press <kbd>Enter</kbd> to open a fresh copy.
 
-[![Ports showing Python services listening on localhost](../components/ports.png)](../components/ports.png)
-
-Press <kbd>Super</kbd>+<kbd>P</kbd> to see which ports a program uses. With Firefox in front,
-you'll see its connections. Switch to the terminal to see the shell's services.
-
-</section>
-<section>
-
-### Processes
-
-[![Processes showing process IDs, state and memory use](../components/processes.png)](../components/processes.png)
-
-See which processes a command started and how much memory each one uses.
-Press <kbd>r</kbd> to refresh the list.
-
-</section>
-</div>
+<div class="component-demo" data-example="snapshots"></div>
 
 ## Sessions
 
-[![Sessions showing live and saved desktops](../components/sessions.png)](../components/sessions.png)
+[Switch desktops](sessions.md#switch-sessions) while your programs keep running.
 
-[Switch sessions](sessions.md#switch-sessions) without opening another window.
-Choose a detached desktop to reconnect or a saved one to restore its layout.
+<div class="component-demo" data-example="sessions"></div>
 
 ## Create a component
 
-Run these commands in a Ratspace terminal to open a counter you can click.
-
-```sh
-"$RATSPACE_BIN" component new my-panel
-"$RATSPACE_BIN" component run my-panel
-```
-
-[Build your own component](component-sdk.md) with Ratatui and [ratcn](https://ratcn.com/).
+[Build a component](component-sdk.md) with Ratatui and [ratcn](https://ratcn.com/), then [connect its inputs and outputs](component-sdk.md#connect-panes-and-share-data).

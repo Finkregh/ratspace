@@ -1,5 +1,5 @@
 //! Local session management also works before the first workspace exists.
-use std::{os::unix::net::UnixStream, time::Instant};
+use std::{os::unix::net::UnixStream, path::Path, time::Instant};
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand};
@@ -12,7 +12,8 @@ use crate::{
 
 #[derive(Args)]
 pub(crate) struct Start {
-    name: Name,
+    /// Leave blank to generate a fresh session name.
+    name: Option<Name>,
     /// Virtual output resolution for a new session (default 1920x1080).
     #[arg(long, value_name = "WIDTHxHEIGHT")]
     size: Option<VirtualSize>,
@@ -43,6 +44,8 @@ pub(crate) enum SessionCommand {
     Save { name: Name },
     /// List checkpoints, including desktops that are currently stopped.
     Saved,
+    /// Rename a running or saved desktop without restarting its programs.
+    Rename { name: Name, new_name: Name },
     /// Delete the checkpoint for a stopped desktop.
     Forget { name: Name },
     /// List running named desktops.
@@ -57,40 +60,53 @@ pub(super) fn existing(name: &Name) -> Result<Info> {
     session::lookup(name)?.with_context(|| format!("no running session named '{name}'"))
 }
 
-pub(super) fn open(options: Open, json: bool) -> Result<()> {
+pub(super) fn open(options: Open, json: bool, current: Option<&Path>) -> Result<()> {
     ensure!(!(json && options.tty), "choose either --json or --tty");
-    let name = match options.name {
-        Some(name) => name,
-        None => {
-            ensure!(!json && !options.headless, "specify a session name");
-            let Some(name) = super::picker::pick(Mode::Open)? else {
-                return Ok(());
-            };
-            name
+    let info = if options.name.is_none() && !json && !options.headless {
+        let Some(info) = super::picker::pick(Mode::Open, options.size, current)? else {
+            return Ok(());
+        };
+        info
+    } else {
+        session::Host {
+            name: options.name,
+            size: options.size,
+            ..Default::default()
         }
+        .launch()?
     };
-    let info = session::launch(&name, options.size, true)?;
     let tty = options.tty || crate::output::detect_tty();
-    if options.headless || json || (!tty && !crate::output::has_display()) {
+    if options.headless || json || (current.is_none() && !tty && !crate::output::has_display()) {
         return describe(&info, json);
     }
-    view(info, tty)
+    view(info, tty, current)
 }
 
-pub(super) fn attach(name: Option<Name>, tty: bool) -> Result<()> {
-    let name = match name {
-        Some(name) => name,
+pub(super) fn attach(name: Option<Name>, tty: bool, current: Option<&Path>) -> Result<()> {
+    let info = match name {
+        Some(name) => existing(&name)?,
         None => {
-            let Some(name) = super::picker::pick(Mode::Attach)? else {
+            let Some(info) = super::picker::pick(Mode::Attach, None, current)? else {
                 return Ok(());
             };
-            name
+            info
         }
     };
-    view(existing(&name)?, tty || crate::output::detect_tty())
+    view(info, tty || crate::output::detect_tty(), current)
 }
 
-fn view(info: Info, tty: bool) -> Result<()> {
+fn view(info: Info, tty: bool, current: Option<&Path>) -> Result<()> {
+    // The viewer already owns the window or VT. Its host socket survives renames.
+    if let Some(socket) = current {
+        if socket != info.socket {
+            request(
+                UnixStream::connect(socket).context("connect to current session")?,
+                "session.switch",
+                &serde_json::json!({"name": info.name}),
+            )?;
+        }
+        return Ok(());
+    }
     ensure!(
         tty || crate::output::has_display(),
         "attach from a graphical desktop or a Linux virtual console"
@@ -99,7 +115,7 @@ fn view(info: Info, tty: bool) -> Result<()> {
         std::env::var_os("WAYLAND_DISPLAY").as_deref() != Some(info.wayland_display.as_os_str()),
         "cannot display a session inside itself"
     );
-    crate::Compositor::attach(&crate::Config::load()?, &info, tty)
+    crate::Compositor::attach(&crate::Config::load()?, Some(&info), tty)
 }
 
 fn summary(info: &Info) {
@@ -152,7 +168,14 @@ fn stop(name: Name, json: bool) -> Result<()> {
 pub(super) fn run(command: SessionCommand, json: bool) -> Result<()> {
     match command {
         SessionCommand::Create(options) => {
-            describe(&session::launch(&options.name, options.size, false)?, json)
+            let info = session::Host {
+                name: options.name,
+                size: options.size,
+                create: true,
+                ..Default::default()
+            }
+            .launch()?;
+            describe(&info, json)
         }
         SessionCommand::Save { name } => {
             let info = existing(&name)?;
@@ -176,6 +199,15 @@ pub(super) fn run(command: SessionCommand, json: bool) -> Result<()> {
                 for name in saved {
                     println!("{name}");
                 }
+            }
+            Ok(())
+        }
+        SessionCommand::Rename { name, new_name } => {
+            session::Target::find(name.clone())?.rename(&new_name)?;
+            if json {
+                println!("{}", serde_json::json!({"name":new_name}));
+            } else {
+                println!("Renamed {name} to {new_name}");
             }
             Ok(())
         }

@@ -1,14 +1,34 @@
 //! Apply a complete set of settings to the running desktop, keeping the PTYs,
 //! Wayland seat, component processes and viewer connection intact.
 use super::{Config, PaneStyle, State, TerminalRenderer, bar, compositor_input};
+use crate::notifications::appearance::Kind;
+use crate::output::wallpaper::Wallpaper;
 use anyhow::{Context, Result};
 use smithay::{input::keyboard::XkbConfig, reexports::calloop::LoopHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+/// Prepare fallible file I/O on the API worker before changing the live desktop.
+pub(crate) struct Reload {
+    config: Config,
+    wallpaper: Wallpaper,
+}
+
+impl Reload {
+    pub(crate) fn load() -> Result<Self> {
+        let config = Config::load()?;
+        let mut wallpaper = Wallpaper::new(&config.theme);
+        wallpaper.load()?;
+        Ok(Self { config, wallpaper })
+    }
+}
 
 impl State {
     pub(super) fn reload_config(
         &mut self,
-        mut config: Config,
+        Reload {
+            mut config,
+            mut wallpaper,
+        }: Reload,
         handle: &LoopHandle<'static, Self>,
     ) -> Result<()> {
         // Resolve every fallible setting before replacing any live state.
@@ -36,7 +56,7 @@ impl State {
         };
 
         let bar_changed = config.bar.command != self.bar_command;
-        let provider = if bar_changed && (!self.host.headless || self.attachment.is_some()) {
+        let provider = if bar_changed && self.attachment.is_some() {
             bar::StatusSource::start(handle, &config.bar.command)?
         } else {
             None
@@ -59,6 +79,10 @@ impl State {
         } else {
             self.reload_viewer_pointer()?;
         }
+        if self.detached() {
+            wallpaper.image = None;
+        }
+        self.wallpaper = wallpaper;
         if bar_changed {
             self.status_provider = provider;
             self.status_blocks.clear();
@@ -75,6 +99,8 @@ impl State {
         }
         self.host.environment = config.env;
         self.window_groups = config.window_groups;
+        self.max_fps = config.output.max_fps;
+        self.detach_on_close = config.compositor.detach_on_close;
         self.bindings = bindings;
         self.touchpad_scroll_speed = config.pointer.touchpad_scroll_speed;
         self.terminal_scroll = Default::default();
@@ -103,26 +129,24 @@ impl State {
                 self.space.mux_font_size = config.font.size;
             }
             self.terminal_renderer = Some(renderer);
-        } else if self.animations.transfer != animations.transfer
-            && let Some(current) = &mut self.terminal_renderer
-        {
-            current.transfers = super::super::transfers::Transfers::new(animations.transfer);
+        } else if let Some(current) = &mut self.terminal_renderer {
+            current.pane_alpha = config.theme.pane_alpha();
+            if self.animations.transfer != animations.transfer {
+                current.transfers = super::super::transfers::Transfers::new(animations.transfer);
+            }
         }
         if renderer_changed || self.animations != animations {
             self.animations = animations;
             self.window_fade = None;
             self.pane_animations.clear();
             self.pending_pane_geometry = None;
+            self.floating_exit = None;
             self.tab_transition = None;
             // Complete the transition on the new renderer so exiting Space
             // restores the correct grid even if the font changed too.
             self.finish_space_animations()?;
         }
-        if self.pane_mode.is_none() && !self.detached() {
-            let now = Instant::now();
-            self.tab_notice = Some(now);
-            self.notice = Some((now, "Config reloaded"));
-        }
+        self.inbox.configure(config.notifications);
         if renderer_changed {
             self.resize_terminal()?;
             self.schedule_save();
@@ -130,7 +154,7 @@ impl State {
             self.redraw_terminal()?;
             self.display_handle.flush_clients()?;
         }
-        self.request_redraw();
+        self.notify(Kind::Success, "Config reloaded", "", None);
         Ok(())
     }
 }

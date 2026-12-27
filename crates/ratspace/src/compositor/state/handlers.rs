@@ -3,7 +3,8 @@
 use smithay::{
     backend::allocator::dmabuf::Dmabuf,
     delegate_compositor, delegate_cursor_shape, delegate_data_device, delegate_dmabuf,
-    delegate_output, delegate_seat, delegate_shm, delegate_viewporter, delegate_xdg_shell,
+    delegate_output, delegate_seat, delegate_shm, delegate_viewporter, delegate_xdg_foreign,
+    delegate_xdg_shell,
     input::{Seat, SeatHandler, SeatState},
     reexports::wayland_server::{
         Client, Resource,
@@ -23,10 +24,9 @@ use smithay::{
             PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
         },
         shm::{ShmHandler, ShmState},
+        xdg_foreign::{XdgForeignHandler, XdgForeignState},
     },
 };
-
-use crate::multiplexer::Pane;
 
 use super::State;
 
@@ -47,6 +47,10 @@ impl CompositorHandler for State {
 
     fn commit(&mut self, surface: &WlSurface) {
         smithay::backend::renderer::utils::on_commit_buffer_handler::<Self>(surface);
+        // A synchronized subsurface becomes visible with its parent's commit.
+        if smithay::wayland::compositor::is_sync_subsurface(surface) {
+            return;
+        }
         self.commit_layer(surface);
         if let Some(i) = self
             .pending_toplevels
@@ -56,33 +60,15 @@ impl CompositorHandler for State {
             let toplevel = self.pending_toplevels.swap_remove(i);
             self.map_toplevel(toplevel);
         }
-        if !smithay::wayland::compositor::is_sync_subsurface(surface) {
-            let mut root = surface.clone();
-            while let Some(parent) = smithay::wayland::compositor::get_parent(&root) {
-                root = parent;
-            }
-            if let Some(window) = self.desktop.elements().find(|window| {
-                window
-                    .toplevel()
-                    .is_some_and(|toplevel| toplevel.wl_surface() == &root)
-            }) {
-                window.on_commit();
-            }
+        self.commit_window(surface);
+        // A tab switch or camera movement will redraw the latest hidden buffer.
+        if self
+            .output
+            .as_ref()
+            .is_none_or(|output| self.window_needs_frame(surface, output))
+        {
+            self.request_redraw();
         }
-        let pane_size = if self.space.visible {
-            self.space_app_bounds(surface).map(|(_, size)| size)
-        } else {
-            self.window_pane_id(surface)
-                .and_then(|pane_id| self.pane_bounds_target(pane_id).map(|(_, size)| size))
-        };
-        super::xdg_shell::handle_commit(
-            &self.desktop,
-            surface,
-            pane_size,
-            self.space.resizing_app() == Some(surface),
-        );
-        self.desktop.refresh();
-        self.request_redraw();
     }
 }
 
@@ -110,6 +96,7 @@ impl SeatHandler for State {
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let client = focused.and_then(|surface| self.display_handle.get_client(surface.id()).ok());
+        self.end_private_offer();
         set_data_device_focus(&self.display_handle, seat, client);
     }
 
@@ -153,8 +140,17 @@ delegate_dmabuf!(State);
 delegate_seat!(State);
 delegate_output!(State);
 delegate_xdg_shell!(State);
+delegate_xdg_foreign!(State);
 delegate_data_device!(State);
 delegate_viewporter!(State);
+
+/// A file chooser can belong to a portal process on another Wayland connection.
+/// Its exported parent lets it use the same pane handling as a native dialog.
+impl XdgForeignHandler for State {
+    fn xdg_foreign_state(&mut self) -> &mut XdgForeignState {
+        &mut self.xdg_foreign_state
+    }
+}
 
 /// Handles client initiated drag-and-drop requests.
 impl ClientDndGrabHandler for State {}
@@ -206,6 +202,28 @@ impl XdgShellHandler for State {
         self.pending_toplevels.push(surface);
     }
 
+    fn parent_changed(&mut self, surface: ToplevelSurface) {
+        self.adopt_dialog(&surface);
+    }
+
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        super::xdg_shell::set_maximized(&surface, true);
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        super::xdg_shell::set_maximized(&surface, false);
+    }
+
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
+        if surface.is_initial_configure_sent() {
+            surface.send_configure();
+        }
+    }
+
+    fn app_id_changed(&mut self, _surface: ToplevelSurface) {
+        self.api.app_names_dirty = true;
+    }
+
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
         self.position_popup(&surface, positioner);
         if let Err(error) = self.popups.track_popup(surface.into()) {
@@ -241,6 +259,7 @@ impl XdgShellHandler for State {
         self.pending_toplevels
             .retain(|t| t.wl_surface() != wl_surface);
         let number = self.api.app_number(wl_surface);
+        self.drop_staged_paste(number);
         self.api.unregister_app(wl_surface);
         let pane = self
             .window_panes
@@ -277,16 +296,15 @@ impl XdgShellHandler for State {
         }
         self.desktop.refresh();
         if let Some(pane) = pane
-            && (self.closing_panes.contains(&pane)
-                || self
-                    .multiplexer
-                    .as_ref()
-                    .and_then(|mux| mux.pane(pane))
-                    .is_some_and(Pane::is_dialog))
             && !self.window_panes.iter().any(|(_, id)| *id == pane)
+            && let Some(remove) = self
+                .release_window(pane)
+                .or_else(|| self.closing_panes.contains(&pane).then_some(pane))
         {
-            if let Err(error) = self.finish_close_pane(pane) {
+            if let Err(error) = self.finish_close_pane(remove) {
                 self.stop_with_error(error.context("finish closing pane"));
+            } else if was_app_focus && !self.space.visible {
+                self.set_app_focus(self.focused_window_for_active_pane());
             }
             return;
         }

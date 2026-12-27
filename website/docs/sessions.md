@@ -1,67 +1,54 @@
 # Sessions
 
-Start a named desktop from a terminal or Linux console.
+**Detach with <kbd>Super</kbd>+<kbd>D</kbd>** to keep your programs running. Run `ratspace attach` to return.
 
-```sh
-ratspace open work
-```
+On the splash screen, press <kbd>Enter</kbd> for a new desktop or <kbd>o</kbd> to open a running or saved session. To name one, run `ratspace open work`. Run it again to return to `work`.
 
-Press <kbd>Super</kbd>+<kbd>D</kbd> or close the window to detach. Your terminals,
-graphical apps and components keep running. Run `ratspace open work` again to
-return. Only one window or console can show a session at a time.
-
-`ratspace attach work` connects only to a running session.
-Plain `ratspace` starts a temporary desktop that ends when you close the window.
+Closing the window stops your programs. To detach instead, set `detach_on_close = true` under `[compositor]` in your [config](configuration.md).
 
 ## Switch sessions
 
-Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Sessions**, or run `ratspace open`
-without a name. Select a session and press <kbd>Enter</kbd> to switch.
+Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Sessions**, or run `ratspace open`. Switching keeps the previous session running. Each session supports one display at a time.
 
 [![Sessions with running and saved desktops](../components/sessions.png)](../components/sessions.png)
 
-Press <kbd>r</kbd> to reload a running session's [configuration](./#configuration).
-In the Sessions component, press <kbd>n</kbd> to create a session.
-
-To delete the selected session, press <kbd>d</kbd> and confirm with <kbd>y</kbd>.
-This stops its programs and removes the saved layout. Your project files stay on disk.
+| Key | Action |
+| --- | --- |
+| <kbd>Enter</kbd> | Switch sessions |
+| <kbd>n</kbd> | Create a session. Leave the name blank for a random one. |
+| <kbd>F2</kbd> | Rename a session |
+| <kbd>r</kbd> | Reload settings |
+| <kbd>d</kbd> then <kbd>y</kbd> | Stop programs and delete the saved layout. Project files stay on disk. |
 
 ## Restore after a restart
 
-After a reboot or `ratspace session stop work`, run `ratspace open work`.
-Ratspace restores your tabs, pane layout, Space positions and component
-connections. Each terminal starts a fresh shell in its previous directory.
+Run `ratspace open work` after a reboot or session stop. Ratspace restores tabs, pane positions and component connections. Each shell starts fresh in its previous directory.
 
-Reopen graphical apps manually. Unsaved edits and scrollback don't survive a restart.
+Reopen graphical apps manually. Unsaved edits and scrollback are lost.
 
 ### Resume a command
 
-Ratspace offers to resume Codex and Claude Code. To get the same prompt for
-another command, start it with `--resume`.
+Ratspace offers to resume Codex and Claude Code. For other commands, add `--resume`.
 
 ```sh
 ratspace -s work run --resume --label server -- npm run dev
 ```
 
-Press <kbd>y</kbd> then <kbd>Enter</kbd> to run it again, or <kbd>Enter</kbd>
-alone for a shell. Ratspace saves arguments in plain text, so keep secrets out of them.
+Press <kbd>y</kbd> then <kbd>Enter</kbd> to rerun, or <kbd>Enter</kbd> for a shell. **Keep secrets out of arguments.** Ratspace saves them in plain text.
 
 ## Manage sessions
 
-| To | Run |
+| Action | Command |
 | --- | --- |
 | List running sessions | `ratspace session list` |
 | List saved layouts | `ratspace session saved` |
-| Reload a session's settings | `ratspace -s work reload` |
-| Switch from work to docs | `ratspace -s work switch docs` |
-| Detach and leave programs running | `ratspace detach work` |
-| Stop programs and save the layout | `ratspace session stop work` |
-
-Run `ratspace session --help` for more commands.
+| Rename | `ratspace session rename work orbit` |
+| Reload settings | `ratspace -s work reload` |
+| Switch | `ratspace -s work switch docs` |
+| Detach | `ratspace detach work` |
+| Stop and save | `ratspace session stop work` |
 
 ## Run without a display
-
-Start a build in the background and read its output from the [CLI](api.md).
 
 ```sh
 ratspace open work --headless
@@ -70,4 +57,4 @@ ratspace -s work wait build
 ratspace -s work capture -b build
 ```
 
-Use `ratspace attach work` to view the desktop later on the same machine.
+Run `ratspace attach work` on the same machine to see the desktop.

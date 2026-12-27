@@ -1,6 +1,6 @@
 //! Continuous scroll speed and horizontal two-finger gestures.
 
-use super::{State, space::Target};
+use super::State;
 use smithay::{
     backend::input::{Axis, AxisSource, Event, InputBackend, PointerAxisEvent},
     input::pointer::AxisFrame,
@@ -119,13 +119,7 @@ impl State {
         let visible = self.tab_overlay().map_or(0.0, |(_, _, opacity)| opacity);
         self.tab_notice = Some(now - Duration::from_secs_f32(0.16 * visible));
         if self.space.visible {
-            let target = self.app_focus.clone().map(Target::App).or_else(|| {
-                self.multiplexer
-                    .as_ref()
-                    .map(|mux| Target::Terminal(mux.active_pane_id()))
-            });
-            self.space.selected = target.clone();
-            self.space_focus(target);
+            self.sync_space_focus();
             self.pan_space_tab();
         }
         self.redraw_terminal()?;
