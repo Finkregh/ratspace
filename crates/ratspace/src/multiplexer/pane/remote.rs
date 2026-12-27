@@ -1,13 +1,14 @@
 //! A local layout leaf with a remote owner. No child process, PTY or server-side
 //! resize is needed to move the leaf between local tabs.
+mod dialog;
+
 use super::{Content, Pane, PaneId, Statuses};
 use crate::session::profiles::{Profile, Profiles};
 use crossterm::event::Event;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
-    style::{Color, Modifier, Style},
-    widgets::{Paragraph, Widget},
+    style::{Color, Modifier},
 };
 use ratspace_client::{Image, Sender, Update, model};
 use std::io;
@@ -309,27 +310,13 @@ impl RemotePane {
                     }
                 }
             }
-            let msg = if self.confirm {
-                let close = if self.sender.is_some() {
-                    format!("[c] Close on {}\n", self.machine)
-                } else {
-                    String::new()
-                };
-                format!("{close}[r] Remove locally\n[Esc] Cancel")
+            let accent = self.profile.color.fg();
+            if self.confirm {
+                let host = self.sender.as_ref().map(|_| self.machine.as_str());
+                dialog::confirm(&mut buffer, host, accent);
             } else {
-                format!("{} · offline", self.display_name())
-            };
-            let lines = msg.lines().count() as u16;
-            let rect = Rect::new(0, h.saturating_sub(lines) / 2, w, h.min(lines));
-            Paragraph::new(msg)
-                .centered()
-                .style(
-                    Style::new()
-                        .fg(Color::Yellow)
-                        .bg(Color::Black)
-                        .remove_modifier(Modifier::DIM),
-                )
-                .render(rect, &mut buffer);
+                dialog::offline(&mut buffer, self.display_name(), accent);
+            }
             self.overlay = Some(buffer);
         }
     }
