@@ -1,5 +1,4 @@
 //! The seat owns one clipboard shared by terminals and Wayland clients.
-#[cfg_attr(not(test), expect(dead_code))]
 mod history;
 mod transfer;
 
@@ -7,6 +6,7 @@ use super::State;
 use crate::multiplexer::PaneId;
 use anyhow::Result;
 use history::History;
+pub(super) use history::Preview;
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use smithay::{
     backend::{renderer::gles::GlesRenderer, winit::WinitGraphicsBackend},
@@ -81,6 +81,7 @@ pub(super) struct Clipboard {
     generation: u64,
     sender: channel::Sender<Message>,
     worker: Worker,
+    history: Arc<Mutex<History>>,
     // Keep the foreign Wayland display alive until the worker has joined.
     backend: Option<Rc<RefCell<WinitGraphicsBackend<GlesRenderer>>>>,
     host_focused: bool,
@@ -111,17 +112,28 @@ impl Clipboard {
             })
             .map_err(|error| anyhow::anyhow!("register clipboard listener: {error:?}"))?;
         let history = History::open(History::database_path().as_deref(), history_entries)?;
+        let history = Arc::new(Mutex::new(history));
         Ok(Self {
             wlr: wlr_data_control::DataControlState::new::<State, _>(display, None, |_| true),
             ext: ext_data_control::DataControlState::new::<State, _>(display, None, |_| true),
             client_type: None,
             sensitive: false,
             generation: 0,
-            worker: Worker::new(sender.clone(), Arc::new(Mutex::new(history)))?,
+            worker: Worker::new(sender.clone(), history.clone())?,
+            history,
             sender,
             backend: None,
             host_focused: false,
         })
+    }
+
+    pub(super) fn entries(&self) -> Result<Vec<Preview>> {
+        Ok(self.history.lock().unwrap().list()?)
+    }
+
+    /// Returns false when the entry is no longer in the history.
+    pub(super) fn delete_entry(&self, id: i64) -> Result<bool> {
+        Ok(self.history.lock().unwrap().delete(id)?)
     }
 }
 
@@ -189,6 +201,16 @@ impl State {
             .worker
             .transfer(Input::Text(text.clone()), Destination::Capture { export });
         self.offer(Offer::Text(text));
+    }
+
+    /// Returns false when the entry is no longer in the history.
+    pub(super) fn select_entry(&mut self, id: i64) -> Result<bool> {
+        let text = self.clipboard.history.lock().unwrap().get(id)?;
+        let Some(text) = text else {
+            return Ok(false);
+        };
+        self.offer_text(text);
+        Ok(true)
     }
 
     pub(super) fn copy_selection(&mut self) {

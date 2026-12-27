@@ -15,6 +15,7 @@ use smithay::reexports::calloop::{EventLoop, channel};
 use smithay::reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface};
 use std::time::Instant;
 
+mod clipboard;
 mod component;
 mod control;
 mod events;
@@ -171,6 +172,9 @@ impl State {
                 {"method":"cost.report","description":"Replace the running totals for a pane session"},
                 {"method":"cost.list","description":"Read reported session costs, optionally filtered by pane"},
                 {"method":"timeline.list","description":"Read recent events, optionally filtered by pane"},
+                {"method":"clipboard.list","description":"List clipboard history previews, newest first"},
+                {"method":"clipboard.select","description":"Make a history entry the current clipboard"},
+                {"method":"clipboard.delete","description":"Remove an entry from the clipboard history"},
                 {"method":"component.connect","description":"Connect a source pane to a component"},
                 {"method":"component.disconnect","description":"Remove a component input"},
                 {"method":"component.inputs","description":"Read connected pane directories and published data"},
@@ -270,6 +274,9 @@ impl State {
                 Ok(json!({"reported":true}))
             }
             "timeline.list" => Ok(self.api.timeline.list(request.selector()?)),
+            "clipboard.list" => Ok(self.api_list_clipboard()?),
+            "clipboard.select" => self.api_select_clipboard(request),
+            "clipboard.delete" => self.api_delete_clipboard(request),
             "component.list" => Ok(json!(crate::components::Builtin::catalog())),
             "component.get" => self.api_get_component(request),
             "component.scope" => {

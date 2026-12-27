@@ -53,10 +53,10 @@ const LIST_ENTRIES: &str = "
     SELECT id, substr(CAST(text AS BLOB), 1, ?1), lines FROM entries
     ORDER BY position DESC";
 
-pub(super) struct Preview {
-    pub(super) id: i64,
-    pub(super) text: String,
-    pub(super) lines: i64,
+pub(in crate::compositor::state) struct Preview {
+    pub(in crate::compositor::state) id: i64,
+    pub(in crate::compositor::state) text: String,
+    pub(in crate::compositor::state) lines: i64,
 }
 
 pub(super) struct History {

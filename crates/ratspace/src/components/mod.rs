@@ -1,6 +1,7 @@
 //! Native components bundled with Ratspace.
 mod activity;
 mod artifacts;
+mod clipboard;
 mod costs;
 mod explorer;
 mod monitor;
@@ -38,6 +39,8 @@ pub(crate) enum Builtin {
     Worktrees,
     /// Track session spend and token usage
     Costs,
+    /// Search and reuse recent copies
+    Clipboard,
     /// Choose a component for this pane
     Picker,
 }
@@ -67,6 +70,7 @@ impl Builtin {
             Self::Artifacts => monitor::project("No recent files", artifacts::rows, preview::open),
             Self::Worktrees => monitor::project("No worktrees", worktrees::rows, worktrees::open),
             Self::Costs => monitor::costs(),
+            Self::Clipboard => clipboard::run(),
             Self::Picker => picker::run(),
             Self::Explorer => explorer::run(),
             Self::Activity => monitor::run("No reported activity", activity::rows),
