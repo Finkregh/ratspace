@@ -43,7 +43,7 @@ In Space, drag **⊕** from the sender to the receiver. Yellow dots show updates
 | [Costs](#costs) | Usage reports | Token counts and cost estimates |
 | [Snapshots](#snapshots) | Selected panes | Reusable workflow |
 | [Sessions](#sessions) | Running and saved desktops | Attached session |
-| [Remotes](#remotes) | SSH hosts and paired devices | Live remote workspaces |
+| [Remotes](#remotes) | SSH hosts and paired devices | Live panes, tabs or workspaces |
 
 </details>
 
@@ -143,7 +143,9 @@ Track Codex and Claude Code token usage, estimated costs and [reported totals](a
 
 ## Remotes
 
-[Connect to another machine](remotes.md). Press <kbd>Enter</kbd> to list sessions, then <kbd>Enter</kbd> to import one or <kbd>A</kbd> to attach.
+[Browse a remote machine](remotes.md) with <kbd>Enter</kbd>. Press <kbd>I</kbd> to import the selected session, tab or pane. A check mark means you can jump to that pane with <kbd>Enter</kbd>.
+
+Try importing **server logs** from **bee:work** below.
 
 <div class="component-demo" data-example="remotes"></div>
 

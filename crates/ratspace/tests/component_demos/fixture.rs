@@ -223,6 +223,7 @@ fi
                 "body":"Can you review the expiry fix?", "urgent":false, "expired":false,
                 "pane":null, "window":null, "actions":["Open","Mark as read"]
             }]);
+            let mut imported = json!({"pane-1":"pane-4"});
             for conn in socket.incoming() {
                 let mut stream = conn.unwrap();
                 let mut line = String::new();
@@ -261,8 +262,25 @@ fi
                     "session.saved" => json!(["milky-way"]),
                     "component.emit" => json!({"delivered":1,"dropped":0,"sequence":1}),
                     "app.capture" => json!({"path":"../orbit.png"}),
+                    "workspace.browse" => json!({"generation":"demo","tabs":[
+                        {"id":"tab-1","number":"1","panes":[
+                            {"id":"pane-1","title":"npm run dev","kind":"terminal"},
+                            {"id":"pane-2","title":"server logs","kind":"terminal"}
+                        ]},
+                        {"id":"tab-2","number":"2","panes":[
+                            {"id":"pane-3","title":"cargo test","kind":"terminal"}
+                        ]}
+                    ]}),
+                    "workspace.import" => {
+                        assert_eq!(
+                            req["params"],
+                            json!({"target":"bee:work","generation":"demo","pane":"pane-2"})
+                        );
+                        imported["pane-2"] = json!("pane-5");
+                        json!({"panes":1,"tabs":1})
+                    }
                     "workspace.imports" => json!([
-                        {"target":"bee:work","transport":"p2p","clipboard":true,"connected":true,"forwards":[{"local":3000,"remote":3000}]},
+                        {"target":"bee:work","panes":imported,"transport":"p2p","clipboard":true,"connected":true,"forwards":[{"local":3000,"remote":3000}]},
                         {"target":"lab:build","connected":false,"transport":"ssh","forwards":[]}
                     ]),
                     "cost.list" => json!({"sessions":[

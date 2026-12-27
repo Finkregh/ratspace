@@ -379,10 +379,21 @@ if (target) {
   }))
 }
 
-const imports = ['online', 'offline']
-pane('remotes', 'online', state => state === 'import'
-  ? [['Escape', 'Cancel', 'online']]
-  : [...navigate(imports, state), ['n', 'Import a workspace', 'import']],
-(lines, state, draw) => {
-  if (state !== 'import') imports.forEach((name, i) => clickable(lines[i], () => draw(name)))
+const remoteSteps = {
+  online: [['Enter', 'Browse tabs', 'tabs'], ['ArrowDown', 'Next connection', 'offline']],
+  offline: [['ArrowUp', 'Previous connection', 'online'], ['n', 'Browse by name', 'import']],
+  import: [['Escape', 'Cancel', 'offline']],
+  tabs: [['Enter', 'Browse Tab 1', 'panes'], ['Escape', 'Connections', 'online']],
+  panes: [['ArrowDown', 'Select server logs', 'logs'], ['Escape', 'Tabs', 'tabs']],
+  logs: [['Enter', 'Import server logs', 'linked'], ['ArrowUp', 'Previous pane', 'panes'], ['Escape', 'Tabs', 'tabs']],
+  linked: [['Escape', 'Back to tabs', 'tabs'], ['', 'Restart example', 'online']]
+}
+pane('remotes', 'online', state => remoteSteps[state], (lines, state, draw) => {
+  const targets = {
+    online: ['tabs', 'offline'], offline: ['online'], tabs: ['panes'],
+    panes: [null, 'logs'], logs: ['panes', 'linked']
+  }
+  targets[state]?.forEach((to, i) => {
+    if (to) clickable(lines[i + 1], () => draw(to))
+  })
 })

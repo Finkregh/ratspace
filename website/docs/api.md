@@ -193,6 +193,9 @@ Run `ratspace api list` or see the [JSON-RPC reference](protocol.md).
 ```sh
 ratspace remotes
 ratspace remotes bee
+ratspace -s personal workspace browse bee:work
+ratspace -s personal workspace import bee:work --pane pane-2
+ratspace -s personal workspace import bee:work --tab 1
 ratspace -s personal workspace import bee:work
 ratspace -s personal workspace imports
 ratspace -s personal workspace reconnect bee:work

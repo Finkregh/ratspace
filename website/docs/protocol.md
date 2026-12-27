@@ -325,12 +325,15 @@ These methods operate on the local session. A `target` is a machine and session 
 
 | Method | Parameters | Result |
 | --- | --- | --- |
-| `workspace.import` | `target` | Session name and tab and pane counts |
-| `workspace.imports` | None | Targets, transport, connection state, clipboard and forwards |
+| `workspace.browse` | `target` | Session generation, tabs and pane IDs, titles and kinds |
+| `workspace.import` | `target`, optional `tab` or `pane` and `generation` | Session name and imported tab and pane counts |
+| `workspace.imports` | None | Targets, transport, connection state, clipboard, forwards, followed tabs and remote-to-local pane IDs |
 | `workspace.reconnect` | `target` | Immediate retry for an offline import |
 | `workspace.disconnect` | `target` | Removed target |
 | `workspace.clipboard` | `enabled`, optional `target` | Update sharing on this host or one import |
 | `workspace.forward` | `target`, `port`, `local`, `stop` | Start or stop a loopback listener |
+
+Use the string IDs from `workspace.browse` and pass its `generation` to reject a selection if the remote session restarts. A tab number also works. Omit both selectors to follow the whole workspace.
 
 ### Session stream
 
