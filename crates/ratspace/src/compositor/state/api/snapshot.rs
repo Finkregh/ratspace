@@ -130,7 +130,7 @@ impl State {
                     "active": pane == active_pane, "pid": owner.process_id(),
                     "title":owner.label.as_deref().unwrap_or(owner.title()),"label": owner.label, "command": owner.command, "open": owner.is_open(), "component": owner.component_name(),
                     "dialog": owner.is_dialog(), "source_pane": owner.source().map(|id| id.external()),
-                    "scope": owner.scope(),
+                    "scope": owner.data_scope(),
                     "source_panes":owner.sources.iter().map(|id|id.external()).collect::<Vec<_>>(),
                     "component_ready": owner.component_frame().is_some(),
                     "floating": tab.is_some_and(|tab| tab.floating.contains(&pane)),

@@ -88,7 +88,19 @@ pub(crate) struct Tile {
     pub floating: bool,
 }
 
+pub(crate) struct Launch {
+    pub token: u64,
+    pub name: String,
+    pub request: serde_json::Value,
+    pub source: crate::multiplexer::PaneId,
+    pub picker: Option<crate::multiplexer::PaneId>,
+    pub reply: mpsc::SyncSender<crate::api::Response>,
+    pub deadline: std::time::Instant,
+}
+
 pub(crate) struct Connection {
+    pub capabilities: u32,
+    pub launches: Vec<Launch>,
     socket: Arc<Mutex<Option<UnixStream>>>,
     pub sender: Option<Sender>,
     pub generation: String,
@@ -131,7 +143,7 @@ pub(crate) struct Event {
 pub(crate) enum Message {
     Update(Change),
     Offline,
-    Resumed(Sender, Workspace),
+    Resumed(Sender, Workspace, u32),
     Replaced,
 }
 impl Connection {
@@ -155,6 +167,8 @@ impl Connection {
         let socket = Arc::new(Mutex::new(Some(client.socket().try_clone()?)));
         let generation = meta.generation.clone();
         let connection = Self {
+            capabilities: client.capabilities,
+            launches: Vec::new(),
             socket: socket.clone(),
             sender: Some(client.sender.clone()),
             generation: meta.generation.clone(),
@@ -218,7 +232,11 @@ impl Connection {
                             return;
                         };
                         *socket.lock().unwrap() = Some(handle);
-                        if !send(Message::Resumed(client.sender.clone(), next.meta)) {
+                        if !send(Message::Resumed(
+                            client.sender.clone(),
+                            next.meta,
+                            client.capabilities,
+                        )) {
                             return;
                         }
                         break;

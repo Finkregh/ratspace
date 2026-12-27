@@ -129,7 +129,7 @@ impl State {
         }
         Ok(json!({"disconnected":key}))
     }
-    fn remote_ids(&self, key: &str) -> FxHashMap<u64, PaneId> {
+    pub(super) fn remote_ids(&self, key: &str) -> FxHashMap<u64, PaneId> {
         self.multiplexer
             .iter()
             .flat_map(|m| m.panes())
@@ -179,6 +179,11 @@ impl State {
                             self.imported_output(*id, msg);
                         }
                     }
+                    ratspace_protocol::Kind::Component => {
+                        if let Ok(reply) = serde_json::from_slice(&packet.bytes) {
+                            self.remote_component_reply(&key, reply);
+                        }
+                    }
                     ratspace_protocol::Kind::Notice => {
                         if let Ok(notice) = serde_json::from_slice::<
                             crate::notifications::remote::Notice,
@@ -208,6 +213,7 @@ impl State {
             }
             Message::Offline | Message::Replaced => {
                 c.sender = None;
+                c.launches.clear();
                 c.forwards.clear();
                 c.visible.clear();
                 c.focus = None;
@@ -219,6 +225,7 @@ impl State {
                     for p in mux.panes_mut() {
                         if let Some(r) = p.remote_mut().filter(|r| r.key == key) {
                             r.sender = None;
+                            r.viewport.set(None);
                             r.fit();
                         }
                     }
@@ -236,7 +243,8 @@ impl State {
                 );
                 Ok(())
             }
-            Message::Resumed(sender, meta) => {
+            Message::Resumed(sender, meta, caps) => {
+                c.capabilities = caps;
                 if c.clipboard {
                     let _ = sender.send(ratspace_protocol::Kind::Clipboard, 0, &true);
                 }
@@ -251,7 +259,12 @@ impl State {
         let _ = done.send(());
     }
 
-    fn project(&mut self, key: &str, meta: Arc<Workspace>, pick: Option<&Pick>) -> Result<()> {
+    pub(super) fn project(
+        &mut self,
+        key: &str,
+        meta: Arc<Workspace>,
+        pick: Option<&Pick>,
+    ) -> Result<()> {
         let mut ids = self.remote_ids(key);
         ensure!(
             meta.panes.len() <= 512
@@ -405,6 +418,11 @@ impl State {
                 .filter(|s| mux.pane(*s).is_some_and(|p| p.remote().is_none()))
                 .collect::<Vec<_>>();
             if let Some(p) = mux.pane_mut(id) {
+                p.destination = info
+                    .destination
+                    .and_then(|n| ids.get(&n))
+                    .filter(|&&target| target != id)
+                    .map(|&pane| crate::multiplexer::Destination { pane, app: None });
                 p.sources = info
                     .sources
                     .iter()
@@ -475,6 +493,11 @@ impl State {
                     .any(|t| t.id == *name && t.panes.contains(&r.id))
             });
         }
+        if c.ports.remove(&r.id).is_some()
+            && let Some(sender) = &c.sender
+        {
+            let _ = sender.send(ratspace_protocol::Kind::Port, r.id, &Vec::<String>::new());
+        }
         if self.inbox.retire(c.epoch, Some(&id.external())) {
             self.notifications_changed();
         }
@@ -494,7 +517,8 @@ impl State {
         for (key, c) in &mut imports {
             let Some(sender) = &c.sender else { continue };
             let now = std::time::Instant::now();
-            if now >= c.check {
+            let mut check_sizes = now >= c.check;
+            if check_sizes {
                 c.check = now + std::time::Duration::from_millis(250);
                 for (id, p) in mux.panes() {
                     let Some(r) = p.remote().filter(|r| &r.key == key) else {
@@ -530,7 +554,29 @@ impl State {
                 let ids: Vec<_> = visible().collect();
                 if sender.subscribe(ids.clone(), 1600, 960).is_ok() {
                     c.visible = ids;
+                    check_sizes = true;
                     c.focus = c.focus.filter(|n| c.visible.contains(n));
+                }
+            }
+            if check_sizes && c.capabilities & ratspace_protocol::COMPONENTS != 0 {
+                for (_, p) in mux.panes() {
+                    let Some(r) = p
+                        .remote()
+                        .filter(|r| &r.key == key && r.component.is_some())
+                    else {
+                        continue;
+                    };
+                    if !c.visible.contains(&r.id) {
+                        r.viewport.set(None);
+                    } else if r.viewport.get() != Some(p.size()) {
+                        let (w, h) = p.size();
+                        if sender
+                            .input(r.id, &crossterm::event::Event::Resize(w, h))
+                            .is_ok()
+                        {
+                            r.viewport.set(Some((w, h)));
+                        }
+                    }
                 }
             }
             let focus = focused

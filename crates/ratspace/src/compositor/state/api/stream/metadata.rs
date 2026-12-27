@@ -98,6 +98,11 @@ impl State {
                     .unwrap_or_else(|| pane.label.as_deref().unwrap_or(pane.title()).into()),
                 graphical: app.is_some(),
                 component: pane.component_name().map(str::to_string),
+                pane_scoped: pane.scope() == Some(ratspace_component::workspace::Scope::Pane),
+                destination: pane
+                    .destination
+                    .filter(|d| mux.pane(d.pane).is_some_and(|p| p.remote().is_none()))
+                    .map(|d| d.pane.number()),
                 sources: pane
                     .sources
                     .iter()

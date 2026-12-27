@@ -31,6 +31,10 @@ pub struct Pane {
     pub component: Option<String>,
     pub graphical: bool,
     pub sources: Vec<u64>,
+    #[serde(default)]
+    pub destination: Option<u64>,
+    #[serde(default)]
+    pub pane_scoped: bool,
     pub area: Area,
     pub space: Option<Area>,
     pub floating: bool,
@@ -39,4 +43,24 @@ pub struct Pane {
     pub ports: String,
     #[serde(default)]
     pub approval: Option<(u64, String)>,
+}
+
+/// Requests operate on a host pane identified by the packet header.
+/// Arbitrary executables and filesystem paths never cross this interface.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub enum ComponentRequest {
+    Open { token: u64, name: String },
+    Link { source: u64, connect: bool },
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct ComponentReply {
+    pub token: u64,
+    pub result: Result<OpenedComponent, String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct OpenedComponent {
+    pub id: u64,
+    pub reloaded: bool,
 }

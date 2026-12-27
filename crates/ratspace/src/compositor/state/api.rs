@@ -26,6 +26,7 @@ mod links;
 mod paste;
 mod ports;
 mod program;
+mod remote_component;
 mod sharing;
 mod snapshot;
 mod stream;
@@ -184,6 +185,20 @@ impl State {
                                 }
                                 Ok(value)
                             })
+                        }
+                        server::Transport::Request
+                            if request.method == "component.open"
+                                && !state.api.imports.is_empty() =>
+                        {
+                            match state.queue_remote_component(
+                                &request,
+                                &message.reply,
+                                message.deadline,
+                            ) {
+                                Ok(true) => return,
+                                Ok(false) => state.api_request(&mut request),
+                                Err(error) => Err(error),
+                            }
                         }
                         server::Transport::Request => state.api_request(&mut request),
                     };

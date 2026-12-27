@@ -23,7 +23,9 @@ pub(super) struct Peer {
     window: Window,
     view: Subscription,
     focus: Option<u64>,
+    viewports: FxHashMap<u64, (u16, u16)>,
     notices: crate::notifications::remote::Feed,
+    replies: std::collections::VecDeque<ratspace_protocol::model::ComponentReply>,
     seen: FxHashMap<u64, Stamp>,
     pictures: FxHashMap<u64, Instant>,
     next_picture: Instant,
@@ -75,7 +77,9 @@ impl State {
                 draw: now,
                 window: Window::default(),
                 focus: None,
+                viewports: FxHashMap::default(),
                 notices: crate::notifications::remote::Feed::new(&self.inbox),
+                replies: Default::default(),
                 view: Subscription {
                     panes: vec![],
                     max_width: 0,
@@ -112,6 +116,21 @@ impl State {
                     return;
                 };
                 match message {
+                    Message::Component(n, request)
+                        if peer.caps & ratspace_protocol::COMPONENTS != 0
+                            && peer.caps & ratspace_protocol::INPUT != 0
+                            && peer.replies.len() < 16 =>
+                    {
+                        peer.check = now;
+                        if let Some(reply) = self.serve_component(n, request)
+                            && let Some(p) = self.api.peers.iter_mut().find(|p| p.id == cmd.id)
+                        {
+                            if let Ok(opened) = &reply.result {
+                                p.seen.remove(&opened.id);
+                            }
+                            p.replies.push_back(reply);
+                        }
+                    }
                     Message::Notice(response) if peer.caps & ratspace_protocol::INPUT != 0 => {
                         if peer.notices.respond(&mut self.inbox, response) {
                             self.notifications_changed();
@@ -150,6 +169,7 @@ impl State {
                                 && (peer.view.max_width, peer.view.max_height)
                                     == (view.max_width, view.max_height)
                         });
+                        peer.viewports.retain(|n, _| view.panes.contains(n));
                         peer.focus = peer.focus.filter(|id| view.panes.contains(id));
                         peer.view = view;
                         peer.draw = now;
@@ -203,6 +223,16 @@ impl State {
                             && peer.view.panes.contains(&id) =>
                     {
                         match event {
+                            crossterm::event::Event::Resize(w, h) => {
+                                if w > 0
+                                    && h > 0
+                                    && u32::from(w) * u32::from(h)
+                                        <= ratspace_component::protocol::MAX_CELLS
+                                {
+                                    peer.viewports.insert(id, (w, h));
+                                    peer.draw = now;
+                                }
+                            }
                             crossterm::event::Event::FocusGained => peer.focus = Some(id),
                             crossterm::event::Event::FocusLost => {
                                 peer.focus = peer.focus.filter(|p| *p != id)
@@ -242,6 +272,7 @@ impl State {
             return None;
         }
         let mut peers = std::mem::take(&mut self.api.peers);
+        let fit_components = peers.len() == 1 && self.detached();
         let mut next = now + Duration::from_secs(1);
         let mut meta = None;
         for peer in &mut peers {
@@ -252,11 +283,25 @@ impl State {
                 {
                     peer.meta = Some(current.clone());
                 }
+                // Publish the resulting workspace before resolving the caller's local pane ID.
+                if !peer.replies.is_empty() && peer.meta.as_ref() == Some(current) {
+                    while let Some(reply) = peer.replies.front() {
+                        if peer.tx.try_send(Sample::Component(reply.clone())).is_err() {
+                            break;
+                        }
+                        peer.replies.pop_front();
+                    }
+                }
                 if peer.notices.dirty && peer.meta.as_ref() == Some(current) {
                     peer.notices
                         .flush(&self.inbox, |n| peer.tx.try_send(Sample::Notice(n)).is_ok());
                 }
-                peer.check = now + Duration::from_millis(if peer.notices.dirty { 32 } else { 250 });
+                peer.check = now
+                    + Duration::from_millis(if peer.notices.dirty || !peer.replies.is_empty() {
+                        32
+                    } else {
+                        250
+                    });
             }
             next = next.min(peer.check);
             if now >= peer.draw {
@@ -265,6 +310,18 @@ impl State {
                 for i in 0..peer.view.panes.len() {
                     let id = peer.view.panes[i];
                     if peer.window.available(id) {
+                        // Only the sole viewer of a detached session controls a
+                        // component's grid. Never resize the PTY or a local desktop.
+                        if fit_components
+                            && let Some(&(w, h)) = peer.viewports.get(&id)
+                            && let Some(pane) = PaneId::from_external(id)
+                                .and_then(|id| self.multiplexer.as_mut()?.pane_mut(id))
+                            && pane.remote().is_none()
+                            && pane.component_name().is_some()
+                            && pane.size() != (w, h)
+                        {
+                            let _ = pane.resize(w, h);
+                        }
                         self.sample_pane(peer, id, now);
                         if peer.pictures.get(&id) == Some(&now) {
                             sampled = Some(i);

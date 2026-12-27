@@ -12,7 +12,8 @@ pub const CELLS: u32 = 1;
 pub const GRAPHICS: u32 = 2;
 pub const INPUT: u32 = 4;
 pub const PORTS: u32 = 8;
-pub const CAPABILITIES: u32 = CELLS | GRAPHICS | INPUT | PORTS;
+pub const COMPONENTS: u32 = 16;
+pub const CAPABILITIES: u32 = CELLS | GRAPHICS | INPUT | PORTS | COMPONENTS;
 pub const MAX_FRAME: usize = 8 * 1024 * 1024 + 4;
 pub const MAX_CONTROL: usize = 1024 * 1024;
 const MAGIC: &[u8; 4] = b"RSPC";
@@ -51,6 +52,7 @@ pub enum Kind {
     Clipboard = 9,
     Action = 10,
     Stats = 11,
+    Component = 12,
 }
 impl Kind {
     fn parse(n: u8) -> io::Result<Self> {
@@ -67,6 +69,7 @@ impl Kind {
             9 => Clipboard,
             10 => Action,
             11 => Stats,
+            12 => Component,
             _ => return Err(ErrorKind::InvalidData.into()),
         })
     }
@@ -74,7 +77,7 @@ impl Kind {
         match self {
             Self::Grid => MAX_FRAME,
             Self::Ack | Self::Close => 0,
-            Self::Subscribe => 4096,
+            Self::Subscribe | Self::Component => 4096,
             _ => MAX_CONTROL,
         }
     }

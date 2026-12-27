@@ -58,9 +58,57 @@ impl State {
         {
             return Err(RpcError::not_found("source or target"));
         }
+        let origin = mux.pane(source).unwrap();
+        if let (Some(a), Some(b)) = (origin.remote(), dest.remote()) {
+            if a.key != b.key {
+                return Err(RpcError::invalid(
+                    "Connect panes from the same remote workspace",
+                ));
+            }
+            if a.dimmed()
+                || b.dimmed()
+                || !self
+                    .api
+                    .imports
+                    .get(&a.key)
+                    .is_some_and(|c| c.capabilities & ratspace_protocol::COMPONENTS != 0)
+            {
+                return Err(RpcError::invalid("Remote connection unavailable"));
+            }
+            if (dest.sources.contains(&source)
+                || origin.destination.is_some_and(|d| d.pane == target))
+                == connect
+            {
+                return Ok(false);
+            }
+            // Let the owning graph enforce cycle checks and resolve graphical
+            // paste destinations. Its next metadata update carries the edge.
+            a.sender.as_ref().unwrap().send(
+                ratspace_protocol::Kind::Component,
+                b.id,
+                &ratspace_protocol::model::ComponentRequest::Link {
+                    source: a.id,
+                    connect,
+                },
+            )?;
+            return Ok(true);
+        }
+        if origin.remote().is_some() && dest.scope().is_none() {
+            return Err(RpcError::invalid(
+                "Use a local component to paste into a local pane",
+            ));
+        }
+        if dest
+            .remote()
+            .is_some_and(|r| r.component.is_none() && r.graphical)
+        {
+            return Err(RpcError::invalid(
+                "Use a component on the remote host to paste into this app",
+            ));
+        }
         // A paste endpoint receives data only. It never becomes an input,
         // grants access to its screen, or owns the sending component.
-        if dest.scope().is_none() {
+        if dest.data_scope().is_none() {
             let sender = mux
                 .pane_mut(source)
                 .filter(|p| p.can_paste())

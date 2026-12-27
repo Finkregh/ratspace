@@ -445,3 +445,99 @@ fn remote_focus_reaches_programs_that_request_it() {
     viewer.sender.subscribe(vec![], 120, 60).unwrap();
     super::until(|| read() == b"\x1b[O\x1b[I\x1b[O");
 }
+
+#[test]
+fn selective_import_launches_components_at_source_and_keeps_notifications_local() {
+    let home = Home::new();
+    home.run(&["session", "create", "work"]);
+    home.run(&["session", "create", "desk"]);
+    let local = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    let host = |args: &[&str]| home.run(&[&["-s", "work"][..], args].concat());
+    host(&[
+        "send",
+        "-b",
+        "pane-1",
+        "--submit",
+        "mkdir remote-project && cd remote-project && touch only-on-server.txt && echo ready-now",
+    ]);
+    super::until(|| {
+        home.0
+            .path()
+            .join("remote-project/only-on-server.txt")
+            .exists()
+    });
+    local(&["workspace", "import", "local:work", "--pane", "pane-1"]);
+    let open = |name: &str, source: &str| local(&["component", "run", name, "--pane", source]);
+    let first = open("explorer", "pane-2");
+    let id = first["id"].as_str().unwrap();
+    assert_eq!(first["source_pane"], "pane-2");
+    assert_eq!(first["remote"], "local:work");
+    super::until(|| {
+        local(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap_or("")
+            .contains("only-on-server.txt")
+    });
+    assert_eq!(host(&["pane", "list"])[1]["component"], "explorer");
+    let again = open("explorer", "pane-2");
+    assert_eq!(again["id"], id);
+    assert_eq!(again["reloaded"], true);
+    let picker = open("picker", "pane-2");
+    let processes = open("processes", picker["id"].as_str().unwrap());
+    assert_eq!(processes["remote"], "local:work");
+    assert_eq!(processes["source_pane"], "pane-2");
+    let notifications = open("notifications", "pane-2");
+    assert!(notifications["pid"].is_number());
+    assert_eq!(notifications["source_pane"], "pane-2");
+    assert_eq!(host(&["pane", "list"]).as_array().unwrap().len(), 3);
+    assert!(
+        !local(&["pane", "list"])
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["component"] == "picker")
+    );
+}
+
+#[test]
+fn remote_component_connections_change_the_owner_graph() {
+    let home = Home::new();
+    home.run(&["session", "create", "work"]);
+    home.run(&["session", "create", "desk"]);
+    let local = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    let host = |args: &[&str]| home.run(&[&["-s", "work"][..], args].concat());
+    local(&["workspace", "import", "local:work"]);
+    let open = |name: &str| local(&["component", "run", name, "--pane", "pane-2"]);
+    let explorer = open("explorer");
+    let prompt = open("prompt-builder");
+    let a = explorer["id"].as_str().unwrap();
+    let b = prompt["id"].as_str().unwrap();
+    let graph = |has: bool| {
+        super::until(|| {
+            host(&["pane", "inspect", "pane-3"])["source_panes"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("pane-2"))
+                == has
+                && local(&["pane", "inspect", b])["source_panes"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&serde_json::json!(a))
+                    == has
+        });
+    };
+    local(&["component", "connect", a, b]);
+    graph(true);
+    local(&["component", "disconnect", a, b]);
+    graph(false);
+    local(&["component", "connect", a, "pane-2"]);
+    super::until(|| {
+        host(&["pane", "inspect", "pane-2"])["destination"]["pane"] == "pane-1"
+            && local(&["pane", "inspect", a])["destination"]["pane"] == "pane-2"
+    });
+    local(&["component", "disconnect", a, "pane-2"]);
+    super::until(|| {
+        host(&["pane", "inspect", "pane-2"])["destination"].is_null()
+            && local(&["pane", "inspect", a])["destination"].is_null()
+    });
+}

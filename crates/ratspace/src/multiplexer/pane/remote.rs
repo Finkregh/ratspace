@@ -21,6 +21,8 @@ pub(crate) struct RemotePane {
     pub graphical: bool,
     pub space: Option<model::Area>,
     pub component: Option<String>,
+    pub pane_scoped: bool,
+    pub viewport: std::cell::Cell<Option<(u16, u16)>>,
     pub approval: Option<(u64, String)>,
     pub(super) size: (u16, u16),
     pub(super) statuses: Statuses,
@@ -34,6 +36,22 @@ pub(crate) struct RemotePane {
 }
 
 impl Pane {
+    // A mirror is kept until its owner closes it. Its data scope can still
+    // be pane-local, independent of that lifetime.
+    pub(crate) fn data_scope(&self) -> Option<ratspace_component::workspace::Scope> {
+        use ratspace_component::workspace::Scope;
+        match self.remote() {
+            None => self.scope(),
+            Some(r) => r.component.as_ref().map(|_| {
+                if r.pane_scoped {
+                    Scope::Pane
+                } else {
+                    Scope::Workspace
+                }
+            }),
+        }
+    }
+
     pub(crate) fn remote(&self) -> Option<&RemotePane> {
         if let Content::Remote(r) = &self.content {
             Some(r)
@@ -65,6 +83,8 @@ impl Pane {
             sender: Some(sender),
             confirm: false,
             component: meta.component.clone(),
+            pane_scoped: meta.pane_scoped,
+            viewport: Default::default(),
             approval: None,
             graphical: meta.graphical,
             space: meta.space,
@@ -83,6 +103,13 @@ impl Pane {
     }
     pub(crate) fn remote_meta(&mut self, meta: &model::Pane) {
         let Some(r) = self.remote_mut() else { return };
+        if r.component != meta.component || r.graphical != meta.graphical {
+            r.component.clone_from(&meta.component);
+            r.viewport.set(None);
+            r.cropped = None;
+            r.overlay = None;
+        }
+        r.pane_scoped = meta.pane_scoped;
         r.graphical = meta.graphical;
         r.space = meta.space;
         let changed = r.approval != meta.approval || r.reports != meta.statuses;
@@ -176,7 +203,13 @@ impl RemotePane {
                 .content
                 .iter()
                 .rposition(|c| c.modifier.contains(Modifier::REVERSED))
-                .or_else(|| b.content.iter().rposition(|c| c.symbol() != " "))
+                .or_else(|| {
+                    if self.component.is_none() {
+                        b.content.iter().rposition(|c| c.symbol() != " ")
+                    } else {
+                        None
+                    }
+                })
                 .unwrap_or_default();
             let x = (i % usize::from(b.area.width)) as u16;
             let y = (i / usize::from(b.area.width)) as u16;

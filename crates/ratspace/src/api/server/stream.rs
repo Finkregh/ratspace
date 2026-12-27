@@ -21,6 +21,7 @@ use std::{
 
 pub(crate) enum Sample {
     Workspace(Workspace),
+    Component(wire::model::ComponentReply),
     Clipboard(std::sync::Arc<str>),
     Port(u64, std::sync::Arc<ratspace_component::ports::Message>),
     Notice(crate::notifications::remote::Notice),
@@ -37,6 +38,7 @@ pub(crate) enum Message {
     Subscribe(Subscription),
     Ack(u64),
     Action(u64, String),
+    Component(u64, wire::model::ComponentRequest),
     Notice(crate::notifications::remote::Response),
     Input(u64, crossterm::event::Event),
     Watch(u64, Vec<String>),
@@ -98,6 +100,7 @@ fn read(mut socket: UnixStream, tx: &DispatchSender, id: u64) -> Result<()> {
             Kind::Notice if packet.bytes.len() <= 256 => {
                 Message::Notice(serde_json::from_slice(&packet.bytes)?)
             }
+            Kind::Component => Message::Component(p, serde_json::from_slice(&packet.bytes)?),
             Kind::Action => Message::Action(p, serde_json::from_slice(&packet.bytes)?),
             Kind::Ack => Message::Ack(p),
             Kind::Port if packet.bytes.len() <= 16384 => {
@@ -153,6 +156,10 @@ fn write(
         let (pane, mut grid, image) = match sample {
             Sample::Port(n, data) => {
                 Packet::new(Kind::Port, n, serde_json::to_vec(&data)?).write(&mut out)?;
+                continue;
+            }
+            Sample::Component(data) => {
+                Packet::new(Kind::Component, 0, serde_json::to_vec(&data)?).write(&mut out)?;
                 continue;
             }
             Sample::Notice(data) => {
