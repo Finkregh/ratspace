@@ -94,7 +94,7 @@ ratspace snapshot delete second
 
 ## Native components
 
-Run `ratspace component list` for available [components](components.md). Use the IDs each command prints.
+Run `ratspace component list` to see the [built-in components](components.md). In a Git project with modified files, try connecting Explorer to Diff. Replace the example pane IDs with the ones each command prints.
 
 ```sh
 ratspace component run explorer --pane pane-1
@@ -129,7 +129,7 @@ ratspace component connect pane-4 pane-3
 
 ### Component ports
 
-Send a file to Explorer from a Ratspace terminal.
+A port is a named input or output. Try sending a path to Explorer from a shell script. Explorer reads the latest value of `file` when it opens. The last command asks it to refresh.
 
 ```sh
 ratspace component state "$RATSPACE_PANE" file --text "$PWD/README.md"
