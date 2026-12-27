@@ -45,6 +45,44 @@ impl View {
             }
             return Ok(true);
         }
+        if let Event::Key(k) = &e
+            && k.kind != KeyEventKind::Release
+        {
+            let leader = k
+                .modifiers
+                .contains(self.leader.unwrap_or(KeyModifiers::ALT));
+            if leader && let K::Char(mode @ ('m' | 'r')) = k.code {
+                self.mode = (self.mode != Some(mode)).then_some(mode);
+                return Ok(true);
+            }
+            if let Some(mode) = self.mode {
+                let (dx, dy, dir) = match k.code {
+                    K::Left | K::Char('h') => (-2., 0., "left"),
+                    K::Right | K::Char('l') => (2., 0., "right"),
+                    K::Up | K::Char('k') => (0., -1., "up"),
+                    K::Down | K::Char('j') => (0., 1., "down"),
+                    K::Esc | K::Enter => {
+                        self.mode = None;
+                        return Ok(true);
+                    }
+                    _ => return Ok(true),
+                };
+                if self.space {
+                    if let Some(p) = self.camera.positions.get_mut(&self.active) {
+                        if mode == 'm' {
+                            p[0] += dx;
+                            p[1] += dy;
+                        } else {
+                            p[2] = (p[2] + dx).clamp(10., 4096.);
+                            p[3] = (p[3] + dy).clamp(4., 2048.);
+                        }
+                    }
+                } else {
+                    tx.send(Kind::Action, self.active, &format!("{mode}-{dir}"))?;
+                }
+                return Ok(true);
+            }
+        }
         match e {
             Event::Key(k) if k.kind == KeyEventKind::Release => {}
             Event::Key(k)
@@ -58,7 +96,10 @@ impl View {
                 self.follow_new = matches!(k.code, K::Char('n' | 'c' | 't') | K::Enter);
                 match k.code {
                     K::Char('d') => return Ok(false),
-                    K::Char(' ') => self.space = !self.space,
+                    K::Char(' ') => {
+                        self.space = !self.space;
+                        self.drag = None;
+                    }
                     K::Char('q') if self.active != 0 => self.confirm = Some(self.active),
                     K::Char('[') => self.switch((self.tab + n - 1) % n),
                     K::Char(']') => self.switch((self.tab + 1) % n),
@@ -120,6 +161,27 @@ impl View {
             .rev()
             .find(|r| r.area.contains(Position::new(x, y)))
             .copied();
+        if !self.space
+            && let Some(Drag::Resize(id)) = self.drag
+        {
+            if matches!(m.kind, M::Up(_)) {
+                self.drag = None;
+                return Ok(());
+            }
+            if matches!(m.kind, M::Drag(_)) {
+                let (dx, dy) = (f64::from(x) - self.last.0, f64::from(y) - self.last.1);
+                let dir = if dx.abs() > dy.abs() {
+                    if dx > 0. { "right" } else { "left" }
+                } else if dy > 0. {
+                    "down"
+                } else {
+                    "up"
+                };
+                self.last = (x.into(), y.into());
+                tx.send(Kind::Action, id, &format!("r-{dir}"))?;
+                return Ok(());
+            }
+        }
         let pan = m.modifiers.contains(KeyModifiers::CONTROL) || hit.is_none();
         let cam = &mut self.camera;
         let delta = (f64::from(x) - self.last.0, f64::from(y) - self.last.1);
@@ -173,6 +235,11 @@ impl View {
         let Some(r) = hit else { return Ok(()) };
         if let M::Down(B::Left) = m.kind {
             self.select(r.id);
+            if !self.space && (x + 1 == r.area.right() || y + 1 == r.area.bottom() || x == r.area.x)
+            {
+                self.drag = Some(Drag::Resize(r.id));
+                return Ok(());
+            }
             if self.space && y == r.area.y {
                 self.drag = Some(Drag::Move(r.id));
                 return Ok(());

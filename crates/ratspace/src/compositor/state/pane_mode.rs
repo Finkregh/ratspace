@@ -81,7 +81,7 @@ impl State {
         Ok(())
     }
 
-    fn apply_pane_action(&mut self, action: MultiplexerAction) -> Result<()> {
+    pub(super) fn apply_pane_action(&mut self, action: MultiplexerAction) -> Result<()> {
         use MultiplexerAction::*;
         let (axis, delta) = match action {
             ResizeLeft | MoveLeft => (SplitAxis::LeftRight, -2),

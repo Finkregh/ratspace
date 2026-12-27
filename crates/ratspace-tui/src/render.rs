@@ -115,12 +115,21 @@ impl View {
                         )
                         .intersection(inner)
                     };
-                    half_blocks(b, dest, image);
+                    if !self.kitty_image(r.id) {
+                        half_blocks(b, dest, image);
+                    }
                 }
             }
         }
         let status = if self.confirm.is_some() {
             format!(" [c] Close on {}   [Esc] Cancel", meta.host)
+        } else if let Some(mode) = self.mode {
+            format!(
+                " {} · arrows or hjkl · Esc to finish",
+                if mode == 'm' { "Move" } else { "Resize" }
+            )
+        } else if let Some((notice, _)) = &self.notice {
+            format!(" ✦ {notice}")
         } else {
             let tabs = meta
                 .tabs

@@ -1,5 +1,6 @@
 //! An ordinary terminal is a viewer. The host owns PTYs and component processes.
 mod input;
+mod kitty;
 mod layout;
 mod render;
 
@@ -44,6 +45,9 @@ struct View {
     last: (f64, f64),
     drag: Option<input::Drag>,
     confirm: Option<u64>,
+    mode: Option<char>,
+    kitty: bool,
+    notice: Option<(String, Instant)>,
     follow_new: bool,
     subscribed: Option<(Vec<u64>, u16, u16)>,
     regions: Vec<layout::Region>,
@@ -113,18 +117,23 @@ pub fn run(mut client: Client, leader: &str) -> Result<()> {
         }
     });
     let result = (|| -> Result<()> {
+        let mut overlay = kitty::Overlay::default();
         let mut view = View {
+            kitty: std::env::var("RATSPACE_TUI_GRAPHICS").is_ok_and(|s| s == "kitty"),
             leader: Some(leader),
             ..View::default()
         };
         loop {
-            let moving = view.space
+            let pulse = view.space
                 && view.frames.values().any(|f| {
                     f.changed
                         .is_some_and(|t| t.elapsed() < Duration::from_millis(350))
                 });
-            let first = if moving {
+            let first = if pulse {
                 rx.recv_timeout(Duration::from_millis(40)).ok()
+            } else if let Some((_, time)) = &view.notice {
+                rx.recv_timeout(Duration::from_secs(3).saturating_sub(time.elapsed()))
+                    .ok()
             } else {
                 Some(rx.recv()?)
             };
@@ -139,11 +148,21 @@ pub fn run(mut client: Client, leader: &str) -> Result<()> {
                     Message::Update(change) => view.update(&sender, change)?,
                 }
             }
+            if view
+                .notice
+                .as_ref()
+                .is_some_and(|(_, t)| t.elapsed() >= Duration::from_secs(3))
+            {
+                view.notice = None;
+            }
             term.draw(|frame| {
                 let bounds = frame.area();
                 view.arrange(bounds);
                 view.draw(frame.buffer_mut());
             })?;
+            if view.kitty {
+                overlay.draw(&view)?;
+            }
             view.subscribe(&sender)?;
         }
     })();
@@ -158,6 +177,9 @@ impl View {
     fn update(&mut self, tx: &Sender, change: Change) -> Result<()> {
         match change {
             Change::Workspace(meta) => {
+                self.camera
+                    .positions
+                    .retain(|id, _| meta.panes.iter().any(|p| p.id == *id));
                 self.frames
                     .retain(|id, _| meta.panes.iter().any(|p| p.id == *id));
                 self.tab = self.tab.min(meta.tabs.len().saturating_sub(1));
@@ -204,6 +226,13 @@ impl View {
                 }
                 tx.ack(id)?;
             }
+            Change::Other(p) if p.kind == ratspace_protocol::Kind::Notice => {
+                if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&p.bytes)
+                    && let Some(s) = value["summary"].as_str()
+                {
+                    self.notice = Some((s.chars().take(128).collect(), Instant::now()));
+                }
+            }
             Change::Other(_) => {}
         }
         Ok(())
@@ -223,6 +252,11 @@ impl View {
             .max()
             .unwrap_or(1)
             .saturating_mul(2);
+        let (w, h) = if self.kitty_image(self.active) {
+            (w.saturating_mul(8).min(800), h.saturating_mul(8).min(480))
+        } else {
+            (w, h)
+        };
         let next = (ids, w, h);
         if self.subscribed.as_ref() != Some(&next) {
             tx.subscribe(next.0.clone(), w, h)?;
