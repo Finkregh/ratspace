@@ -4,7 +4,7 @@ use super::{Config, PaneStyle, State, TerminalRenderer, bar, compositor_input};
 use crate::notifications::appearance::Kind;
 use crate::output::wallpaper::Wallpaper;
 use anyhow::{Context, Result};
-use smithay::reexports::calloop::LoopHandle;
+use smithay::{input::keyboard::XkbConfig, reexports::calloop::LoopHandle};
 use std::time::Duration;
 
 /// Prepare fallible file I/O on the API worker before changing the live desktop.
@@ -61,6 +61,19 @@ impl State {
         } else {
             None
         };
+        // A new keymap resets Caps Lock, so skip it on unrelated edits.
+        if config.keyboard.layout != self.keyboard_layout
+            && let Some(keyboard) = self.seat.get_keyboard()
+        {
+            let xkb = XkbConfig {
+                layout: &config.keyboard.layout,
+                ..Default::default()
+            };
+            keyboard
+                .set_xkb_config(self, xkb)
+                .with_context(|| format!("load keyboard layout {:?}", config.keyboard.layout))?;
+            self.keyboard_layout = config.keyboard.layout;
+        }
         if let Some(reload) = &self.tty_pointer {
             reload(&config.pointer)?;
         } else {

@@ -1,7 +1,10 @@
 //! Minimal shared-memory XDG client. Request a second frame after the first callback.
 use smithay::reexports::rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::{
-    os::{fd::AsFd, unix::net::UnixStream},
+    os::{
+        fd::AsFd,
+        unix::{fs::FileExt, net::UnixStream},
+    },
     time::{Duration, Instant},
 };
 use wayland_client::{
@@ -35,6 +38,18 @@ struct Client {
     keyboard: Option<(wl_surface::WlSurface, u32)>,
     keys: Vec<u32>,
     popup: Option<(i32, i32, i32, i32)>,
+    keymap: Option<String>,
+}
+
+#[allow(dead_code)] // Only the headless layout test reads the keymap.
+pub(super) fn keymap(socket: UnixStream) -> String {
+    let connection = Connection::from_socket(socket).unwrap();
+    let (registry, mut queue) = registry_queue_init::<Client>(&connection).unwrap();
+    let seat: wl_seat::WlSeat = registry.bind(&queue.handle(), 1..=1, ()).unwrap();
+    let _keyboard = seat.get_keyboard(&queue.handle(), ());
+    let mut client = Client::default();
+    queue.roundtrip(&mut client).unwrap();
+    client.keymap.expect("missing wl_keyboard.keymap")
 }
 
 pub(super) fn output_scale(socket: UnixStream) -> i32 {
@@ -440,6 +455,13 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
                     state.pasted.push(reader);
                 }
                 state.keys.push(key)
+            }
+            wl_keyboard::Event::Keymap { fd, size, .. } => {
+                let mut keymap = vec![0; size as usize];
+                std::fs::File::from(fd)
+                    .read_exact_at(&mut keymap, 0)
+                    .unwrap();
+                state.keymap = Some(String::from_utf8(keymap).unwrap());
             }
             _ => {}
         }

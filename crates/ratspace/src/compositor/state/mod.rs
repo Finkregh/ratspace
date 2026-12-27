@@ -12,7 +12,7 @@ use smithay::{
     backend::allocator::dmabuf::Dmabuf,
     backend::renderer::element::memory::MemoryRenderBuffer,
     desktop::{PopupManager, Space, Window},
-    input::{Seat, SeatState},
+    input::{Seat, SeatState, keyboard::XkbConfig},
     output::Output,
     reexports::{
         calloop::{EventLoop, Interest, Mode, PostAction, channel, generic::Generic},
@@ -199,6 +199,8 @@ pub(crate) struct State {
     forwarded_keys: HashSet<smithay::backend::input::Keycode>,
     /// Shell key currently repeating while it remains held.
     shell_key_repeat: Option<ShellKeyRepeat>,
+    /// XKB layout of the current keymap, as set in the config.
+    keyboard_layout: String,
     /// Delay before a held shell key starts repeating.
     keyboard_repeat_delay: Duration,
     /// Repeated shell key events per second; zero disables repetition.
@@ -343,7 +345,10 @@ impl State {
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&display_handle, "ratspace");
         seat.add_keyboard(
-            Default::default(),
+            XkbConfig {
+                layout: &config.keyboard.layout,
+                ..Default::default()
+            },
             config.keyboard.repeat_delay,
             config.keyboard.repeat_rate,
         )
@@ -470,6 +475,7 @@ impl State {
             splash_picker: None,
             forwarded_keys: HashSet::new(),
             shell_key_repeat: None,
+            keyboard_layout: config.keyboard.layout.clone(),
             keyboard_repeat_delay: Duration::from_millis(config.keyboard.repeat_delay.max(0) as u64),
             keyboard_repeat_rate: config.keyboard.repeat_rate.max(0),
             redraw_requester: None,
