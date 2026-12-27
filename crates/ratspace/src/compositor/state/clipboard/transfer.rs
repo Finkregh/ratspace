@@ -35,6 +35,7 @@ pub(super) enum Destination {
     Host,
     Client(OwnedFd),
     Terminal(PaneId),
+    Share(u64),
 }
 
 enum Job {
@@ -87,6 +88,9 @@ impl Worker {
                             if let Some(host) = host.as_mut() {
                                 let _ = host.set_contents(text);
                             }
+                        }
+                        Destination::Share(g) => {
+                            let _ = sender.send(Message::Share(g, text));
                         }
                         Destination::Terminal(id) => {
                             let _ = sender.send(Message::Paste(id, text));

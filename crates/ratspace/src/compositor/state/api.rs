@@ -26,6 +26,7 @@ mod links;
 mod paste;
 mod ports;
 mod program;
+mod sharing;
 mod snapshot;
 mod stream;
 mod timeline;
@@ -44,6 +45,7 @@ struct App {
 #[derive(Default)]
 pub(super) struct WorkspaceApi {
     peers: Vec<stream::Peer>,
+    share_clipboard: bool,
     imports: FxHashMap<String, crate::session::remote::Connection>,
     costs: crate::api::cost::Ledger,
     ports: ports::Router,
@@ -356,6 +358,7 @@ impl State {
                 {"method":"snapshot.save","description":"Save a selection of Space panes"},
                 {"method":"snapshot.restore","description":"Restore a fresh copy of a workflow"},
                 {"method":"workspace.import","description":"Import all tabs from a live HOST:SESSION"},
+                {"method":"workspace.clipboard","description":"Opt in to clipboard sharing for the host or a named import"},
                 {"method":"workspace.imports","description":"List imported workspaces"},
                 {"method":"workspace.disconnect","description":"Remove imported panes locally"},
                 {"method":"workspace.stats", "description":"Inspect session rendering counters"},
@@ -414,6 +417,7 @@ impl State {
             ])),
             "snapshot.list" | "snapshot.select" | "snapshot.save" | "snapshot.restore"
             | "snapshot.duplicate" | "snapshot.delete" => self.workflow_request(request),
+            "workspace.clipboard" => self.configure_clipboard(request),
             "workspace.imports" => Ok(self.imported_workspaces()),
             "workspace.disconnect" => self
                 .disconnect_workspace(request.params["target"].as_str().unwrap_or_default())

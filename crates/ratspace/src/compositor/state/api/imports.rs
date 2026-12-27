@@ -57,7 +57,7 @@ impl State {
             self.api
                 .imports
                 .iter()
-                .map(|(key, c)| json!({"target":key,"connected":c.sender.is_some()}))
+                .map(|(key, c)| json!({"target":key,"connected":c.sender.is_some(),"clipboard":c.clipboard}))
                 .collect(),
         )
     }
@@ -112,6 +112,11 @@ impl State {
             }
             Message::Update(Change::Other(packet)) => {
                 match packet.kind {
+                    ratspace_protocol::Kind::Clipboard if c.clipboard => {
+                        if let Ok(text) = serde_json::from_slice::<String>(&packet.bytes) {
+                            self.accept_clipboard(text);
+                        }
+                    }
                     ratspace_protocol::Kind::Port => {
                         if let Some(id) = self.remote_ids(&key).get(&packet.pane)
                             && let Ok(msg) = serde_json::from_slice(&packet.bytes)
@@ -177,6 +182,9 @@ impl State {
                 Ok(())
             }
             Message::Resumed(sender, meta) => {
+                if c.clipboard {
+                    let _ = sender.send(ratspace_protocol::Kind::Clipboard, 0, &true);
+                }
                 c.sender = Some(sender);
                 self.notify(Kind::Success, "Workspace reconnected", &key, None);
                 self.project(&key, &meta, false)

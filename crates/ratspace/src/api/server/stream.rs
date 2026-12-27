@@ -21,6 +21,7 @@ use std::{
 
 pub(crate) enum Sample {
     Workspace(Workspace),
+    Clipboard(std::sync::Arc<str>),
     Port(u64, std::sync::Arc<ratspace_component::ports::Message>),
     Notice(crate::notifications::Notification),
     Cells(u64, Buffer, Option<Image>),
@@ -40,6 +41,7 @@ pub(crate) enum Message {
     Watch(u64, Vec<String>),
     Deliver(u64, ratspace_component::ports::Update),
     Close(u64),
+    Clipboard(serde_json::Value),
     End,
 }
 type DispatchSender = Sender<Dispatch>;
@@ -101,6 +103,7 @@ fn read(mut socket: UnixStream, tx: &DispatchSender, id: u64) -> Result<()> {
                     Message::Deliver(p, serde_json::from_slice(&packet.bytes)?)
                 }
             }
+            Kind::Clipboard => Message::Clipboard(serde_json::from_slice(&packet.bytes)?),
             Kind::Close => Message::Close(p),
             _ => anyhow::bail!("unexpected viewer message"),
         };
@@ -150,6 +153,10 @@ fn write(
             }
             Sample::Notice(data) => {
                 Packet::new(Kind::Notice, 0, serde_json::to_vec(&data)?).write(&mut out)?;
+                continue;
+            }
+            Sample::Clipboard(text) => {
+                Packet::new(Kind::Clipboard, 0, serde_json::to_vec(&text)?).write(&mut out)?;
                 continue;
             }
             Sample::Workspace(meta) => {

@@ -266,6 +266,13 @@ pub(crate) enum EntityCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum WorkspaceCommand {
+    /// Share new clipboard text. Enable on both the host and the import.
+    Clipboard {
+        #[arg(value_parser=["on","off"])]
+        mode: String,
+        #[arg(long)]
+        target: Option<String>,
+    },
     /// Add all remote tabs to this desktop.
     Import { target: String },
     /// Disconnect locally, leaving remote processes running.
@@ -636,6 +643,12 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             }
             params["status"] = json!(report);
             ("pane.status".into(), Some(pane))
+        }
+        Command::Workspace {
+            command: WorkspaceCommand::Clipboard { mode, target },
+        } => {
+            params = json!({"target":target,"enabled":mode=="on"});
+            ("workspace.clipboard".into(), None)
         }
         Command::Workspace {
             command: WorkspaceCommand::Import { target },

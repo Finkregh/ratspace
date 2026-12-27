@@ -49,6 +49,7 @@ pub(crate) enum Offer {
 
 enum Message {
     Export(u64),
+    Share(u64, String),
     Paste(PaneId, String),
 }
 
@@ -76,6 +77,19 @@ impl Clipboard {
             .handle()
             .insert_source(receiver, |event, _, state| match event {
                 channel::Event::Msg(Message::Paste(id, text)) => state.paste_text(id, &text),
+                channel::Event::Msg(Message::Share(generation, text))
+                    if state.clipboard.generation == generation =>
+                {
+                    state.publish_clipboard(text.into())
+                }
+                channel::Event::Msg(Message::Export(generation))
+                    if state.clipboard.generation == generation && state.sharing_clipboard() =>
+                {
+                    state.read_client(Destination::Share(generation));
+                    if state.clipboard.host_focused {
+                        state.read_client(Destination::Host);
+                    }
+                }
                 channel::Event::Msg(Message::Export(generation))
                     if !state.viewing_session()
                         && state.clipboard.host_focused
@@ -169,6 +183,18 @@ impl State {
         );
     }
 
+    pub(super) fn accept_clipboard(&mut self, text: String) {
+        if text.len() > 128 * 1024 {
+            return;
+        }
+        let text: Arc<str> = text.into();
+        if self.clipboard.host_focused {
+            self.clipboard
+                .worker
+                .transfer(Input::Text(text.clone()), Destination::Host);
+        }
+        self.offer(Offer::Text(text));
+    }
     pub(super) fn copy_selection(&mut self) {
         let Some(id) = self.focused_pane_id() else {
             return;
@@ -197,6 +223,7 @@ impl State {
                 .worker
                 .transfer(Input::Text(text.clone()), Destination::Host);
         }
+        self.publish_clipboard(text.clone());
         self.offer(Offer::Text(text));
     }
 
@@ -280,7 +307,7 @@ impl SelectionHandler for State {
         self.clipboard.generation = self.clipboard.generation.wrapping_add(1);
         self.clipboard.client_type = source.and_then(|source| preferred_type(&source.mime_types()));
         if !self.viewing_session()
-            && self.clipboard.host_focused
+            && (self.clipboard.host_focused || self.sharing_clipboard())
             && self.clipboard.client_type.is_some()
         {
             // Smithay installs the new selection after returning from this callback.

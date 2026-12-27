@@ -14,7 +14,8 @@ use std::{
 
 pub(super) struct Peer {
     id: u64,
-    tx: SyncSender<Sample>,
+    pub(super) tx: SyncSender<Sample>,
+    pub(super) clipboard: bool,
     caps: u32,
     meta: Option<Workspace>,
     check: Instant,
@@ -42,6 +43,7 @@ impl State {
         match cmd.message {
             Message::Open(tx, caps) => self.api.peers.push(Peer {
                 id: cmd.id,
+                clipboard: false,
                 tx,
                 caps,
                 meta: None,
@@ -64,6 +66,12 @@ impl State {
                     return;
                 };
                 match message {
+                    Message::Clipboard(serde_json::Value::Bool(on)) => peer.clipboard = on,
+                    Message::Clipboard(serde_json::Value::String(text))
+                        if peer.clipboard && self.api.share_clipboard =>
+                    {
+                        self.accept_clipboard(text)
+                    }
                     Message::Watch(n, names) if peer.caps & ratspace_protocol::PORTS != 0 => {
                         if let (Some(mux), Some(id)) = (&self.multiplexer, PaneId::from_external(n))
                         {
