@@ -357,14 +357,16 @@ impl Component for Runner {
             return true;
         }
         let Event::Key(key) = event else { return false };
-        let repeatable = self.editing || matches!(key.code, KeyCode::Up | KeyCode::Down);
-        if !super::accepts_key(&key, repeatable) {
+        if key.kind == crossterm::event::KeyEventKind::Release {
             return false;
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Up => self.scroll = self.scroll.saturating_add(1),
             KeyCode::Down => self.scroll = self.scroll.saturating_sub(1),
+            _ if !self.editing && key.kind == crossterm::event::KeyEventKind::Repeat => {
+                return false;
+            }
             KeyCode::Esc | KeyCode::Char('c') if key.code == KeyCode::Esc || ctrl => {
                 self.stop_automation();
                 if let Some(job) = &mut self.job {

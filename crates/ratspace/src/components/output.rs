@@ -38,7 +38,7 @@ pub(super) fn shortcut(event: &Event, keys: &[&str]) -> bool {
     if key.code != KeyCode::Char('y') || key.modifiers != KeyModifiers::CONTROL {
         return false;
     }
-    if !super::accepts_key(key, false) {
+    if key.kind != crossterm::event::KeyEventKind::Press {
         return true;
     }
     match send_latest(keys) {
