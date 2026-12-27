@@ -156,6 +156,7 @@ impl State {
         }
         Ok(json!({"disconnected":key}))
     }
+
     pub(super) fn remote_ids(&self, key: &str) -> FxHashMap<u64, PaneId> {
         self.multiplexer
             .iter()
@@ -166,6 +167,7 @@ impl State {
             })
             .collect()
     }
+
     pub(super) fn import_event(&mut self, event: Event) {
         let Event {
             key,
@@ -657,6 +659,7 @@ impl State {
         self.api.imports = imports;
     }
 }
+
 impl State {
     pub(in crate::compositor::state) fn remote_shortcut(
         &mut self,

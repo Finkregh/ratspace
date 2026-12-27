@@ -34,6 +34,7 @@ impl Sender {
             .try_send(packet)
             .map_err(|_| anyhow::anyhow!("session disconnected or input queue full"))
     }
+
     pub fn send(
         &self,
         kind: Kind,
@@ -42,9 +43,11 @@ impl Sender {
     ) -> Result<()> {
         self.packet(Packet::new(kind, id, serde_json::to_vec(value)?))
     }
+
     pub fn input(&self, id: u64, event: &Event) -> Result<()> {
         self.send(Kind::Input, id, event)
     }
+
     pub fn subscribe(&self, panes: Vec<u64>, max_width: u16, max_height: u16) -> Result<()> {
         self.send(
             Kind::Subscribe,
@@ -56,9 +59,11 @@ impl Sender {
             },
         )
     }
+
     pub fn close(&self, id: u64) -> Result<()> {
         self.packet(Packet::new(Kind::Close, id, vec![]))
     }
+
     pub fn ack(&self, id: u64) -> Result<()> {
         self.packet(Packet::new(Kind::Ack, id, vec![]))
     }
@@ -76,6 +81,7 @@ pub enum Change {
     Grid(u64, Update),
     Other(Packet),
 }
+
 impl Client {
     pub fn connect(mut stream: UnixStream) -> Result<Self> {
         stream.set_read_timeout(Some(Duration::from_secs(20)))?;
@@ -104,9 +110,11 @@ impl Client {
             capabilities,
         })
     }
+
     pub fn socket(&self) -> &UnixStream {
         &self.stream
     }
+
     /// Acknowledge grids only after the UI consumes them.
     pub fn receive(&mut self) -> Result<Change> {
         let packet = Packet::read(&mut self.stream)?;
@@ -130,6 +138,7 @@ impl Client {
         })
     }
 }
+
 impl Drop for Client {
     fn drop(&mut self) {
         let _ = self.stream.shutdown(Shutdown::Both);

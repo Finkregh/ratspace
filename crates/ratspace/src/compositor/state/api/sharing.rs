@@ -4,6 +4,7 @@ use super::{Request, RpcError, State, Value, json};
 use crate::api::server::stream::Sample;
 use ratspace_protocol::Kind;
 use std::sync::Arc;
+
 impl State {
     pub(super) fn configure_clipboard(&mut self, req: &Request) -> Result<Value, RpcError> {
         let enabled = req.params["enabled"]
@@ -25,6 +26,7 @@ impl State {
         }
         Ok(json!({"enabled":enabled,"target":req.params["target"]}))
     }
+
     pub(in crate::compositor::state) fn sharing_clipboard(&self) -> bool {
         (self.api.share_clipboard && self.api.peers.iter().any(|p| p.clipboard))
             || self
@@ -33,6 +35,7 @@ impl State {
                 .values()
                 .any(|c| c.clipboard && c.sender.is_some())
     }
+
     pub(in crate::compositor::state) fn publish_clipboard(&self, text: Arc<str>) {
         if text.len() > 128 * 1024 || !self.sharing_clipboard() {
             return;

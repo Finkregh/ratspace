@@ -10,10 +10,12 @@ use std::{
     sync::{Arc, Mutex},
     thread,
 };
+
 pub(crate) struct Forward {
     pub remote: u16,
     _cancel: UnixStream,
 }
+
 impl Forward {
     pub fn start(host: String, paired: bool, port: u16, local: u16) -> Result<Self> {
         ensure!(
@@ -68,6 +70,7 @@ impl Forward {
         })
     }
 }
+
 fn dial(host: &str, paired: bool, port: u16) -> Result<UnixStream> {
     if paired {
         #[cfg(feature = "p2p")]

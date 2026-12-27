@@ -159,6 +159,7 @@ impl View {
         );
     }
 }
+
 fn connector(b: &mut Buffer, a: Rect, z: Rect, t: f32) {
     let (x, y) = (a.x + a.width / 2, a.y + a.height / 2);
     let (u, v) = (z.x + z.width / 2, z.y + z.height / 2);
@@ -192,6 +193,7 @@ fn connector(b: &mut Buffer, a: Rect, z: Rect, t: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn follow_the_cursor_when_a_host_grid_is_larger_than_the_terminal() {
         let mut grid = Buffer::empty(Rect::new(0, 0, 100, 50));

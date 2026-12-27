@@ -387,6 +387,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn dragging_either_end_preserves_the_direction_in_a_one_cell_gap() {
         let source = PaneId::first();

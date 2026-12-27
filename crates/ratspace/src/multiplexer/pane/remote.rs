@@ -61,6 +61,7 @@ impl Pane {
             None
         }
     }
+
     pub(crate) fn remote_mut(&mut self) -> Option<&mut RemotePane> {
         if let Content::Remote(r) = &mut self.content {
             Some(r)
@@ -68,6 +69,7 @@ impl Pane {
             None
         }
     }
+
     pub(crate) fn imported(
         key: &str,
         machine: &str,
@@ -108,6 +110,7 @@ impl Pane {
         p.remote_meta(meta);
         p
     }
+
     pub(crate) fn remote_meta(&mut self, meta: &model::Pane) {
         let Some(r) = self.remote_mut() else { return };
         if r.component != meta.component || r.graphical != meta.graphical {
@@ -140,6 +143,7 @@ impl Pane {
         let title = meta.title.replace(char::is_control, "");
         self.title = format!("{} · {title}", r.display_name());
     }
+
     pub(crate) fn update_remote_profile(&mut self, profiles: &Profiles) {
         let Content::Remote(r) = &mut self.content else {
             return;
@@ -157,16 +161,20 @@ impl Pane {
         }
     }
 }
+
 impl RemotePane {
     fn host(&self) -> &str {
         self.key.split_once(':').unwrap().0
     }
+
     pub(crate) fn display_name(&self) -> &str {
         self.profile.label(self.host())
     }
+
     pub fn dimmed(&self) -> bool {
         self.sender.is_none() || self.confirm
     }
+
     pub fn update(&mut self, mut update: Update) -> io::Result<()> {
         if let Some(image) = update.image.take() {
             self.image = image
@@ -175,6 +183,7 @@ impl RemotePane {
         self.fit();
         Ok(())
     }
+
     pub fn resize(&mut self, w: u16, h: u16) {
         if self.size == (w, h) {
             return;
@@ -182,17 +191,20 @@ impl RemotePane {
         self.size = (w, h);
         self.fit();
     }
+
     pub fn source_grid(&self) -> Option<&Buffer> {
         self.grid
             .as_ref()
             .filter(|_| !self.dimmed() && !self.graphical)
     }
+
     pub fn grid(&self) -> Option<&Buffer> {
         self.overlay
             .as_ref()
             .or(self.cropped.as_ref())
             .or(self.grid.as_ref())
     }
+
     pub fn send(&self, mut event: Event) -> bool {
         if self.dimmed() {
             return false;
@@ -218,6 +230,7 @@ impl RemotePane {
             .as_ref()
             .is_some_and(|s| s.input(self.id, &event).is_ok())
     }
+
     pub fn fit(&mut self) {
         let (w, h) = self.size;
         self.origin = (0, 0);

@@ -60,6 +60,7 @@ pub(crate) struct Feed {
     sent: FxHashMap<u32, (u64, bool)>,
     pub dirty: bool,
 }
+
 impl Feed {
     pub fn new(inbox: &Inbox) -> Self {
         Self {
@@ -213,6 +214,7 @@ impl Inbox {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn backpressure_retries_unsent_notices_without_replaying_history() {
         let mut inbox = Inbox::default();

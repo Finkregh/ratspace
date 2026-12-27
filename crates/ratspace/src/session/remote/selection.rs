@@ -56,6 +56,7 @@ pub(crate) struct Selection {
     pub panes: FxHashSet<u64>,
     pub removed: FxHashSet<u64>,
 }
+
 impl Selection {
     pub fn add(&mut self, pick: &Pick, meta: &Workspace) {
         match pick {

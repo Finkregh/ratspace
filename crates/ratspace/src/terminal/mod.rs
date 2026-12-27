@@ -200,6 +200,7 @@ impl Sink for ReplySink<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn alerts_are_distinct_from_progress_and_string_terminators() {
         let mut t = Terminal::new(30, 10).unwrap();

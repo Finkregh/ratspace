@@ -41,6 +41,7 @@ impl State {
     pub(super) fn api_snapshot(&self, source: Option<&[PaneId]>) -> Result<Value> {
         self.snapshot_for(source, false)
     }
+
     // Never put output revisions in the general event stream. Capture samples
     // them at the component tick rate to avoid encoding an unchanged frame.
     pub(super) fn snapshot_for(&self, source: Option<&[PaneId]>, revisions: bool) -> Result<Value> {

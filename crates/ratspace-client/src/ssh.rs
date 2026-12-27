@@ -12,6 +12,7 @@ pub struct Target {
     pub host: String,
     pub session: String,
 }
+
 pub fn valid_host(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 255
@@ -19,8 +20,10 @@ pub fn valid_host(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._-@".contains(&b))
 }
+
 impl FromStr for Target {
     type Err = anyhow::Error;
+
     fn from_str(s: &str) -> Result<Self> {
         let (host, name) = s.split_once(':').context("expected HOST:SESSION")?;
         ensure!(
@@ -73,6 +76,7 @@ pub fn ssh(target: &Target) -> Result<UnixStream> {
     });
     Ok(client)
 }
+
 #[test]
 fn accepts_ssh_aliases_without_allowing_shell_or_option_injection() {
     for s in ["bee:work", "orhun@bee.local:x-2"] {

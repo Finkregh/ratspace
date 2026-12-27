@@ -133,6 +133,7 @@ impl UiPalette {
             };
             Ok([r, g, b])
         }
+
         let ui = &theme.ui;
         Ok(Self {
             text: color(&ui.text)?,
@@ -183,6 +184,7 @@ pub(crate) fn wordmark(cells: &mut Buffer, y: u16, style: Style) {
 mod tests {
     use super::*;
     use ratatui::layout::Rect;
+
     fn star_theme(animate_stars: bool) -> UiPalette {
         UiPalette {
             text: Color::White,

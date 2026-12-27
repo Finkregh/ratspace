@@ -57,6 +57,7 @@ impl FromStr for Name {
 
 impl TryFrom<String> for Name {
     type Error = &'static str;
+
     fn try_from(value: String) -> Result<Self, Self::Error> {
         value.parse()
     }

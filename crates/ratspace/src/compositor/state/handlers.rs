@@ -118,6 +118,7 @@ impl SeatHandler for State {
 }
 
 impl smithay::wayland::tablet_manager::TabletSeatHandler for State {}
+
 delegate_cursor_shape!(State);
 
 /// Stores surface bookkeeping for each connected Wayland client.
@@ -130,6 +131,7 @@ pub(super) struct ClientState {
 /// Receives Wayland client connection and disconnection notifications.
 impl ClientData for ClientState {
     fn initialized(&self, _client_id: ClientId) {}
+
     fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
 }
 

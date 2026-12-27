@@ -291,6 +291,7 @@ impl Pane {
             _ => 0,
         }
     }
+
     pub(crate) fn component_frame(&self) -> Option<&Buffer> {
         match &self.content {
             Content::Remote(r) => r.grid(),

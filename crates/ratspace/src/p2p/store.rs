@@ -27,6 +27,7 @@ pub(super) fn directory(runtime: bool) -> Result<PathBuf> {
     );
     Ok(path)
 }
+
 pub(super) fn identity() -> Result<SecretKey> {
     let root = directory(false)?;
     let path = root.join("identity");
@@ -42,11 +43,13 @@ pub(super) fn identity() -> Result<SecretKey> {
     file.persist_noclobber(path)?;
     Ok(key)
 }
+
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Device {
     pub name: String,
     pub addr: EndpointAddr,
 }
+
 impl Device {
     pub fn here(addr: EndpointAddr) -> Self {
         let name = std::env::var("RATSPACE_DEVICE_NAME")
@@ -57,6 +60,7 @@ impl Device {
             addr,
         }
     }
+
     pub fn validate(&self, key: EndpointId) -> Result<()> {
         ensure!(
             self.addr.id == key
@@ -70,8 +74,10 @@ impl Device {
         Ok(())
     }
 }
+
 #[derive(Default, Serialize, Deserialize)]
 pub(super) struct Devices(pub BTreeMap<String, EndpointAddr>);
+
 impl Devices {
     pub fn load() -> Result<Self> {
         let path = directory(false)?.join("devices.json");
@@ -80,6 +86,7 @@ impl Devices {
         }
         Ok(serde_json::from_slice(&fs::read(path)?)?)
     }
+
     fn save(&self) -> Result<()> {
         let root = directory(false)?;
         let mut file = tempfile::NamedTempFile::new_in(&root)?;
@@ -87,6 +94,7 @@ impl Devices {
         file.persist(root.join("devices.json"))?;
         Ok(())
     }
+
     pub fn add(&mut self, device: Device) -> Result<()> {
         ensure!(
             self.0
@@ -101,6 +109,7 @@ impl Devices {
         *self = next;
         Ok(())
     }
+
     pub fn revoke(&mut self, name: &str) -> Result<EndpointId> {
         let mut next = Self(self.0.clone());
         let addr = next.0.remove(name).context("device not found")?;

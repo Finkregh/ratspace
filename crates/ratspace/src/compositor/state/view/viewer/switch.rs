@@ -79,6 +79,7 @@ impl State {
             viewer.fade = None;
         }
     }
+
     pub(crate) fn session_opacity(&self) -> Option<f32> {
         let t = self
             .viewer

@@ -7,6 +7,7 @@ pub(super) struct Region {
     pub id: u64,
     pub area: Rect,
 }
+
 #[derive(Default)]
 pub(super) struct Camera {
     pub x: f64,
@@ -32,6 +33,7 @@ impl Camera {
         self.x = (width - (l + r) * self.zoom) * 0.5;
         self.y = (height - (t + b) * self.zoom) * 0.5;
     }
+
     pub fn zoom_at(&mut self, x: f64, y: f64, factor: f64) {
         if self.zoom <= 0. {
             return;
@@ -42,6 +44,7 @@ impl Camera {
         self.zoom = new;
     }
 }
+
 impl View {
     pub(super) fn arrange(&mut self, mut bounds: Rect) {
         self.bounds = bounds;

@@ -24,6 +24,7 @@ impl View {
             self.active = id;
         }
     }
+
     fn switch(&mut self, index: usize) {
         if let Some(t) = self.meta.as_ref().and_then(|m| m.tabs.get(index)) {
             self.tab = index;
@@ -33,6 +34,7 @@ impl View {
             }
         }
     }
+
     pub(super) fn input(&mut self, tx: &Sender, e: Event) -> Result<bool> {
         if let Some(id) = self.confirm {
             if let Event::Key(k) = e
@@ -153,6 +155,7 @@ impl View {
         }
         Ok(true)
     }
+
     fn mouse(&mut self, tx: &Sender, mut m: MouseEvent) -> Result<()> {
         let (x, y) = (m.column, m.row);
         let hit = self

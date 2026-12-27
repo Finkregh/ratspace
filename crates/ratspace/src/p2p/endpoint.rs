@@ -22,11 +22,13 @@ use tokio::{
 };
 const ALPN: &[u8] = b"ratspace/workspace/1";
 const WAIT: Duration = Duration::from_secs(15);
+
 #[derive(Clone, Copy)]
 enum Revoked {
     Device(EndpointId),
     Port(EndpointId, u16),
 }
+
 struct State {
     endpoint: Endpoint,
     devices: Mutex<Devices>,
@@ -34,10 +36,12 @@ struct State {
     revoked: broadcast::Sender<Revoked>,
     grants: Mutex<std::collections::HashSet<(EndpointId, u16)>>,
 }
+
 impl State {
     fn here(&self) -> Device {
         Device::here(self.endpoint.addr())
     }
+
     fn trusted(&self, id: EndpointId) -> bool {
         self.devices.lock().unwrap().0.values().any(|a| a.id == id)
     }
@@ -130,6 +134,7 @@ async fn send(stream: &mut (impl AsyncWrite + Unpin), value: &Value) -> Result<(
     stream.write_all(&bytes).await?;
     Ok(())
 }
+
 async fn read(stream: &mut (impl AsyncRead + Unpin)) -> Result<Value> {
     let n = stream.read_u32().await? as usize;
     ensure!(n <= 65536, "invalid P2P message");
@@ -137,6 +142,7 @@ async fn read(stream: &mut (impl AsyncRead + Unpin)) -> Result<Value> {
     stream.read_exact(&mut bytes).await?;
     Ok(serde_json::from_slice(&bytes)?)
 }
+
 async fn authorized(
     state: &State,
     conn: &Connection,
@@ -177,6 +183,7 @@ struct Bridge {
     tx: iroh::endpoint::SendStream,
     rx: iroh::endpoint::RecvStream,
 }
+
 async fn local_request(socket: &mut UnixStream, state: &State) -> Result<(Value, Option<Bridge>)> {
     let req = read(socket).await?;
     let devices = || state.devices.lock().unwrap();
@@ -277,6 +284,7 @@ async fn local_request(socket: &mut UnixStream, state: &State) -> Result<(Value,
     };
     Ok((value, None))
 }
+
 async fn incoming_request(state: &State, conn: &Connection) -> Result<()> {
     let (mut tx, mut rx) = timeout(WAIT, conn.accept_bi()).await??;
     let req = timeout(WAIT, read(&mut rx)).await??;

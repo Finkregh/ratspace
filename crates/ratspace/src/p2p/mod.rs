@@ -20,6 +20,7 @@ pub(super) fn serve() -> Result<()> {
         .build()?
         .block_on(endpoint::serve())
 }
+
 fn dial() -> Result<UnixStream> {
     let path = store::directory(true)?.join("control.sock");
     if let Ok(s) = UnixStream::connect(&path) {
@@ -44,6 +45,7 @@ fn dial() -> Result<UnixStream> {
     }
     bail!("could not start P2P service")
 }
+
 pub(crate) fn call(value: Value) -> Result<(Value, UnixStream)> {
     let mut stream = dial()?;
     stream.set_read_timeout(Some(Duration::from_secs(22)))?;
@@ -64,6 +66,7 @@ pub(crate) fn call(value: Value) -> Result<(Value, UnixStream)> {
     stream.set_read_timeout(None)?;
     Ok((result["ok"].take(), stream))
 }
+
 pub fn resume() {
     if dirs::state_dir().is_some_and(|p| p.join("ratspace-p2p/devices.json").exists())
         && store::Devices::load().is_ok_and(|d| !d.0.is_empty())
@@ -73,15 +76,18 @@ pub fn resume() {
         });
     }
 }
+
 pub fn paired(host: &str) -> Result<bool> {
     if !dirs::state_dir().is_some_and(|p| p.join("ratspace-p2p/devices.json").exists()) {
         return Ok(false);
     }
     Ok(store::Devices::load()?.0.contains_key(host))
 }
+
 pub fn connect(target: &ratspace_client::Target) -> Result<UnixStream> {
     Ok(call(json!({"cmd":"open","host":target.host,"session":target.session}))?.1)
 }
+
 pub fn manage(value: Value, json_output: bool) -> Result<()> {
     let result = call(value)?.0;
     if json_output {

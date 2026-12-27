@@ -10,6 +10,7 @@ pub struct Workspace {
     pub tabs: Vec<Tab>,
     pub panes: Vec<Pane>,
 }
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Tab {
     pub id: String,
@@ -17,6 +18,7 @@ pub struct Tab {
     pub layout: String,
     pub panes: Vec<u64>,
 }
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Area {
     pub x: i32,
@@ -24,6 +26,7 @@ pub struct Area {
     pub width: u16,
     pub height: u16,
 }
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Pane {
     pub id: u64,

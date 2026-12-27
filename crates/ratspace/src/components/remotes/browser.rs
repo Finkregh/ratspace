@@ -20,6 +20,7 @@ pub(super) enum Item {
     Tab(String),
     Pane(String),
 }
+
 #[derive(PartialEq)]
 pub(super) struct Row {
     pub target: String,

@@ -23,9 +23,11 @@ fn is_paired(key: &str) -> Result<bool> {
         Ok(false)
     }
 }
+
 pub(crate) fn connect(key: &str) -> Result<Client> {
     dial(key, is_paired(key)?)
 }
+
 fn dial(key: &str, _paired: bool) -> Result<Client> {
     let target: Target = key.parse()?;
     #[cfg(feature = "p2p")]
@@ -51,10 +53,12 @@ pub(crate) struct Opened {
     pub client: Client,
     paired: bool,
 }
+
 impl Opened {
     pub fn new(key: &str) -> Result<Self> {
         Self::with_transport(key, is_paired(key)?)
     }
+
     fn with_transport(key: &str, paired: bool) -> Result<Self> {
         let mut client = dial(key, paired)?;
         client
@@ -76,11 +80,13 @@ impl Opened {
         })
     }
 }
+
 #[derive(PartialEq)]
 pub(crate) struct LayoutStamp {
     pub layout: String,
     pub tiles: Vec<Tile>,
 }
+
 #[derive(PartialEq)]
 pub(crate) struct Tile {
     pub id: u64,
@@ -120,12 +126,14 @@ pub(crate) struct Connection {
     pub epoch: u64,
     stop: mpsc::SyncSender<bool>,
 }
+
 impl Drop for Connection {
     fn drop(&mut self) {
         let _ = self.stop.try_send(false);
         self.interrupt();
     }
 }
+
 impl Connection {
     pub fn interrupt(&self) {
         if let Ok(socket) = self.socket.lock()
@@ -135,18 +143,21 @@ impl Connection {
         }
     }
 }
+
 pub(crate) struct Event {
     pub key: String,
     pub epoch: u64,
     pub message: Message,
     pub done: mpsc::SyncSender<()>,
 }
+
 pub(crate) enum Message {
     Update(Change),
     Offline,
     Resumed(Sender, Workspace, u32),
     Replaced,
 }
+
 impl Connection {
     pub fn reconnect(&self) -> Result<()> {
         ensure!(self.sender.is_none(), "already connected");
@@ -154,6 +165,7 @@ impl Connection {
             .try_send(true)
             .map_err(|_| anyhow::anyhow!("reconnect pending or session replaced"))
     }
+
     pub fn start(opened: Opened, tx: channel::Sender<Dispatch>) -> Result<Self> {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(1);

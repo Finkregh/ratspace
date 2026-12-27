@@ -149,6 +149,7 @@ impl Builder {
             .filter(|s| !s.is_empty())
             .unwrap_or("Terminal")
     }
+
     fn resolve(&mut self) {
         if self.help || !self.draft.contains("{{") || !view::complete(&self.draft) {
             return;
@@ -279,15 +280,19 @@ impl Component for Builder {
             .input(TEXT_INPUT)
             .output(PROMPT)
     }
+
     fn message(&mut self, _: &PortMessage) -> bool {
         self.refresh()
     }
+
     fn disconnected(&mut self, _: &str) -> bool {
         self.refresh()
     }
+
     fn tick(&mut self) -> bool {
         self.refresh()
     }
+
     fn event(&mut self, event: Event) -> bool {
         let key = match event {
             Event::FocusGained => return self.refresh(),

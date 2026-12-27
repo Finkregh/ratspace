@@ -195,6 +195,7 @@ impl State {
         }
         self.offer(Offer::Text(text));
     }
+
     pub(super) fn copy_selection(&mut self) {
         let Some(id) = self.focused_pane_id() else {
             return;
@@ -345,11 +346,13 @@ impl wlr_data_control::DataControlHandler for State {
         &self.clipboard.wlr
     }
 }
+
 impl ext_data_control::DataControlHandler for State {
     fn data_control_state(&self) -> &ext_data_control::DataControlState {
         &self.clipboard.ext
     }
 }
+
 smithay::delegate_data_control!(State);
 smithay::delegate_ext_data_control!(State);
 

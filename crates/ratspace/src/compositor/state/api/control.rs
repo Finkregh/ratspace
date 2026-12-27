@@ -83,6 +83,7 @@ impl WorkspaceApi {
         });
     }
 }
+
 impl State {
     pub(super) fn pane_by_label(&self, label: &str) -> Option<PaneId> {
         self.multiplexer
@@ -392,6 +393,7 @@ impl Send {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn submission_is_explicit() {
         let parse = |v: Value| serde_json::from_value::<Send>(v).unwrap().key_event();

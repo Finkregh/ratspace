@@ -14,6 +14,7 @@ use smithay::{
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Point, SERIAL_COUNTER},
 };
+
 impl State {
     pub(super) fn stream_app(&mut self, surface: WlSurface, event: Event) {
         if self.layer_focus.is_some() {
@@ -139,6 +140,7 @@ impl State {
         }
         let _ = self.display_handle.flush_clients();
     }
+
     fn stream_keys(&mut self, key: KeyEvent) -> Option<Vec<Keycode>> {
         let keyboard = self.seat.get_keyboard()?;
         let mut mods = key.modifiers;

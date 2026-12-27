@@ -31,6 +31,7 @@ impl Sample {
             .or_else(|| get("latest"))
             .map(|s| Self::Text(s.into()))
     }
+
     pub fn load(&self) -> Result<Content> {
         let path = match self {
             Self::Text(s) => return Ok(Content::Text(s.clone())),
@@ -64,10 +65,12 @@ pub(super) enum Content {
     Text(String),
     Pixels(RgbaImage),
 }
+
 pub(super) struct ResultView {
     pub patch: String,
     pub image: Option<RgbaImage>,
 }
+
 pub(super) fn compare(first: &Content, last: &Content) -> Result<ResultView> {
     match (first, last) {
         (Content::Text(a), Content::Text(b)) => {

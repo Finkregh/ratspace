@@ -28,11 +28,13 @@ pub(crate) enum Sample {
     Cells(u64, Buffer, Option<Image>),
     Picture(u64, image::RgbaImage, u16, u16),
 }
+
 pub(crate) struct Command {
     pub id: u64,
     pub message: Message,
     pub done: Option<mpsc::SyncSender<()>>,
 }
+
 pub(crate) enum Message {
     Open(mpsc::SyncSender<Sample>, u32),
     Subscribe(Subscription),
@@ -47,7 +49,9 @@ pub(crate) enum Message {
     Clipboard(serde_json::Value),
     End,
 }
+
 type DispatchSender = Sender<Dispatch>;
+
 fn dispatch(tx: &DispatchSender, id: u64, message: Message) -> Result<()> {
     // One outstanding input per reader bounds the otherwise unbounded calloop queue.
     let (done, wait) = mpsc::sync_channel(1);
@@ -60,6 +64,7 @@ fn dispatch(tx: &DispatchSender, id: u64, message: Message) -> Result<()> {
     wait.recv_timeout(Duration::from_secs(5))?;
     Ok(())
 }
+
 pub(super) fn serve(mut socket: UnixStream, tx: DispatchSender) -> Result<()> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -86,6 +91,7 @@ pub(super) fn serve(mut socket: UnixStream, tx: DispatchSender) -> Result<()> {
     let _ = worker.join();
     result
 }
+
 fn read(mut socket: UnixStream, tx: &DispatchSender, id: u64) -> Result<()> {
     loop {
         let packet = Packet::read(&mut socket)?;
@@ -117,6 +123,7 @@ fn read(mut socket: UnixStream, tx: &DispatchSender, id: u64) -> Result<()> {
         dispatch(tx, id, msg)?;
     }
 }
+
 fn picture(img: image::RgbaImage, w: u16, h: u16) -> (Buffer, Image) {
     let scale = (f64::from(w.clamp(1, 1600)) / img.width() as f64)
         .min(f64::from(h.clamp(1, 960)) / img.height() as f64)
@@ -144,6 +151,7 @@ fn picture(img: image::RgbaImage, w: u16, h: u16) -> (Buffer, Image) {
         },
     )
 }
+
 fn write(
     socket: &UnixStream,
     rx: mpsc::Receiver<Sample>,

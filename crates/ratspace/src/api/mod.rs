@@ -90,6 +90,7 @@ impl Response {
             error: None,
         }
     }
+
     pub fn error(id: Value, code: i32, message: impl Into<String>) -> Self {
         Self {
             jsonrpc: "2.0",

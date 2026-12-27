@@ -409,9 +409,11 @@ pub(super) fn exercise_children(
 
 delegate_noop!(Client: ignore wl_data_device_manager::WlDataDeviceManager);
 delegate_noop!(Client: ignore wl_data_offer::WlDataOffer);
+
 impl Dispatch<wl_data_device::WlDataDevice, ()> for Client {
     wayland_client::event_created_child!(Client, wl_data_device::WlDataDevice,
         [0 => (wl_data_offer::WlDataOffer, ())]);
+
     fn event(
         state: &mut Self,
         _: &wl_data_device::WlDataDevice,
@@ -488,6 +490,7 @@ impl Dispatch<xdg_popup::XdgPopup, ()> for Client {
         }
     }
 }
+
 delegate_noop!(Client: ignore wl_seat::WlSeat);
 delegate_noop!(Client: ignore xdg_positioner::XdgPositioner);
 
@@ -528,6 +531,7 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Client {
     ) {
     }
 }
+
 impl Dispatch<wl_output::WlOutput, ()> for Client {
     fn event(
         state: &mut Self,
@@ -551,6 +555,7 @@ impl Dispatch<wl_output::WlOutput, ()> for Client {
         }
     }
 }
+
 impl Dispatch<xdg_surface::XdgSurface, ()> for Client {
     fn event(
         state: &mut Self,
@@ -566,6 +571,7 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for Client {
         }
     }
 }
+
 impl Dispatch<wl_callback::WlCallback, ()> for Client {
     fn event(
         state: &mut Self,
@@ -578,6 +584,7 @@ impl Dispatch<wl_callback::WlCallback, ()> for Client {
         state.frames += 1;
     }
 }
+
 delegate_noop!(Client: ignore wl_compositor::WlCompositor);
 delegate_noop!(Client: ignore wl_surface::WlSurface);
 delegate_noop!(Client: ignore xdg_wm_base::XdgWmBase);

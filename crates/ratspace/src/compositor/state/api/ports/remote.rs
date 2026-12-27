@@ -50,6 +50,7 @@ impl Router {
             }
         }
     }
+
     pub(in crate::compositor::state::api) fn subscriptions(&self, id: PaneId) -> Vec<String> {
         self.outputs
             .get(&id)
@@ -59,6 +60,7 @@ impl Router {
             .map(|out| out.spec.name.clone())
             .collect()
     }
+
     pub(in crate::compositor::state::api) fn watch_remote(
         &mut self,
         peer: u64,
@@ -94,11 +96,13 @@ impl Router {
             }
         }
     }
+
     pub(in crate::compositor::state::api) fn remove_peer(&mut self, peer: u64) {
         for out in self.outputs.values_mut().flat_map(|o| o.values_mut()) {
             out.peers.remove(&peer);
         }
     }
+
     pub(in crate::compositor::state::api) fn deliver_remote(
         &self,
         peer: u64,
@@ -139,6 +143,7 @@ impl Router {
         p.deliver(update);
     }
 }
+
 fn valid(port: &PortSpec, data: &serde_json::Value) -> bool {
     // A full PTY read is 8 KiB *before* base64 encoding. Avoid the JSON
     // round trip and the smaller ordinary component limit for this port.
@@ -150,6 +155,7 @@ fn valid(port: &PortSpec, data: &serde_json::Value) -> bool {
     }
     validate::samples(port, data.clone(), false).is_ok()
 }
+
 impl State {
     pub(in crate::compositor::state::api) fn imported_output(&mut self, id: PaneId, msg: Message) {
         let Some(mux) = &self.multiplexer else { return };
@@ -178,6 +184,7 @@ impl State {
 mod tests {
     use super::*;
     use base64::{Engine, engine::general_purpose::STANDARD};
+
     #[test]
     fn full_size_pty_reads_fit_after_encoding() {
         let port = ratspace_component::ports::TERMINAL_OUTPUT.spec();

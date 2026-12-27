@@ -985,6 +985,7 @@ fn discover_socket() -> Result<UnixStream> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn virtual_size_only_applies_to_headless_output() {
         let options =

@@ -302,9 +302,11 @@ impl Space {
                 .max(1.0) as u16,
         )
     }
+
     pub(in crate::compositor) fn item(&self, target: &Target) -> Option<&SpaceItem> {
         self.items.iter().find(|item| &item.target == target)
     }
+
     pub(in crate::compositor) fn at(
         &self,
         x: f64,
@@ -530,6 +532,7 @@ impl State {
                 .into(),
         ))
     }
+
     /// Raise a pane and its associated app surfaces together.
     pub(super) fn raise_space_pane(&mut self, target: &Target) {
         let pane = match target {

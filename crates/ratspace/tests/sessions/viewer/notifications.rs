@@ -17,6 +17,7 @@ const NAME: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
 
 struct Bus(Child);
+
 impl Drop for Bus {
     fn drop(&mut self) {
         let _ = self.0.kill();

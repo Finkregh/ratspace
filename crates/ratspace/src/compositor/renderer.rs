@@ -366,6 +366,7 @@ impl TerminalRenderer {
     pub(super) fn end_splash(&mut self) {
         self.splash_renderer = None;
     }
+
     /// Empty numbered tabs show the wallpaper unobscured, or just the sky.
     pub(super) fn draw_empty_tab(&mut self, stars: Option<u8>) -> Result<()> {
         self.pane_fonts.begin(false);
@@ -569,6 +570,7 @@ impl TerminalRenderer {
         self.palette.resolve_rows(&mut self.cells, &rows);
         self.renderer.draw(&self.cells, &rows, cursor)
     }
+
     /// Creates a font renderer and a cell buffer for one compositor output.
     pub(super) fn new(
         width: i32,

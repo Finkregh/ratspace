@@ -29,6 +29,7 @@ enum Message {
     Update(Change),
     Closed(anyhow::Error),
 }
+
 #[derive(Default)]
 struct Surface {
     grid: Option<Buffer>,
@@ -36,6 +37,7 @@ struct Surface {
     encoded: Option<Protocol>,
     changed: Option<Instant>,
 }
+
 #[derive(Default)]
 struct View {
     meta: Option<Workspace>,
@@ -58,7 +60,9 @@ struct View {
     bounds: Rect,
     leader: Option<KeyModifiers>,
 }
+
 struct Restore;
+
 impl Drop for Restore {
     fn drop(&mut self) {
         let _ = execute!(
@@ -252,6 +256,7 @@ impl View {
         }
         Ok(())
     }
+
     fn subscribe(&mut self, tx: &Sender) -> Result<()> {
         let ids = self
             .regions

@@ -41,6 +41,7 @@ pub fn machines() -> Result<Value> {
             .collect(),
     ))
 }
+
 pub fn sessions(host: &str) -> Result<Value> {
     let _: ratspace_client::Target = format!("{host}:test").parse()?;
     #[cfg(feature = "p2p")]

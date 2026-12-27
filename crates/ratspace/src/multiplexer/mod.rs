@@ -171,12 +171,15 @@ impl PaneId {
     pub(crate) fn first() -> Self {
         Self(0)
     }
+
     pub(crate) fn number(self) -> u64 {
         self.0 as u64 + 1
     }
+
     pub(crate) fn external(self) -> String {
         format!("pane-{}", self.0 + 1)
     }
+
     pub(crate) fn from_external(number: u64) -> Option<Self> {
         Some(Self(usize::try_from(number).ok()?.checked_sub(1)?))
     }
@@ -855,6 +858,7 @@ impl Multiplexer {
     fn active_tab(&self) -> &Tab {
         &self.tabs[self.active_tab]
     }
+
     fn active_tab_mut(&mut self) -> &mut Tab {
         &mut self.tabs[self.active_tab]
     }

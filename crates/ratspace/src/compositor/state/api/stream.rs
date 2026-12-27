@@ -31,11 +31,13 @@ pub(super) struct Peer {
     next_picture: Instant,
     divisor: u16,
 }
+
 #[derive(PartialEq, Eq)]
 enum Stamp {
     Grid(u64, usize, u16, u16),
     App(u64, Option<usize>),
 }
+
 impl State {
     pub(in crate::compositor::state) fn has_stream_viewers(&self) -> bool {
         !self.api.peers.is_empty()

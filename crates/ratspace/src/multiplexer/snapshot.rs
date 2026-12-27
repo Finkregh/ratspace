@@ -56,6 +56,7 @@ impl Multiplexer {
     pub(crate) fn save_layout(&self) -> Option<Layout> {
         self.capture_layout(false)
     }
+
     fn capture_layout(&self, workflow: bool) -> Option<Layout> {
         let mut tabs = self.tabs.clone();
         let mut active_tab = self.active_tab;

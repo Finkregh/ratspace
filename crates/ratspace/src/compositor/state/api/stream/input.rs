@@ -43,6 +43,7 @@ impl State {
             let _ = self.api_focus_target(original, app);
         }
     }
+
     pub(super) fn stream_input(&mut self, id: PaneId, event: Event) {
         if let Some(surface) = self.visible_app(id).cloned() {
             self.stream_app(surface, event);

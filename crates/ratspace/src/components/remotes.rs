@@ -32,6 +32,7 @@ struct Remotes {
     message: String,
     ticket: Option<String>,
 }
+
 pub(super) fn run() -> Result<()> {
     let mut ui = Remotes::default();
     ui.discover()?;
@@ -50,11 +51,13 @@ pub(super) fn run() -> Result<()> {
     )?;
     Ok(())
 }
+
 impl Remotes {
     fn discover(&mut self) -> Result<()> {
         self.profiles = profiles::load().unwrap_or_default();
         self.tree.discover()
     }
+
     fn refresh(&mut self) -> Result<bool> {
         let imports = workspace::call("workspace.imports", &json!({}))?;
         if imports == self.imports {
@@ -92,6 +95,7 @@ impl Remotes {
         self.rebuild();
         Ok(true)
     }
+
     fn browse(&mut self, target: String) -> Result<()> {
         let _: ratspace_client::Target = target.parse()?;
         self.request(move || {
@@ -102,6 +106,7 @@ impl Remotes {
         });
         Ok(())
     }
+
     fn import(&mut self, whole: bool) -> Result<()> {
         let row = self.rows.get(self.selected).context("Select a session")?;
         let mut params = json!({"target":row.target});
@@ -126,6 +131,7 @@ impl Remotes {
         self.request(move || Ok(workspace::call("workspace.import", &params)?));
         Ok(())
     }
+
     fn request(&mut self, job: impl FnOnce() -> Result<Value> + Send + 'static) {
         let tx = self.events.clone().expect("component started");
         self.pending = true;
@@ -134,6 +140,7 @@ impl Remotes {
             let _ = tx.send(job());
         });
     }
+
     fn act(&mut self, key: char, text: String) -> Result<()> {
         let row = self.rows.get(self.selected);
         let target = row.map(|r| r.target.clone()).unwrap_or_default();
@@ -219,9 +226,11 @@ impl Remotes {
         }
         Ok(())
     }
+
     fn sessions(&mut self, host: String) {
         self.request(move || Ok(json!({"host":host,"sessions":discovery::sessions(&host)?})));
     }
+
     fn key(&mut self, key: KeyCode) -> Result<()> {
         use KeyCode::*;
         if self.editor.is_some() {
@@ -300,6 +309,7 @@ impl Remotes {
         }
         Ok(())
     }
+
     fn complete(&mut self, result: Result<Value>) -> bool {
         self.pending = false;
         self.message = match result {
@@ -364,6 +374,7 @@ impl Remotes {
         true
     }
 }
+
 impl Component for Remotes {
     fn tick(&mut self) -> bool {
         if self.pending || self.editor.is_some() || self.editing.is_some() || self.ticket.is_some()
@@ -377,6 +388,7 @@ impl Component for Remotes {
         }
         changed
     }
+
     fn event(&mut self, event: Event) -> bool {
         if let Some(editor) = &mut self.editor {
             match &event {
@@ -429,6 +441,7 @@ impl Component for Remotes {
         }
         true
     }
+
     fn render(&mut self, buf: &mut Buffer) {
         self.draw(buf);
     }

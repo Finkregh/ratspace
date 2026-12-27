@@ -25,6 +25,7 @@ pub fn hello(out: &mut impl Write, caps: u32) -> io::Result<()> {
     out.write_all(&caps.to_le_bytes())?;
     out.flush()
 }
+
 pub fn negotiate(input: &mut impl Read, caps: u32) -> io::Result<u32> {
     let mut buf = [0; 10];
     input.read_exact(&mut buf)?;
@@ -54,6 +55,7 @@ pub enum Kind {
     Stats = 11,
     Component = 12,
 }
+
 impl Kind {
     fn parse(n: u8) -> io::Result<Self> {
         use Kind::*;
@@ -73,6 +75,7 @@ impl Kind {
             _ => return Err(ErrorKind::InvalidData.into()),
         })
     }
+
     fn limit(self) -> usize {
         match self {
             Self::Grid => MAX_FRAME,
@@ -82,16 +85,19 @@ impl Kind {
         }
     }
 }
+
 #[derive(Debug)]
 pub struct Packet {
     pub kind: Kind,
     pub pane: u64,
     pub bytes: Vec<u8>,
 }
+
 impl Packet {
     pub fn new(kind: Kind, pane: u64, bytes: Vec<u8>) -> Self {
         Self { kind, pane, bytes }
     }
+
     pub fn read(input: &mut impl Read) -> io::Result<Self> {
         let mut h = [0; 17];
         input.read_exact(&mut h)?;
@@ -113,6 +119,7 @@ impl Packet {
         }
         Ok(Self { kind, pane, bytes })
     }
+
     pub fn write(&self, out: &mut impl Write) -> io::Result<()> {
         let size = self.bytes.len();
         if size > self.kind.limit() {
@@ -144,9 +151,11 @@ pub struct Subscription {
     pub max_width: u16,
     pub max_height: u16,
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn negotiate_version_and_intersection() {
         let mut buf = vec![];
@@ -155,6 +164,7 @@ mod tests {
         buf[4] += 1;
         assert!(negotiate(&mut &buf[..], CAPABILITIES).is_err());
     }
+
     #[test]
     fn compressed_and_plain_frames_share_a_stream() {
         let mut buf = vec![];
@@ -172,6 +182,7 @@ mod tests {
         }
         assert!(input.is_empty());
     }
+
     #[test]
     fn reject_huge_and_truncated_frames() {
         let mut buf = vec![];

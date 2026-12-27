@@ -273,6 +273,7 @@ impl State {
         }
         true
     }
+
     pub(super) fn terminal_pointer_button(&mut self, button: u32, pressed: bool) -> bool {
         let button = match button {
             0x110 => MouseButton::Left,
@@ -355,6 +356,7 @@ impl State {
             self.terminal_mouse_event(id, row, col, MouseAction::Motion(None));
         }
     }
+
     pub(super) fn scroll_terminal<I: InputBackend>(
         &mut self,
         location: (f64, f64),
