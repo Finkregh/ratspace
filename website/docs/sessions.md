@@ -1,14 +1,16 @@
 # Sessions
 
-**Detach with <kbd>Super</kbd>+<kbd>D</kbd>** to keep your programs running. Run `ratspace attach` to return.
+A session is a running desktop, including its tabs, shells, apps and components.
 
-On the splash screen, press <kbd>Enter</kbd> for a new desktop or <kbd>o</kbd> to open a running or saved session. To name one, run `ratspace open work`. Run it again to return to `work`.
+- **Start or return** with `ratspace open work`. Here `work` is the session name.
+- **Detach** with <kbd>Super</kbd>+<kbd>D</kbd> to leave programs running. Return with `ratspace attach work`.
+- **Choose a session** with <kbd>o</kbd> on the welcome screen or `ratspace open` in a shell.
 
 Closing the window stops your programs. To detach instead, set `detach_on_close = true` under `[compositor]` in your [config](configuration.md).
 
 ## Switch sessions
 
-Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Sessions**, or run `ratspace open`. Switching keeps the previous session running. One local display and multiple [remote or terminal viewers](remotes.md) can share a session.
+Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Sessions**. Switching leaves the previous session running.
 
 To use two sessions side by side, [import panes](remotes.md#import-into-your-current-desktop) from **Remotes → This machine**.
 
@@ -59,4 +61,4 @@ ratspace -s work wait build
 ratspace -s work capture -b build
 ```
 
-Run `ratspace attach work` on the same machine or [connect from another computer](remotes.md).
+Attach locally with `ratspace attach work` or [connect from another computer](remotes.md). One local display and multiple remote viewers can share the session.

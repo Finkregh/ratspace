@@ -17,7 +17,9 @@
 
 ## From Ratspace
 
-Press <kbd>Super</kbd>+<kbd>C</kbd> and open [Remotes](components.md#remotes).
+Run `ratspace open work --headless` on the server to start a session named `work`. Skip this step if a session is already running.
+
+On your computer, press <kbd>Super</kbd>+<kbd>C</kbd> and open [Remotes](components.md#remotes).
 
 - **This machine** lists your other running sessions.
 - **SSH** works without pairing if you can log in without a prompt. Press <kbd>n</kbd> to add `user@server` or <kbd>S</kbd> to show SSH aliases.
@@ -28,7 +30,7 @@ Press <kbd>Enter</kbd> on a machine to list sessions. Press <kbd>r</kbd> to refr
 <details>
 <summary>Install Ratspace over SSH or forget a host</summary>
 
-If Ratspace is missing, press <kbd>y</kbd> to copy your local build to `~/.local/bin/ratspace` on a compatible Linux server. Press <kbd>Esc</kbd> to cancel.
+If the server needs Ratspace, press <kbd>y</kbd> to copy your local build to `~/.local/bin/ratspace` on a compatible Linux server. Press <kbd>Esc</kbd> to cancel.
 
 <kbd>Delete</kbd> forgets a saved host. Your SSH config and live panes stay intact.
 
@@ -55,7 +57,7 @@ List devices with `ratspace devices`. Revoke access with `ratspace devices --rev
 
 <div data-remote-demo="import"></div>
 
-Repeat to keep a tab from `server:work` beside a pane from `server:logs`. Each pane title shows its source.
+The programs keep running on the server. Each pane title shows its source. You can import from several sessions at once.
 
 Press <kbd>Super</kbd>+<kbd>Q</kbd> to remove a pane locally (<kbd>R</kbd>) or close it on the server (<kbd>C</kbd>).
 
@@ -86,7 +88,7 @@ For a session on this machine, use `ratspace workspace import local:work`. To im
 
 #### Give a machine a name and color
 
-In Remotes, press <kbd>e</kbd> on the machine. Type a name, choose a color with <kbd>←</kbd> or <kbd>→</kbd> and press <kbd>Enter</kbd>. Pane titles update immediately.
+Select the machine in Remotes and press <kbd>e</kbd>. Type a name, choose a color with <kbd>←</kbd> or <kbd>→</kbd> and press <kbd>Enter</kbd>. Pane titles update immediately.
 
 #### Use components with remote panes
 

@@ -1,6 +1,6 @@
 # Configuration
 
-Edit `~/.config/ratspace/ratspace.toml`, then run `ratspace reload`.
+Edit `~/.config/ratspace/ratspace.toml`, then run `ratspace reload`. If you set `XDG_CONFIG_HOME`, use `$XDG_CONFIG_HOME/ratspace/ratspace.toml`.
 
 <details>
 <summary>Download the default config</summary>
@@ -17,7 +17,7 @@ test -e "$config" || curl -fsSL --create-dirs --remove-on-error \
 
 ## Key bindings
 
-Hold <kbd>Super</kbd> for these shortcuts. To change it, set `leader` in each mode's bindings, starting with `[bindings.multiplexer]`.
+Hold <kbd>Super</kbd> and press a key below. To change the modifier, edit `leader` in each mode's bindings, starting with `[bindings.multiplexer]`.
 
 The [terminal viewer](remotes.md#from-an-ssh-terminal) uses <kbd>Alt</kbd> by default. Change `tui_leader` under `[keyboard]` to `"alt"`, `"ctrl"` or `"super"`.
 
