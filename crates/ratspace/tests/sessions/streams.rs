@@ -326,3 +326,36 @@ fn snapshot_reuses_the_original_projection_and_never_dials_a_saved_host() {
             .is_empty()
     );
 }
+
+#[test]
+fn offscreen_import_forwards_status_and_answers_only_the_current_request() {
+    let home = Home::new();
+    home.run(&["session", "create", "work"]);
+    home.run(&["session", "create", "desk"]);
+    home.run(&["-s", "desk", "workspace", "import", "local:work"]);
+    home.run(&["-s", "desk", "pane", "focus", "pane-1"]);
+    home.run(&[
+        "-s", "work", "status", "--pane", "pane-1", "working", "Building",
+    ]);
+    let child = home
+        .command(&["-s", "work", "ask", "--pane", "pane-1", "Run tests?"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let inspect = || home.run(&["-s", "desk", "pane", "inspect", "pane-2"]);
+    super::until(|| {
+        let p = inspect();
+        p["approval"]["question"] == "Run tests?" && p["statuses"][0]["message"] == "Building"
+    });
+    let answer = ["-s", "desk", "answer", "pane-2", "1", "approve"];
+    home.fails(&["-s", "desk", "answer", "pane-2", "2", "approve"]);
+    home.run(&answer);
+    super::until(|| inspect()["approval"].is_null());
+    let result = child.wait_with_output().unwrap();
+    assert!(result.status.success());
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&result.stdout).unwrap()["approved"],
+        true
+    );
+    home.fails(&answer);
+}
