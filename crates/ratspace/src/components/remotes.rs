@@ -301,11 +301,29 @@ impl Component for Remotes {
             .render(area, buf);
             return;
         }
+        let hint = match self.rows.get(self.selected) {
+            Some(r) if r.import.is_some() => {
+                " a Attach  d Disconnect  r Retry  c Clipboard  f Forward  s Stop"
+            }
+            Some(r) if r.paired => " ↵ Sessions  x Revoke  g Grant port",
+            Some(r) if r.target.contains(':') => " ↵ Import  a Attach",
+            _ => " ↵ List sessions",
+        };
+        let wrap = |text| {
+            ratatui::widgets::Paragraph::new(text).wrap(ratatui::widgets::Wrap { trim: true })
+        };
+        let actions_text = wrap(hint);
+        let help_text = wrap(if cfg!(feature = "p2p") {
+            " n Import  p Pair  + Join  C Host clipboard  Esc Close"
+        } else {
+            " n Import  C Host clipboard  Esc Close"
+        })
+        .fg(MUTED);
         let [list, status, actions, help] = Layout::vertical([
             Constraint::Fill(1),
             Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Length(1),
+            Constraint::Length(actions_text.line_count(area.width) as u16),
+            Constraint::Length(help_text.line_count(area.width) as u16),
         ])
         .areas(area);
         self.offset = self
@@ -354,7 +372,12 @@ impl Component for Remotes {
                 'g' => "Allow port (+) or deny (-)",
                 _ => "Revoke device by name",
             };
-            Line::from(format!(" {label} › {text}█"))
+            let value = if *key == '+' && !text.is_empty() {
+                "••••"
+            } else {
+                text.as_str()
+            };
+            Line::from(format!(" {label} › {value}█"))
                 .fg(BLUE)
                 .render(status, buf);
         } else {
@@ -362,21 +385,7 @@ impl Component for Remotes {
                 .fg(BLUE)
                 .render(status, buf);
         }
-        let hint = match self.rows.get(self.selected) {
-            Some(r) if r.import.is_some() => {
-                " a Attach  d Disconnect  r Retry  c Clipboard  f Forward  s Stop"
-            }
-            Some(r) if r.paired => " ↵ Sessions  x Revoke  g Grant port",
-            Some(r) if r.target.contains(':') => " ↵ Import  a Attach",
-            _ => " ↵ List sessions",
-        };
-        Line::from(hint).render(actions, buf);
-        Line::from(if cfg!(feature = "p2p") {
-            " n Import  p Pair  + Join  C Host clipboard  Esc Close"
-        } else {
-            " n Import  C Host clipboard  Esc Close"
-        })
-        .fg(MUTED)
-        .render(help, buf);
+        actions_text.render(actions, buf);
+        help_text.render(help, buf);
     }
 }
