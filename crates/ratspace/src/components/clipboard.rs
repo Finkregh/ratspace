@@ -6,6 +6,7 @@ use serde_json::json;
 
 #[derive(Deserialize)]
 struct Entry {
+    id: String,
     text: String,
 }
 
@@ -16,6 +17,7 @@ struct Clipboard {
     selected: usize,
     offset: usize,
     visible: usize,
+    error: Option<String>,
 }
 
 pub(super) fn run() -> anyhow::Result<()> {
@@ -41,6 +43,34 @@ impl Clipboard {
         self.entries
             .iter()
             .filter(|entry| entry.text.to_lowercase().contains(&self.query))
+    }
+
+    fn choose(&mut self) {
+        let Some(entry) = self.choices().nth(self.selected) else {
+            return;
+        };
+        match workspace::call("clipboard.select", &json!({"id": entry.id})) {
+            Ok(_) => std::process::exit(0),
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
+    fn delete(&mut self) {
+        let Some(entry) = self.choices().nth(self.selected) else {
+            return;
+        };
+        let id = entry.id.clone();
+        match workspace::call("clipboard.delete", &json!({"id": id})) {
+            Ok(_) => self.remove(&id),
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
+    fn remove(&mut self, id: &str) {
+        self.entries.retain(|entry| entry.id != id);
+        let count = self.choices().count();
+        self.selected = self.selected.min(count.saturating_sub(1));
+        self.offset = self.offset.min(count.saturating_sub(self.visible));
     }
 
     fn render_entries(&mut self, area: Rect, buf: &mut Buffer) {
@@ -82,18 +112,35 @@ impl Component for Clipboard {
 
         self.render_entries(list, buf);
 
-        Line::from(" Type to filter   ↵ Copy   Del Delete   Esc Cancel")
-            .fg(MUTED)
-            .render(footer, buf);
+        if self.choices().next().is_none() {
+            let message = if self.entries.is_empty() {
+                " Nothing copied yet"
+            } else {
+                " No matches"
+            };
+
+            Line::from(message).fg(MUTED).render(list, buf);
+        }
+
+        Line::from(
+            self.error
+                .as_deref()
+                .unwrap_or(" Type to filter   ↵ Copy   Del Delete   Esc Cancel"),
+        )
+        .fg(MUTED)
+        .render(footer, buf);
     }
 
     fn event(&mut self, event: Event) -> bool {
         let last = self.choices().count().saturating_sub(1);
+        self.error = None;
         match event {
             Event::Key(key) => match key.code {
                 KeyCode::Esc => std::process::exit(0),
                 KeyCode::Up => self.selected = self.selected.saturating_sub(1),
                 KeyCode::Down | KeyCode::Tab => self.selected = (self.selected + 1).min(last),
+                KeyCode::Enter => self.choose(),
+                KeyCode::Delete => self.delete(),
                 KeyCode::Backspace => {
                     self.query.pop();
                     self.selected = 0;
@@ -108,7 +155,9 @@ impl Component for Clipboard {
                 MouseEventKind::Down(MouseButton::Left)
                     if (1..=self.visible).contains(&usize::from(mouse.row)) =>
                 {
-                    self.selected = (self.offset + usize::from(mouse.row) - 1).min(last);
+                    self.selected = self.offset + usize::from(mouse.row) - 1;
+                    self.choose();
+                    self.selected = self.selected.min(last);
                 }
                 MouseEventKind::ScrollUp => self.selected = self.selected.saturating_sub(1),
                 MouseEventKind::ScrollDown => self.selected = (self.selected + 1).min(last),
@@ -126,7 +175,12 @@ mod tests {
 
     fn menu<const N: usize>(texts: [&str; N]) -> Clipboard {
         Clipboard {
-            entries: texts.map(|text| Entry { text: text.into() }).into(),
+            entries: texts
+                .map(|text| Entry {
+                    id: text.into(),
+                    text: text.into(),
+                })
+                .into(),
             ..Default::default()
         }
     }
@@ -221,5 +275,66 @@ mod tests {
         for row in [0, 7] {
             assert!(!menu.event(mouse(click, row)));
         }
+    }
+
+    #[test]
+    fn removing_entries_keeps_the_filter_and_fills_the_list() {
+        let mut menu = menu(["a1", "b", "a2", "a3", "a4"]);
+        press(&mut menu, KeyCode::Char('a'));
+        menu.selected = 3;
+        let footer = " Type to filter";
+        assert_eq!(rendered(&mut menu, 16, 4), [" a▏", " a3", " a4", footer]);
+        menu.remove("a4");
+        assert_eq!(menu.selected, 2);
+        assert_eq!(rendered(&mut menu, 16, 4), [" a▏", " a2", " a3", footer]);
+        menu.selected = 0;
+        menu.remove("a1");
+        assert_eq!(menu.selected, 0);
+        assert_eq!(rendered(&mut menu, 16, 4), [" a▏", " a2", " a3", footer]);
+        menu.remove("a2");
+        menu.remove("a3");
+        assert_eq!(
+            rendered(&mut menu, 16, 4),
+            [" a▏", " No matches", "", footer]
+        );
+        assert_eq!(menu.entries.len(), 1);
+    }
+
+    #[test]
+    fn empty_list_explains_whether_the_history_or_the_filter_is_empty() {
+        let mut menu = menu(["one"]);
+        press(&mut menu, KeyCode::Char('x'));
+        assert_eq!(rendered(&mut menu, 24, 4)[1..3], [" No matches", ""]);
+        press(&mut menu, KeyCode::Backspace);
+        assert_eq!(rendered(&mut menu, 24, 4)[1..3], [" one", ""]);
+        menu.remove("one");
+        assert_eq!(
+            rendered(&mut menu, 24, 4)[1..3],
+            [" Nothing copied yet", ""]
+        );
+        for (width, height) in [(0, 0), (1, 1), (24, 2), (1, 3)] {
+            rendered(&mut menu, width, height);
+        }
+    }
+
+    #[test]
+    fn failed_delete_keeps_the_entry_and_shows_the_error() {
+        let mut menu = menu(["one"]);
+        press(&mut menu, KeyCode::Delete);
+        assert!(menu.error.is_some());
+        assert_eq!(menu.entries.len(), 1);
+    }
+
+    #[test]
+    fn failed_copy_shows_its_error_until_the_next_key() {
+        let mut menu = menu(["one"]);
+        press(&mut menu, KeyCode::Enter);
+        let error = menu.error.clone().unwrap();
+        assert_eq!(rendered(&mut menu, 200, 3)[2], error);
+        press(&mut menu, KeyCode::Up);
+        assert!(rendered(&mut menu, 200, 3)[2].starts_with(" Type to filter"));
+        press(&mut menu, KeyCode::Char('x'));
+        press(&mut menu, KeyCode::Enter);
+        assert!(menu.error.is_none());
     }
 }
