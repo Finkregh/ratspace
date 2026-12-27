@@ -18,14 +18,14 @@ impl State {
         }
         use crate::multiplexer::MultiplexerAction::*;
         let result = match action {
-            "m-left" => self.apply_pane_action(MoveLeft),
-            "m-right" => self.apply_pane_action(MoveRight),
-            "m-up" => self.apply_pane_action(MoveUp),
-            "m-down" => self.apply_pane_action(MoveDown),
-            "r-left" => self.apply_pane_action(ResizeLeft),
-            "r-right" => self.apply_pane_action(ResizeRight),
-            "r-up" => self.apply_pane_action(ResizeUp),
-            "r-down" => self.apply_pane_action(ResizeDown),
+            "m-left" => self.apply_layout_action(MoveLeft, false),
+            "m-right" => self.apply_layout_action(MoveRight, false),
+            "m-up" => self.apply_layout_action(MoveUp, false),
+            "m-down" => self.apply_layout_action(MoveDown, false),
+            "r-left" => self.apply_layout_action(ResizeLeft, false),
+            "r-right" => self.apply_layout_action(ResizeRight, false),
+            "r-up" => self.apply_layout_action(ResizeUp, false),
+            "r-down" => self.apply_layout_action(ResizeDown, false),
             "tab" => self.spawn_tab(None, self.shell_in_active_directory().as_ref()),
             "tab-home" => self.spawn_tab(None, None),
             "split-home" => self.split_active_pane(Split::Shell(None)),
