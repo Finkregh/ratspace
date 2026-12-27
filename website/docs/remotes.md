@@ -18,7 +18,7 @@ List trusted devices with `ratspace devices`. Revoke access with `ratspace devic
 
 ### Open the full remote desktop
 
-Press <kbd>Super</kbd>+<kbd>C</kbd> and choose [Remotes](components.md#remotes). Select a session or press <kbd>n</kbd> and enter `server:work`. Replace `server` with your SSH alias or paired device name and `work` with the session name.
+Press <kbd>Super</kbd>+<kbd>C</kbd> and choose [Remotes](components.md#remotes). Expand a machine with <kbd>Enter</kbd> and select a session. Or press <kbd>n</kbd> and enter `server:work` using your SSH alias or paired device name and session name.
 
 Press <kbd>a</kbd> to **attach**. You see the server's tabs, panes and graphical apps in a separate session. Your local desktop stays as you left it.
 
@@ -32,7 +32,7 @@ Press <kbd>Super</kbd>+<kbd>D</kbd> to **detach**. Your programs keep running on
 
 ### Import into your current desktop
 
-Keep server logs beside your local editor. In [Remotes](components.md#remotes), press <kbd>Enter</kbd> to browse, then <kbd>i</kbd> to **import** the selected tab or pane. Press <kbd>w</kbd> while browsing to import the whole workspace.
+Keep server logs beside your local editor. In [Remotes](components.md#remotes), expand a session to see its tabs and panes. Press <kbd>i</kbd> to import the selected item or <kbd>w</kbd> for the whole workspace. Press <kbd>Enter</kbd> on a ✓ pane to focus it.
 
 <div data-remote-demo="import"></div>
 
@@ -58,6 +58,10 @@ Use the IDs from `browse`. To share in the other direction, run `ratspace worksp
 - Offline panes dim while Ratspace retries. In Remotes, select the connection and press <kbd>R</kbd> to retry or <kbd>D</kbd> to disconnect. If the session was replaced, import it again.
 
 </details>
+
+#### Give a machine a name and color
+
+Select any row on that machine and press <kbd>e</kbd>. Type a name, pick a color with <kbd>←</kbd> or <kbd>→</kbd> and press <kbd>Enter</kbd>. Its pane titles update immediately. Your SSH alias or paired device name stays the same.
 
 #### Use components with remote panes
 

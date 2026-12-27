@@ -313,15 +313,26 @@ fn render_examples() {
         );
         record(
             "remotes",
-            9,
+            14,
             &[
                 ("online", &[]),
                 ("tabs", &[Enter]),
                 ("panes", &[Enter]),
                 ("logs", &[Down]),
                 ("linked", &[Enter]),
-                ("offline", &[Esc, Esc, Down]),
-                ("import", &[Char('n')]),
+                (
+                    "edit",
+                    &[
+                        Char('e'),
+                        Char('O'),
+                        Char('r'),
+                        Char('b'),
+                        Char('i'),
+                        Char('t'),
+                        Right,
+                    ],
+                ),
+                ("named", &[Enter]),
             ],
         );
     }

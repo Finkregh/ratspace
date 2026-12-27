@@ -380,20 +380,20 @@ if (target) {
 }
 
 const remoteSteps = {
-  online: [['Enter', 'Browse tabs', 'tabs'], ['ArrowDown', 'Next connection', 'offline']],
-  offline: [['ArrowUp', 'Previous connection', 'online'], ['n', 'Browse by name', 'import']],
-  import: [['Escape', 'Cancel', 'offline']],
-  tabs: [['Enter', 'Browse Tab 1', 'panes'], ['Escape', 'Connections', 'online']],
-  panes: [['ArrowDown', 'Select server logs', 'logs'], ['Escape', 'Tabs', 'tabs']],
-  logs: [['Enter', 'Import server logs', 'linked'], ['ArrowUp', 'Previous pane', 'panes'], ['Escape', 'Tabs', 'tabs']],
-  linked: [['Escape', 'Back to tabs', 'tabs'], ['', 'Restart example', 'online']]
+  online: [['Enter', 'Expand work', 'tabs']],
+  tabs: [['Enter', 'Browse Tab 1', 'panes'], ['Escape', 'Collapse session', 'online']],
+  panes: [['ArrowDown', 'Select server logs', 'logs'], ['ArrowUp', 'Select Tab 1', 'tabs']],
+  logs: [['Enter', 'Import server logs', 'linked'], ['ArrowUp', 'Previous pane', 'panes']],
+  linked: [['e', 'Try Orbit in mint', 'edit'], ['', 'Restart example', 'online']],
+  edit: [['Enter', 'Save name and color', 'named'], ['Escape', 'Cancel', 'linked']],
+  named: [['', 'Restart example', 'online']]
 }
 pane('remotes', 'online', state => remoteSteps[state], (lines, state, draw) => {
-  const targets = {
-    online: ['tabs', 'offline'], offline: ['online'], tabs: ['panes'],
-    panes: [null, 'logs'], logs: ['panes', 'linked']
+  if (state === 'online') clickable(lines[2], () => draw('tabs'))
+  if (['tabs', 'panes', 'logs'].includes(state)) {
+    clickable(lines[2], () => draw('online'))
+    clickable(lines[3], () => draw('tabs'))
+    clickable(lines[4], () => draw('panes'))
+    clickable(lines[5], () => draw(state === 'logs' ? 'linked' : 'logs'))
   }
-  targets[state]?.forEach((to, i) => {
-    if (to) clickable(lines[i + 1], () => draw(to))
-  })
 })
