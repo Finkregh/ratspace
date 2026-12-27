@@ -69,11 +69,17 @@ You can click and type in graphical apps rendered with colored blocks. For sharp
 
 ## Open a remote desktop
 
-Run `ratspace attach server:work` on your laptop or press <kbd>A</kbd> on a session in [Remotes](components.md#remotes). Ratspace starts `work` if needed.
+**Attach** to pick up where you left off on another machine. You see the whole remote desktop, and your local tabs stay separate. To put a remote pane beside a local one, [import it instead](#import-a-workspace).
+
+On your laptop, select `work` in [Remotes](components.md#remotes) and press <kbd>a</kbd>. Or run this from a local terminal.
+
+```sh
+ratspace attach server:work
+```
 
 <div data-remote-demo="attach"></div>
 
-Each viewer controls its own focus and camera. Both type into the same programs. Detach with <kbd>Super</kbd>+<kbd>D</kbd>.
+Press <kbd>Super</kbd>+<kbd>D</kbd> to **detach**. Your programs keep running on the server. Run the same command to come back. Ratspace starts `work` if needed.
 
 ## Pair devices
 

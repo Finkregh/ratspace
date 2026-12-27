@@ -75,14 +75,7 @@
 .r-wire::after { left: 100% }
 .r-wire span { background: var(--gold); box-shadow: 0 0 .9em .2em #ffcd7c86; animation: r-packet 1s ease-in-out 4 }
 .r-duplex span { animation-direction: alternate-reverse }
-.r-before { animation: r-swap 1ms 1s both }
-.r-after { animation: r-swap 1ms 1s reverse both }
-.r-space .r-before, .r-space .r-after { animation-delay: 2s }
-@keyframes r-swap { from { font-size: inherit } to { font-size: 0 } }
 .r-duplex { box-shadow: 0 0 1.3em #82aafc66 }
-.r-space { position: relative }
-.r-space .r-pane { width: 78%; font-size: .9em }
-.r-space .r-pane + .r-pane { margin-left: auto }
 .r-ship {
   position: absolute; top: 50%; left: 23%;
   width: 33%;
@@ -128,7 +121,7 @@
 .r-grid > div { position: relative; height: 1lh }
 .r-grid span { position: absolute }
 .r-tiles { animation: r-tiles 9s both }
-.r-scene .r-space.r-grid { position: absolute; animation: r-spread 9s both }
+.r-grid.r-space { position: absolute; animation: r-spread 9s both }
 .r-cols-44 { display: none }
 @keyframes r-type { from { width: 0 } }
 @keyframes r-command { 0%, 45% { opacity: 1 } 48%, 100% { opacity: 0 } }
@@ -163,4 +156,49 @@
   46%, 55% { top: 50%; transform: translate(-50%, -50%) scale(.41) }
   72% { opacity: 1 }
   88%, 100% { top: 77%; transform: translate(-50%, -50%) scale(.85); opacity: 0 }
+}
+
+[data-remote-demo=attach] .r-monitor { height: 14.6em }
+[data-remote-demo=attach] .r-bar button { text-transform: none }
+[data-remote-demo=attach] .r-caption { text-wrap: balance; min-height: 3.3em; display: grid; align-items: center }
+.r-away {
+  display: grid;
+  place-content: center;
+  text-align: center;
+  height: 100%;
+  color: #b7c8e0;
+  gap: .45em;
+}
+.r-login {
+  position: absolute;
+  inset: 1em;
+  white-space: normal;
+  animation: r-login 1.65s both;
+}
+.r-connected { animation: r-connected 1.65s both }
+@keyframes r-login { 0%, 74% { opacity: 1 } 87%, 100% { opacity: 0 } }
+@keyframes r-connected { 0%, 86% { opacity: 0 } 100% { opacity: 1 } }
+.r-count { display: inline-block; vertical-align: bottom; height: 1lh; overflow: hidden }
+.r-count span { display: block; animation: r-count 3s steps(5) forwards }
+@keyframes r-count { to { transform: translateY(-5lh) } }
+.r-away strong { color: var(--gold); font-size: 1.15em }
+.r-unplugged { text-align: center; color: #8a9db7; font-size: 1.4em }
+.r-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--gold);
+  transform-origin: left;
+  animation: r-advance 3.8s linear both;
+}
+@keyframes r-advance { from { transform: scaleX(0) } }
+@container (max-width: 555px) {
+  [data-remote-demo=attach] .r-bar { flex-wrap: wrap }
+  [data-remote-demo=attach] .r-bar button { padding: .3em .22em; white-space: nowrap }
+  [data-remote-demo=attach] .r-caption { min-height: 3.3em; font-size: .89em }
+  [data-remote-demo=attach] .r-bar > div { justify-content: space-between; width: 100% }
+  [data-remote-demo=attach] .r-replay { margin-left: auto }
+  [data-remote-demo=attach] .r-monitor { height: 13.6em }
+  [data-remote-demo=attach] .r-wire { height: 2.4em }
+  .r-unplugged { line-height: 1.72 }
 }

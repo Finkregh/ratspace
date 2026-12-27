@@ -36,12 +36,60 @@ function journey(scope) {
     '<div class="r-ship">' + cargo + '</div>'
 }
 
-function mirror() {
-  const liveLogs = windowPane('logs', 'r-outline').replace('GET /api', 'GET <span class="r-before">/api</span><span class="r-after">/docs</span>')
-  const source = windowPane('server') + liveLogs
-  const target = '<div class="r-space">' + windowPane('server', 'r-outline') + liveLogs.replace('r-outline', '') + '</div>'
-  return device('server:work', source, '[1]  2') + '<div class="r-wire r-duplex"><span></span></div>' +
-    device('laptop', target, 'server:work · Space')
+// A test run belongs to the server, even when the laptop disconnects.
+function attachment(el, scene, caption, replay) {
+  const steps = [
+    ['Attach', 'Your laptop opens the editor and terminal running on the server.'],
+    ['Run tests', 'Start the tests from your laptop. They run on the server.'],
+    ['Detach', 'Press Super + D to leave. Watch the tests continue on the server.'],
+    ['Return', 'Attach again to see the results in the same terminal.']
+  ]
+  const controls = document.createElement('div')
+  controls.setAttribute('role', 'group')
+  controls.setAttribute('aria-label', 'Remote desktop walkthrough')
+  const buttons = steps.map(([name], index) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = name
+    button.onclick = () => show(index, false)
+    controls.append(button)
+    return button
+  })
+  el.querySelector('.r-bar').prepend(controls)
+  const desktop = output => windowPane('editor') +
+    '<div class="r-pane r-outline"><div>⠿ terminal</div><div>' + output + '</div></div>'
+  function show(index, autoplay) {
+    const detached = index === 2
+    const counter = '<span class="r-count"><span>12<br>14<br>16<br>18<br>20<br>22</span></span>'
+    const output = [
+      '$ <em>▌</em>',
+      '$ cargo test<br><i>Testing…</i>  4 / 24',
+      '$ cargo test<br><i>Testing…</i> ' + counter + ' / 24',
+      '$ cargo test<br><b>✓ 24 passed</b>'
+    ][index]
+    const server = device('Server · work', desktop(output), '<em>[1]</em>  2')
+    const laptop = detached
+      ? '<div class="r-away"><strong>Detached</strong>Tests still running</div>'
+      : index === 0
+        ? '<div class="r-login"><b>$</b> ratspace attach server:work</div><div class="r-connected">' + desktop(output) + '</div>'
+        : desktop(output)
+    const wire = detached ? '<div class="r-unplugged">×</div>' :
+      '<div class="r-wire' + (index === 1 ? ' r-duplex' : '') + '"><span></span></div>'
+    scene.innerHTML = server + wire + device('Your laptop', laptop, detached ? '' : '<em>[1]</em>  2')
+    buttons.forEach((button, i) => button.setAttribute('aria-pressed', i === index))
+    caption.textContent = steps[index][1]
+    if (autoplay && index < steps.length - 1) {
+      const timer = document.createElement('div')
+      timer.className = 'r-progress'
+      timer.onanimationend = () => show(index + 1, true)
+      scene.append(timer)
+    }
+  }
+  replay.onclick = () => {
+    el.classList.add('r-replaying')
+    show(0, true)
+  }
+  show(0, !reduce.matches)
 }
 
 function port() {
@@ -94,11 +142,11 @@ document.addEventListener('visibilitychange', () => visible.forEach(playState))
 async function demo(el) {
   const type = el.dataset.remoteDemo
   const picker = type === 'import'
-  const label = { ssh: 'SSH terminal', attach: 'One session, two views', port: 'Forward a port' }[type]
+  const label = { ssh: 'SSH terminal', port: 'Forward a port' }[type]
   el.innerHTML = '<div class="r-bar">' + (picker
     ? '<div role="group" aria-label="Import size">' + Object.keys(scopes).map(scope =>
       '<button type="button" data-scope="' + scope + '">' + scope + '</button>'
-    ).join('') + '</div>' : '<strong>' + label + '</strong>') +
+    ).join('') + '</div>' : label ? '<strong>' + label + '</strong>' : '') +
     '<button type="button" class="r-replay">↻ Replay</button></div>' +
     '<div class="r-scene" aria-hidden="true"></div>' +
     '<div class="r-caption" aria-live="polite"></div>'
@@ -125,8 +173,10 @@ async function demo(el) {
   } else if (type === 'ssh') {
     await terminal(scene)
     caption.textContent = 'SSH into the server, attach to work and switch to Space.'
+  } else if (type === 'attach') {
+    attachment(el, scene, caption, replay)
   } else {
-    scene.innerHTML = type === 'attach' ? mirror() : port()
+    scene.innerHTML = port()
     caption.remove()
   }
   if (reduce.matches) el.classList.add('r-still')
