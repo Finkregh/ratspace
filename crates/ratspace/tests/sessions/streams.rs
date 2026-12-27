@@ -144,3 +144,56 @@ fn reciprocal_imports_do_not_reexport_or_close_the_original() {
         assert_eq!(v["panes"].as_array().unwrap().len(), 1, "{v}");
     }
 }
+
+#[test]
+#[cfg(feature = "p2p")]
+fn pairing_is_single_use_and_revocation_disconnects_live_import() {
+    struct Service(std::process::Child);
+    impl Drop for Service {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let start = |home: &Home, host: &str| {
+        let service = Service(
+            home.command(&["peer-host"])
+                .env("RATSPACE_DEVICE_NAME", host)
+                .env("RATSPACE_P2P_DIRECT_ONLY", "1")
+                .spawn()
+                .unwrap(),
+        );
+        super::until(|| home.0.path().join("ratspace-p2p/control.sock").exists());
+        service
+    };
+    let a = Home::new();
+    let b = Home::new();
+    let _a = start(&a, "bee");
+    let _b = start(&b, "laptop");
+    let invite = a.run(&["pair"]);
+    let ticket = invite["invitation"].as_str().unwrap();
+    b.run(&["join", ticket]);
+    b.fails(&["join", ticket]);
+    assert_eq!(a.run(&["devices"])[0]["name"], "laptop");
+    assert_eq!(b.run(&["devices"])[0]["name"], "bee");
+    b.run(&["session", "create", "desk"]);
+    b.run(&["-s", "desk", "workspace", "import", "bee:work"]);
+    b.run(&[
+        "-s",
+        "desk",
+        "send",
+        "-b",
+        "pane-2",
+        "echo through-peer",
+        "--submit",
+    ]);
+    super::until(|| {
+        b.run(&["-s", "desk", "capture", "-b", "pane-2"])["text"]
+            .as_str()
+            .unwrap()
+            .contains("through-peer")
+    });
+    a.run(&["devices", "--revoke", "laptop"]);
+    super::until(|| b.run(&["-s", "desk", "workspace", "imports"])[0]["connected"] == false);
+    assert_eq!(a.run(&["devices"]), serde_json::json!([]));
+}

@@ -12,8 +12,25 @@ use std::{
     time::Duration,
 };
 
-pub(crate) fn connect(key: &str) -> Result<Client> {
+fn is_paired(key: &str) -> Result<bool> {
     let target: Target = key.parse()?;
+    #[cfg(feature = "p2p")]
+    return crate::p2p::paired(&target.host);
+    #[cfg(not(feature = "p2p"))]
+    {
+        let _ = target;
+        Ok(false)
+    }
+}
+pub(crate) fn connect(key: &str) -> Result<Client> {
+    dial(key, is_paired(key)?)
+}
+fn dial(key: &str, _paired: bool) -> Result<Client> {
+    let target: Target = key.parse()?;
+    #[cfg(feature = "p2p")]
+    if _paired {
+        return Client::connect(crate::p2p::connect(&target)?);
+    }
     let socket = if target.host == "local" {
         let name = target.session.parse().map_err(anyhow::Error::msg)?;
         ratspace_client::local(
@@ -31,10 +48,14 @@ pub(crate) struct Opened {
     pub key: String,
     pub meta: Workspace,
     pub client: Client,
+    paired: bool,
 }
 impl Opened {
     pub fn new(key: &str) -> Result<Self> {
-        let mut client = connect(key)?;
+        Self::with_transport(key, is_paired(key)?)
+    }
+    fn with_transport(key: &str, paired: bool) -> Result<Self> {
+        let mut client = dial(key, paired)?;
         client
             .socket()
             .set_read_timeout(Some(Duration::from_secs(5)))?;
@@ -50,6 +71,7 @@ impl Opened {
             key: key.into(),
             meta,
             client,
+            paired,
         })
     }
 }
@@ -93,6 +115,7 @@ impl Connection {
             key,
             meta,
             mut client,
+            paired,
         } = opened;
         let (stop, rx) = mpsc::channel();
         let socket = Arc::new(Mutex::new(Some(client.socket().try_clone()?)));
@@ -138,7 +161,7 @@ impl Connection {
                             return;
                         }
                         delay = (delay * 2).min(30);
-                        let Ok(next) = Opened::new(&key) else {
+                        let Ok(next) = Opened::with_transport(&key, paired) else {
                             continue;
                         };
                         if next.meta.generation != meta.generation {

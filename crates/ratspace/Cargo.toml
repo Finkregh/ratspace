@@ -12,7 +12,8 @@ keywords = ["wayland", "compositor", "terminal", "multiplexer", "ratatui"]
 categories = ["command-line-utilities", "gui"]
 
 [features]
-default = []
+default = ["p2p"]
+p2p = ["dep:iroh", "dep:tokio", "dep:qrcode"]
 tty = [
     "smithay/backend_udev",
     "smithay/backend_libinput",
@@ -21,6 +22,9 @@ tty = [
 ]
 
 [dependencies]
+iroh = { version = "1.7", default-features = false, features = ["tls-aws-lc-rs"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread","macros","net","io-util","sync","time"], optional = true }
+qrcode = { version = "0.14", default-features = false, optional = true }
 anyhow.workspace = true
 async-channel = "2.5"
 base64 = "0.22"

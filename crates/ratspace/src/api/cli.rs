@@ -54,6 +54,21 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
+    /// Make a one-use P2P invitation and QR code.
+    #[cfg(feature = "p2p")]
+    Pair,
+    /// Trust a device using its invitation.
+    #[cfg(feature = "p2p")]
+    Join { invitation: String },
+    /// List paired devices or revoke a machine's access.
+    #[cfg(feature = "p2p")]
+    Devices {
+        #[arg(long)]
+        revoke: Option<String>,
+    },
+    #[cfg(feature = "p2p")]
+    #[command(hide = true)]
+    PeerHost,
     /// Save, restore and share Space workflows.
     Snapshot {
         #[command(subcommand)]
@@ -310,6 +325,24 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     let mut params = json!({});
     let mut wait_timeout = None;
     let (method, target) = match command {
+        #[cfg(feature = "p2p")]
+        Command::PeerHost => return crate::p2p::serve(),
+        #[cfg(feature = "p2p")]
+        Command::Pair => return crate::p2p::manage(json!({"cmd":"pair"}), json_output),
+        #[cfg(feature = "p2p")]
+        Command::Join { invitation } => {
+            return crate::p2p::manage(json!({"cmd":"join","ticket":invitation}), json_output);
+        }
+        #[cfg(feature = "p2p")]
+        Command::Devices { revoke } => {
+            return crate::p2p::manage(
+                match revoke {
+                    Some(host) => json!({"cmd":"revoke","host":host}),
+                    None => json!({"cmd":"devices"}),
+                },
+                json_output,
+            );
+        }
         Command::Snapshot { action } => match action {
             snapshots::Action::Save { name, panes } => {
                 params["panes"] = json!(panes);
@@ -326,7 +359,11 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         },
         Command::ResumeComponent { name } => return crate::session::resume::component(name),
         Command::ResumePane { argv } => return crate::session::resume::confirm(argv),
-        Command::Host(host) => return host.run(),
+        Command::Host(host) => {
+            #[cfg(feature = "p2p")]
+            crate::p2p::resume();
+            return host.run();
+        }
         Command::Open(start) => {
             if explicit_target {
                 bail!("pass the session name directly to open");
