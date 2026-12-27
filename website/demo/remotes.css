@@ -15,7 +15,7 @@
 [data-remote-demo]:empty { display: none }
 .r-bar, .r-caption { background: #172338; padding: .65em .9em; font-size: .93em }
 .r-bar, .r-bar > div { display: flex; align-items: center; gap: .3em }
-.r-bar { justify-content: space-between }
+.r-replay { margin-inline-start: auto }
 .r-bar button {
   background: transparent;
   cursor: pointer;

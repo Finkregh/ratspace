@@ -89,7 +89,8 @@ function pairing(el) {
 }
 
 function walkthrough(el, steps, render) {
-  const heading = el.querySelector('.r-bar strong')
+  const heading = document.createElement('strong')
+  el.querySelector('.r-bar').prepend(heading)
   const scene = el.querySelector('.r-scene')
   const caption = el.querySelector('.r-caption')
   const replay = el.querySelector('.r-replay')
@@ -163,11 +164,10 @@ document.addEventListener('visibilitychange', () => visible.forEach(playState))
 async function demo(el) {
   const type = el.dataset.remoteDemo
   const picker = type === 'import'
-  const label = { pair: 'Pair devices', ssh: 'SSH terminal', port: 'Forward a port', attach: 'Remote desktop' }[type]
   el.innerHTML = '<div class="r-bar">' + (picker
     ? '<div role="group" aria-label="Import size">' + Object.keys(scopes).map(scope =>
       '<button type="button" data-scope="' + scope + '">' + scope + '</button>'
-    ).join('') + '</div>' : '<strong>' + label + '</strong>') +
+    ).join('') + '</div>' : '') +
     '<button type="button" class="r-replay">↻ Replay</button></div>' +
     '<div class="r-scene" aria-hidden="true"></div>' +
     '<div class="r-caption" aria-live="polite"></div>'
