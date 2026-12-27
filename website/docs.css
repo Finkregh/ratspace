@@ -121,33 +121,69 @@ main img[src="comparison.svg"] { display: block; margin-inline: auto }
   #component-ports :is(th, td) { padding: .5em .35em }
 }
 
-/* Keep the workflow tree readable as a nested list in Markdown too. */
+/* Each fork connects the center of the question to both answers below. */
 .remote-tree {
-  --indent: 1.5em;
-  line-height: 1.45;
-  padding: 1em;
-  background: var(--table-alternate-bg);
-  border-radius: .5em;
+  --branch: 1px solid color-mix(in srgb, var(--links) 60%, var(--bg));
+  text-align: center;
+  font-size: clamp(1.3rem, 3.5vw, 1.65rem);
+  line-height: 1.3;
+  max-width: 62rem;
+  margin: 2em auto;
 }
-.remote-tree > p { margin: 0 }
-.remote-tree > p::before { content: "✦"; color: var(--inline-code-color); margin-right: .55em }
-.remote-tree ul { margin: 0; padding: 0; list-style: none }
-.remote-tree li { position: relative; padding: .5em 0 0 var(--indent) }
-.remote-tree li::before, .remote-tree li::after {
+.remote-tree strong, .remote-tree a {
+  display: inline-block;
+  padding: .65em .9em;
+  background: var(--table-header-bg);
+  border: 1px solid var(--table-border-color);
+  border-radius: .45em;
+}
+.remote-tree ul {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0;
+  padding: 1.15em 0 0;
+  list-style: none;
+}
+.remote-tree > ul { grid-template-columns: 2fr 1fr }
+.remote-tree ul::before, .remote-tree li::before, .remote-tree small::after {
   content: "";
   position: absolute;
-  left: .4em;
-  border-left: 1px solid var(--table-border-color);
-}
-.remote-tree li::before {
   top: 0;
-  height: 1.2em;
-  width: calc(var(--indent) - .8em);
-  border-bottom: 1px solid var(--table-border-color);
+  left: 50%;
+  height: 1.15em;
+  border-left: var(--branch);
 }
-.remote-tree li:not(:last-child)::after { top: 1.2em; bottom: 0 }
-.remote-tree a { display: block; text-decoration: none }
-.remote-tree a strong { color: var(--inline-code-color); white-space: nowrap }
-.remote-tree a:is(:hover, :focus-visible) { text-decoration: underline }
+.remote-tree li { position: relative; padding-top: 1.15em }
+.remote-tree li::before { border-top: var(--branch); width: 50%; border-top-left-radius: .6em }
+.remote-tree li + li::before {
+  left: 0;
+  border-left: none;
+  border-right: var(--branch);
+  border-radius: 0 .6em 0 0;
+}
+.remote-tree small {
+  display: block;
+  position: relative;
+  padding: .2em 0 1.5em;
+  color: var(--links);
+}
+.remote-tree small::after { top: auto; bottom: 0 }
+.remote-tree a {
+  color: var(--inline-code-color);
+  border-color: currentColor;
+  background: var(--table-alternate-bg);
+  font-weight: 600;
+  border-radius: 2em;
+  text-decoration: none;
+}
+.remote-tree a:is(:hover, :focus-visible) {
+  color: var(--bg);
+  background: var(--inline-code-color);
+  text-decoration: none;
+}
+@media (max-width: 480px) {
+  .remote-tree a { padding-inline: .5em }
+}
 main:has(.remote-tree) :is(h2,h3,h4) { scroll-margin-top: calc(var(--menu-bar-height) + 1rem) }
 main:has(.remote-tree) summary { cursor: pointer; color: var(--links) }

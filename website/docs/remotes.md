@@ -1,16 +1,19 @@
 # Remotes
 
-<div class="remote-tree" role="navigation" aria-label="Choose a remote workflow">
-
-**Where are you starting?**
-
-- On my Ratspace desktop
-  - [Bring in panes from another session → **Import**](#import-into-your-current-desktop)
-  - [Switch to the remote desktop → **Attach**](#open-the-full-remote-desktop)
-- In a regular terminal
-  - [Connect without a local install → **SSH terminal**](#from-an-ssh-terminal)
-
-</div>
+<nav class="remote-tree" aria-label="Choose a remote workflow">
+  <strong>In Ratspace?</strong>
+  <ul>
+    <li>
+      <small>Yes</small>
+      <strong>Keep local panes?</strong>
+      <ul>
+        <li><small>Yes</small> <a href="#import-into-your-current-desktop">Import</a></li>
+        <li><small>No</small> <a href="#open-the-full-remote-desktop">Attach</a></li>
+      </ul>
+    </li>
+    <li><small>No</small> <a href="#from-an-ssh-terminal">SSH terminal</a></li>
+  </ul>
+</nav>
 
 ## From Ratspace
 
