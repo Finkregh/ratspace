@@ -32,19 +32,40 @@ fn dial(key: &str, _paired: bool) -> Result<Client> {
     let target: Target = key.parse()?;
     #[cfg(feature = "p2p")]
     if _paired {
-        return Client::connect(crate::p2p::connect(&target)?);
+        return crate::p2p::connect(&target)
+            .and_then(Client::connect)
+            .with_context(|| format!("P2P connection to {key} failed"));
     }
-    let socket = if target.host == "local" {
+    if target.host == "local" {
         let name = target.session.parse().map_err(anyhow::Error::msg)?;
-        ratspace_client::local(
+        let socket = ratspace_client::local(
             &super::lookup(&name)?
                 .context("local session not found")?
                 .socket,
-        )?
-    } else {
-        ratspace_client::ssh(&target)?
-    };
-    Client::connect(socket)
+        )?;
+        return Client::connect(socket);
+    }
+    Client::connect_ssh(&target).map_err(|error| {
+        if !error
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::NotConnected)
+        {
+            return error.context(format!("SSH connection to {key} failed"));
+        }
+        let reason = error.to_string();
+        let reason = reason.trim_end_matches('.');
+        if cfg!(feature = "p2p") {
+            anyhow::anyhow!(
+                "{host} isn't paired for P2P. SSH connection to {key} failed: {reason}. \
+                 Run `ratspace pair` on {host} and paste the join command here, or set up passwordless SSH.",
+                host = target.host
+            )
+        } else {
+            anyhow::anyhow!(
+                "SSH connection to {key} failed: {reason}. Check that SSH works without a password prompt."
+            )
+        }
+    })
 }
 
 pub(crate) struct Opened {

@@ -117,6 +117,63 @@ fn graphical_preview_is_downsampled_and_accepts_input() {
 }
 
 #[test]
+fn import_shows_the_ssh_failure_instead_of_a_short_read() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let home = Home::new();
+    let ssh = home.0.path().join("ssh");
+    fs::write(
+        &ssh,
+        "#!/bin/sh\necho 'Permission denied (publickey).' >&2\nexit 255\n",
+    )
+    .unwrap();
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o700)).unwrap();
+    let desk = home
+        .command(&["session", "create", "desk"])
+        .env("PATH", format!("{}:/usr/bin:/bin", home.0.path().display()))
+        .output()
+        .unwrap();
+    assert!(
+        desk.status.success(),
+        "{}",
+        String::from_utf8_lossy(&desk.stderr)
+    );
+    let attempt = || {
+        let out = home
+            .command(&["-s", "desk", "workspace", "import", "lab:work"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let message = attempt();
+    assert!(
+        message.contains("SSH connection to lab:work") && message.contains("Permission denied"),
+        "{message}"
+    );
+    assert!(!message.contains("fill whole buffer"));
+    assert_eq!(
+        message.contains("lab isn't paired for P2P"),
+        cfg!(feature = "p2p")
+    );
+    assert_eq!(message.contains("ratspace pair"), cfg!(feature = "p2p"));
+    fs::write(&ssh, "#!/bin/sh\nexit 1\n").unwrap();
+    let message = attempt();
+    assert!(
+        message.contains("closed before the session handshake"),
+        "{message}"
+    );
+    assert_eq!(message.contains("ratspace pair"), cfg!(feature = "p2p"));
+    fs::write(ssh, "#!/bin/sh\necho RATSPACE_MISSING >&2\nexit 127\n").unwrap();
+    let message = attempt();
+    assert!(
+        message.contains("Ratspace was not found on lab"),
+        "{message}"
+    );
+    assert!(!message.contains("ratspace pair"));
+}
+
+#[test]
 fn reciprocal_imports_do_not_reexport_or_close_the_original() {
     let home = Home::new();
     for name in ["bee", "laptop"] {

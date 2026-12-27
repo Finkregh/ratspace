@@ -1,5 +1,5 @@
 //! One connection per workspace. The display never waits for a network write.
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use crossterm::event::Event;
 pub use ratspace_component::protocol::{Image, Update};
 pub use ratspace_protocol::model;
@@ -82,14 +82,25 @@ pub enum Change {
     Other(Packet),
 }
 
+fn handshake_error(error: std::io::Error) -> std::io::Error {
+    use std::io::ErrorKind::*;
+    let message = match error.kind() {
+        UnexpectedEof | BrokenPipe | ConnectionReset => {
+            "the connection closed before the session handshake finished"
+        }
+        TimedOut | WouldBlock => "the session handshake timed out",
+        _ => return error,
+    };
+    std::io::Error::new(error.kind(), message)
+}
+
 impl Client {
     pub fn connect(mut stream: UnixStream) -> Result<Self> {
         stream.set_read_timeout(Some(Duration::from_secs(20)))?;
         stream.set_write_timeout(Some(Duration::from_secs(10)))?;
-        let capabilities = wire::negotiate(&mut stream, wire::CAPABILITIES).context(
-            "session handshake failed. Check that Ratspace is installed and up to date on the host",
-        )?;
-        wire::hello(&mut stream, capabilities)?;
+        let capabilities =
+            wire::negotiate(&mut stream, wire::CAPABILITIES).map_err(handshake_error)?;
+        wire::hello(&mut stream, capabilities).map_err(handshake_error)?;
         stream.set_read_timeout(None)?;
         let (tx, rx) = mpsc::sync_channel::<Packet>(256);
         let mut writer = BufWriter::new(stream.try_clone()?);
@@ -143,4 +154,16 @@ impl Drop for Client {
     fn drop(&mut self) {
         let _ = self.stream.shutdown(Shutdown::Both);
     }
+}
+
+#[test]
+fn partial_hello_reports_a_closed_handshake() {
+    let (stream, mut peer) = UnixStream::pair().unwrap();
+    peer.write_all(b"RSPC").unwrap();
+    drop(peer);
+    let error = Client::connect(stream).err().unwrap().to_string();
+    assert!(
+        error.contains("closed before the session handshake"),
+        "{error}"
+    );
 }

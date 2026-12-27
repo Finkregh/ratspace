@@ -1,10 +1,13 @@
 //! OpenSSH owns authentication, host verification and SSH config resolution.
 use anyhow::{Context, Result, ensure};
 use std::{
+    io::Read,
     os::{fd::OwnedFd, unix::net::UnixStream},
-    process::Command,
+    process::{Child, Command, Stdio},
     str::FromStr,
+    sync::mpsc,
     thread,
+    time::Duration,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,21 +78,78 @@ if ! command -v ratspace >/dev/null; then
 fi
 exec ratspace "$@"' ratspace"#;
 
-pub fn ssh(target: &Target) -> Result<UnixStream> {
+fn bridge(target: &Target, stderr: Stdio) -> Result<(UnixStream, Child)> {
     // OpenSSH joins the remote command into a shell string. Validate even
     // manually constructed targets and keep all other data on the stream.
     let safe: Target = format!("{}:{}", target.host, target.session).parse()?;
     let (client, child) = UnixStream::pair()?;
-    let mut process = ssh_command(&safe.host)?
+    let process = ssh_command(&safe.host)?
         .args([SSH_RATSPACE, "bridge", &safe.session])
         .stdin(OwnedFd::from(child.try_clone()?))
         .stdout(OwnedFd::from(child))
+        .stderr(stderr)
         .spawn()
         .context("start OpenSSH")?;
+    Ok((client, process))
+}
+
+pub fn ssh(target: &Target) -> Result<UnixStream> {
+    let (stream, mut child) = bridge(target, Stdio::inherit())?;
     thread::spawn(move || {
-        let _ = process.wait();
+        let _ = child.wait();
     });
-    Ok(client)
+    Ok(stream)
+}
+
+impl super::Client {
+    pub fn connect_ssh(target: &Target) -> Result<Self> {
+        let (stream, mut child) = bridge(target, Stdio::piped())?;
+        let (tx, rx) = mpsc::sync_channel(1);
+        // Keep draining even after negotiation. A full stderr pipe can stall
+        // the SSH bridge. Reuse its reaper thread and retain only the tail.
+        thread::spawn(move || {
+            let mut stderr = child.stderr.take().unwrap();
+            let mut buf = [0; 2048];
+            let mut tail = Vec::new();
+            while let Ok(n) = stderr.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                tail.extend_from_slice(&buf[..n]);
+                tail.drain(..tail.len().saturating_sub(buf.len()));
+            }
+            let code = child.wait().ok().and_then(|status| status.code());
+            let _ = tx.send((code, tail));
+        });
+        Self::connect(stream).map_err(|error| {
+            use std::io::ErrorKind::*;
+            // A protocol mismatch is more informative than SSH login banners.
+            if !error.downcast_ref::<std::io::Error>().is_some_and(|e| {
+                matches!(e.kind(), UnexpectedEof | BrokenPipe | ConnectionReset)
+            }) {
+                return error;
+            }
+            let (code, tail) = rx.recv_timeout(Duration::from_millis(200)).unwrap_or_default();
+            let reason = String::from_utf8_lossy(&tail);
+            let last = reason.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or_default();
+            if code == Some(127) && last == "RATSPACE_MISSING" {
+                return anyhow::anyhow!(
+                    "Ratspace was not found on {}. Open Remotes and add the host to install it over SSH.",
+                    target.host
+                );
+            }
+            let detail: String = last.chars().filter(|c| !c.is_control()).take(512).collect();
+            // OpenSSH reserves 255 for transport errors. A remote command
+            // failure (missing libraries, for example) needs a different fix.
+            if detail.is_empty() {
+                return std::io::Error::new(NotConnected, error.to_string()).into();
+            }
+            if code == Some(255) {
+                return std::io::Error::new(NotConnected, detail).into();
+            }
+            anyhow::Error::msg(detail)
+        })
+    }
 }
 
 #[test]
