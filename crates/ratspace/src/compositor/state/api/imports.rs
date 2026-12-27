@@ -215,6 +215,7 @@ impl State {
                 c.sender = None;
                 c.forwards.clear();
                 c.visible.clear();
+                c.focus = None;
                 c.ports.clear();
                 if let Some(mux) = &mut self.multiplexer {
                     for p in mux.panes_mut() {
@@ -475,6 +476,14 @@ impl State {
 
     pub(super) fn update_subscriptions(&mut self) {
         let Some(mux) = &self.multiplexer else { return };
+        let focused = self
+            .focused_pane_id()
+            .filter(|_| {
+                !self.detached()
+                    && self.host_clipboard_focus() != Some(false)
+                    && self.pane_mode.is_none()
+            })
+            .and_then(|id| mux.pane(id)?.remote());
         let mut imports = std::mem::take(&mut self.api.imports);
         for (key, c) in &mut imports {
             let Some(sender) = &c.sender else { continue };
@@ -514,7 +523,22 @@ impl State {
             if !visible().eq(c.visible.iter().copied()) {
                 let ids: Vec<_> = visible().collect();
                 if sender.subscribe(ids.clone(), 1600, 960).is_ok() {
-                    c.visible = ids
+                    c.visible = ids;
+                    c.focus = c.focus.filter(|n| c.visible.contains(n));
+                }
+            }
+            let focus = focused
+                .filter(|r| &r.key == key && c.visible.contains(&r.id))
+                .map(|r| r.id);
+            if focus != c.focus {
+                use crossterm::event::Event;
+                let sent = match (focus, c.focus) {
+                    (Some(n), _) => sender.input(n, &Event::FocusGained),
+                    (_, Some(n)) => sender.input(n, &Event::FocusLost),
+                    _ => unreachable!(),
+                };
+                if sent.is_ok() {
+                    c.focus = focus;
                 }
             }
         }

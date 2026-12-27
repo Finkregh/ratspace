@@ -431,3 +431,17 @@ fn selective_import_uses_one_connection_and_follows_tab_membership() {
     assert_eq!(count(), 1);
     assert_eq!(host(&["pane", "list"]).as_array().unwrap().len(), 5);
 }
+
+#[test]
+fn remote_focus_reaches_programs_that_request_it() {
+    let home = Home::new();
+    let info = home.run(&["session", "create", "streams"]);
+    let viewer = connect(&info);
+    home.run(&["send","-b","pane-1","--submit",r#"stty raw -echo; printf '\033[?1004h'; dd bs=1 count=9 of=focus 2>/dev/null; printf '\033[?1004l'; stty sane"#]);
+    let read = || std::fs::read(home.0.path().join("focus")).unwrap_or_default();
+    super::until(|| read() == b"\x1b[O");
+    viewer.sender.input(1, &Event::FocusGained).unwrap();
+    super::until(|| read() == b"\x1b[O\x1b[I");
+    viewer.sender.subscribe(vec![], 120, 60).unwrap();
+    super::until(|| read() == b"\x1b[O\x1b[I\x1b[O");
+}

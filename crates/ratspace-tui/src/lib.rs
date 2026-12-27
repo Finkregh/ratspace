@@ -49,6 +49,8 @@ struct View {
     kitty: bool,
     notice: Option<(String, Instant)>,
     follow_new: bool,
+    focus: Option<u64>,
+    blurred: bool,
     subscribed: Option<(Vec<u64>, u16, u16)>,
     regions: Vec<layout::Region>,
     bounds: Rect,
@@ -57,7 +59,12 @@ struct View {
 struct Restore;
 impl Drop for Restore {
     fn drop(&mut self) {
-        let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
+        let _ = execute!(
+            stdout(),
+            event::DisableFocusChange,
+            DisableMouseCapture,
+            DisableBracketedPaste
+        );
         ratatui::restore();
     }
 }
@@ -75,7 +82,12 @@ pub fn run(mut client: Client, leader: &str) -> Result<()> {
     let inputs = tx.clone();
     let mut term = ratatui::try_init()?;
     let _restore = Restore;
-    execute!(stdout(), EnableMouseCapture, EnableBracketedPaste)?;
+    execute!(
+        stdout(),
+        event::EnableFocusChange,
+        EnableMouseCapture,
+        EnableBracketedPaste
+    )?;
     thread::spawn(move || {
         loop {
             match client.receive() {
@@ -140,6 +152,8 @@ pub fn run(mut client: Client, leader: &str) -> Result<()> {
             for msg in first.into_iter().chain(rx.try_iter().take(31)) {
                 match msg {
                     Message::Closed(e) => return Err(e),
+                    Message::Input(Event::FocusGained) => view.blurred = false,
+                    Message::Input(Event::FocusLost) => view.blurred = true,
                     Message::Input(event) => {
                         if !view.input(&sender, event)? {
                             return Ok(());
@@ -260,7 +274,18 @@ impl View {
         let next = (ids, w, h);
         if self.subscribed.as_ref() != Some(&next) {
             tx.subscribe(next.0.clone(), w, h)?;
+            self.focus = self.focus.filter(|n| next.0.contains(n));
             self.subscribed = Some(next);
+        }
+        let focus = (!self.blurred && self.regions.iter().any(|r| r.id == self.active))
+            .then_some(self.active);
+        if focus != self.focus {
+            if let Some(id) = focus {
+                tx.input(id, &Event::FocusGained)?;
+            } else if let Some(id) = self.focus {
+                tx.input(id, &Event::FocusLost)?;
+            }
+            self.focus = focus;
         }
         Ok(())
     }

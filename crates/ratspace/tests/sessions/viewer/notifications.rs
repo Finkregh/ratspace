@@ -419,3 +419,54 @@ fn expanding_a_snapshot_keeps_its_name_and_restores_the_new_connection() {
     let explorer = home.run(&["pane", "inspect", ids[1].as_str().unwrap()]);
     assert_eq!(explorer["source_panes"], json!([ids[0]]));
 }
+
+#[test]
+fn offscreen_terminal_alerts_reach_only_the_connected_pane() {
+    let home = Home::new();
+    home.run(&["session", "create", "work"]);
+    let desk = home.run(&["session", "create", "desk"]);
+    let local = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    local(&["workspace", "import", "local:work", "--pane", "pane-1"]);
+    let component = local(&[
+        "component",
+        "run",
+        "notifications",
+        "--scope",
+        "pane",
+        "--pane",
+        "pane-2",
+    ]);
+    let id = component["id"].as_str().unwrap();
+    local(&["pane", "focus", "pane-1"]);
+    home.run(&[
+        "-s",
+        "work",
+        "send",
+        "-b",
+        "pane-1",
+        "--submit",
+        r#"printf '\033]9;Turn finished\007\033]777;notify;Agent;Review files\033\\'"#,
+    ]);
+    until(|| {
+        list(&desk)
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["summary"] == "Turn finished" && n["pane"] == "pane-2")
+    });
+    until(|| {
+        local(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap_or("")
+            .contains("Review files")
+    });
+    assert_eq!(
+        list(&desk)
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|n| n["summary"] == "Turn finished")
+            .count(),
+        1
+    );
+}

@@ -17,6 +17,8 @@ pub struct Terminal {
     pub(crate) statuses: status::Statuses,
     pub(crate) selection: Option<selection::Selection>,
     scroll_offset: usize,
+    reported_focus: Option<bool>,
+    alerts: Alerts,
     vi: Option<Box<vi::Vi>>,
 }
 
@@ -29,6 +31,7 @@ impl Terminal {
         let options = fux_vt::Options::default()
             .with(fux_vt::Feature::Reflow)
             .with(fux_vt::Feature::Hyperlinks)
+            .with(fux_vt::Feature::Events)
             // Let applications negotiate modified keys with the per-pane encoder.
             .with(fux_vt::Feature::KittyKeyboard);
         let emulator = Parser::with_options(size, 8 * 1024 * 1024, options)
@@ -39,6 +42,8 @@ impl Terminal {
             statuses: status::Statuses::default(),
             selection: None,
             scroll_offset: 0,
+            reported_focus: None,
+            alerts: Alerts::default(),
             vi: None,
         })
     }
@@ -73,7 +78,10 @@ impl Terminal {
         self.revision = self.revision.wrapping_add(1);
         let mark = self.screen().mark();
         let history_before = self.screen().history_numbers();
-        let mut sink = ReplySink::default();
+        let mut sink = ReplySink {
+            replies: Vec::new(),
+            alerts: &mut self.alerts,
+        };
         let mut remaining = bytes;
         while let Some(end) = self.statuses.scan(remaining) {
             self.emulator.process_all(&remaining[..end], &mut sink);
@@ -81,6 +89,10 @@ impl Terminal {
             remaining = &remaining[end..];
         }
         self.emulator.process_all(remaining, &mut sink);
+        let replies = sink.replies;
+        if !self.screen().mode(fux_vt::Mode::FocusReporting) {
+            self.reported_focus = None;
+        }
         if self.screen().full_refresh_since(mark) && self.scroll_offset() == 0 {
             self.selection = None;
         }
@@ -103,7 +115,29 @@ impl Terminal {
                 .saturating_sub(history_before.start);
             vi.output(screen, self.scroll_offset, lost as usize);
         }
-        Ok(sink.replies)
+        Ok(replies)
+    }
+
+    pub(crate) fn focus_change(&mut self, focused: bool) -> Option<&'static [u8]> {
+        if self.reported_focus == Some(focused) {
+            return None;
+        }
+        let bytes = self.screen().focus_report(focused)?;
+        self.reported_focus = Some(focused);
+        Some(bytes)
+    }
+
+    pub(crate) fn take_alerts(&mut self, focused: bool) -> Vec<String> {
+        let alerts = &mut self.alerts;
+        if std::mem::take(&mut alerts.bell)
+            && !focused
+            && alerts.messages.is_empty()
+            && alerts.last_bell.is_none_or(|t| t.elapsed().as_secs() >= 2)
+        {
+            alerts.last_bell = Some(std::time::Instant::now());
+            alerts.messages.push("Terminal bell".into());
+        }
+        std::mem::take(&mut alerts.messages)
     }
 
     /// Resizes the VT screen and returns an optional in-band resize report.
@@ -131,12 +165,66 @@ impl Terminal {
 }
 
 #[derive(Default)]
-struct ReplySink {
+struct Alerts {
+    bell: bool,
+    last_bell: Option<std::time::Instant>,
+    messages: Vec<String>,
+}
+
+struct ReplySink<'a> {
+    alerts: &'a mut Alerts,
     replies: Vec<u8>,
 }
 
-impl Sink for ReplySink {
+impl Sink for ReplySink<'_> {
+    fn event(&mut self, event: fux_vt::Event<'_>) {
+        match event {
+            fux_vt::Event::Bell => self.alerts.bell = true,
+            // Bound a burst from an untrusted PTY. fux-vt already distinguishes
+            // OSC terminators and progress reports from user notifications.
+            fux_vt::Event::Notification(text) if self.alerts.messages.len() < 8 => {
+                let text = crate::notifications::clean(&String::from_utf8_lossy(text.bytes), 1024);
+                if !text.is_empty() {
+                    self.alerts.messages.push(text);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn reply(&mut self, bytes: &[u8]) {
         self.replies.extend_from_slice(bytes);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn alerts_are_distinct_from_progress_and_string_terminators() {
+        let mut t = Terminal::new(30, 10).unwrap();
+        for byte in b"\x1b]0;title\x07\x1b]9;4;1;22\x07\x1b]9;Done\x1b\\\x1b]777;notify;Tool;Ready\x07\x1b]99;;Review\x07" {
+            t.process_output(&[*byte]).unwrap();
+        }
+        assert_eq!(t.take_alerts(false), ["Done", "Tool;Ready", "Review"]);
+        assert_eq!(t.statuses.current().unwrap().progress, Some(22));
+        t.process_output(b"\x07").unwrap();
+        assert!(t.take_alerts(true).is_empty());
+        t.process_output(b"\x07\x07").unwrap();
+        assert_eq!(t.take_alerts(false), ["Terminal bell"]);
+        t.process_output(b"\x07").unwrap();
+        assert!(t.take_alerts(false).is_empty());
+    }
+
+    #[test]
+    fn focus_only_reports_transitions_while_requested() {
+        let mut t = Terminal::new(30, 10).unwrap();
+        assert_eq!(t.focus_change(true), None);
+        t.process_output(b"\x1b[?1004h").unwrap();
+        assert_eq!(t.focus_change(false), Some(&b"\x1b[O"[..]));
+        assert_eq!(t.focus_change(false), None);
+        assert_eq!(t.focus_change(true), Some(&b"\x1b[I"[..]));
+        t.process_output(b"\x1b[?1004l").unwrap();
+        assert_eq!(t.focus_change(false), None);
     }
 }

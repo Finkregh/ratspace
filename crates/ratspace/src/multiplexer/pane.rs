@@ -350,14 +350,23 @@ impl Pane {
         }
     }
 
-    pub(crate) fn process_output(&mut self, bytes: &[u8]) -> Result<()> {
+    pub(crate) fn report_focus(&mut self, focused: bool) {
+        if let Content::Shell { terminal, pty, .. } = &mut self.content
+            && let Some(bytes) = terminal.focus_change(focused && self.editor.is_none())
+        {
+            let _ = pty.write(bytes);
+        }
+    }
+
+    pub(crate) fn process_output(&mut self, bytes: &[u8], focused: bool) -> Result<Vec<String>> {
         if let Content::Shell { terminal, pty, .. } = &mut self.content {
             let replies = terminal.process_output(bytes)?;
             if !replies.is_empty() {
                 pty.write(&replies)?;
             }
+            return Ok(terminal.take_alerts(focused));
         }
-        Ok(())
+        Ok(Vec::new())
     }
 
     pub(crate) fn poll_output(&mut self, visible: bool, focused: bool) -> OutputPoll {

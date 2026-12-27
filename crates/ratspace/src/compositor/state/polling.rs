@@ -111,6 +111,9 @@ impl State {
                         .is_some_and(|mux| mux.pane_is_visible(pane_id))
                         && !self.app_covers_terminal(pane_id)
                 };
+            let has_focus =
+                (visible && focused == Some(pane_id) && self.host_clipboard_focus() != Some(false))
+                    || self.peer_focus(pane_id);
             let watch_tab = !visible && tabs_visible;
             let pane_visible = visible || (headless && component);
             loop {
@@ -124,6 +127,9 @@ impl State {
                     };
                     if !pane.is_open() {
                         break;
+                    }
+                    if !received {
+                        pane.report_focus(has_focus);
                     }
                     if check_titles && !received && pane_visible {
                         changed |= pane.refresh_title();
@@ -167,11 +173,15 @@ impl State {
                             .context("pane disappeared")?;
                         let marker = |pane: &Pane| pane.statuses().indicator().map(|r| r.state);
                         let before = if watch_tab { marker(pane) } else { None };
-                        pane.process_output(&bytes)?;
+                        let alerts = pane.process_output(&bytes, has_focus)?;
+                        pane.report_focus(has_focus);
                         changed |= visible || (watch_tab && before != marker(pane));
                         if pane.statuses().changed() {
                             self.publish_status(pane_id);
                             changed |= self.space.visible;
+                        }
+                        if !alerts.is_empty() {
+                            self.terminal_alerts(pane_id, alerts);
                         }
                         if poll_start.elapsed() >= OUTPUT_BUDGET {
                             more = true;

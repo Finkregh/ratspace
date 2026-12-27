@@ -22,6 +22,7 @@ pub(super) struct Peer {
     draw: Instant,
     window: Window,
     view: Subscription,
+    focus: Option<u64>,
     seen: FxHashMap<u64, Stamp>,
     pictures: FxHashMap<u64, Instant>,
     next_picture: Instant,
@@ -33,6 +34,13 @@ enum Stamp {
     App(u64, Option<usize>),
 }
 impl State {
+    pub(in crate::compositor::state) fn peer_focus(&self, id: PaneId) -> bool {
+        self.api
+            .peers
+            .iter()
+            .any(|peer| peer.focus == Some(id.number()))
+    }
+
     pub(in crate::compositor::state) fn forward_notice(
         &self,
         n: &crate::notifications::Notification,
@@ -53,6 +61,7 @@ impl State {
                 check: now,
                 draw: now,
                 window: Window::default(),
+                focus: None,
                 view: Subscription {
                     panes: vec![],
                     max_width: 0,
@@ -105,6 +114,7 @@ impl State {
                                 && (peer.view.max_width, peer.view.max_height)
                                     == (view.max_width, view.max_height)
                         });
+                        peer.focus = peer.focus.filter(|id| view.panes.contains(id));
                         peer.view = view;
                         peer.draw = now;
                     }
@@ -156,8 +166,16 @@ impl State {
                         if peer.caps & ratspace_protocol::INPUT != 0
                             && peer.view.panes.contains(&id) =>
                     {
-                        if let Some(pane) = PaneId::from_external(id) {
-                            self.stream_input(pane, event);
+                        match event {
+                            crossterm::event::Event::FocusGained => peer.focus = Some(id),
+                            crossterm::event::Event::FocusLost => {
+                                peer.focus = peer.focus.filter(|p| *p != id)
+                            }
+                            _ => {
+                                if let Some(pane) = PaneId::from_external(id) {
+                                    self.stream_input(pane, event);
+                                }
+                            }
                         }
                     }
                     Message::Close(id)
