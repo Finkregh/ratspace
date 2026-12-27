@@ -2,11 +2,11 @@
 mod browser;
 mod edit;
 mod view;
-use super::monitor::{BLUE, MUTED, PANEL, SELECTED, TEXT};
 use crate::session::{
     discovery,
     profiles::{self, Profiles},
 };
+use crate::ui::picker::{Panel, PickerTheme};
 use anyhow::{Context, Result, ensure};
 use browser::{Item, Row, Tree, connection};
 use ratspace_component::EventSender;
@@ -15,6 +15,9 @@ use serde_json::{Value, json};
 
 #[derive(Default)]
 struct Remotes {
+    theme: PickerTheme,
+    tick: u8,
+    help_offset: Option<usize>,
     rows: Vec<Row>,
     selected: usize,
     offset: usize,
@@ -224,6 +227,18 @@ impl Remotes {
         if self.editor.is_some() {
             return self.edit_key(key);
         }
+        if let Some(offset) = &mut self.help_offset {
+            match key {
+                Down | Char('j') => *offset += 1,
+                Up | Char('k') => *offset = offset.saturating_sub(1),
+                Esc | Char('?') | F(1) => self.help_offset = None,
+                _ => {
+                    self.help_offset = None;
+                    return self.key(key);
+                }
+            }
+            return Ok(());
+        }
         if key == Esc {
             self.message.clear();
             if self.editing.take().is_none()
@@ -275,6 +290,7 @@ impl Remotes {
                 Some(row) if !matches!(row.item, Item::Pane(_)) => self.expand()?,
                 _ => {}
             },
+            Char('?') | F(1) => self.help_offset = Some(0),
             Char('e') | F(2) => self.edit_profile(),
             Char(c @ ('n' | '+' | 'f' | 's' | 'x' | 'g' | 'C')) => {
                 self.editing = Some((c, String::new()))
@@ -354,7 +370,12 @@ impl Component for Remotes {
         {
             return false;
         }
-        self.refresh().unwrap_or(false)
+        let changed = self.refresh().unwrap_or(false);
+        if self.theme.interval.is_some() && self.list.width >= 24 {
+            self.tick = self.tick.wrapping_add(1);
+            return true;
+        }
+        changed
     }
     fn event(&mut self, event: Event) -> bool {
         if let Some(editor) = &mut self.editor {
@@ -383,6 +404,7 @@ impl Component for Remotes {
                 MouseEventKind::Down(MouseButton::Left)
                     if self.list.contains((m.column, m.row).into())
                         && !self.pending
+                        && self.help_offset.is_none()
                         && self.ticket.is_none()
                         && self.editing.is_none() =>
                 {

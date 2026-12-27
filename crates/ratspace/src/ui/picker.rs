@@ -24,6 +24,12 @@ pub(crate) struct PickerTheme {
     pub(crate) interval: Option<Duration>,
 }
 
+impl Default for PickerTheme {
+    fn default() -> Self {
+        Self::load().expect("valid built-in picker theme")
+    }
+}
+
 impl PickerTheme {
     pub(crate) fn new(theme: &ThemeConfig) -> anyhow::Result<Self> {
         Ok(Self {
@@ -52,7 +58,9 @@ impl PickerTheme {
         min_rows: u16,
     ) -> Panel {
         let area = buf.area;
-        let width = area.width.saturating_sub(2).clamp(1, max_width);
+        // Keep short actions and names readable even after a new split.
+        let margin = if area.width < 16 { 0 } else { 2 };
+        let width = (area.width - margin).min(max_width);
         let left = (area.width - width) / 2;
         let logo = width >= ui::logo_width() && area.height >= 17.max(min_rows + 12);
         let header = if area.height < min_rows + 3 {

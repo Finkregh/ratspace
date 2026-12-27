@@ -71,25 +71,27 @@ impl Editor {
         false
     }
 
-    pub(super) fn render(&mut self, buf: &mut Buffer, message: &str) {
-        let area = buf.area;
+    pub(super) fn render(&mut self, buf: &mut Buffer, theme: &PickerTheme, message: &str) {
         let color = self.draft.color.fg();
-        let mut rows = area.rows();
-        if area.height >= 4 {
-            Line::from(format!(" Edit remote · {}", self.host))
-                .fg(MUTED)
+        let title = format!("Edit remote · {}", self.host);
+        let Panel { table, footer } = theme.panel(buf, &title, 48, 4, 0, 3);
+        let mut rows = table.rows();
+        if (4..6).contains(&buf.area.height) {
+            Line::from(title)
+                .fg(theme.accent)
+                .bold()
                 .render(rows.next().unwrap(), buf);
         }
         let name = rows.next().unwrap();
         let prompt = Line::from(vec![
-            " Name  ".fg(MUTED),
-            self.draft.name.as_str().fg(TEXT),
+            " Name  ".fg(theme.ui.muted),
+            self.draft.name.as_str().fg(theme.ui.text),
             "▌".fg(color),
         ]);
         let shift = prompt.width().saturating_sub(usize::from(name.width));
         ratatui::widgets::Paragraph::new(prompt)
             .scroll((0, shift as u16))
-            .bg(SELECTED)
+            .bg(theme.ui.selected)
             .render(name, buf);
         self.swatches = Rect::default();
         if let Some(row) = rows.next() {
@@ -106,29 +108,28 @@ impl Editor {
             line.push_span(format!("  {:?}", self.draft.color).fg(color));
             line.render(row, buf);
         }
-        if area.height >= 6 {
-            let preview = rows.next().unwrap();
+        if table.height >= 3 && buf.area.height >= 6 {
+            let preview = table.rows().next_back().unwrap();
             Line::from(vec![
-                "⠿ ".fg(MUTED),
+                " ⠿ ".fg(theme.ui.muted),
                 self.draft.label(&self.host).fg(color),
-                " · terminal".fg(TEXT),
+                " · terminal".fg(theme.ui.text),
             ])
-            .bg(SELECTED)
             .render(preview, buf);
         }
-        if let Some(row) = rows.next() {
-            let hint = if !message.is_empty() {
-                message
-            } else if area.height < 6 {
-                "← → Color  ↵ Save  Esc Back"
-            } else {
-                "← → Color  ↵ Save  Esc Cancel  Del Reset"
-            };
-            let rest = Rect::new(row.x, row.y, row.width, area.bottom() - row.y);
-            ratatui::widgets::Paragraph::new(hint)
-                .wrap(ratatui::widgets::Wrap { trim: true })
-                .fg(MUTED)
-                .render(rest, buf);
+        if message.is_empty() {
+            let mut hints = Line::default();
+            for (key, action) in [
+                ("↵", "Save"),
+                ("←→", "Color"),
+                ("Esc", "Cancel"),
+                ("Del", "Reset"),
+            ] {
+                theme.hint(&mut hints, footer.width, key, action);
+            }
+            hints.centered().render(footer, buf);
+        } else {
+            Line::from(message).fg(theme.accent).render(footer, buf);
         }
     }
 }

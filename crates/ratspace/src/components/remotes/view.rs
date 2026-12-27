@@ -1,152 +1,87 @@
 use super::*;
+use ratatui::widgets::{Paragraph, Wrap};
 
 impl Remotes {
     pub(super) fn draw(&mut self, buf: &mut Buffer) {
-        let area = buf.area;
-        if area.is_empty() {
+        if buf.area.is_empty() {
             return;
         }
-        buf.set_style(area, Style::new().bg(PANEL).fg(TEXT));
+        let theme = &self.theme;
+        theme.ui.sky(buf, self.tick);
         if let Some(editor) = &mut self.editor {
-            editor.render(buf, &self.message);
+            editor.render(buf, theme, &self.message);
             return;
         }
         if let Some(ticket) = &self.ticket {
-            ratatui::widgets::Paragraph::new(format!(
+            ratatui::widgets::Clear.render(buf.area, buf);
+            Paragraph::new(format!(
                 "One use · 5 minutes · Esc to hide\n\nratspace join {ticket}"
             ))
-            .wrap(ratatui::widgets::Wrap { trim: false })
-            .render(area, buf);
+            .style(Style::new().fg(theme.ui.text).bg(theme.ui.background()))
+            .wrap(Wrap { trim: false })
+            .render(buf.area, buf);
             return;
         }
+
         let current = self.rows.get(self.selected);
-        let link = current
-            .map(|r| connection(&self.imports, &r.target))
-            .unwrap_or(&Value::Null);
-        let hint = match current.map(|r| &r.item) {
-            Some(Item::Machine(true)) => "↵ Sessions  x Revoke  g Grant port",
-            Some(Item::Machine(false)) => "↵ Sessions",
-            Some(Item::Session) if link["connected"] == false => "r Retry  d Disconnect",
-            Some(Item::Session) if !link.is_null() => {
-                "↵ Tabs  a Attach  d Disconnect  c Clipboard  f Forward  s Stop"
+        let actions = self.actions(current);
+        if let Some(offset) = &mut self.help_offset {
+            let Panel { table, footer } =
+                theme.panel(buf, "Remote shortcuts", 48, actions.len(), *offset, 3);
+            *offset = (*offset).min(actions.len().saturating_sub(table.height.into()));
+            for ((key, label), row) in actions.iter().skip(*offset).zip(table.rows()) {
+                Line::from(vec![
+                    format!("{key:>6}  ").fg(theme.accent),
+                    (*label).fg(theme.ui.text),
+                ])
+                .render(row, buf);
             }
-            Some(Item::Session) => "↵ Tabs  i Import workspace  a Attach",
-            Some(Item::Tab(_)) => "i Import tab  w Import workspace",
-            Some(Item::Pane(id)) if link["panes"][id].is_string() => {
-                "↵ Focus pane  w Import workspace"
+            super::super::scrollbar(buf, table, actions.len(), table.height.into(), *offset);
+            let mut hints = Line::default();
+            theme.hint(&mut hints, footer.width, "Esc", "Back");
+            if actions.len() > usize::from(table.height) {
+                theme.hint(&mut hints, footer.width, "↑↓", "Scroll");
             }
-            Some(Item::Pane(_)) => "↵ Import pane  w Import workspace",
-            None => "",
-        };
-        let wrap = |text| {
-            ratatui::widgets::Paragraph::new(text).wrap(ratatui::widgets::Wrap { trim: true })
-        };
-        let actions_text = wrap(hint);
-        let help_text = wrap(
-            if cfg!(feature = "p2p")
-                && (current.is_none()
-                    || current.is_some_and(|r| matches!(r.item, Item::Machine(_))))
-            {
-                "n Browse  p Pair  + Join  e Edit  r Refresh  C Clipboard"
-            } else {
-                "e Edit  n Browse  r Refresh  ← Back"
-            },
-        )
-        .fg(MUTED);
-        // A short split must always keep its current selection on screen.
-        let actions_height = actions_text.line_count(area.width) as u16;
-        let help_height = help_text.line_count(area.width) as u16;
-        let compact = area.width < 32 || area.height < 6 + actions_height + help_height;
-        let status_height = u16::from(
-            area.height > 1 && (!compact || self.editing.is_some() || !self.message.is_empty()),
-        );
-        let action_rows = if compact {
-            u16::from(area.height > 1 + status_height)
-        } else {
-            actions_height
-        };
-        let header_height = u16::from(!compact || area.height >= 5);
-        let help_rows = if compact {
-            u16::from(area.height >= 6)
-        } else {
-            help_height
-        };
-        let [header, list, status, actions, help] = Layout::vertical([
-            Constraint::Length(header_height),
-            Constraint::Fill(1),
-            Constraint::Length(status_height),
-            Constraint::Length(action_rows),
-            Constraint::Length(help_rows),
-        ])
-        .areas(area);
-        let heading = if let Some(row) = current {
-            let mut line = Line::from(format!(" {}", row.target)).fg(MUTED);
-            if let Some(profile) = self.profiles.get(row.host()).filter(|p| !p.name.is_empty()) {
-                line.push_span(format!(" · {}", profile.name).fg(profile.color.fg()));
-            }
-            line
-        } else {
-            Line::from(" Remotes").fg(MUTED)
-        };
-        heading.render(header, buf);
-        self.list = list;
+            hints.centered().render(footer, buf);
+            return;
+        }
+
+        let Panel { table, footer } =
+            theme.panel(buf, "Remotes", 60, self.rows.len(), self.selected, 3);
+        self.list = table;
         self.offset = self
             .offset
             .min(self.selected)
-            .min(self.rows.len().saturating_sub(list.height as usize))
-            .max((self.selected + 1).saturating_sub(list.height as usize));
+            .min(self.rows.len().saturating_sub(table.height.into()))
+            .max((self.selected + 1).saturating_sub(table.height.into()));
         for (i, (r, row)) in self
             .rows
             .iter()
             .skip(self.offset)
-            .zip(list.rows())
+            .zip(table.rows())
             .enumerate()
         {
-            let active = i + self.offset == self.selected;
-            if active {
-                buf.set_style(row, Style::new().bg(SELECTED));
-            }
-            let mut line = Line::default();
-            let color = r.accent.fg();
-            if row.width >= 18 {
-                line.push_span(r.prefix.as_str().fg(MUTED));
-            }
-            if !matches!(r.item, Item::Pane(_)) {
-                line.push_span(if r.expanded { "▾ " } else { "▸ " }.fg(color));
-            }
-            let fg = if active || matches!(r.item, Item::Machine(_)) {
-                color
-            } else {
-                TEXT
-            };
-            line.push_span(r.label.as_str().fg(fg));
-            // Keep port mappings and machine aliases whole on narrow splits.
-            for (i, detail) in r.detail.split(" · ").enumerate() {
-                let separator = if i == 0 { "  " } else { " · " };
-                if detail.is_empty()
-                    || line.width() + separator.chars().count() + Line::from(detail).width()
-                        >= usize::from(row.width)
-                {
-                    break;
-                }
-                line.push_span(separator.fg(MUTED));
-                line.push_span(detail.fg(MUTED));
-            }
-            line.render(row, buf);
+            r.draw(buf, row, theme, i + self.offset == self.selected);
         }
         if self.rows.is_empty() {
-            Line::from(" n Browse host:session")
-                .fg(MUTED)
-                .render(list, buf);
+            Line::from("No remotes yet")
+                .fg(theme.ui.muted)
+                .centered()
+                .render(table, buf);
         }
         super::super::scrollbar(
             buf,
-            list,
+            table,
             self.rows.len(),
-            list.height as usize,
+            table.height.into(),
             self.offset,
         );
         if let Some((key, text)) = &self.editing {
+            let footer = if footer.is_empty() {
+                Rect::new(table.x, table.bottom() - 1, table.width, 1)
+            } else {
+                footer
+            };
             let label = match key {
                 'n' => "Browse host:session",
                 'f' => "Local:remote port",
@@ -161,44 +96,218 @@ impl Remotes {
             } else {
                 text.as_str()
             };
-            let prompt = format!(" {label} › {value}█");
-            let shift = Line::from(prompt.as_str())
-                .width()
-                .saturating_sub(status.width as usize);
-            ratatui::widgets::Paragraph::new(prompt)
+            let prompt = Line::from(vec![
+                format!("{label}  ").fg(theme.ui.muted),
+                value.fg(theme.ui.text),
+                "▌".fg(theme.accent),
+            ]);
+            let shift = prompt.width().saturating_sub(footer.width as usize);
+            Paragraph::new(prompt)
                 .scroll((0, shift as u16))
-                .fg(BLUE)
-                .render(status, buf);
-        } else {
-            Line::from(format!(" {}", self.message))
-                .fg(BLUE)
-                .render(status, buf);
-        }
-        if compact {
-            let short = match current.map(|r| &r.item) {
-                Some(Item::Tab(_)) if area.width < 22 => "i Import",
-                Some(Item::Tab(_)) => "i Import tab  ↵ Panes",
-                Some(_) => hint.split("  ").next().unwrap_or_default(),
-                None => "n Browse",
-            };
-            let mut action = Line::from(short);
-            if help_rows == 0
-                && current.is_some()
-                && action.width() + 8 <= usize::from(actions.width)
-            {
-                action.push_span("  e Edit".fg(MUTED));
+                .bg(theme.ui.selected)
+                .render(footer, buf);
+        } else if !self.message.is_empty() {
+            let line = Line::from(self.message.as_str()).fg(theme.accent);
+            if line.width() <= usize::from(footer.width) {
+                line.centered().render(footer, buf);
+            } else {
+                line.render(footer, buf);
             }
-            action.render(actions, buf);
-            let short_help = match current {
-                None if cfg!(feature = "p2p") => "p Pair  + Join",
-                None => "r Refresh",
-                Some(_) if help.width < 16 => "e Edit",
-                _ => "e Edit  n Browse",
-            };
-            Line::from(short_help).fg(MUTED).render(help, buf);
         } else {
-            actions_text.render(actions, buf);
-            help_text.render(help, buf);
+            let mut hints = Line::default();
+            // Reserve room for help once the primary action fits.
+            for (key, action) in actions {
+                let key = if key == "Enter" && footer.width < 27 {
+                    "↵"
+                } else {
+                    key
+                };
+                let action = if action == "Import tab" && footer.width < 22 {
+                    "Import"
+                } else {
+                    action
+                };
+                let width = if hints.spans.is_empty() {
+                    footer.width
+                } else {
+                    footer.width.saturating_sub(9)
+                };
+                theme.hint(&mut hints, width, key, action);
+            }
+            theme.hint(&mut hints, footer.width, "?", "More");
+            hints.centered().render(footer, buf);
         }
+    }
+
+    fn actions(&self, current: Option<&Row>) -> Vec<(&'static str, &'static str)> {
+        let link = current
+            .map(|r| connection(&self.imports, &r.target))
+            .unwrap_or(&Value::Null);
+        let mut keys = Vec::with_capacity(16);
+        match current.map(|r| &r.item) {
+            Some(Item::Machine(_)) => keys.push(("Enter", "Sessions")),
+            Some(Item::Session) if link["connected"] == false => keys.push(("r", "Retry")),
+            Some(Item::Session) => keys.extend([
+                ("Enter", "Tabs"),
+                ("i", "Import workspace"),
+                ("a", "Attach"),
+            ]),
+            Some(Item::Tab(_)) => keys.extend([
+                ("i", "Import tab"),
+                ("Enter", "Panes"),
+                ("w", "Import workspace"),
+            ]),
+            Some(Item::Pane(id)) => {
+                let action = if link["panes"][id].is_string() {
+                    "Focus pane"
+                } else {
+                    "Import pane"
+                };
+                keys.extend([("Enter", action), ("w", "Import workspace")]);
+            }
+            None => (),
+        }
+        if current.is_some() {
+            keys.push(("e", "Edit"));
+        }
+        keys.push(("n", "Browse"));
+        if cfg!(feature = "p2p") {
+            keys.extend([("p", "Pair"), ("+", "Join")]);
+            if matches!(current.map(|r| &r.item), Some(Item::Machine(true))) {
+                keys.extend([("g", "Grant port"), ("x", "Revoke")]);
+            }
+        }
+        if matches!(current.map(|r| &r.item), Some(Item::Session)) && !link.is_null() {
+            keys.extend([
+                ("d", "Disconnect"),
+                ("c", "Clipboard"),
+                ("f", "Forward port"),
+                ("s", "Stop forwarding"),
+            ]);
+        }
+        if link["connected"] != false {
+            keys.push(("r", "Refresh"));
+        }
+        keys.push(("C", "Host clipboard"));
+        if current.is_some() {
+            keys.extend([("←→", "Fold / expand"), ("↑↓", "Select")]);
+        }
+        keys
+    }
+}
+
+impl Row {
+    fn draw(&self, buf: &mut Buffer, row: Rect, theme: &PickerTheme, active: bool) {
+        let muted = theme.ui.muted;
+        let color = self.accent.fg();
+        let machine = matches!(self.item, Item::Machine(_));
+        let mut line = Line::default();
+        if active {
+            buf.set_style(row, Style::new().bg(theme.ui.selected));
+        }
+        if row.width >= 26 {
+            line.push_span(if active { " ▸ " } else { "   " }.fg(theme.accent));
+        }
+        if row.width >= 16 {
+            line.push_span(self.prefix.as_str().fg(muted));
+        }
+        if !matches!(self.item, Item::Pane(_)) {
+            line.push_span(if self.expanded { "▾ " } else { "▸ " }.fg(color));
+        }
+        let label = self.label.as_str();
+        line.push_span(if active {
+            label.fg(theme.accent).bold()
+        } else if machine {
+            label.fg(color).bold()
+        } else {
+            label.fg(theme.ui.text)
+        });
+
+        let mut fields = self.detail.split(" · ");
+        let kind = fields.next().unwrap_or_default();
+        let mut name = row;
+        if row.width >= 30 && !kind.is_empty() && line.width() + 14 <= usize::from(row.width) {
+            name.width -= 14;
+            let status = Rect::new(name.right() + 1, row.y, 12, 1);
+            let dot = match self.item {
+                Item::Machine(_) => "● ".fg(color),
+                Item::Session if kind == "online" => "● ".fg(theme.available),
+                Item::Session if kind == "offline" => "○ ".fg(muted),
+                _ => "  ".fg(muted),
+            };
+            Line::from(vec![
+                dot,
+                kind.fg(if active { theme.ui.text } else { muted }),
+            ])
+            .render(status, buf);
+        }
+        for detail in fields {
+            if line.width() + 2 + ratatui::text::Span::raw(detail).width() > usize::from(name.width)
+            {
+                break;
+            }
+            line.push_span("  ");
+            line.push_span(detail.fg(muted));
+        }
+        line.render(name, buf);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::event::{KeyModifiers, MouseEvent};
+
+    fn tree() -> Remotes {
+        let mut ui = Remotes::default();
+        ui.tree.hosts.insert("server".into());
+        ui.tree.open.insert("server:work".into());
+        ui.tree.catalogs.insert(
+            "server:work".into(),
+            json!({"tabs":[{"id":"tab-1","number":"1","panes":[
+                {"id":"pane-1","title":"logs","kind":"terminal"}
+            ]}]}),
+        );
+        ui.imports = json!([{"target":"server:work","connected":true,"panes":{"pane-1":"pane-3"}}]);
+        ui.rebuild();
+        ui
+    }
+
+    #[test]
+    fn imported_name_fits_beside_scrollbar_in_a_small_split() {
+        let mut ui = tree();
+        ui.selected = 3;
+        let mut buf = Buffer::empty(Rect::new(0, 0, 8, 4));
+        ui.draw(&mut buf);
+        let last = (0..8).map(|x| buf[(x, 2)].symbol()).collect::<String>();
+        assert!(last.starts_with("✓ logs"), "{last}");
+    }
+
+    #[test]
+    fn centered_picker_keeps_mouse_targets_and_selection_after_help() {
+        let mut ui = tree();
+        let mut buf = Buffer::empty(Rect::new(0, 0, 92, 28));
+        ui.draw(&mut buf);
+        assert!(ui.list.x > 0 && ui.list.y > 0);
+        let click = |x, y| {
+            Event::Mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: x,
+                row: y,
+                modifiers: KeyModifiers::NONE,
+            })
+        };
+        let (x, y) = (ui.list.x, ui.list.y + 3);
+        assert!(!ui.event(click(x - 1, y)));
+        assert!(ui.event(click(x + 12, y)));
+        assert_eq!(ui.selected, 3);
+        ui.key(KeyCode::Char('?')).unwrap();
+        ui.draw(&mut buf);
+        assert!(!ui.event(click(x + 12, y)));
+        ui.key(KeyCode::Esc).unwrap();
+        assert_eq!(ui.selected, 3);
+        ui.draw(&mut buf);
+        assert_eq!(buf[(x + 1, y)].symbol(), "▸");
+        assert_eq!(buf[(x + 1, y)].bg, ui.theme.ui.selected);
     }
 }
