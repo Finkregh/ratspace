@@ -18,6 +18,18 @@ impl Router {
         if ports.outputs.len() > 40 || validate::ports(&ports.inputs, true).is_err() {
             return;
         }
+        // A picker can become a different component without changing pane ID.
+        if self
+            .outputs
+            .get(&id)
+            .is_some_and(|outputs| outputs.values().any(|o| !ports.outputs.contains(&o.spec)))
+            || self
+                .inputs
+                .get(&id)
+                .is_some_and(|inputs| inputs != &ports.inputs)
+        {
+            self.forget(id, mux);
+        }
         self.inputs.insert(id, ports.inputs);
         for p in ports.outputs {
             if validate::spec(&p, true).is_err()
@@ -128,6 +140,14 @@ impl Router {
     }
 }
 fn valid(port: &PortSpec, data: &serde_json::Value) -> bool {
+    // A full PTY read is 8 KiB *before* base64 encoding. Avoid the JSON
+    // round trip and the smaller ordinary component limit for this port.
+    if port.name == "terminal.output" {
+        return *port == ratspace_component::ports::TERMINAL_OUTPUT.spec()
+            && data
+                .as_str()
+                .is_some_and(|s| s.len() <= 8192_usize.div_ceil(3) * 4);
+    }
     validate::samples(port, data.clone(), false).is_ok()
 }
 impl State {
@@ -151,5 +171,19 @@ impl State {
             .filter(|_| self.space.visible)
             .map(|r| &mut r.transfers);
         out.emit(id, msg.data, mux, renderer, &mut Receipt::default());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    #[test]
+    fn full_size_pty_reads_fit_after_encoding() {
+        let port = ratspace_component::ports::TERMINAL_OUTPUT.spec();
+        let data = serde_json::Value::String(STANDARD.encode([0xff; 8192]));
+        assert!(valid(&port, &data));
+        assert!(!valid(&port, &serde_json::Value::String("x".repeat(16384))));
+        assert!(!valid(&port, &serde_json::Value::Null));
     }
 }

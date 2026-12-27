@@ -236,6 +236,12 @@ impl State {
                     && (source.id == n || p.sources.contains(&source.id))
             })
             .ok_or_else(|| RpcError::not_found("remote component"))?;
+        // A replacement may advertise exactly the same ports, but the
+        // original component's subscriptions ended with its lifetime.
+        if reloaded && let Some(link) = self.api.imports.get_mut(key) {
+            link.ports.remove(&n);
+            link.check = Instant::now();
+        }
         if !self.remote_ids(key).contains_key(&n) {
             let pick = Pick::Pane(n);
             self.api_focus_target(launch.source, None)?;
