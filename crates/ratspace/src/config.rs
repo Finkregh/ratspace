@@ -368,4 +368,12 @@ pub(crate) struct MultiplexerBinding {
     pub(crate) with: String,
     /// Action to invoke when this key combination is pressed.
     pub(crate) action: MultiplexerAction,
+    /// Program and arguments a Popup runs, e.g. `["lazygit"]`.
+    #[serde(default)]
+    pub(crate) command: Vec<String>,
+    /// Popup width and height in percent of the workspace (default 80).
+    #[serde(default)]
+    pub(crate) width: Option<u8>,
+    #[serde(default)]
+    pub(crate) height: Option<u8>,
 }

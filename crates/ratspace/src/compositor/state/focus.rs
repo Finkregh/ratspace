@@ -266,6 +266,7 @@ impl State {
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
         // Defer focus changes until Smithay finishes dispatching the key event.
         let mut component = None;
+        let mut popup = None;
         let mut binding_action = None;
         let mut vt_switch = None;
         let mut splash_key = None;
@@ -470,6 +471,7 @@ impl State {
                         })
                         .map(|binding| {
                             component = binding.component.clone();
+                            popup = binding.popup.clone();
                             binding.action
                         })
                         .filter(|action| match action {
@@ -806,6 +808,19 @@ impl State {
             Some(MultiplexerAction::ToggleFloatingPane) => {
                 if let Err(error) = self.toggle_floating_pane() {
                     self.stop_with_error(error.context("toggle floating pane"));
+                }
+            }
+            Some(MultiplexerAction::Popup) => {
+                if let Some(popup) = popup
+                    && let Err(error) = self.toggle_popup(&popup)
+                {
+                    eprintln!("ratspace: popup: {error:#}");
+                    self.notify(
+                        Kind::Warning,
+                        "Popup unavailable",
+                        popup.command.join(" "),
+                        None,
+                    );
                 }
             }
             Some(

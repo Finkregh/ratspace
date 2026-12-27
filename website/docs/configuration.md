@@ -66,6 +66,21 @@ Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> to navigate scrollback. 
 
 </details>
 
+### Popups
+
+Open any terminal program in a floating pane over your tab, like tmux's `display-popup`. Press the same shortcut again to close it, or quit the program. It starts in the current pane's directory.
+
+```toml
+[bindings.multiplexer]
+keys = [
+  # ...the default shortcuts: this list replaces them
+  { key = "g", with = "alt", action = "Popup", command = ["lazygit"] },
+  { key = "s", with = "alt", action = "Popup", command = ["systemctl-tui"], width = 90, height = 90 },
+]
+```
+
+`width` and `height` are percentages of the workspace, 80 by default. Popups open outside Space.
+
 ## Keyboard layout
 
 Set an XKB layout and run `ratspace reload`. Omit `layout` to use the XKB default.
