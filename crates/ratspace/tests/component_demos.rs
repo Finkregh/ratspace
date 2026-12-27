@@ -313,7 +313,7 @@ fn render_examples() {
         );
         record(
             "remotes",
-            14,
+            if width == 38 { 14 } else { 22 },
             &[
                 ("online", &[]),
                 ("tabs", &[Enter]),

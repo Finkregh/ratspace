@@ -145,7 +145,7 @@ Track Codex and Claude Code token usage, estimated costs and [reported totals](a
 
 Browse [remote machines](remotes.md), sessions, tabs and panes with the arrow keys. Press <kbd>Enter</kbd> on a pane to import it or jump to it if it's already here. Press <kbd>e</kbd> to [name and color the machine](remotes.md#give-a-machine-a-name-and-color).
 
-Try importing **server logs**, then give the server a name and color.
+Press <kbd>?</kbd> for shortcuts on the selected row. Try importing **server logs**, then give the server a name and color.
 
 <div class="component-demo" data-example="remotes"></div>
 

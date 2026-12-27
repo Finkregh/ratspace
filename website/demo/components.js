@@ -389,11 +389,13 @@ const remoteSteps = {
   named: [['', 'Restart example', 'online']]
 }
 pane('remotes', 'online', state => remoteSteps[state], (lines, state, draw) => {
-  if (state === 'online') clickable(lines[2], () => draw('tabs'))
+  // The picker centers its tree and adds a wordmark in taller panes.
+  const row = label => lines.find(line => line.textContent.includes(label))
+  if (state === 'online') clickable(row('work'), () => draw('tabs'))
   if (['tabs', 'panes', 'logs'].includes(state)) {
-    clickable(lines[2], () => draw('online'))
-    clickable(lines[3], () => draw('tabs'))
-    clickable(lines[4], () => draw('panes'))
-    clickable(lines[5], () => draw(state === 'logs' ? 'linked' : 'logs'))
+    clickable(row('work'), () => draw('online'))
+    clickable(row('Tab 1'), () => draw('tabs'))
+    clickable(row('npm run dev'), () => draw('panes'))
+    clickable(row('server logs'), () => draw(state === 'logs' ? 'linked' : 'logs'))
   }
 })
