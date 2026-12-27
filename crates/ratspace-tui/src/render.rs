@@ -1,4 +1,4 @@
-use crate::{Image, View};
+use crate::View;
 use ratatui::{
     buffer::Buffer,
     layout::{Margin, Rect},
@@ -29,7 +29,7 @@ pub(super) fn crop(grid: &Buffer, r: Rect) -> (u16, u16) {
 }
 
 impl View {
-    pub(super) fn draw(&self, b: &mut Buffer) {
+    pub(super) fn draw(&mut self, b: &mut Buffer) {
         let Some(meta) = &self.meta else { return };
         if b.area.width < 3 || b.area.height < 2 {
             return;
@@ -67,6 +67,7 @@ impl View {
                 }
             }
         }
+        let kitty = self.kitty_pane();
         for r in &self.regions {
             let Some(pane) = meta.panes.iter().find(|p| p.id == r.id) else {
                 continue;
@@ -89,10 +90,14 @@ impl View {
                 .border_style(Style::new().fg(if self.active == r.id { GOLD } else { STAR }))
                 .title(title)
                 .render(area, b);
-            let Some(frame) = self.frames.get(&r.id) else {
+            let Some(frame) = self.frames.get_mut(&r.id) else {
                 continue;
             };
             let inner = area.inner(Margin::new(1, 1));
+            if pane.graphical && frame.image.is_some() {
+                frame.draw_image(b, inner, kitty == Some(r.id));
+                continue;
+            }
             if let Some(grid) = &frame.grid {
                 let (sx, sy) = crop(grid, area);
                 for y in 0..inner.height.min(grid.area.height.saturating_sub(sy)) {
@@ -104,20 +109,14 @@ impl View {
                     }
                 }
                 if let Some(image) = &frame.image {
-                    let dest = if pane.graphical {
-                        inner
-                    } else {
-                        Rect::new(
-                            inner.x.saturating_add(image.area.x),
-                            inner.y.saturating_add(image.area.y),
-                            image.area.width,
-                            image.area.height,
-                        )
-                        .intersection(inner)
-                    };
-                    if !self.kitty_image(r.id) {
-                        half_blocks(b, dest, image);
-                    }
+                    let dest = Rect::new(
+                        inner.x.saturating_add(image.area.x),
+                        inner.y.saturating_add(image.area.y),
+                        image.area.width,
+                        image.area.height,
+                    )
+                    .intersection(inner);
+                    frame.draw_image(b, dest, false);
                 }
             }
         }
@@ -160,23 +159,6 @@ impl View {
         );
     }
 }
-fn half_blocks(b: &mut Buffer, dest: Rect, img: &Image) {
-    for y in 0..dest.height {
-        for x in 0..dest.width {
-            let col = u32::from(x) * u32::from(img.width) / u32::from(dest.width);
-            let color = |k: u32| {
-                let row =
-                    (u32::from(y) * 2 + k) * u32::from(img.height) / (u32::from(dest.height) * 2);
-                let i = ((row * u32::from(img.width) + col) * 4) as usize;
-                Color::Rgb(img.pixels[i], img.pixels[i + 1], img.pixels[i + 2])
-            };
-            b[(x + dest.x, y + dest.y)]
-                .set_symbol("▀")
-                .set_fg(color(0))
-                .set_bg(color(1));
-        }
-    }
-}
 fn connector(b: &mut Buffer, a: Rect, z: Rect, t: f32) {
     let (x, y) = (a.x + a.width / 2, a.y + a.height / 2);
     let (u, v) = (z.x + z.width / 2, z.y + z.height / 2);
@@ -210,23 +192,6 @@ fn connector(b: &mut Buffer, a: Rect, z: Rect, t: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn previews_keep_both_vertical_pixels() {
-        let area = Rect::new(0, 0, 1, 1);
-        let mut b = Buffer::empty(area);
-        half_blocks(
-            &mut b,
-            area,
-            &Image {
-                area,
-                width: 1,
-                height: 2,
-                pixels: [255, 0, 0, 255, 0, 0, 255, 255].into(),
-            },
-        );
-        assert_eq!(b[(0, 0)].fg, Color::Rgb(255, 0, 0));
-        assert_eq!(b[(0, 0)].bg, Color::Rgb(0, 0, 255));
-    }
     #[test]
     fn follow_the_cursor_when_a_host_grid_is_larger_than_the_terminal() {
         let mut grid = Buffer::empty(Rect::new(0, 0, 100, 50));

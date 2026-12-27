@@ -10,9 +10,9 @@ repository.workspace = true
 [dependencies]
 anyhow.workspace = true
 serde_json = "1"
-base64 = "0.22"
-flate2 = "1"
+image = { version = "0.25", default-features = false }
 ratatui = { workspace = true, features = ["crossterm"] }
+ratatui-image = { version = "12", default-features = false }
 crossterm = "0.29"
 ratspace-client = { version = "0.4.0", path = "../ratspace-client" }
 ratspace-protocol = { version = "0.4.0", path = "../ratspace-protocol" }

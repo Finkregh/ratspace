@@ -97,7 +97,7 @@ Press <kbd>Alt</kbd>+<kbd>Space</kbd> to spread out your panes. Drag a title to 
 
 The [terminal leader](configuration.md#key-bindings) is independent of the desktop leader. Use `ratspace attach --tui work` to force terminal mode.
 
-You can click and type in graphical apps rendered with colored blocks. For sharper graphics in a compatible terminal, try `RATSPACE_TUI_GRAPHICS=kitty ratspace attach --tui work`.
+You can click and type in graphical apps rendered with colored blocks. If your terminal supports Kitty Unicode placeholders, try `RATSPACE_TUI_GRAPHICS=kitty ratspace attach --tui work` for a sharper view of the focused app. Space keeps using blocks.
 
 </details>
 

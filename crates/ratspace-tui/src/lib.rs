@@ -1,6 +1,6 @@
 //! An ordinary terminal is a viewer. The host owns PTYs and component processes.
+mod graphics;
 mod input;
-mod kitty;
 mod layout;
 mod render;
 
@@ -13,6 +13,7 @@ use crossterm::{
     execute,
 };
 use ratatui::{buffer::Buffer, layout::Rect};
+use ratatui_image::protocol::Protocol;
 use ratspace_client::{Change, Client, Image, Sender, model::Workspace};
 use rustc_hash::FxHashMap;
 use std::{
@@ -32,6 +33,7 @@ enum Message {
 struct Surface {
     grid: Option<Buffer>,
     image: Option<Image>,
+    encoded: Option<Protocol>,
     changed: Option<Instant>,
 }
 #[derive(Default)]
@@ -129,7 +131,6 @@ pub fn run(mut client: Client, leader: &str) -> Result<()> {
         }
     });
     let result = (|| -> Result<()> {
-        let mut overlay = kitty::Overlay::default();
         let mut view = View {
             kitty: std::env::var("RATSPACE_TUI_GRAPHICS").is_ok_and(|s| s == "kitty"),
             leader: Some(leader),
@@ -174,9 +175,6 @@ pub fn run(mut client: Client, leader: &str) -> Result<()> {
                 view.arrange(bounds);
                 view.draw(frame.buffer_mut());
             })?;
-            if view.kitty {
-                overlay.draw(&view)?;
-            }
             view.subscribe(&sender)?;
         }
     })();
@@ -233,7 +231,8 @@ impl View {
                 {
                     let s = self.frames.entry(id).or_default();
                     if let Some(image) = update.image.take() {
-                        s.image = image
+                        s.image = image;
+                        s.encoded = None;
                     }
                     update.apply(&mut s.grid)?;
                     s.changed = Some(Instant::now());
@@ -268,7 +267,7 @@ impl View {
             .max()
             .unwrap_or(1)
             .saturating_mul(2);
-        let (w, h) = if self.kitty_image(self.active) {
+        let (w, h) = if self.kitty_pane().is_some() {
             (w.saturating_mul(8).min(800), h.saturating_mul(8).min(480))
         } else {
             (w, h)
@@ -276,6 +275,12 @@ impl View {
         let next = (ids, w, h);
         if self.subscribed.as_ref() != Some(&next) {
             tx.subscribe(next.0.clone(), w, h)?;
+            // Hidden panes need only their original pixels for the next visit.
+            for (id, frame) in &mut self.frames {
+                if frame.encoded.is_some() && !next.0.contains(id) {
+                    frame.encoded = None;
+                }
+            }
             self.focus = self.focus.filter(|n| next.0.contains(n));
             self.subscribed = Some(next);
         }
