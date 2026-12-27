@@ -108,6 +108,55 @@ pub(super) fn check_initial_size(socket: UnixStream, expected: (i32, i32)) {
     }
 }
 
+#[allow(dead_code)] // Only session tests drive the viewer keyboard.
+pub(super) fn exercise_fullscreen(socket: UnixStream, toggle: impl Fn(), resize: impl Fn()) {
+    let connection = Connection::from_socket(socket).unwrap();
+    let (registry, mut queue) = registry_queue_init::<Client>(&connection).unwrap();
+    let q = queue.handle();
+    let compositor: wl_compositor::WlCompositor = registry.bind(&q, 1..=1, ()).unwrap();
+    let wm: xdg_wm_base::XdgWmBase = registry.bind(&q, 1..=1, ()).unwrap();
+    let surface = compositor.create_surface(&q, ());
+    let xdg = wm.get_xdg_surface(&surface, &q, ());
+    let window = xdg.get_toplevel(&q, ());
+    window.set_maximized();
+    surface.commit();
+    let mut client = Client::default();
+    queue.roundtrip(&mut client).unwrap();
+    let tiled = client.window_size;
+    assert!(
+        tiled.0 < 800 || tiled.1 < 480,
+        "expected a split, got {tiled:?}"
+    );
+    for keyboard in [false, true] {
+        if keyboard {
+            toggle();
+        } else {
+            window.set_fullscreen(None);
+        }
+        wait_for(&mut queue, &mut client, |c| c.fullscreen);
+        assert_eq!(client.window_size, (800, 480));
+        surface.commit();
+        if keyboard {
+            toggle();
+        } else {
+            window.unset_fullscreen();
+        }
+        wait_for(&mut queue, &mut client, |c| !c.fullscreen);
+        assert_eq!(client.window_size, tiled);
+        assert!(client.maximized);
+    }
+    window.set_fullscreen(None);
+    wait_for(&mut queue, &mut client, |c| c.fullscreen);
+    resize();
+    wait_for(&mut queue, &mut client, |c| c.window_size == (1024, 600));
+    assert!(client.fullscreen);
+    // Destroy the player without sending unset_fullscreen first.
+    window.destroy();
+    xdg.destroy();
+    surface.destroy();
+    queue.roundtrip(&mut client).unwrap();
+}
+
 pub(super) fn exercise(socket: UnixStream, inspect: impl FnOnce()) {
     exercise_with_buffer(socket, (64, 64), |_| inspect());
 }

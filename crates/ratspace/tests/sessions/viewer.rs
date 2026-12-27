@@ -2713,3 +2713,92 @@ fn remotes_imports_sibling_sessions_independently_on_this_machine() {
         "pane-1"
     );
 }
+
+#[test]
+fn app_fullscreen_requests_and_shortcuts_restore_the_split_in_both_views() {
+    for mode in ["multiplexer", "space"] {
+        let home = Home::new();
+        home.config("compositor.animations.enabled = false\nbar.command = []");
+        let info = home.run(&["open", "work", "--size", "800x480"]);
+        let peer = Viewer::attach(&info);
+        peer.shortcut(57, false); // N
+        until(|| home.run(&["pane", "list"]).as_array().unwrap().len() == 2);
+        if mode == "space" {
+            home.run(&["mode", "space"]);
+        }
+        client::exercise_fullscreen(
+            UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+            || peer.shortcut(52, false),
+            || {
+                peer.send(json!({"Resize":{"width":1024,"height":600,"scale":1.0}}));
+                // The host applies the resize once the viewer releases its first frame.
+                peer.send(json!("Ready"));
+            },
+        );
+        until(|| home.run(&["pane", "inspect", "pane-2"])["focused"] == true);
+        peer.shortcut(57, false);
+        until(|| home.run(&["pane", "list"]).as_array().unwrap().len() == 3);
+    }
+}
+
+#[test]
+fn fullscreen_component_restores_its_size_and_position() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nbar.command = []");
+    let info = home.run(&["open", "work", "--size", "800x480"]);
+    let peer = Viewer::attach(&info);
+    home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
+    let size = || {
+        let v = home.run(&["component", "inspect", "pane-2"]);
+        (v["cols"].as_u64().unwrap(), v["rows"].as_u64().unwrap())
+    };
+    for mode in ["multiplexer", "space"] {
+        if mode == "space" {
+            home.run(&["mode", "space"]);
+        }
+        let original = size();
+        let geometry = || {
+            home.run(&["pane", "inspect", "pane-2"])
+                [if mode == "space" { "space" } else { "geometry" }]
+            .clone()
+        };
+        let before = geometry();
+        peer.shortcut(52, false); // Super+Z
+        until(|| size().0 > original.0);
+        peer.shortcut(52, false);
+        until(|| size() == original);
+        assert_eq!(geometry(), before);
+    }
+}
+
+#[test]
+fn fullscreen_terminal_refits_the_pty_and_restores_it_on_focus_change() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nbar.command = []");
+    let info = home.run(&["open", "work", "--size", "800x480"]);
+    let peer = Viewer::attach(&info);
+    peer.shortcut(57, false);
+    until(|| home.run(&["pane", "list"]).as_array().unwrap().len() == 2);
+    let path = home.0.path().join("dimensions");
+    let size = || {
+        home.run(&[
+            "send",
+            "-b",
+            "pane-2",
+            "--submit",
+            &format!("stty size > {}", path.display()),
+        ]);
+        until(|| std::fs::read_to_string(&path).is_ok_and(|s| s.contains('\n')));
+        let dims = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let mut it = dims.split_whitespace().map(|s| s.parse::<u16>().unwrap());
+        (it.next().unwrap(), it.next().unwrap())
+    };
+    let original = size();
+    peer.shortcut(52, false);
+    until(|| size().1 > original.1);
+    assert!(size().0 > original.0, "title row still reserved");
+    peer.shortcut(43, false); // Super+H
+    until(|| home.run(&["pane", "inspect", "pane-1"])["focused"] == true);
+    assert_eq!(size(), original);
+}

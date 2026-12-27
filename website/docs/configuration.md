@@ -28,6 +28,7 @@ The [terminal viewer](remotes.md#from-an-ssh-terminal) uses <kbd>Alt</kbd> by de
 | <kbd>H</kbd> / <kbd>L</kbd> | Previous or next pane. In Space, cycle across tabs. |
 | <kbd>A</kbd> / <kbd>Shift</kbd> + <kbd>A</kbd> | [Jump to an alert](api.md#program-status) or return |
 | <kbd>M</kbd> / <kbd>R</kbd> | Move or resize with arrows. <kbd>Enter</kbd> finishes. |
+| <kbd>Z</kbd> | Toggle fullscreen for the focused pane in either view |
 | <kbd>E</kbd> | Open scrollback in your editor |
 | <kbd>P</kbd> | [Pin or unpin a pane across tabs](api.md#sticky-panes) |
 | <kbd>T</kbd> / <kbd>X</kbd> | Open or close a tab |
