@@ -1,4 +1,5 @@
 //! Launch and reload native components through the owner-only workspace socket.
+use super::super::panes::Split;
 use super::{PaneId, Request, RpcError, State};
 use crate::multiplexer::Pane;
 use anyhow::{Context, Result};
@@ -97,7 +98,7 @@ impl State {
         let file = match request.params.get("file") {
             None => None,
             Some(Value::String(path))
-                if name == "preview"
+                if name == "explorer"
                     && std::path::Path::new(path).is_absolute()
                     && !path.contains('\0') =>
             {
@@ -105,21 +106,40 @@ impl State {
             }
             _ => {
                 return Err(RpcError::invalid(
-                    "file requires preview and an absolute path",
+                    "file requires explorer and an absolute path",
                 ));
             }
         };
-        let launch = crate::components::Launch { name, scope, file };
+        let launch = crate::components::Launch {
+            name,
+            scope,
+            file,
+            position: None,
+            confirm: false,
+        };
+        let target = match request.selector()? {
+            Some(_) => PaneId::from_external(request.numeric_id("pane")?)
+                .ok_or_else(|| RpcError::invalid("invalid pane id"))?,
+            None => self
+                .multiplexer
+                .as_ref()
+                .context("multiplexer unavailable")?
+                .active_pane_id(),
+        };
+        self.open_component_for_pane(launch, target)
+    }
+
+    pub(in crate::compositor::state) fn open_component_for_pane(
+        &mut self,
+        launch: crate::components::Launch<'_>,
+        target: PaneId,
+    ) -> Result<Value, RpcError> {
+        let name = launch.name;
         let mux = self
             .multiplexer
             .as_ref()
             .context("multiplexer unavailable")?;
         let active = mux.active_pane_id();
-        let target = match request.selector()? {
-            Some(_) => PaneId::from_external(request.numeric_id("pane")?)
-                .ok_or_else(|| RpcError::invalid("invalid pane id"))?,
-            None => active,
-        };
         let target_pane = mux
             .pane(target)
             .ok_or_else(|| RpcError::not_found("pane"))?;
@@ -147,33 +167,35 @@ impl State {
             }
             let pane = mux.pane(id).context("component unavailable")?;
             let source = pane.source();
-            if source.is_none() && scope != ratspace_component::workspace::Scope::Workspace {
-                return Err(RpcError::invalid("source closed, use workspace scope"));
-            }
-            let cwd = source
-                .and_then(|id| mux.pane(id))
-                .and_then(Pane::working_directory)
-                .or_else(|| pane.working_directory())
-                .context("cannot determine component directory")?;
-            let mut next = Pane::component(
-                launch,
-                &cwd,
-                &self.socket_name,
-                &self.environment,
-                id,
-                source,
+            let cwd = launch.directory(
+                source
+                    .and_then(|id| mux.pane(id))
+                    .and_then(Pane::working_directory)
+                    .or_else(|| pane.working_directory()),
             )?;
+            let mut next = Pane::component(launch, &cwd, &self.host, id, source)?;
+            // The confirmation pane for a restored external component holds its
+            // settings until the user approves the actual executable.
+            if pane.component_name() == Some(name)
+                && let Some(config) = pane.component_config()
+            {
+                next.restore_component_config(config.clone())?;
+            }
             next.sources.clone_from(&pane.sources);
             next.font_scale = pane.font_scale;
             let (cols, rows) = pane.size();
             next.resize(cols, rows)?;
+            self.forget_ports(id);
             let current = self
                 .multiplexer
                 .as_mut()
                 .and_then(|mux| mux.pane_mut(id))
                 .context("component unavailable")?;
             self.pty_reapers
-                .push(std::mem::replace(current, next).close());
+                .extend(std::mem::replace(current, next).close());
+            if let Some(renderer) = &mut self.terminal_renderer {
+                renderer.transfers.forget(id);
+            }
             self.api
                 .record(source.unwrap_or(id), "Component opened", name);
             self.shell_key_repeat = None;
@@ -195,7 +217,7 @@ impl State {
                     .map(|(surface, _)| surface.clone());
                 self.api_focus_target(target, window)?;
             }
-            self.split_active_pane(Some(launch))?;
+            self.split_active_pane(Split::Component(launch))?;
             let id = self
                 .multiplexer
                 .as_ref()
@@ -219,6 +241,9 @@ impl State {
             .as_ref()
             .and_then(|mux| mux.pane(id))
             .context("component unavailable")?;
+        if existing.is_some() {
+            crate::components::remember(name);
+        }
         Ok(json!({
             "id": id.external(), "component": name, "pid": pane.process_id(),
             "scope": pane.scope(), "source_panes":pane.sources.iter().map(|id|id.external()).collect::<Vec<_>>(), "source_pane": pane.source().map(PaneId::external), "reloaded": existing.is_some()

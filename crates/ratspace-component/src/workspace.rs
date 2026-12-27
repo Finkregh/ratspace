@@ -45,16 +45,27 @@ impl Scope {
     }
 }
 
-fn component_id() -> io::Result<String> {
+pub(crate) fn component_id() -> io::Result<String> {
     std::env::var("RATSPACE_PANE").map_err(|_| io::Error::other("missing RATSPACE_PANE"))
 }
 
 #[derive(Deserialize, Debug)]
 pub struct Input {
+    #[serde(default)]
+    pub title: String,
     pub id: String,
     pub component: Option<String>,
+    /// The currently visible graphical app, if any, over this pane.
+    #[serde(default)]
+    pub app: Option<String>,
+    /// A graphical child window has no underlying terminal to accept input.
+    #[serde(default)]
+    pub dialog: bool,
     pub cwd: Option<std::path::PathBuf>,
     pub data: Value,
+    /// Latest values by state port name. Signals and samples are never retained.
+    #[serde(default)]
+    pub state: std::collections::BTreeMap<String, Value>,
 }
 
 /// Current input panes in connection order, including their latest published values.

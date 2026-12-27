@@ -106,6 +106,7 @@ impl Explorer {
                     buffer.set_string(x, y, visible.as_str(), color);
                 }
             }
+            super::super::scrollbar(buffer, content, view.lines.len(), self.rows, view.offset);
             if area.height > 1 {
                 let hint = if !self.project.git || self.tree.entries[self.tree.cursor].status == 'D'
                 {
@@ -118,14 +119,12 @@ impl Explorer {
                 Line::from(hint).fg(MUTED).render(footer, buffer);
             }
         } else {
-            let name = clean(
-                &self
-                    .project
-                    .cwd
-                    .file_name()
-                    .unwrap_or(self.project.cwd.as_os_str())
-                    .to_string_lossy(),
-            );
+            let name = if self.project.recent {
+                "Newest first"
+            } else {
+                "Name"
+            }
+            .to_owned();
             let title = if self.project.changed_only {
                 "Changes".to_owned()
             } else {
@@ -143,15 +142,49 @@ impl Explorer {
             Line::from(vec![format!(" {title}").fg(TEXT).bold(), count.fg(GOLD)])
                 .render(header, buffer);
             if content.height > 0 {
-                self.draw_tree(buffer, content);
+                let mut names = content;
+                if content.width > 18 {
+                    let compact = content.width < 28;
+                    let width = if compact { 6 } else { 10 };
+                    names.width -= width + 1;
+                    let now = std::time::SystemTime::now();
+                    for (entry, row) in self
+                        .tree
+                        .entries
+                        .iter()
+                        .skip(self.tree.offset)
+                        .zip(content.rows())
+                    {
+                        let Some(time) = entry.modified else { continue };
+                        let seconds = now.duration_since(time).unwrap_or_default().as_secs();
+                        let age = match seconds {
+                            0..60 => format!("{seconds}s"),
+                            60..3600 => format!("{}m", seconds / 60),
+                            3600..86400 => format!("{}h", seconds / 3600),
+                            _ => format!("{}d", seconds / 86400),
+                        };
+                        Line::from(if compact { age } else { format!("{age} ago") })
+                            .fg(MUTED)
+                            .right_aligned()
+                            .render(Rect::new(names.right(), row.y, width, 1), buffer);
+                    }
+                }
+                self.draw_tree(buffer, names);
+                super::super::scrollbar(
+                    buffer,
+                    content,
+                    self.tree.entries.len(),
+                    self.rows,
+                    self.tree.offset,
+                );
             }
             if area.height > 1 {
                 let hint = if !self.project.git {
-                    " enter open   r refresh"
+                    " ↵ open   s sort"
                 } else if self.project.changed_only {
                     " c tree   d diff   ↵ open"
                 } else {
-                    " c changes   d diff   ↵ open"
+                    " ↵ open   s sort   c changes   d diff"
                 };
                 Line::from(hint).fg(MUTED).render(footer, buffer);
             }

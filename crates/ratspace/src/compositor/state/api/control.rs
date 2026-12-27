@@ -120,6 +120,53 @@ impl State {
             .multiplexer
             .as_ref()
             .ok_or_else(|| RpcError::not_found("workspace"))?;
+        let tab = req
+            .params
+            .get("tab")
+            .map(|value| {
+                value
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| RpcError::invalid("tab must be a positive number"))
+            })
+            .transpose()?;
+        if matches!(req.method.as_str(), "pane.pin" | "pane.unpin") {
+            let id = if req.selector()?.is_some_and(|s| s.starts_with("app-")) {
+                self.app_target(req)?.0
+            } else {
+                PaneId::from_external(req.numeric_id("pane")?)
+                    .ok_or_else(|| RpcError::invalid("invalid pane id"))?
+            };
+            let rule = if req.method == "pane.pin" {
+                Some(
+                    serde_json::from_value(req.params["tabs"].clone()).map_err(|_| {
+                        RpcError::invalid("tabs must be '*' or 1 to 32 positive numbers")
+                    })?,
+                )
+            } else {
+                None
+            };
+            self.pin_pane(id, rule)?;
+            return Ok(json!({"id":id.external()}));
+        }
+        if matches!(req.method.as_str(), "pane.move" | "app.move") {
+            let number = tab.ok_or_else(|| RpcError::invalid("tab is required"))?;
+            let (id, surface) = if req.method == "app.move" {
+                let (id, surface) = self.app_target(req)?;
+                (id, Some(surface))
+            } else {
+                let id = PaneId::from_external(req.numeric_id("pane")?)
+                    .ok_or_else(|| RpcError::invalid("invalid pane id"))?;
+                let surface = self.window_panes.iter().rev().find_map(|(s, pane)| {
+                    (*pane == id && !self.terminal_visible_panes.contains(&id)).then(|| s.clone())
+                });
+                (id, surface)
+            };
+            self.api_focus_target(id, surface)?;
+            self.move_pane_to_tab(number)?;
+            return Ok(json!({"id":id.external(),"tab":number}));
+        }
         if req.method == "pane.run" {
             let spec: CommandSpec = serde_json::from_value(req.params.clone())
                 .map_err(|_| RpcError::invalid("expected argv, absolute cwd and optional label"))?;
@@ -141,12 +188,12 @@ impl State {
                 return Err(RpcError::invalid("invalid or already running pane label"));
             }
             let id = mux.next_pane_id();
-            self.spawn_tab(None, Some(&spec))?;
+            self.spawn_tab(tab, Some(&spec))?;
             if self.multiplexer.as_ref().and_then(|m| m.pane(id)).is_none() {
                 return Err(RpcError::invalid("not enough space"));
             }
             if self.space.visible {
-                self.sync_space_layout();
+                self.relocate_space_pane(id);
                 self.update_space_placements(true)?;
                 self.api_focus_target(id, None)?;
             }
@@ -167,10 +214,34 @@ impl State {
             .pane(id)
             .filter(|p| p.is_open())
             .ok_or_else(|| RpcError::not_found("pane"))?;
+        if req.params["visible"] == true && self.visible_app(id).is_some() {
+            return Err(RpcError::invalid("terminal is behind an app"));
+        }
         match req.method.as_str() {
-            "pane.capture" => Ok(
-                json!({"id":id.external(),"text":capture(pane),"cursor":pane.terminal().map(|t|t.screen().cursor_position())}),
-            ),
+            "pane.capture" => {
+                let selection = pane
+                    .terminal()
+                    .filter(|_| req.params["selection"] == true)
+                    .and_then(|terminal| terminal.selected_text());
+                Ok(json!({
+                    "id": id.external(),
+                    "text": selection.unwrap_or_else(|| capture(pane)),
+                    "cursor": pane.terminal().map(|t|t.screen().cursor_position())
+                }))
+            }
+            "pane.dismiss" => {
+                let pane = self
+                    .multiplexer
+                    .as_mut()
+                    .and_then(|m| m.pane_mut(id))
+                    .ok_or_else(|| RpcError::not_found("pane"))?;
+                if pane.resume.take().is_none() {
+                    return Err(RpcError::invalid("pane has no saved command"));
+                }
+                pane.command = None;
+                self.schedule_save();
+                Ok(json!({"dismissed":id.external()}))
+            }
             "pane.wait" if pane.command.is_some() => Ok(json!({"id":id.external(),"done":false})),
             "pane.wait" => Err(RpcError::invalid(
                 "wait requires a command started with run",
@@ -180,6 +251,7 @@ impl State {
                 Ok(json!({"id":id.external(),"requested":true}))
             }
             "pane.send" => {
+                let source = self.check_output(&req.params, id, None)?;
                 let send: Send = serde_json::from_value(req.params.clone())
                     .map_err(|_| RpcError::invalid("expected text or key and optional submit"))?;
                 let key = send.key_event()?;
@@ -192,7 +264,18 @@ impl State {
                     .and_then(|m| m.pane_mut(id))
                     .ok_or_else(|| RpcError::not_found("pane"))?;
                 if let Some(terminal) = pane.terminal() {
-                    let mut bytes = send.text.unwrap_or_default().into_bytes();
+                    let text = send.text.unwrap_or_default();
+                    let mut bytes =
+                        if send.paste && terminal.screen().mode(fux_vt::Mode::BracketedPaste) {
+                            let mut bytes = Vec::with_capacity(text.len() + 12);
+                            fux_vt::keys::encode::paste(&text, true, &mut bytes);
+                            bytes
+                        } else if send.paste {
+                            // A bare newline would execute shell commands outside bracketed paste.
+                            text.replace('\n', " ").into_bytes()
+                        } else {
+                            text.into_bytes()
+                        };
                     if let Some(key) = key {
                         bytes.extend(
                             terminal::input::encode_key(key, terminal)
@@ -203,6 +286,7 @@ impl State {
                         return Err(RpcError::new(-32000, "terminal input queue full"));
                     }
                     pane.write_to_shell(&bytes)?;
+                    self.output_pulse(source, id);
                 } else {
                     if send.text.is_some() {
                         return Err(RpcError::invalid("use a named key for component input"));
@@ -226,10 +310,26 @@ struct Send {
     key: Option<String>,
     #[serde(default)]
     submit: bool,
+    #[serde(default)]
+    paste: bool,
 }
 
 impl Send {
     fn key_event(&self) -> Result<Option<KeyEvent>, RpcError> {
+        if self.paste {
+            if self.key.is_some()
+                || self.submit
+                || self
+                    .text
+                    .as_ref()
+                    .is_none_or(|s| s.chars().any(|c| c.is_control() && c != '\n'))
+            {
+                return Err(RpcError::invalid(
+                    "paste requires text without key or submit",
+                ));
+            }
+            return Ok(None);
+        }
         if let Some(key) = &self.key {
             if self.text.is_some() || self.submit {
                 return Err(RpcError::invalid("key and text/submit are exclusive"));
@@ -269,6 +369,13 @@ mod tests {
     #[test]
     fn submission_is_explicit() {
         let parse = |v: Value| serde_json::from_value::<Send>(v).unwrap().key_event();
+        assert!(
+            parse(json!({"text":"x\ny","paste":true}))
+                .unwrap()
+                .is_none()
+        );
+        assert!(parse(json!({"text":"x\ny","paste":true,"submit":true})).is_err());
+        assert!(parse(json!({"text":"\u{1b}[201~","paste":true})).is_err());
         assert!(parse(json!({"text":"x"})).unwrap().is_none());
         assert!(parse(json!({"text":"x\n"})).is_err());
         assert!(parse(json!({"key":"Enter","text":"x"})).is_err());

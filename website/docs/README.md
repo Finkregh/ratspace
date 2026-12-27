@@ -4,7 +4,9 @@ Run terminals and graphical apps side by side on Linux.
 
 ## Install Ratspace
 
-**Cargo**
+[Find a package for your distribution on Repology](https://repology.org/project/ratspace/versions).
+
+**Cargo** (Rust 1.101 or newer)
 
 ```sh
 cargo install ratspace --features tty
@@ -28,16 +30,16 @@ cargo install --git https://github.com/orhun/ratspace --features tty ratspace
 
 ## Run Ratspace
 
-Run `ratspace` in a Wayland session or `ratspace --tty` from a Linux TTY.
+Run `ratspace` on your desktop or from a Linux console (TTY). Press <kbd>Enter</kbd> to start.
 
 ## Try it out
 
-Hold your [<kbd>Leader</kbd> key](#configuration) for shortcuts.
+Hold <kbd>Super</kbd> (the Windows key) for [shortcuts](configuration.md#key-bindings).
 
-1. Run `firefox`. Press <kbd>Leader</kbd>+<kbd>Enter</kbd> to switch between Firefox and its shell.
-2. Split with <kbd>Leader</kbd>+<kbd>N</kbd>. Move between panes with <kbd>Leader</kbd>+<kbd>H</kbd> and <kbd>Leader</kbd>+<kbd>L</kbd>.
-3. Open Explorer with <kbd>Leader</kbd>+<kbd>E</kbd>. Select `README.md` and press <kbd>p</kbd> to preview it.
-4. Press <kbd>Leader</kbd>+<kbd>Space</kbd> to drag panes around. Press it again to tile them.
+1. Run `firefox`. <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> switches between Firefox and its shell.
+2. Split with <kbd>Super</kbd>+<kbd>N</kbd>. Switch panes with <kbd>Super</kbd>+<kbd>H</kbd> or <kbd>Super</kbd>+<kbd>L</kbd>.
+3. Press <kbd>Super</kbd>+<kbd>C</kbd> and choose Explorer. Select `README.md` and press <kbd>p</kbd> to preview it.
+4. Press <kbd>Super</kbd>+<kbd>Space</kbd> to arrange panes freely or return to tiles.
 
 <div id="walkthrough">
 
@@ -45,59 +47,4 @@ Hold your [<kbd>Leader</kbd> key](#configuration) for shortcuts.
 
 </div>
 
-## Configuration
-
-Download the [default config](../../crates/ratspace/config/ratspace.toml) if you don't have one yet.
-
-```sh
-config="${XDG_CONFIG_HOME:-$HOME/.config}/ratspace/ratspace.toml"
-test -e "$config" || curl -fsSL --create-dirs --remove-on-error \
-  https://ratspace.io/ratspace.toml -o "$config"
-```
-
-Set `leader` under `[bindings.multiplexer]`, for example `leader = "super"`.
-Space, move and resize each have their own `leader`. Restart Ratspace to apply changes.
-
-### Key bindings
-
-Hold <kbd>Leader</kbd> and press a key.
-
-| Key | Action |
-| --- | --- |
-| <kbd>N</kbd> / <kbd>Q</kbd> | Open or close a pane |
-| <kbd>H</kbd> / <kbd>L</kbd> | Focus the previous or next pane |
-| <kbd>M</kbd> / <kbd>R</kbd> | Move or resize a pane |
-| <kbd>T</kbd> / <kbd>X</kbd> | Open or close a tab |
-| <kbd>1</kbd> to <kbd>9</kbd> | Switch to a tab or create it |
-| <kbd>Enter</kbd> | Switch between an app and its shell |
-| <kbd>W</kbd> | Close the app window |
-| <kbd>C</kbd> | Open the [component picker](components.md#open-a-component) |
-| <kbd>Y</kbd> | Open the [clipboard history](components.md#clipboard) |
-| <kbd>Space</kbd> | Enter or leave Space |
-
-When moving or resizing, use the arrow keys and press <kbd>Enter</kbd> to finish.
-
-### Status bar
-
-Hold <kbd>Leader</kbd>+<kbd>Shift</kbd> for the status bar or <kbd>Leader</kbd> for tab numbers.
-Install [i3status](https://i3wm.org/docs/i3status.html) for the default bar,
-or use any command that speaks the [i3bar protocol](https://i3wm.org/docs/i3bar-protocol.html).
-
-To show a smaller bar at the bottom, edit `[bar]` in `ratspace.toml`.
-
-```toml
-[bar]
-command = ["i3status"]
-position = "bottom"
-font_size = 18.0
-```
-
-### Clipboard history
-
-Set `history_entries` to change how many copies are kept, or to `0` to disable the history.
-It's stored unencrypted in `~/.local/state/ratspace/clipboard.db`.
-
-```toml
-[clipboard]
-history_entries = 100
-```
+Detach with <kbd>Super</kbd>+<kbd>D</kbd> to keep your [session](sessions.md) running. Return with `ratspace attach`.

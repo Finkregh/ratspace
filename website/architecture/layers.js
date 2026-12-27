@@ -34,7 +34,7 @@
     },
     widgets: {
       title: 'Linked tools.',
-      text: '<a href="https://ratatui.rs/">Ratatui</a> components can share data. Select a file in Explorer and Preview shows its contents.',
+      text: '<a href="https://ratatui.rs/">Ratatui</a> components can share data. Select a changed file in Explorer to review its patch in Diff.',
       pin: [857, 408], depth: 24,
       guides: [[43, 483], [377, 483], [440, 483], [857, 483]], target: 'layout'
     },
@@ -45,8 +45,8 @@
       guides: [[42, 44], [858, 44], [42, 484], [858, 484]], target: 'display'
     },
     display: {
-      title: 'One frame.',
-      text: 'Ratspace uses <a href="https://github.com/Smithay/smithay">Smithay</a> to bring terminals, graphical apps and components together on one desktop.',
+      title: 'The compositor.',
+      text: 'Ratspace is a Wayland compositor built with <a href="https://github.com/Smithay/smithay">Smithay</a>. It can drive your display and handle input without another desktop running.',
       pin: [900, 506], depth: 182
     }
   }

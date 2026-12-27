@@ -13,16 +13,21 @@ struct Entry {
 #[derive(Default)]
 struct Picker {
     entries: Vec<Entry>,
-    query: String,
+    query: Option<String>,
     selected: usize,
     offset: usize,
-    visible: usize,
-    stride: usize,
+    rows: Vec<Rect>,
     error: Option<String>,
 }
 
 pub(super) fn run() -> anyhow::Result<()> {
-    let entries = serde_json::from_value(workspace::call("component.list", &json!({}))?)?;
+    let mut entries: Vec<Entry> =
+        serde_json::from_value(workspace::call("component.list", &json!({}))?)?;
+    // Ports remains a direct launch shortcut into the Processes pane.
+    entries.retain(|entry| !matches!(entry.name.as_str(), "picker" | "ports"));
+    entries.sort_by_cached_key(|e| {
+        std::cmp::Reverse(recent(&e.name).and_then(|path| path.metadata().ok()?.modified().ok()))
+    });
     ratspace_component::run(Picker {
         entries,
         ..Default::default()
@@ -30,21 +35,65 @@ pub(super) fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
+fn recent(name: &str) -> Option<std::path::PathBuf> {
+    // Component names can include paths. Never use them as a relative path.
+    Some(
+        dirs::state_dir()?
+            .join("ratspace/recent")
+            .join(format!("component-{}", name.replace('/', "%2F"))),
+    )
+}
+pub(crate) fn remember(name: &str) {
+    if name == "picker" || !super::Builtin::recognizes(name) {
+        return;
+    }
+    if let Some(path) = recent(name)
+        && let Some(dir) = path.parent()
+        && std::fs::create_dir_all(dir).is_ok()
+        && let Ok(file) = tempfile::NamedTempFile::new_in(dir)
+    {
+        let _ = file.persist(path);
+    }
+}
+
 impl Picker {
     fn choices(&self) -> impl Iterator<Item = &Entry> {
         self.entries.iter().filter(|e| {
-            e.name != "picker"
-                && (e.name.contains(&self.query)
-                    || e.description.to_lowercase().contains(&self.query))
+            self.query.as_ref().is_none_or(|query| {
+                e.name.contains(query) || e.description.to_lowercase().contains(query)
+            })
         })
     }
+
+    fn choice_at(&self, point: Position) -> Option<usize> {
+        self.rows
+            .iter()
+            .position(|row| row.contains(point))
+            .map(|index| self.offset + index)
+    }
+
+    fn cancel_search(&mut self) {
+        // Keep the highlighted result selected in the unfiltered list.
+        let selected = self
+            .choices()
+            .nth(self.selected)
+            .and_then(|entry| self.entries.iter().position(|e| e.name == entry.name));
+        self.query = None;
+        self.selected = selected.unwrap_or(0);
+    }
+
     fn choose(&mut self) {
         let Some(entry) = self.choices().nth(self.selected) else {
             return;
         };
+        let scope = if matches!(entry.name.as_str(), "notifications" | "snapshots") {
+            Scope::Workspace
+        } else {
+            Scope::current()
+        };
         self.error = workspace::call(
             "component.open",
-            &json!({"id":std::env::var("RATSPACE_PANE").ok(),"component":entry.name, "scope":Scope::current()}),
+            &json!({"id":std::env::var("RATSPACE_PANE").ok(),"component":entry.name, "scope":scope}),
         )
         .err()
         .map(|e| e.to_string());
@@ -53,100 +102,130 @@ impl Picker {
 
 impl Component for Picker {
     fn render(&mut self, buf: &mut Buffer) {
+        self.rows.clear();
         let area = buf.area;
         if area.is_empty() {
             return;
         }
         buf.set_style(area, Style::default().bg(PANEL).fg(TEXT));
-        let mut lines = area.rows();
-        Line::from(vec![" ".into(), format!("{}▏", self.query).fg(BLUE)])
-            .render(lines.next().unwrap(), buf);
-        let count = self.choices().count();
-        self.stride = if area.width < 56 && area.height >= 6 {
-            2
-        } else {
-            1
+        let search = match &self.query {
+            Some(query) => format!("/{query}▏").fg(BLUE),
+            None => "/ Search".fg(MUTED),
         };
-        self.visible = usize::from(area.height.saturating_sub(2)) / self.stride;
-        if self.visible == 0 {
+        let mut search = Line::from(search);
+        if search.width() > usize::from(area.width) {
+            search = search.right_aligned();
+        }
+        search.render(area.rows().next().unwrap(), buf);
+
+        let footer = u16::from(area.height >= 5);
+        let height = area.height - 1 - footer;
+        if height == 0 {
             return;
         }
-        self.offset = self
+        if footer != 0 {
+            let help = match (self.query.is_some(), area.width) {
+                (true, 28..) => "Tab Next   ↵ Open   Esc Back",
+                (false, 27..) => "↑↓ j/k   Enter/l Open   Esc",
+                (true, 17..) => "Tab Next   ↵ Open",
+                (false, 17..) => "↑↓   Enter Open",
+                _ => "↵ Open",
+            };
+            Line::from(self.error.as_deref().unwrap_or(help))
+                .fg(MUTED)
+                .render(area.rows().next_back().unwrap(), buf);
+        }
+        let body = Rect::new(area.x, area.y + 1, area.width, height);
+        let label_width = self
+            .entries
+            .iter()
+            .map(|e| e.name.len() as u16)
+            .max()
+            .unwrap_or(0);
+        let column = label_width + 2;
+        let mut rows = std::mem::take(&mut self.rows);
+        let count = self.choices().count();
+        if count == 0 {
+            Line::from("No matches").fg(MUTED).render(body, buf);
+            return;
+        }
+        let visible = usize::from(height);
+        let offset = self
             .offset
             .min(self.selected)
-            .max((self.selected + 1).saturating_sub(self.visible));
-        for (i, e) in self
-            .choices()
-            .enumerate()
-            .skip(self.offset)
-            .take(self.visible)
-        {
-            let Some(line) = lines.next() else { break };
-            if i == self.selected {
-                buf.set_style(line, Style::default().bg(SELECTED));
+            .max((self.selected + 1).saturating_sub(visible))
+            .min(count.saturating_sub(visible));
+        for (i, (entry, row)) in self.choices().skip(offset).zip(body.rows()).enumerate() {
+            let selected = i + offset == self.selected;
+            if selected {
+                buf.set_style(row, Style::default().bg(SELECTED));
             }
-            Line::from(vec![
-                format!(" {:<12}", e.name)
-                    .fg(if i == self.selected { BLUE } else { TEXT })
-                    .bold(),
-                (if self.stride == 1 {
-                    &e.description[..]
-                } else {
-                    ""
-                })
-                .fg(MUTED),
-            ])
-            .render(line, buf);
-            if self.stride == 2
-                && let Some(line) = lines.next()
-            {
-                if i == self.selected {
-                    buf.set_style(line, Style::default().bg(SELECTED));
+            Line::from(entry.name.as_str())
+                .bold()
+                .fg(if selected { BLUE } else { TEXT })
+                .render(row, buf);
+            if row.width > column + 4 {
+                let width = usize::from(row.width - column - 1);
+                let mut description = entry.description.replace(char::is_control, " ");
+                if description.chars().count() > width {
+                    description = description.chars().take(width - 1).collect();
+                    description.push('…');
                 }
-                Line::from(format!(" {}", e.description))
-                    .fg(MUTED)
-                    .render(line, buf);
+                buf.set_stringn(
+                    row.x + column,
+                    row.y,
+                    description,
+                    width,
+                    Style::default().fg(MUTED),
+                );
             }
+            rows.push(row);
         }
-        if count == 0 {
-            Line::from(" No matches")
-                .fg(MUTED)
-                .render(lines.next().unwrap(), buf);
-        }
-        Line::from(
-            self.error
-                .as_deref()
-                .unwrap_or(" Type to filter   ↵ Open   Esc Cancel"),
-        )
-        .fg(MUTED)
-        .render(area.rows().next_back().unwrap(), buf);
+        super::scrollbar(buf, body, count, visible, offset);
+        self.rows = rows;
+        self.offset = offset;
     }
+
     fn event(&mut self, event: Event) -> bool {
         let last = self.choices().count().saturating_sub(1);
         self.error = None;
         match event {
-            Event::Key(key) => match key.code {
-                KeyCode::Esc => std::process::exit(0),
-                KeyCode::Up => self.selected = self.selected.saturating_sub(1),
-                KeyCode::Down | KeyCode::Tab => self.selected = (self.selected + 1).min(last),
-                KeyCode::Enter => self.choose(),
-                KeyCode::Backspace => {
-                    self.query.pop();
-                    self.selected = 0;
+            Event::Key(key) if key.kind != crossterm::event::KeyEventKind::Release => {
+                match (key.code, &mut self.query) {
+                    (KeyCode::Char('/'), None) => self.query = Some(String::new()),
+                    (KeyCode::Esc, Some(_)) => self.cancel_search(),
+                    (KeyCode::Esc | KeyCode::Char('h') | KeyCode::Left, None) => {
+                        std::process::exit(0)
+                    }
+                    (KeyCode::Char('k'), None) | (KeyCode::BackTab | KeyCode::Up, _) => {
+                        self.selected = self.selected.saturating_sub(1);
+                    }
+                    (KeyCode::Tab, Some(_)) if self.selected == last => self.selected = 0,
+                    (KeyCode::Char('j'), None) | (KeyCode::Tab | KeyCode::Down, _) => {
+                        self.selected = (self.selected + 1).min(last);
+                    }
+                    (KeyCode::Char('l') | KeyCode::Right, None) | (KeyCode::Enter, _) => {
+                        self.choose()
+                    }
+                    (KeyCode::Backspace, Some(query)) => {
+                        query.pop();
+                        self.selected = 0;
+                    }
+                    (KeyCode::Char(c), Some(query)) if query.len() < 96 => {
+                        query.extend(c.to_lowercase());
+                        self.selected = 0;
+                    }
+                    _ => return false,
                 }
-                KeyCode::Char(c) if self.query.len() < 96 => {
-                    self.query.extend(c.to_lowercase());
-                    self.selected = 0;
-                }
-                _ => return false,
-            },
+            }
             Event::Mouse(mouse) => match mouse.kind {
-                MouseEventKind::Down(MouseButton::Left)
-                    if (1..=self.visible * self.stride).contains(&usize::from(mouse.row)) =>
-                {
-                    self.selected = self.offset + (usize::from(mouse.row) - 1) / self.stride;
+                MouseEventKind::Down(MouseButton::Left) => {
+                    let point = (mouse.column, mouse.row).into();
+                    let Some(index) = self.choice_at(point) else {
+                        return false;
+                    };
+                    self.selected = index;
                     self.choose();
-                    self.selected = self.selected.min(last);
                 }
                 MouseEventKind::ScrollUp => self.selected = self.selected.saturating_sub(1),
                 MouseEventKind::ScrollDown => self.selected = (self.selected + 1).min(last),
@@ -155,5 +234,89 @@ impl Component for Picker {
             _ => return false,
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picker() -> Picker {
+        Picker {
+            entries: ["explorer", "activity", "worktrees"]
+                .map(|name| Entry {
+                    name: name.into(),
+                    description: String::new(),
+                })
+                .into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn choices_stay_on_one_clickable_line() {
+        let mut picker = picker();
+        picker.entries[1].description = "Review approvals, attention requests and progress".into();
+        picker.selected = 1;
+        for width in [24, 56, 80] {
+            let mut buf = Buffer::empty(Rect::new(0, 0, width, 6));
+            picker.render(&mut buf);
+            let area = picker.rows[picker.selected - picker.offset];
+            let text = area
+                .rows()
+                .map(|row| {
+                    assert_eq!(buf[(row.x, row.y)].bg, SELECTED);
+                    (row.x..row.right())
+                        .map(|x| buf[(x, row.y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            assert!(text.starts_with("activity"));
+            assert_eq!(area.height, 1);
+            if width == 80 {
+                assert!(text.ends_with("progress") || text.trim_end().ends_with("progress"));
+            }
+            assert_eq!(buf[(0, 0)].symbol(), "/");
+            assert_eq!(picker.choice_at((0, area.bottom() - 1).into()), Some(1));
+            assert_eq!(picker.choice_at((0, 0).into()), None);
+            assert_eq!(picker.choice_at((0, 5).into()), None);
+            if width == 80 {
+                assert_eq!(picker.offset, 0);
+                assert_eq!(area.height, 1);
+            }
+        }
+    }
+
+    #[test]
+    fn navigation_keys_only_type_after_slash() {
+        let mut picker = picker();
+        let key = |c| Event::Key(KeyCode::Char(c).into());
+        assert!(!picker.event(key('a')));
+        picker.event(Event::Key(KeyCode::Down.into()));
+        assert_eq!(picker.selected, 1);
+        picker.event(Event::Key(KeyCode::Up.into()));
+        assert_eq!(picker.selected, 0);
+        assert!(picker.query.is_none());
+        for c in "/hjkl".chars() {
+            picker.event(key(c));
+        }
+        assert_eq!(picker.query.as_deref(), Some("hjkl"));
+        assert_eq!(picker.choices().count(), 0);
+        picker.event(Event::Key(KeyCode::Esc.into()));
+        assert!(picker.query.is_none());
+        assert_eq!(picker.choices().count(), 3);
+    }
+
+    #[test]
+    fn leaving_search_keeps_the_highlighted_component() {
+        let mut picker = picker();
+        for c in "/OR".chars() {
+            picker.event(Event::Key(KeyCode::Char(c).into()));
+        }
+        assert_eq!(picker.choices().count(), 2);
+        picker.event(Event::Key(KeyCode::Tab.into()));
+        picker.event(Event::Key(KeyCode::Esc.into()));
+        assert_eq!(picker.entries[picker.selected].name, "worktrees");
     }
 }

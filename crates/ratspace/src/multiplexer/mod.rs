@@ -2,10 +2,17 @@
 //!
 //! Key bindings use key names such as `F2`, `Enter`, or `t`, prefixed by a configured leader modifier.
 
+mod app_windows;
 mod component;
+mod host;
 mod layout;
 mod movement;
 mod pane;
+mod pinning;
+pub(crate) use pinning::Membership;
+pub(crate) mod snapshot;
+
+use std::collections::BTreeMap;
 
 use ratatui::layout::Rect;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -14,9 +21,10 @@ use serde::Deserialize;
 use self::layout::PaneLayout;
 use crate::terminal::status::State as ProgramState;
 
+pub(crate) use host::{OutputSender, PaneHost};
 pub(crate) use layout::SplitAxis;
 pub(crate) use movement::PaneMove;
-pub(crate) use pane::Pane;
+pub(crate) use pane::{Destination, Pane};
 
 /// Actions available to multiplexer key bindings.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -27,8 +35,14 @@ pub(crate) enum MultiplexerAction {
     Paste,
     /// Show the status bar while the binding is held.
     ShowBar,
+    /// Disconnect from a named desktop.
+    Detach,
     /// Switch between the multiplexer and the space overview.
     ToggleSpace,
+    TogglePin,
+    EditScrollback,
+    ToggleViMode,
+    Snapshots,
     /// Reset the space camera to the current pane.
     ResetView,
     /// Toggle the full space view.
@@ -60,8 +74,21 @@ pub(crate) enum MultiplexerAction {
     Tab7,
     Tab8,
     Tab9,
-    /// Open a new shell pane beside the active pane.
+    MovePaneToTab1,
+    MovePaneToTab2,
+    MovePaneToTab3,
+    MovePaneToTab4,
+    MovePaneToTab5,
+    MovePaneToTab6,
+    MovePaneToTab7,
+    MovePaneToTab8,
+    MovePaneToTab9,
+    /// Start a terminal in the current tab, splitting if occupied.
+    SpawnTerminal,
+    /// Split the active pane, inheriting its working directory.
     NewPane,
+    /// Split the active pane with a shell in the home directory.
+    NewPaneHome,
     /// Close the active pane and its applications.
     ClosePane,
     /// Close every pane in the active tab.
@@ -72,6 +99,10 @@ pub(crate) enum MultiplexerAction {
     ToggleTerminalFocus,
     /// Focus the next pane and its app, when available.
     FocusNextPane,
+    /// Visit the next pane waiting for input or reporting a result.
+    NextAttention,
+    /// Return to the pane where attention navigation started.
+    ReturnFromAttention,
     /// Focus the previous pane and its app, when available.
     FocusPreviousPane,
     /// Increase the terminal font size.
@@ -84,8 +115,10 @@ pub(crate) enum MultiplexerAction {
     IncreasePaneFontSize,
     DecreasePaneFontSize,
     ResetPaneFontSize,
-    /// Create another multiplexer tab.
+    /// Create a tab in the active pane's working directory.
     NewTab,
+    /// Create a tab in the home directory.
+    NewTabHome,
     /// Select the next multiplexer tab.
     NextTab,
     /// Select the previous multiplexer tab.
@@ -111,10 +144,27 @@ impl MultiplexerAction {
             _ => return None,
         })
     }
+
+    pub(crate) fn move_to_tab_number(self) -> Option<usize> {
+        Some(match self {
+            Self::MovePaneToTab1 => 1,
+            Self::MovePaneToTab2 => 2,
+            Self::MovePaneToTab3 => 3,
+            Self::MovePaneToTab4 => 4,
+            Self::MovePaneToTab5 => 5,
+            Self::MovePaneToTab6 => 6,
+            Self::MovePaneToTab7 => 7,
+            Self::MovePaneToTab8 => 8,
+            Self::MovePaneToTab9 => 9,
+            _ => return None,
+        })
+    }
 }
 
 /// Identifies a pane independently of its position in the layout tree.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialOrd, PartialEq, serde::Serialize, Deserialize,
+)]
 pub(crate) struct PaneId(usize);
 
 impl PaneId {
@@ -132,14 +182,16 @@ impl PaneId {
 /// Owns panes and assigns each one a terminal-cell area.
 pub(crate) struct Multiplexer {
     /// Shell processes and terminal state indexed by stable pane ID.
-    panes: Vec<Option<Pane>>,
+    panes: BTreeMap<PaneId, Pane>,
+    /// Never reuse an ID while a client may still refer to a closed pane.
+    next_id: PaneId,
     /// Independent pane layout and focus state for each tab.
     tabs: Vec<Tab>,
     /// Tab receiving keyboard input and displayed on the output.
     active_tab: usize,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, Deserialize)]
 pub(crate) enum LayoutMode {
     #[default]
     Bsp,
@@ -186,8 +238,9 @@ pub(crate) struct TabInfo<'a> {
     pub floating: &'a FxHashSet<PaneId>,
 }
 
+#[derive(Clone, serde::Serialize, Deserialize)]
 struct Tab {
-    // The founding pane's slot is never reused, even if it moves or closes.
+    // Reserved from the same counter as pane IDs, even for tabs created by a move.
     id: PaneId,
     name: String,
     layout: PaneLayout,
@@ -205,7 +258,8 @@ impl Multiplexer {
     pub(crate) fn new(pane: Pane) -> Self {
         let first_pane = PaneId::first();
         Self {
-            panes: vec![Some(pane)],
+            panes: BTreeMap::from([(first_pane, pane)]),
+            next_id: PaneId(1),
             tabs: vec![Tab::new(first_pane, 1)],
             active_tab: 0,
         }
@@ -221,14 +275,18 @@ impl Multiplexer {
         self.pane_mut(self.active_pane_id())
     }
 
-    /// Returns the active pane's stable identifier.
+    pub(crate) fn active_tab_empty(&self) -> bool {
+        self.active_tab().layout.is_empty()
+    }
+
+    /// The reserved tab ID is never a live pane while the tab is empty.
     pub(crate) fn active_pane_id(&self) -> PaneId {
         self.active_tab().active_pane
     }
 
     /// Returns a pane by its stable identifier.
     pub(crate) fn pane(&self, id: PaneId) -> Option<&Pane> {
-        self.panes.get(id.0)?.as_ref()
+        self.panes.get(&id)
     }
 
     /// Store only the latest output and wake linked components without cloning their frames.
@@ -237,7 +295,7 @@ impl Multiplexer {
             return;
         };
         source.output = data;
-        for pane in self.panes.iter_mut().flatten() {
+        for pane in self.panes.values_mut() {
             if pane.sources.contains(&id) {
                 pane.invalidate();
             }
@@ -246,27 +304,33 @@ impl Multiplexer {
 
     /// Returns a pane mutably by its stable identifier.
     pub(crate) fn pane_mut(&mut self, id: PaneId) -> Option<&mut Pane> {
-        self.panes.get_mut(id.0)?.as_mut()
+        self.panes.get_mut(&id)
     }
 
     /// Returns live panes with their stable identifiers in creation order.
     pub(crate) fn panes(&self) -> impl Iterator<Item = (PaneId, &Pane)> {
-        self.panes
-            .iter()
-            .enumerate()
-            .filter_map(|(index, pane)| Some((PaneId(index), pane.as_ref()?)))
+        self.panes.iter().map(|(&id, pane)| (id, pane))
+    }
+
+    pub(crate) fn into_panes(self) -> impl Iterator<Item = Pane> {
+        self.panes.into_values()
     }
 
     pub(crate) fn panes_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
-        self.panes.iter_mut().flatten()
+        self.panes.values_mut()
     }
 
     pub(crate) fn pane_ids(&self) -> impl Iterator<Item = PaneId> + '_ {
-        self.panes().map(|(id, _)| id)
+        self.panes.keys().copied()
     }
 
     pub(crate) fn next_pane_id(&self) -> PaneId {
-        PaneId(self.panes.len())
+        self.next_id
+    }
+
+    fn insert_pane(&mut self, pane: Pane) {
+        self.panes.insert(self.next_id, pane);
+        self.next_id.0 += 1;
     }
 
     pub(crate) fn tab_info(&self) -> impl Iterator<Item = TabInfo<'_>> {
@@ -285,24 +349,36 @@ impl Multiplexer {
         self.active_tab().arrange(area)
     }
 
-    /// Return the layout of every tab without changing the active tab.
-    pub(crate) fn space_tabs(&self, area: Rect) -> Vec<(usize, Vec<(PaneId, Rect)>)> {
+    pub(crate) fn tab_arrangements(
+        &self,
+        area: Rect,
+    ) -> impl Iterator<Item = (usize, Vec<(PaneId, Rect)>)> + '_ {
         self.tabs
             .iter()
             .enumerate()
-            .map(|(index, tab)| (index, tab.arrange(area)))
+            .map(move |(i, tab)| (i, tab.arrange(area)))
+    }
+
+    /// Show each shared pane once, in its first tab in Space.
+    pub(crate) fn space_tabs(&self, area: Rect) -> Vec<(usize, Vec<(PaneId, Rect)>)> {
+        let mut seen = FxHashSet::default();
+        self.tab_arrangements(area)
+            .map(|(index, mut cells)| {
+                cells.retain(|(id, _)| seen.insert(*id));
+                (index, cells)
+            })
             .collect()
     }
 
     /// Select a pane in any tab.
     pub(crate) fn select_pane_anywhere(&mut self, pane: PaneId) -> bool {
-        let Some(index) = self.tabs.iter().position(|tab| tab.layout.contains(pane)) else {
+        let Some(index) = self.tab_for_pane(pane) else {
             return false;
         };
         if self.pane(pane).is_none() {
             return false;
         }
-        self.active_tab = index;
+        self.select_tab(index);
         self.active_tab_mut().active_pane = pane;
         true
     }
@@ -314,37 +390,11 @@ impl Multiplexer {
         destination: Option<PaneId>,
         positions: &[(PaneId, f64, f64)],
     ) {
-        if let Some(target) = destination {
-            let source_tab = self.tabs.iter().position(|tab| tab.layout.contains(source));
-            let target_tab = self.tabs.iter().position(|tab| tab.layout.contains(target));
-            if let (Some(src), Some(dst)) = (source_tab, target_tab)
-                && src != dst
-            {
-                let floating = self.tabs[src].floating.remove(&source);
-                self.tabs[src].floating_positions.remove(&source);
-                self.tabs[src].floating_sizes.remove(&source);
-                self.tabs[src].layout.remove(source);
-                self.tabs[src].resized_layout = None;
-                if let Some(replacement) = self.tabs[src].layout.pane_ids().first().copied() {
-                    if self.tabs[src].active_pane == source {
-                        self.tabs[src].active_pane = replacement;
-                    }
-                } else {
-                    self.tabs.remove(src);
-                    if self.active_tab > src {
-                        self.active_tab -= 1;
-                    } else if self.active_tab == src {
-                        self.active_tab = dst - usize::from(dst > src);
-                    }
-                }
-                if let Some(dst) = self.tabs.iter_mut().find(|tab| tab.layout.contains(target)) {
-                    dst.resized_layout = None;
-                    dst.layout.split(target, source, SplitAxis::LeftRight);
-                    if floating {
-                        dst.floating.insert(source);
-                    }
-                }
-            }
+        if let Some(target) = destination
+            && !self.pinned(source)
+            && !self.pinned(target)
+        {
+            self.move_beside(source, target, SplitAxis::LeftRight);
         }
         for tab in &mut self.tabs {
             if !tab.layout.contains(source) {
@@ -391,12 +441,26 @@ impl Multiplexer {
         })
     }
 
+    pub(crate) fn numbered_tab(&self, number: usize) -> Option<usize> {
+        self.tabs
+            .iter()
+            .position(|tab| tab.name.parse() == Ok(number))
+    }
+
+    pub(crate) fn active_tab_number(&self) -> usize {
+        self.active_tab().name.parse().expect("numeric tab name")
+    }
+
     pub(crate) fn active_tab_index(&self) -> usize {
         self.active_tab
     }
 
     pub(crate) fn tab_for_pane(&self, pane: PaneId) -> Option<usize> {
-        self.tabs.iter().position(|tab| tab.layout.contains(pane))
+        if self.pane_is_visible(pane) {
+            Some(self.active_tab)
+        } else {
+            self.tabs.iter().position(|tab| tab.layout.contains(pane))
+        }
     }
 
     /// Returns whether a pane is part of the active tab.
@@ -422,6 +486,9 @@ impl Multiplexer {
 
     pub(crate) fn toggle_active_floating(&mut self) -> bool {
         let tab = self.active_tab_mut();
+        if tab.layout.is_empty() {
+            return false;
+        }
         tab.resized_layout = None;
         let pane = tab.active_pane;
         if !tab.floating.insert(pane) {
@@ -446,28 +513,52 @@ impl Multiplexer {
         true
     }
 
+    /// Reserve an identity for the tab without allocating a PTY or a pane.
+    pub(crate) fn add_empty_tab(&mut self, number: usize) {
+        let id = self.next_id;
+        self.next_id.0 += 1;
+        self.open_tab(Tab::empty(id, number), number);
+    }
+
+    fn next_tab_number(&self) -> usize {
+        (1..)
+            .find(|&n| {
+                self.numbered_tab(n)
+                    .is_none_or(|i| self.tabs[i].layout.is_empty())
+            })
+            .unwrap()
+    }
+
     /// Creates a tab containing a newly allocated pane and selects it.
     pub(crate) fn add_tab(&mut self, pane: Pane) -> PaneId {
-        if self.tabs.len() == 1 && self.active_pane().is_none() {
-            self.tabs.clear();
-        }
-        let number = (1..)
-            .find(|number| !self.tabs.iter().any(|tab| tab.name == number.to_string()))
-            .unwrap();
-        self.add_named_tab(pane, number)
+        self.add_named_tab(pane, self.next_tab_number())
     }
 
     pub(crate) fn add_named_tab(&mut self, pane: Pane, number: usize) -> PaneId {
         let pane_id = self.next_pane_id();
-        self.panes.push(Some(pane));
+        self.insert_pane(pane);
+        self.open_tab(Tab::new(pane_id, number), number);
+        pane_id
+    }
+
+    /// An empty numbered tab is only reserved while the user is looking at it.
+    /// Background moves and pinning use insert_tab directly to preserve focus.
+    fn open_tab(&mut self, tab: Tab, number: usize) {
+        if self.active_tab_empty() {
+            self.tabs.remove(self.active_tab);
+        }
+        self.insert_tab(tab, number);
+    }
+
+    fn insert_tab(&mut self, mut tab: Tab, number: usize) {
+        self.include_pinned(&mut tab);
         let position = self
             .tabs
             .iter()
             .position(|tab| tab.name.parse::<usize>().is_ok_and(|n| n > number))
             .unwrap_or(self.tabs.len());
-        self.tabs.insert(position, Tab::new(pane_id, number));
+        self.tabs.insert(position, tab);
         self.active_tab = position;
-        pane_id
     }
 
     /// Selects the adjacent tab, wrapping around the tab list.
@@ -475,17 +566,22 @@ impl Multiplexer {
         if self.tabs.len() < 2 {
             return false;
         }
-        let old = self.active_tab;
-        self.active_tab =
-            (self.active_tab as isize + direction).rem_euclid(self.tabs.len() as isize) as usize;
-        old != self.active_tab
+        let index = (self.active_tab as isize + direction).rem_euclid(self.tabs.len() as isize);
+        self.select_tab(index as usize)
     }
 
     pub(crate) fn select_tab(&mut self, index: usize) -> bool {
         if index >= self.tabs.len() || index == self.active_tab {
             return false;
         }
+        let previous = self.active_tab;
         self.active_tab = index;
+        if self.tabs[previous].layout.is_empty() {
+            self.tabs.remove(previous);
+            if previous < index {
+                self.active_tab -= 1;
+            }
+        }
         true
     }
 
@@ -616,22 +712,38 @@ impl Multiplexer {
         })
     }
 
-    /// Adds a pane along the selected axis and focuses it.
-    pub(crate) fn split_active(&mut self, pane: Pane, axis: SplitAxis) -> Option<PaneId> {
-        let new_id = self.next_pane_id();
-        let tab = self.active_tab_mut();
-        if !tab.layout.split(tab.active_pane, new_id, axis) {
+    /// Keep a transient window in its parent's tab without resizing the
+    /// browser or inserting a new tile into a manually resized layout.
+    pub(crate) fn open_dialog(&mut self, parent: PaneId) -> Option<PaneId> {
+        let id = self.next_pane_id();
+        let index = self.tab_for_pane(parent)?;
+        let tab = &mut self.tabs[index];
+        if !tab.layout.split(parent, id, SplitAxis::LeftRight) {
             return None;
         }
-        if let Some(layout) = &mut tab.resized_layout
-            && !layout.split(tab.active_pane, new_id, axis)
-        {
-            // A floating pane is absent from the resized tiled layout.
-            // Rebuild from the primary layout so its new sibling is visible.
-            tab.resized_layout = None;
+        tab.floating.insert(id);
+        tab.active_pane = id;
+        self.insert_pane(Pane::window(parent, true));
+        Some(id)
+    }
+
+    /// Adds a pane along the selected axis and focuses it.
+    pub(crate) fn split_active(&mut self, pane: Pane, axis: SplitAxis) -> Option<PaneId> {
+        self.split_tab(self.active_tab, pane, axis)
+    }
+
+    pub(crate) fn split_tab(
+        &mut self,
+        index: usize,
+        pane: Pane,
+        axis: SplitAxis,
+    ) -> Option<PaneId> {
+        let new_id = self.next_pane_id();
+        let tab = self.tabs.get_mut(index)?;
+        if !tab.split(tab.active_pane, new_id, axis) {
+            return None;
         }
-        self.panes.push(Some(pane));
-        self.active_tab_mut().active_pane = new_id;
+        self.insert_pane(pane);
         Some(new_id)
     }
 
@@ -645,17 +757,31 @@ impl Multiplexer {
 
     /// Removes a pane, whether its shell has exited or is still running.
     pub(crate) fn remove_pane(&mut self, id: PaneId) -> Option<(Pane, Option<PaneId>)> {
-        let tab_index = self.tabs.iter().position(|tab| tab.layout.contains(id));
-        let tab_index = tab_index?;
-        if !self.tabs[tab_index].layout.remove(id) {
-            return None;
+        let preferred = self.tabs[self.tab_for_pane(id)?].id;
+        for i in (0..self.tabs.len()).rev() {
+            if self.tabs[i].id != preferred && self.tabs[i].layout.contains(id) {
+                self.detach_pane(id, i);
+            }
         }
-        if let Some(layout) = &mut self.tabs[tab_index].resized_layout {
-            layout.remove(id);
+        let tab_index = self.tab_for_pane(id)?;
+        let replacement = self.detach_pane(id, tab_index);
+        let pane = self.panes.remove(&id)?;
+        for other in self.panes.values_mut() {
+            if other.destination.is_some_and(|d| d.pane == id) {
+                other.destination = None;
+            }
         }
-        self.tabs[tab_index].floating.remove(&id);
-        self.tabs[tab_index].floating_positions.remove(&id);
-        self.tabs[tab_index].floating_sizes.remove(&id);
+        if self.panes.is_empty() {
+            // The empty-session splash starts a new desktop on Enter.
+            self.tabs.truncate(1);
+            self.active_tab = 0;
+        }
+        Some((pane, replacement))
+    }
+
+    /// Remove layout membership without closing the pane or its children.
+    fn detach_pane(&mut self, id: PaneId, tab_index: usize) -> Option<PaneId> {
+        self.tabs[tab_index].remove_from_layout(id);
         let was_active = tab_index == self.active_tab;
         let remaining = self.tabs[tab_index].layout.pane_ids();
         let replacement = self
@@ -676,67 +802,51 @@ impl Multiplexer {
                 self.active_tab = self.tabs.len() - 1;
             }
         }
-        let replacement = replacement.or_else(|| {
-            (was_active && !self.active_tab().layout.pane_ids().is_empty())
-                .then(|| self.active_pane_id())
-        });
-        let pane = self.panes.get_mut(id.0)?.take()?;
-        Some((pane, replacement))
+        replacement.or_else(|| {
+            (was_active && !self.active_tab().layout.is_empty()).then(|| self.active_pane_id())
+        })
     }
 
     pub(crate) fn active_tab_pane_ids(&self) -> Vec<PaneId> {
         self.active_tab().layout.pane_ids()
     }
 
-    /// Focuses the next live pane in creation order.
-    pub(crate) fn focus_next_pane(&mut self) -> bool {
-        let active_pane = self.active_pane_id();
-        let ids: Vec<_> = self.active_tab().layout.pane_ids();
-        if ids.is_empty() {
-            return false;
-        }
-        let index = ids.iter().position(|id| *id == active_pane).unwrap_or(0);
-        for offset in 1..=ids.len() {
-            let id = ids[(index + offset) % ids.len()];
-            if self.pane(id).is_some_and(Pane::is_open) {
-                let changed = active_pane != id;
-                self.active_tab_mut().active_pane = id;
-                return changed;
+    /// Cycle in tab and split order, independent of pane IDs and Space stacking.
+    pub(crate) fn adjacent_pane(
+        &self,
+        direction: isize,
+        across_tabs: bool,
+        skip: impl Fn(PaneId) -> bool,
+    ) -> Option<PaneId> {
+        let ids = if across_tabs {
+            let mut ids = Vec::with_capacity(self.panes.len());
+            let mut seen = FxHashSet::default();
+            for (index, tab) in self.tabs.iter().enumerate() {
+                // Start traversal at the empty tab's position in the cycle.
+                if index == self.active_tab && tab.layout.is_empty() {
+                    ids.push(tab.active_pane);
+                }
+                tab.layout.for_each_pane(|id| {
+                    if seen.insert(id) {
+                        ids.push(id)
+                    }
+                });
             }
-        }
-        false
-    }
-
-    /// Focuses the previous live pane in creation order.
-    pub(crate) fn focus_previous_pane(&mut self) -> bool {
-        let active_pane = self.active_pane_id();
-        let ids: Vec<_> = self.active_tab().layout.pane_ids();
-        if ids.is_empty() {
-            return false;
-        }
-        let index = ids.iter().position(|id| *id == active_pane).unwrap_or(0);
-        for offset in 1..=ids.len() {
-            let id = ids[(index + ids.len() - offset) % ids.len()];
-            if self.pane(id).is_some_and(Pane::is_open) {
-                let changed = active_pane != id;
-                self.active_tab_mut().active_pane = id;
-                return changed;
-            }
-        }
-        false
+            ids
+        } else {
+            self.active_tab_pane_ids()
+        };
+        let active = self.active_pane_id();
+        let start = ids.iter().position(|id| *id == active)? as isize;
+        let count = ids.len() as isize;
+        (1..=count)
+            .map(|step| ids[(start + step * direction).rem_euclid(count) as usize])
+            .find(|&id| self.pane(id).is_some_and(Pane::is_open) && !skip(id))
     }
 
     /// Returns whether every pane's shell has exited.
     pub(crate) fn all_panes_closed(&self) -> bool {
-        self.panes.iter().flatten().all(|pane| !pane.is_open())
-    }
-
-    /// Waits for every shell and joins its PTY reader thread.
-    pub(crate) fn wait(&mut self) -> anyhow::Result<()> {
-        for pane in self.panes.iter_mut().flatten() {
-            pane.wait()?;
-        }
-        Ok(())
+        self.panes.values().all(|pane| !pane.is_open())
     }
 
     fn active_tab(&self) -> &Tab {
@@ -750,9 +860,16 @@ impl Multiplexer {
 impl Tab {
     fn new(id: PaneId, number: usize) -> Self {
         Self {
+            layout: PaneLayout::new(id),
+            ..Self::empty(id, number)
+        }
+    }
+
+    fn empty(id: PaneId, number: usize) -> Self {
+        Self {
             id,
             name: number.to_string(),
-            layout: PaneLayout::new(id),
+            layout: PaneLayout::default(),
             resized_layout: None,
             scrolling_width: 2.0 / 3.0,
             active_pane: id,
@@ -761,6 +878,39 @@ impl Tab {
             floating_positions: FxHashMap::default(),
             floating_sizes: FxHashMap::default(),
         }
+    }
+
+    fn remove_from_layout(&mut self, id: PaneId) -> bool {
+        if !self.layout.remove(id) {
+            return false;
+        }
+        if let Some(layout) = &mut self.resized_layout
+            && layout.remove(id)
+            && layout.is_empty()
+        {
+            self.resized_layout = None;
+        }
+        self.floating.remove(&id);
+        self.floating_positions.remove(&id);
+        self.floating_sizes.remove(&id);
+        true
+    }
+
+    fn split(&mut self, target: PaneId, new_id: PaneId, axis: SplitAxis) -> bool {
+        if self.layout.is_empty() {
+            self.layout = PaneLayout::new(new_id);
+        } else if !self.layout.split(target, new_id, axis) {
+            return false;
+        }
+        if let Some(layout) = &mut self.resized_layout
+            && !layout.split(target, new_id, axis)
+        {
+            // A floating pane is absent from the resized tiled layout.
+            // Rebuild from the primary layout so its new sibling is visible.
+            self.resized_layout = None;
+        }
+        self.active_pane = new_id;
+        true
     }
 
     fn arrange(&self, area: Rect) -> Vec<(PaneId, Rect)> {
@@ -780,7 +930,16 @@ impl Tab {
                 LayoutMode::Grid => arrange_grid(&tiled, area),
                 LayoutMode::MasterStack => arrange_master_stack(&tiled, area),
                 LayoutMode::Scrolling => {
-                    arrange_scrolling(&tiled, area, self.active_pane, self.scrolling_width)
+                    // A focused dialog follows its parent in layout order.
+                    // Keep the strip anchored there while the dialog is open.
+                    let active = ids
+                        .iter()
+                        .rev()
+                        .skip_while(|&&id| id != self.active_pane)
+                        .find(|id| !self.floating.contains(id))
+                        .copied()
+                        .unwrap_or(self.active_pane);
+                    arrange_scrolling(&tiled, area, active, self.scrolling_width)
                 }
             }
         };

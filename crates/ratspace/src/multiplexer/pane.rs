@@ -1,27 +1,57 @@
+mod editor;
 mod title;
 
 use anyhow::Result;
 use crossterm::event::Event;
 use ratatui::buffer::Buffer;
-use std::{collections::HashMap, ffi::OsStr, path::Path, thread};
+use std::{
+    path::{Path, PathBuf},
+    thread,
+};
 
-use super::{PaneId, component::Component};
+use super::{PaneHost, PaneId, component::Component};
 use crate::terminal::{
     Terminal,
     pty::{OutputPoll, PtySession},
     status::Statuses,
 };
 
-/// A layout leaf owns either a shell session or a native component.
+/// Explicit commands may change directory after launch. Keep their arguments
+/// and starting directory together until the user dismisses the recipe.
+pub(crate) struct Resume {
+    pub(super) argv: Vec<String>,
+    pub(super) cwd: PathBuf,
+}
+
+/// Live paste links bind to the exact app, never its underlying shell.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Destination {
+    pub pane: PaneId,
+    pub app: Option<u64>,
+}
+
+impl Destination {
+    pub fn json(self) -> serde_json::Value {
+        serde_json::json!({"pane": self.pane.external(), "app": self.app.map(|n| format!("app-{n}"))})
+    }
+}
+
+/// A layout leaf owns a shell, a component or a standalone Wayland surface.
 pub(crate) struct Pane {
     /// Text scale relative to the workspace grid, independent of the Space camera.
     pub font_scale: f32,
+    /// An explicit CLI destination takes precedence over app placement rules.
+    pub explicit_tab: bool,
+    pub pin_all: bool,
     pub label: Option<String>,
     pub command: Option<String>,
+    pub resume: Option<Resume>,
+    pub destination: Option<Destination>,
     pub sources: Vec<PaneId>,
     pub output: serde_json::Value,
     title: String,
     content: Content,
+    editor: Option<Box<editor::Editor>>,
     open: bool,
 }
 
@@ -32,6 +62,10 @@ enum Content {
         reaped: bool,
     },
     Component(Box<Component>),
+    Window {
+        dialog: bool,
+        statuses: Box<Statuses>,
+    },
 }
 
 impl Pane {
@@ -39,54 +73,77 @@ impl Pane {
         match &self.content {
             Content::Shell { pty, .. } => pty.process_id(),
             Content::Component(c) => Some(c.pid()),
+            Content::Window { .. } => None,
         }
     }
 
-    pub(crate) fn new(
-        cols: u16,
-        rows: u16,
-        wayland_display: &OsStr,
-        environment: &HashMap<String, String>,
-        id: PaneId,
-    ) -> Result<Self> {
-        Self::spawn(cols, rows, wayland_display, environment, id, None)
+    pub(super) fn window(parent: PaneId, dialog: bool) -> Self {
+        Self {
+            font_scale: 1.0,
+            explicit_tab: false,
+            pin_all: false,
+            title: if dialog { "Dialog" } else { "Window" }.into(),
+            label: None,
+            destination: None,
+            sources: vec![parent],
+            output: serde_json::Value::Null,
+            resume: None,
+            command: None,
+            content: Content::Window {
+                dialog,
+                statuses: Box::default(),
+            },
+            editor: None,
+            open: true,
+        }
+    }
+
+    pub(crate) fn is_dialog(&self) -> bool {
+        matches!(self.content, Content::Window { dialog: true, .. })
+    }
+
+    pub(crate) fn is_window_only(&self) -> bool {
+        matches!(self.content, Content::Window { .. })
+    }
+
+    pub(crate) fn new(cols: u16, rows: u16, host: &PaneHost, id: PaneId) -> Result<Self> {
+        Self::spawn(cols, rows, host, id, None)
     }
 
     pub(crate) fn spawn(
         cols: u16,
         rows: u16,
-        wayland_display: &OsStr,
-        environment: &HashMap<String, String>,
+        host: &PaneHost,
         id: PaneId,
         spec: Option<&crate::terminal::pty::CommandSpec>,
     ) -> Result<Self> {
         Ok(Self {
             font_scale: 1.0,
+            explicit_tab: false,
+            pin_all: false,
             title: match spec {
-                Some(spec) => spec
-                    .label
-                    .clone()
-                    .unwrap_or_else(|| title::shell(Some(&spec.argv[0]), &spec.cwd)),
+                Some(spec) => spec.label.clone().unwrap_or_else(|| {
+                    title::shell(spec.argv.first().map(String::as_str), &spec.cwd)
+                }),
                 None => std::env::current_dir()
                     .map(|cwd| title::shell(None, &cwd))
                     .unwrap_or_default(),
             },
             label: spec.and_then(|s| s.label.clone()),
+            destination: None,
             sources: vec![],
             output: serde_json::Value::Null,
-            command: spec.map(|s| s.argv[0].clone()),
+            resume: spec.filter(|s| s.resume).map(|s| Resume {
+                argv: s.argv.clone(),
+                cwd: s.cwd.clone(),
+            }),
+            command: spec.and_then(|s| s.argv.first().cloned()),
             content: Content::Shell {
                 terminal: Box::new(Terminal::new(cols, rows)?),
-                pty: PtySession::new(
-                    cols,
-                    rows,
-                    wayland_display,
-                    environment,
-                    &id.external(),
-                    spec,
-                )?,
+                pty: PtySession::new(cols, rows, host, &id.external(), spec)?,
                 reaped: false,
             },
+            editor: None,
             open: true,
         })
     }
@@ -94,22 +151,54 @@ impl Pane {
     pub(crate) fn component(
         launch: crate::components::Launch<'_>,
         cwd: &Path,
-        display: &OsStr,
-        env: &HashMap<String, String>,
+        host: &PaneHost,
         id: PaneId,
         source: Option<PaneId>,
     ) -> Result<Self> {
-        let component = Component::spawn(launch, cwd, display, env, id, source)?;
+        let component = Component::spawn(launch, cwd, host, id, source)?;
         Ok(Self {
             font_scale: 1.0,
-            title: title::component(launch.name),
+            explicit_tab: false,
+            pin_all: false,
+            title: title::initial_component(launch.name, cwd),
             label: None,
             command: None,
+            resume: None,
+            destination: None,
             sources: source.into_iter().collect(),
             output: serde_json::Value::Null,
             content: Content::Component(Box::new(component)),
+            editor: None,
             open: true,
         })
+    }
+
+    pub(crate) fn component_config(&self) -> Option<&serde_json::Value> {
+        match &self.content {
+            Content::Component(c) if !c.config.is_null() => Some(&c.config),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn restore_component_config(&mut self, config: serde_json::Value) -> Result<()> {
+        if let Content::Component(c) = &mut self.content {
+            c.restore_config(config)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn preview_file(&self) -> Option<String> {
+        match &self.content {
+            Content::Component(c) => c.file.clone(),
+            _ => None,
+        }
+    }
+
+    pub(super) fn foreground_pid(&self) -> Option<u32> {
+        match &self.content {
+            Content::Shell { pty, .. } => pty.foreground_pid(),
+            _ => None,
+        }
     }
 
     pub(crate) fn working_directory(&self) -> Option<std::path::PathBuf> {
@@ -141,10 +230,6 @@ impl Pane {
         let Content::Component(c) = &mut self.content else {
             anyhow::bail!("not a component")
         };
-        anyhow::ensure!(
-            !self.sources.is_empty() || scope == ratspace_component::workspace::Scope::Workspace,
-            "Source pane closed"
-        );
         c.scope = scope;
         Ok(())
     }
@@ -155,9 +240,34 @@ impl Pane {
         }
     }
 
+    pub(crate) fn deliver(&self, update: ratspace_component::ports::Update) -> bool {
+        matches!(&self.content, Content::Component(c) if c.deliver(update))
+    }
+
     pub(crate) fn component_name(&self) -> Option<&str> {
         match &self.content {
             Content::Component(c) => Some(&c.name),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn can_paste(&self) -> bool {
+        matches!(
+            self.component_name(),
+            Some("window-capture" | "explorer" | "prompt-builder" | "runner" | "diff" | "watcher")
+        )
+    }
+
+    pub(crate) fn links(&self, id: PaneId) -> impl Iterator<Item = (PaneId, PaneId)> + '_ {
+        self.sources
+            .iter()
+            .map(move |&source| (source, id))
+            .chain(self.destination.map(|d| (id, d.pane)))
+    }
+
+    pub(crate) fn component_image(&self) -> Option<&ratspace_component::protocol::Image> {
+        match &self.content {
+            Content::Component(c) if self.component_frame().is_some() => c.image.as_ref(),
             _ => None,
         }
     }
@@ -181,6 +291,9 @@ impl Pane {
     }
 
     pub(crate) fn terminal(&self) -> Option<&Terminal> {
+        if let Some(editor) = &self.editor {
+            return Some(&editor.terminal);
+        }
         match &self.content {
             Content::Shell { terminal, .. } => Some(terminal),
             _ => None,
@@ -188,6 +301,9 @@ impl Pane {
     }
 
     pub(crate) fn terminal_mut(&mut self) -> Option<&mut Terminal> {
+        if let Some(editor) = &mut self.editor {
+            return Some(&mut editor.terminal);
+        }
         match &mut self.content {
             Content::Shell { terminal, .. } => Some(terminal),
             _ => None,
@@ -198,6 +314,7 @@ impl Pane {
         match &self.content {
             Content::Shell { terminal, .. } => &terminal.statuses,
             Content::Component(c) => &c.statuses,
+            Content::Window { statuses, .. } => statuses,
         }
     }
 
@@ -205,6 +322,7 @@ impl Pane {
         match &mut self.content {
             Content::Shell { terminal, .. } => &mut terminal.statuses,
             Content::Component(c) => &mut c.statuses,
+            Content::Window { statuses, .. } => statuses,
         }
     }
 
@@ -225,11 +343,34 @@ impl Pane {
         let output = match &mut self.content {
             Content::Shell { pty, .. } => pty.poll_output(),
             Content::Component(c) => c.poll(visible, focused),
+            Content::Window { .. } => OutputPoll::Empty,
         };
         if matches!(output, OutputPoll::Closed) {
+            // Leave the scrollback open even if the original command finishes.
+            if self.editor.is_some() {
+                return OutputPoll::Empty;
+            }
             self.open = false;
         }
         output
+    }
+
+    /// Next deadline when the host sleeps between events. Readers wake it on output.
+    pub(crate) fn next_poll(&self, focused: bool) -> Option<std::time::Instant> {
+        use std::time::{Duration, Instant};
+        match &self.content {
+            Content::Component(c) => Some(c.next_poll(focused)),
+            Content::Shell { pty, .. }
+                if pty.has_pending_input()
+                    || self
+                        .editor
+                        .as_ref()
+                        .is_some_and(|e| e.pty.has_pending_input()) =>
+            {
+                Some(Instant::now() + Duration::from_millis(10))
+            }
+            _ => None,
+        }
     }
 
     pub(crate) fn is_open(&self) -> bool {
@@ -237,10 +378,16 @@ impl Pane {
     }
 
     pub(crate) fn has_input_capacity(&self, len: usize) -> bool {
-        matches!(&self.content,Content::Shell {pty,..} if pty.has_input_capacity(len))
+        if let Some(editor) = &self.editor {
+            return editor.pty.has_input_capacity(len);
+        }
+        matches!(&self.content, Content::Shell { pty, .. } if pty.has_input_capacity(len))
     }
 
     pub(crate) fn write_to_shell(&mut self, bytes: &[u8]) -> Result<()> {
+        if let Some(editor) = &mut self.editor {
+            return editor.pty.write(bytes);
+        }
         if let Content::Shell { pty, .. } = &mut self.content {
             pty.write(bytes)?;
         }
@@ -250,6 +397,7 @@ impl Pane {
     pub(crate) fn size(&self) -> (u16, u16) {
         match &self.content {
             Content::Component(c) => c.size,
+            Content::Window { .. } => (0, 0),
             Content::Shell { terminal, .. } => {
                 let window = terminal.screen().window();
                 (window.cols(), window.rows())
@@ -267,6 +415,12 @@ impl Pane {
     }
 
     pub(crate) fn resize(&mut self, cols: u16, rows: u16) -> Result<()> {
+        if let Some(editor) = &mut self.editor {
+            if let Some(report) = editor.terminal.resize(cols, rows)? {
+                editor.pty.write(&report)?;
+            }
+            editor.pty.resize(cols, rows)?;
+        }
         match &mut self.content {
             Content::Shell { terminal, pty, .. } => {
                 let report = terminal.resize(cols, rows)?;
@@ -278,6 +432,7 @@ impl Pane {
                 }
             }
             Content::Component(c) => c.resize(cols, rows),
+            Content::Window { .. } => {}
         }
         Ok(())
     }
@@ -293,17 +448,29 @@ impl Pane {
         Ok(0)
     }
 
-    pub(crate) fn close(self) -> thread::JoinHandle<()> {
+    pub(crate) fn close(mut self) -> Option<thread::JoinHandle<()>> {
+        self.close_editor();
         match self.content {
-            Content::Shell { pty, .. } => pty.close(),
-            Content::Component(c) => thread::spawn(move || drop(c)),
+            Content::Shell { pty, .. } => Some(pty.close()),
+            Content::Component(c) => Some(thread::spawn(move || drop(c))),
+            Content::Window { .. } => None,
         }
     }
 }
 
-fn grid_size(width: u16, height: u16, scale: f32) -> (u16, u16) {
+pub(super) fn grid_size(width: u16, height: u16, scale: f32) -> (u16, u16) {
     let cells = |n| (f32::from(n) / scale).round().max(1.0) as u16;
-    (cells(width), cells(height))
+    let (cols, rows) = (cells(width), cells(height));
+    // A very large Space pane or a small local font can exceed the component
+    // protocol's grid budget. Bound allocation before starting or resizing a pane.
+    let count = u32::from(cols) * u32::from(rows);
+    let limit = ratspace_component::protocol::MAX_CELLS;
+    if count <= limit {
+        return (cols, rows);
+    }
+    let factor = (f64::from(limit) / f64::from(count)).sqrt();
+    let fit = |n| (f64::from(n) * factor).floor().max(1.) as u16;
+    (fit(cols), fit(rows))
 }
 
 #[cfg(test)]
@@ -316,5 +483,8 @@ mod tests {
         assert_eq!(grid_size(80, 24, 1.25), (64, 19));
         assert_eq!(grid_size(80, 24, 0.5), (160, 48));
         assert_eq!(grid_size(1, 0, 3.0), (1, 1));
+        assert_eq!(grid_size(1024, 1024, 0.01), (512, 512));
+        let (cols, rows) = grid_size(u16::MAX, 200, 0.125);
+        assert!(u32::from(cols) * u32::from(rows) <= ratspace_component::protocol::MAX_CELLS);
     }
 }

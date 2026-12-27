@@ -4,7 +4,12 @@ use serde::{Deserialize, Deserializer, de::Error};
 
 use crate::multiplexer::MultiplexerAction;
 
+mod animations;
 mod load;
+mod notifications;
+pub(crate) use notifications::{Corner, NotificationConfig};
+
+pub(crate) use animations::Animations;
 
 /// Name of the Wayland display environment variable.
 pub(crate) const WAYLAND_DISPLAY: &str = "WAYLAND_DISPLAY";
@@ -20,11 +25,16 @@ pub(crate) struct Config {
     pub(crate) keyboard: KeyboardConfig,
     /// Cursor theme and libinput acceleration settings for TTY sessions.
     #[serde(default)]
-    #[cfg_attr(not(feature = "tty"), allow(dead_code))]
     pub(crate) pointer: PointerConfig,
+    /// Display settings for TTY sessions.
+    #[serde(default)]
+    pub(crate) output: OutputConfig,
     /// Environment variables passed to shell processes.
     #[serde(default)]
     pub(crate) env: HashMap<String, String>,
+    /// Exact Wayland app IDs mapped to numbered tabs.
+    #[serde(default)]
+    pub(crate) window_groups: HashMap<String, crate::multiplexer::Membership>,
     /// Settings for the Wayland compositor and its output.
     #[serde(default)]
     pub(crate) compositor: CompositorConfig,
@@ -39,6 +49,8 @@ pub(crate) struct Config {
     /// Clipboard history settings.
     #[serde(default)]
     pub(crate) clipboard: ClipboardConfig,
+    #[serde(default)]
+    pub(crate) notifications: NotificationConfig,
 }
 
 #[derive(Debug, Deserialize)]
@@ -80,7 +92,7 @@ pub(crate) struct BarConfig {
     pub(crate) status_colors: StatusColors,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum StatusColors {
     #[default]
@@ -108,17 +120,18 @@ impl Default for BarConfig {
 }
 
 /// Cursor and pointer settings for the TTY backend.
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
-#[cfg_attr(not(feature = "tty"), allow(dead_code))]
 pub(crate) struct PointerConfig {
     /// Cursor theme; defaults to XCURSOR_THEME or the system default.
     pub(crate) cursor_theme: Option<String>,
-    /// Cursor size in pixels; defaults to XCURSOR_SIZE or 32.
+    /// Cursor size in logical pixels; defaults to XCURSOR_SIZE or 32.
     pub(crate) cursor_size: Option<u32>,
     /// Libinput acceleration in the range -1.0 to 1.0.
     pub(crate) touchpad_acceleration: f64,
     pub(crate) mouse_acceleration: f64,
+    /// Multiplier for continuous scrolling, independent of cursor acceleration.
+    pub(crate) touchpad_scroll_speed: f64,
 }
 
 impl Default for PointerConfig {
@@ -128,6 +141,25 @@ impl Default for PointerConfig {
             cursor_size: None,
             touchpad_acceleration: 0.3,
             mouse_acceleration: 0.0,
+            touchpad_scroll_speed: 1.5,
+        }
+    }
+}
+
+/// Display settings.
+#[derive(Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct OutputConfig {
+    pub(crate) max_fps: u16,
+    /// Scale for Wayland apps and the cursor in the range 1.0 to 4.0.
+    pub(crate) scale: f64,
+}
+
+impl Default for OutputConfig {
+    fn default() -> Self {
+        Self {
+            scale: 1.0,
+            max_fps: 60,
         }
     }
 }
@@ -159,7 +191,7 @@ pub(crate) struct LeaderBindings {
 impl Default for LeaderBindings {
     fn default() -> Self {
         Self {
-            leader: "alt".to_owned(),
+            leader: "super".to_owned(),
             keys: Vec::new(),
         }
     }
@@ -178,6 +210,8 @@ pub(crate) struct FontConfig {
 #[derive(Debug, Deserialize)]
 #[serde(default)]
 pub(crate) struct KeyboardConfig {
+    /// XKB layout; if empty, defaults to XKB_DEFAULT_LAYOUT or the system default.
+    pub(crate) layout: String,
     /// Delay in milliseconds before a held key begins repeating.
     pub(crate) repeat_delay: i32,
     /// Repeated key events per second; zero disables key repeat.
@@ -187,6 +221,7 @@ pub(crate) struct KeyboardConfig {
 impl Default for KeyboardConfig {
     fn default() -> Self {
         Self {
+            layout: String::new(),
             repeat_delay: 200,
             repeat_rate: 25,
         }
@@ -200,6 +235,9 @@ pub(crate) struct ThemeConfig {
     pub(crate) foreground: String,
     /// Default terminal background as a hex color.
     pub(crate) background: String,
+    /// Center-cropped wallpaper behind the multiplexer.
+    pub(crate) background_image: Option<std::path::PathBuf>,
+    pub(crate) pane_opacity: Option<f32>,
     /// Standard ANSI colors.
     pub(crate) normal: AnsiColors,
     /// Bright ANSI colors.
@@ -211,6 +249,17 @@ pub(crate) struct ThemeConfig {
     pub(crate) ui: UiThemeConfig,
     #[serde(default)]
     pub(crate) space: SpaceThemeConfig,
+}
+
+impl ThemeConfig {
+    pub(crate) fn pane_alpha(&self) -> u8 {
+        let default = if self.background_image.is_some() {
+            0.8
+        } else {
+            1.0
+        };
+        (self.pane_opacity.unwrap_or(default) * 255.0).round() as u8
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -244,6 +293,13 @@ pub(crate) struct SpaceThemeConfig {
     pub(crate) star_bright: String,
     pub(crate) twinkle_strength: u8,
     pub(crate) twinkle_interval_ms: u64,
+}
+
+impl SpaceThemeConfig {
+    pub(crate) fn interval(&self) -> Option<std::time::Duration> {
+        (self.twinkle_strength > 0 && self.twinkle_interval_ms > 0)
+            .then(|| std::time::Duration::from_millis(self.twinkle_interval_ms.max(50)))
+    }
 }
 
 impl Default for SpaceThemeConfig {
@@ -280,10 +336,12 @@ pub(crate) struct AnsiColors {
     pub(crate) white: String,
 }
 
-/// Visual settings for compositor-rendered panes.
+/// Compositor behavior and appearance.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub(crate) struct CompositorConfig {
+    pub(crate) detach_on_close: bool,
+    pub(crate) animations: Animations,
     /// Pane borders and focus colors.
     pub(crate) style: PaneStyleConfig,
 }

@@ -1,23 +1,24 @@
 use std::{
-    collections::{HashMap, HashSet},
-    ffi::OsString,
+    collections::HashSet,
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
 use crossterm::event::KeyModifiers;
 use rustc_hash::FxHashMap;
 use smithay::{
     backend::allocator::dmabuf::Dmabuf,
     backend::renderer::element::memory::MemoryRenderBuffer,
     desktop::{PopupManager, Space, Window},
-    input::{Seat, SeatState},
+    input::{Seat, SeatState, keyboard::XkbConfig},
     output::Output,
     reexports::{
-        calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic},
-        wayland_server::{Display, DisplayHandle, protocol::wl_surface::WlSurface},
+        calloop::{EventLoop, Interest, Mode, PostAction, channel, generic::Generic},
+        wayland_server::{
+            Display, DisplayHandle, ListeningSocket, protocol::wl_surface::WlSurface,
+        },
     },
     utils::{Logical, Size},
     wayland::{
@@ -26,16 +27,19 @@ use smithay::{
         dmabuf::DmabufState,
         output::OutputManagerState,
         selection::data_device::DataDeviceState,
-        shell::{wlr_layer::WlrLayerShellState, xdg::XdgShellState},
+        shell::{
+            wlr_layer::WlrLayerShellState,
+            xdg::{ToplevelSurface, XdgShellState},
+        },
         shm::ShmState,
-        socket::ListeningSocketSource,
         viewporter::ViewporterState,
+        xdg_foreign::XdgForeignState,
     },
 };
 
 use crate::{
     config::{BarPosition, Config},
-    multiplexer::{Multiplexer, PaneId},
+    multiplexer::{Multiplexer, PaneHost, PaneId},
 };
 
 use super::input::PaneMode;
@@ -43,42 +47,62 @@ use super::{input as compositor_input, pane_style::PaneStyle, renderer::Terminal
 
 mod api;
 mod bar;
+mod checkpoint;
 mod clipboard;
 mod close;
+mod floating_exit;
 mod focus;
 mod handlers;
 mod host_keyboard;
 mod layer_shell;
+mod meteor;
+mod notifications;
 mod overlay_input;
 mod pane_geometry;
 mod pane_mode;
 mod panes;
 mod pointer;
+mod polling;
+mod popups;
+mod reload;
+mod workflows;
+pub(crate) use reload::Reload;
 pub(super) mod space;
 mod space_input;
 mod terminal_pointer;
+mod toplevel;
 mod touchpad;
+pub(in crate::compositor) mod view;
 mod windows;
 mod xdg_shell;
 
 use self::handlers::ClientState;
 pub(crate) use self::windows::PaneWindowRenderElement;
+use super::animation::Animation;
+
+type RedrawRequester = Rc<dyn Fn(Option<u32>)>;
 
 pub(crate) type DmabufImporter = Rc<dyn Fn(&Dmabuf) -> bool>;
 
-const TAB_SWITCH_DURATION: Duration = Duration::from_millis(220);
+type PointerReload = Box<dyn Fn(&crate::config::PointerConfig) -> Result<()>>;
+
 const SPLASH_DURATION: Duration = Duration::from_secs(2);
 const SPLASH_FADE_DURATION: Duration = Duration::from_millis(300);
-const WINDOW_FADE_DURATION: Duration = Duration::from_millis(200);
 
 /// Holds Wayland protocol state and the terminal panes shown on the output.
 pub(crate) struct State {
-    /// Socket name passed to the shell for Wayland client connections.
-    pub(super) socket_name: OsString,
+    pub(super) host: PaneHost,
+    window_groups: std::collections::HashMap<String, crate::multiplexer::Membership>,
+    pub(in crate::compositor) viewer: Option<view::Viewer>,
+    attachment: Option<view::Attachment>,
+    render_node: Option<u64>,
+    session_gpu: Option<crate::output::shared::gpu::Gpu>,
+    pixman: Option<std::cell::RefCell<smithay::backend::renderer::pixman::PixmanRenderer>>,
+    bar_command: Vec<String>,
     /// Handle for publishing globals and managing connected clients.
     display_handle: DisplayHandle,
-    /// Signal used to stop the compositor event loop.
-    loop_signal: smithay::reexports::calloop::LoopSignal,
+    dispatching_clients: bool,
+    pub(super) stopped: bool,
     /// Time origin used for Wayland frame callbacks.
     start_time: Instant,
     /// Current output dimensions in physical pixels.
@@ -107,8 +131,11 @@ pub(crate) struct State {
     keyboards: Vec<smithay::reexports::input::Device>,
     /// XDG shell global used by native Wayland application windows.
     xdg_shell_state: XdgShellState,
+    xdg_foreign_state: XdgForeignState,
+    pending_toplevels: Vec<ToplevelSurface>,
     layer_shell_state: WlrLayerShellState,
     popups: PopupManager,
+    popup_grab: Option<smithay::desktop::PopupGrab<Self>>,
     layer_focus: Option<WlSurface>,
     layer_pointer_buttons: HashSet<u32>,
     overlay_pointer_buttons: HashSet<u32>,
@@ -120,6 +147,11 @@ pub(crate) struct State {
     /// Associates each application window with the pane active when it opened.
     window_panes: Vec<(WlSurface, PaneId)>,
     api: api::WorkspaceApi,
+    inbox: crate::notifications::Inbox,
+    notification_requests: Option<channel::SyncSender<crate::notifications::bus::Request>>,
+    pub(super) checkpoints: Option<crate::session::store::Writer>,
+    pub(super) lease: Option<crate::session::Lease>,
+    pub(super) automatic_session: bool,
     /// Panes waiting for their graphical applications to accept a close request.
     closing_panes: HashSet<PaneId>,
     /// Background cleanup for explicitly closed shells.
@@ -131,9 +163,13 @@ pub(crate) struct State {
     window_fade: Option<WindowFade>,
     /// Most recent pointer position in output logical coordinates.
     pointer_location: Option<(f64, f64)>,
-    software_cursor: bool,
+    /// Only direct outputs draw a software cursor and own libinput devices.
+    tty_pointer: Option<PointerReload>,
     cursor_image: smithay::input::pointer::CursorImageStatus,
-    terminal_scroll: (Option<PaneId>, f64),
+    touchpad_scroll_speed: f64,
+    terminal_scroll: terminal_pointer::Scroll,
+    pub(super) output_ready: bool,
+    terminal_dirty: bool,
     tab_swipe: touchpad::TabSwipe,
     shell_poll_cursor: usize,
     next_title_check: Instant,
@@ -154,24 +190,25 @@ pub(crate) struct State {
     last_pane_animation_frame: Option<Instant>,
     /// Current pane geometry captured before a layout mutation.
     pending_pane_geometry: Option<FxHashMap<PaneId, ratatui::layout::Rect>>,
+    floating_exit: Option<floating_exit::FloatingExit>,
     tab_transition: Option<TabTransition>,
+    pub(in crate::compositor) startup_splash: bool,
     splash: Option<Splash>,
+    splash_picker: Option<PaneId>,
     /// Keys forwarded to the Wayland seat, awaiting their matching releases.
     forwarded_keys: HashSet<smithay::backend::input::Keycode>,
     /// Shell key currently repeating while it remains held.
     shell_key_repeat: Option<ShellKeyRepeat>,
+    /// XKB layout of the current keymap, as set in the config.
+    keyboard_layout: String,
     /// Delay before a held shell key starts repeating.
     keyboard_repeat_delay: Duration,
     /// Repeated shell key events per second; zero disables repetition.
     keyboard_repeat_rate: i32,
-    /// Callback that requests a frame from the host window.
-    redraw_requester: Option<Rc<dyn Fn()>>,
+    /// Schedule a frame at the given millihertz limit. None marks a detached session.
+    redraw_requester: Option<RedrawRequester>,
     /// Validated keyboard bindings for shell pane actions.
-    terminal_bindings: Vec<compositor_input::KeyBinding>,
-    multiplexer_bindings: compositor_input::ModeBindings,
-    space_bindings: compositor_input::ModeBindings,
-    resize_bindings: compositor_input::ModeBindings,
-    move_bindings: compositor_input::ModeBindings,
+    bindings: compositor_input::Bindings,
     pane_mode: Option<PaneMode>,
     pane_repeat: Option<pane_mode::PaneKeyRepeat>,
     leader_pressed_at: Option<Instant>,
@@ -180,21 +217,24 @@ pub(crate) struct State {
     tab_notice: Option<Instant>,
     notice: Option<(Instant, &'static str)>,
     bar_position: BarPosition,
-    status_provider: Option<status::Provider>,
+    status_provider: Option<bar::StatusSource>,
     status_blocks: Vec<status::Block>,
     status_ready_at: Option<Instant>,
     /// Pane styling shared by terminal rendering and geometry calculations.
     pub(super) pane_style: PaneStyle,
-    /// Environment variables passed to every shell pane.
-    environment: HashMap<String, String>,
     /// Multiplexer receiving PTY output and keyboard input.
     pub(super) multiplexer: Option<Multiplexer>,
     /// Pixel renderer for the shell's terminal cells.
     pub(super) terminal_renderer: Option<TerminalRenderer>,
+    pub(super) wallpaper: crate::output::wallpaper::Wallpaper,
     space: space::Space,
+    animations: crate::config::Animations,
     star_interval: Option<Duration>,
-    /// Whether every shell PTY closed and caused the event loop to stop.
-    pub(super) shell_closed: bool,
+    meteors: meteor::Meteors,
+    max_fps: u16,
+    detach_on_close: bool,
+    /// A quick quit from the splash should not add an unused desktop to the picker.
+    pub(super) discard_checkpoint: bool,
     /// First compositor or shell error raised by an event callback.
     pub(super) failure: Option<anyhow::Error>,
 }
@@ -227,29 +267,28 @@ struct ShellKeyRepeat {
 struct PaneTransition {
     from: ratatui::layout::Rect,
     to: ratatui::layout::Rect,
-    started: Instant,
+    clock: Animation,
 }
 
 struct WindowFade {
     surface: WlSurface,
     pane: PaneId,
     space: bool,
-    started: Instant,
+    clock: Animation,
     from: f32,
     to: f32,
 }
 
 impl WindowFade {
     fn amount(&self) -> f32 {
-        let t =
-            (self.started.elapsed().as_secs_f32() / WINDOW_FADE_DURATION.as_secs_f32()).min(1.0);
+        let t = self.clock.progress(Instant::now()) as f32;
         let eased = t * t * (3.0 - 2.0 * t);
         self.from + (self.to - self.from) * eased
     }
 }
 
 struct TabTransition {
-    started: Instant,
+    clock: Animation,
     direction: isize,
     pixels: MemoryRenderBuffer,
     font_layers: Vec<super::renderer::FontLayer>,
@@ -269,91 +308,28 @@ struct Splash {
 /// Creates Wayland globals and routes output, input, and shell events.
 impl State {
     pub(crate) fn output_clear_color(&self) -> [f32; 4] {
+        if self.viewing_session() {
+            return [0., 0., 0., 1.];
+        }
         self.terminal_renderer
             .as_ref()
             .map_or([0.0, 0.0, 0.0, 1.0], TerminalRenderer::background_rgba)
     }
+
     /// Builds the protocol state, client socket, and display event source.
     pub(super) fn new(
         event_loop: &mut EventLoop<'static, Self>,
         display: Display<Self>,
         config: &Config,
+        role: view::Role,
     ) -> Result<Self> {
-        let bindings = &config.bindings;
-        let terminal_bindings = compositor_input::terminal_bindings(bindings.terminal.as_ref())
-            .context("load terminal key bindings")?;
-        let multiplexer_bindings = compositor_input::ModeBindings::resolve(&bindings.multiplexer)
-            .context("load multiplexer key bindings")?;
-        let space_bindings = compositor_input::ModeBindings::resolve(&bindings.space)
-            .context("load space key bindings")?;
-        let resize_bindings = compositor_input::ModeBindings::resolve(&bindings.resize)
-            .context("load resize key bindings")?;
-        let move_bindings = compositor_input::ModeBindings::resolve(&bindings.movement)
-            .context("load move key bindings")?;
-        anyhow::ensure!(
-            !resize_bindings
-                .keys
-                .iter()
-                .chain(&move_bindings.keys)
-                .any(|b| b.component.is_some()),
-            "component shortcuts belong in multiplexer or space bindings"
-        );
-        let pane_style = PaneStyle::new(&config.compositor.style)?;
-        let status_provider = match status::Provider::spawn(&config.bar.command) {
-            Ok(Some((provider, channel))) => {
-                event_loop
-                    .handle()
-                    .insert_source(channel, |event, _, state| match event {
-                        smithay::reexports::calloop::channel::Event::Msg(
-                            status::Event::Header(clicks),
-                        ) => {
-                            if let Some(provider) = &mut state.status_provider {
-                                provider.enable_clicks(clicks);
-                            }
-                        }
-                        smithay::reexports::calloop::channel::Event::Msg(
-                            status::Event::Blocks(blocks),
-                        ) => {
-                            if state.status_blocks != blocks {
-                                if blocks.is_empty() {
-                                    state.status_ready_at = None;
-                                } else if state.status_blocks.is_empty() {
-                                    state.status_ready_at = Some(Instant::now());
-                                }
-                                state.status_blocks = blocks;
-                                if state.bar_status_requested() {
-                                    if let Err(error) = state.redraw_terminal() {
-                                        state.stop_with_error(error);
-                                    }
-                                    state.request_redraw();
-                                }
-                            }
-                        }
-                        smithay::reexports::calloop::channel::Event::Msg(status::Event::End(
-                            error,
-                        )) => {
-                            eprintln!("ratspace: {error}");
-                            state.status_provider = None;
-                            state.status_blocks.clear();
-                            state.status_ready_at = None;
-                            if state.bar_status_requested() {
-                                if let Err(error) = state.redraw_terminal() {
-                                    state.stop_with_error(error);
-                                }
-                                state.request_redraw();
-                            }
-                        }
-                        smithay::reexports::calloop::channel::Event::Closed => {}
-                    })
-                    .map_err(|error| anyhow!("watch status command: {error:?}"))?;
-                Some(provider)
-            }
-            Ok(None) => None,
-            Err(error) => {
-                eprintln!("ratspace: {error:#}");
-                None
-            }
+        let (private_socket, viewer) = match role {
+            view::Role::Session(path) => (Some(path), None),
+            view::Role::Viewer(viewer) => (None, viewer),
         };
+        let headless = private_socket.is_some();
+        let bindings = compositor_input::Bindings::resolve(&config.bindings)?;
+        let pane_style = PaneStyle::new(&config.compositor.style)?;
         let display_handle = display.handle();
         let compositor_state = CompositorState::new::<Self>(&display_handle);
         let shm_state = ShmState::new::<Self>(&display_handle, vec![]);
@@ -365,6 +341,7 @@ impl State {
         let data_device_state = DataDeviceState::new::<Self>(&display_handle);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&display_handle);
         let xdg_shell_state = XdgShellState::new::<Self>(&display_handle);
+        let xdg_foreign_state = XdgForeignState::new::<Self>(&display_handle);
         let layer_shell_state = WlrLayerShellState::new::<Self>(&display_handle);
         let viewporter_state = ViewporterState::new::<Self>(&display_handle);
         let cursor_shape_state = CursorShapeManagerState::new::<Self>(&display_handle);
@@ -372,44 +349,70 @@ impl State {
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&display_handle, "ratspace");
         seat.add_keyboard(
-            Default::default(),
+            XkbConfig {
+                layout: &config.keyboard.layout,
+                ..Default::default()
+            },
             config.keyboard.repeat_delay,
             config.keyboard.repeat_rate,
         )
         .context("create Wayland keyboard")?;
         seat.add_pointer();
 
-        let listening_socket =
-            ListeningSocketSource::new_auto().context("create Wayland listening socket")?;
-        let socket_name = listening_socket.socket_name().to_os_string();
-        event_loop
-            .handle()
-            .insert_source(listening_socket, |stream, _, state| {
-                if let Err(error) = state
-                    .display_handle
-                    .insert_client(stream, Arc::new(ClientState::default()))
-                {
-                    state.stop_with_error(anyhow!("accept Wayland client: {error}"));
-                }
-            })
-            .map_err(|error| anyhow!("register Wayland listener: {error:?}"))?;
+        let socket_name = if let Some(path) = private_socket {
+            let listener = ListeningSocket::bind_absolute(path.clone())
+                .context("create Wayland listening socket")?;
+            event_loop
+                .handle()
+                .insert_source(
+                    Generic::new(listener, Interest::READ, Mode::Level),
+                    |_, listener, state| {
+                        while let Some(stream) = listener.accept()? {
+                            state
+                                .display_handle
+                                .insert_client(stream, Arc::new(ClientState::default()))?;
+                        }
+                        Ok(PostAction::Continue)
+                    },
+                )
+                .context("register Wayland listener")?;
+            path.into_os_string()
+        } else {
+            Default::default()
+        };
         event_loop
             .handle()
             .insert_source(
                 Generic::new(display, Interest::READ, Mode::Level),
                 |_, display, state| {
                     // This event source owns the display for the compositor lifetime.
-                    unsafe { display.get_mut().dispatch_clients(state)? };
+                    state.dispatching_clients = true;
+                    let result = unsafe { display.get_mut().dispatch_clients(state) };
+                    state.dispatching_clients = false;
+                    result?;
                     state.display_handle.flush_clients()?;
                     Ok(PostAction::Continue)
                 },
             )
             .context("register Wayland display")?;
 
+        let (signal, output) = smithay::reexports::calloop::ping::make_ping()?;
+        event_loop
+            .handle()
+            .insert_source(output, |(), _, state| state.output_ready = true)
+            .map_err(|error| anyhow::anyhow!("watch pane output: {error:?}"))?;
+
         Ok(Self {
-            socket_name,
+            window_groups: config.window_groups.clone(),
+            host: PaneHost {
+                headless,
+                signal,
+                display: socket_name,
+                environment: config.env.clone(),
+            },
             display_handle,
-            loop_signal: event_loop.get_signal(),
+            dispatching_clients: false,
+            stopped: false,
             start_time: Instant::now(),
             output_size: (1, 1),
             output: None,
@@ -426,8 +429,11 @@ impl State {
             #[cfg(feature = "tty")]
             keyboards: Vec::new(),
             xdg_shell_state,
+            xdg_foreign_state,
+            pending_toplevels: Vec::new(),
             layer_shell_state,
             popups: PopupManager::default(),
+            popup_grab: None,
             layer_focus: None,
             layer_pointer_buttons: HashSet::new(),
             overlay_pointer_buttons: HashSet::new(),
@@ -436,15 +442,23 @@ impl State {
             desktop: Space::default(),
             window_panes: Vec::new(),
             api: api::WorkspaceApi::default(),
+            inbox: crate::notifications::Inbox::new(config.notifications),
+            notification_requests: None,
+            checkpoints: None,
+            lease: None,
+            automatic_session: false,
             closing_panes: HashSet::new(),
             pty_reapers: Vec::new(),
             app_focus: None,
             terminal_visible_panes: HashSet::new(),
             window_fade: None,
             pointer_location: None,
-            software_cursor: false,
+            tty_pointer: None,
             cursor_image: smithay::input::pointer::CursorImageStatus::default_named(),
-            terminal_scroll: (None, 0.0),
+            touchpad_scroll_speed: config.pointer.touchpad_scroll_speed,
+            terminal_scroll: Default::default(),
+            output_ready: false,
+            terminal_dirty: false,
             tab_swipe: touchpad::TabSwipe::default(),
             shell_poll_cursor: 0,
             next_title_check: Instant::now(),
@@ -458,18 +472,18 @@ impl State {
             pane_animations: FxHashMap::default(),
             last_pane_animation_frame: None,
             pending_pane_geometry: None,
+            floating_exit: None,
             tab_transition: None,
+            startup_splash: false,
             splash: None,
+            splash_picker: None,
             forwarded_keys: HashSet::new(),
             shell_key_repeat: None,
+            keyboard_layout: config.keyboard.layout.clone(),
             keyboard_repeat_delay: Duration::from_millis(config.keyboard.repeat_delay.max(0) as u64),
             keyboard_repeat_rate: config.keyboard.repeat_rate.max(0),
             redraw_requester: None,
-            terminal_bindings,
-            multiplexer_bindings,
-            space_bindings,
-            resize_bindings,
-            move_bindings,
+            bindings,
             pane_mode: None,
             pane_repeat: None,
             leader_pressed_at: None,
@@ -478,18 +492,26 @@ impl State {
             tab_notice: None,
             notice: None,
             bar_position: config.bar.position,
-            status_provider,
+            status_provider: None,
+            bar_command: config.bar.command.clone(),
+            attachment: None,
+            viewer,
+            render_node: None,
+            session_gpu: None,
+            pixman: None,
             status_blocks: Vec::new(),
             status_ready_at: None,
             pane_style,
-            environment: config.env.clone(),
             multiplexer: None,
             terminal_renderer: None,
+            wallpaper: crate::output::wallpaper::Wallpaper::new(&config.theme),
             space: space::Space::default(),
-            star_interval: (config.theme.space.twinkle_strength > 0
-                && config.theme.space.twinkle_interval_ms > 0)
-                .then(|| Duration::from_millis(config.theme.space.twinkle_interval_ms.max(50))),
-            shell_closed: false,
+            animations: config.compositor.animations,
+            star_interval: config.theme.space.interval(),
+            meteors: Default::default(),
+            max_fps: config.output.max_fps,
+            detach_on_close: config.compositor.detach_on_close,
+            discard_checkpoint: false,
             failure: None,
         })
     }
@@ -509,14 +531,48 @@ impl State {
         height: i32,
         scale_factor: f64,
     ) -> Result<()> {
+        let old_size = self.output_size;
+        if self.space.visible
+            && (self.space.transition.is_some() || self.space.camera_animation.is_some())
+        {
+            self.finish_space_animations()?;
+        }
         self.output_size = (width.max(1), height.max(1));
-        if self.software_cursor && self.pointer_location.is_none() {
+        self.inbox.hide_banners();
+        if let Some(toasts) = self
+            .terminal_renderer
+            .as_mut()
+            .and_then(|r| r.toasts.as_mut())
+        {
+            toasts.groups.clear();
+        }
+        if let Some(viewer) = &mut self.viewer {
+            viewer.resize(
+                self.output_size,
+                scale_factor,
+                self.tty_pointer.is_some(),
+                self.render_node,
+                self.output
+                    .as_ref()
+                    .and_then(|output| output.current_mode()),
+            )?;
+            if self.tty_pointer.is_some() && self.pointer_location.is_none() {
+                // A previous viewer may have left a different keyboard lock state.
+                let caps = self
+                    .seat
+                    .get_keyboard()
+                    .is_some_and(|k| k.modifier_state().caps_lock);
+                self.forward(crate::session::wire::Request::CapsLock(caps));
+            }
+        }
+        if self.tty_pointer.is_some() && self.pointer_location.is_none() {
             self.pointer_location = Some((
                 f64::from(width.max(1)) / 2.0 / scale_factor,
                 f64::from(height.max(1)) / 2.0 / scale_factor,
             ));
         }
         self.pane_animations.clear();
+        self.floating_exit = None;
         self.tab_transition = None;
         self.pending_pane_geometry = None;
         self.dragged_pane = None;
@@ -527,7 +583,7 @@ impl State {
             output.change_current_state(
                 Some(smithay::output::Mode {
                     size: self.output_size.into(),
-                    refresh: 60_000,
+                    refresh: output.current_mode().map_or(60_000, |mode| mode.refresh),
                 }),
                 None,
                 Some(smithay::output::Scale::Fractional(scale_factor)),
@@ -536,10 +592,19 @@ impl State {
         }
         self.arrange_layers();
         if let Some(renderer) = &mut self.terminal_renderer {
-            renderer.resize(self.output_size.0, self.output_size.1);
+            if self.space.visible && old_size != self.output_size {
+                self.space
+                    .resize_viewport(renderer, old_size, self.output_size)?;
+            } else {
+                renderer.resize(self.output_size.0, self.output_size.1);
+            }
             if let Some(splash) = &self.splash {
-                renderer.start_splash(self.output_size.0, self.output_size.1)?;
-                renderer.draw_splash(splash.logo_step, splash.star_tick, splash.idle)?;
+                renderer.start_splash(
+                    self.output_size.0,
+                    self.output_size.1,
+                    splash.logo_step,
+                    splash.star_tick,
+                )?;
             }
             self.resize_terminal()?;
         }
@@ -557,9 +622,13 @@ impl State {
     /// Installs DMA-BUF protocol state and the renderer used to validate imports.
     pub(crate) fn install_dmabuf_support(
         &mut self,
+        node: Option<smithay::backend::drm::DrmNode>,
         dmabuf_state: DmabufState,
         importer: DmabufImporter,
     ) {
+        self.render_node = node
+            .filter(|_| std::env::var_os("RATSPACE_DISABLE_GPU").is_none())
+            .map(|n| n.dev_id());
         self.dmabuf_state = Some(dmabuf_state);
         self.dmabuf_importer = Some(importer);
     }
@@ -573,14 +642,15 @@ impl State {
     }
 
     /// Stores the host-window callback used to schedule a compositor frame.
-    pub(crate) fn set_redraw_requester(&mut self, requester: Rc<dyn Fn()>) {
+    pub(crate) fn set_redraw_requester(&mut self, requester: RedrawRequester) {
         self.redraw_requester = Some(requester);
     }
 
     /// Requests a frame from the host window when terminal or surface content changes.
     pub(super) fn request_redraw(&self) {
         if let Some(requester) = &self.redraw_requester {
-            requester();
+            let detached = self.checkpoints.is_some() && self.attachment.is_none();
+            requester((!detached).then(|| self.frame_rate_mhz()));
         }
     }
 
@@ -589,7 +659,17 @@ impl State {
         if self.failure.is_none() {
             self.failure = Some(error);
         }
-        self.loop_signal.stop();
+        self.stop();
+    }
+
+    /// Flushing a disconnected client can destroy its resources. Never do that
+    /// recursively from a Wayland callback, especially during window teardown.
+    /// The display event source flushes once after dispatch returns.
+    fn flush_clients(&mut self) -> std::io::Result<()> {
+        if self.dispatching_clients {
+            return Ok(());
+        }
+        self.display_handle.flush_clients()
     }
 
     /// Returns the Wayland display handle used to publish backend globals.
@@ -598,8 +678,11 @@ impl State {
     }
 
     #[cfg(feature = "tty")]
-    pub(crate) fn enable_software_cursor(&mut self) {
-        self.software_cursor = true;
+    pub(crate) fn enable_software_cursor(
+        &mut self,
+        reload: impl Fn(&crate::config::PointerConfig) -> Result<()> + 'static,
+    ) {
+        self.tty_pointer = Some(Box::new(reload));
     }
 
     pub(crate) fn space_resize_cursor(&self) -> bool {
@@ -624,7 +707,16 @@ impl State {
         &self,
     ) -> Option<((f64, f64), smithay::input::pointer::CursorImageStatus)> {
         let location = self.pointer_location?;
-        let image = if self.space_resize_cursor() {
+        let image = if let Some(viewer) = &self.viewer {
+            viewer.cursor.clone()
+        } else if let Some(selection) = &self.space.snapshots {
+            use smithay::input::pointer::{CursorIcon, CursorImageStatus};
+            CursorImageStatus::Named(if selection.selecting() {
+                CursorIcon::Crosshair
+            } else {
+                CursorIcon::Default
+            })
+        } else if self.space_resize_cursor() {
             smithay::input::pointer::CursorImageStatus::Named(
                 smithay::input::pointer::CursorIcon::NwseResize,
             )
@@ -643,7 +735,7 @@ impl State {
 
     fn set_pointer_location(&mut self, location: (f64, f64)) -> (f64, f64) {
         let old = self.pointer_location.replace(location);
-        if (self.software_cursor
+        if (self.tty_pointer.is_some()
             || matches!(
                 self.cursor_image,
                 smithay::input::pointer::CursorImageStatus::Surface(_)
@@ -655,8 +747,32 @@ impl State {
         location
     }
 
+    fn empty_tab_sky(&self) -> bool {
+        !self.space.visible
+            && self.splash.is_none()
+            && self.wallpaper.image.is_none()
+            && self
+                .multiplexer
+                .as_ref()
+                .is_some_and(Multiplexer::active_tab_empty)
+    }
+
+    pub(crate) fn wallpaper(&self) -> Option<&crate::output::wallpaper::WallpaperImage> {
+        if self.space.visible {
+            None
+        } else {
+            self.wallpaper.image.as_ref()
+        }
+    }
+
     /// Returns the terminal's Smithay memory buffer when terminal rendering is ready.
     pub(crate) fn terminal_pixels(&self) -> Option<&MemoryRenderBuffer> {
+        if let Some(viewer) = &self.viewer {
+            return match viewer.frame.as_ref()? {
+                crate::output::shared::ViewFrame::Memory(frame) => Some(&frame.pixels),
+                _ => None,
+            };
+        }
         self.terminal_renderer
             .as_ref()
             .map(TerminalRenderer::pixels)
@@ -664,19 +780,28 @@ impl State {
 
     /// Start the splash after the shell is ready, without delaying its startup.
     pub(in crate::compositor) fn start_splash(&mut self) -> Result<()> {
-        self.terminal_renderer
+        if self.detached() {
+            return Ok(());
+        }
+        let idle = self
+            .multiplexer
+            .as_ref()
+            .is_some_and(Multiplexer::all_panes_closed);
+        if !self.animations.enabled && !idle {
+            return Ok(());
+        }
+        let renderer = self
+            .terminal_renderer
             .as_mut()
-            .context("terminal renderer not initialized")?
-            .start_splash(self.output_size.0, self.output_size.1)?;
+            .context("terminal renderer not initialized")?;
+        let logo_step = if self.animations.enabled { 0 } else { 4 };
+        renderer.start_splash(self.output_size.0, self.output_size.1, logo_step, 0)?;
         let now = Instant::now();
         self.splash = Some(Splash {
-            idle: self
-                .multiplexer
-                .as_ref()
-                .is_some_and(Multiplexer::all_panes_closed),
+            idle,
             started: now,
             last_frame: now,
-            logo_step: 0,
+            logo_step,
             star_tick: 0,
         });
         self.request_redraw();
@@ -684,6 +809,12 @@ impl State {
     }
 
     fn idle(&self) -> bool {
+        if self.detached() {
+            return self
+                .multiplexer
+                .as_ref()
+                .is_some_and(Multiplexer::all_panes_closed);
+        }
         self.splash.as_ref().is_some_and(|s| s.idle)
     }
 
@@ -723,21 +854,26 @@ impl State {
         };
         let now = Instant::now();
         let elapsed = now.duration_since(splash.started);
-        if !splash.idle && elapsed >= SPLASH_DURATION {
+        if !splash.idle && (!self.animations.enabled || elapsed >= SPLASH_DURATION) {
             self.dismiss_splash();
             return Ok(());
         }
-        let step = (elapsed.as_millis() / 50).min(4) as u8;
-        let star_tick = self.star_interval.map_or(0, |interval| {
-            (elapsed.as_millis() / interval.as_millis()).wrapping_mul(2) as u8
-        });
+        let (step, star_tick) = if self.animations.enabled {
+            let step = (elapsed.as_millis() / 50).min(4) as u8;
+            let tick = self.star_interval.map_or(0, |interval| {
+                (elapsed.as_millis() / interval.as_millis()).wrapping_mul(2) as u8
+            });
+            (step, tick)
+        } else {
+            (4, 0)
+        };
         if step != splash.logo_step || star_tick != splash.star_tick {
             splash.logo_step = step;
             splash.star_tick = star_tick;
             self.terminal_renderer
                 .as_mut()
                 .context("terminal renderer not initialized")?
-                .draw_splash(step, star_tick, splash.idle)?;
+                .draw_splash(step, star_tick)?;
             splash.last_frame = now;
             self.request_redraw();
         } else if !splash.idle
@@ -767,8 +903,22 @@ impl State {
         ))
     }
 
+    pub(crate) fn gpu_frame(&self) -> Option<&crate::output::shared::gpu::GpuFrame> {
+        match self.viewer.as_ref()?.frame.as_ref()? {
+            crate::output::shared::ViewFrame::Gpu(frame) => Some(frame),
+            _ => None,
+        }
+    }
+
     /// Pixel area occupied by the terminal grid before mapping it to the output.
     pub(crate) fn terminal_source_size(&self) -> (f64, f64) {
+        if let Some(frame) = self.viewer.as_ref().and_then(|v| v.frame.as_ref()) {
+            let size = match frame {
+                crate::output::shared::ViewFrame::Memory(frame) => frame.size,
+                crate::output::shared::ViewFrame::Gpu(frame) => frame.size,
+            };
+            return (f64::from(size.0), f64::from(size.1));
+        }
         if self.space.visible {
             return (f64::from(self.output_size.0), f64::from(self.output_size.1));
         }
@@ -803,15 +953,20 @@ impl State {
     pub(crate) fn notice_overlay(
         &self,
     ) -> Option<(&MemoryRenderBuffer, (usize, usize), usize, f32)> {
-        let (started, _) = self.notice?;
         let (buffer, size, offset) = self.terminal_renderer.as_ref()?.notice_pixels();
+        if self.space.snapshots.is_some() || self.link_hint().is_some() {
+            return (size.0 > 0).then_some((buffer, size, offset, 1.0));
+        }
+        let (started, _) = self.notice?;
         let now = Instant::now();
-        let opacity = notice_overlay_opacity(
-            started,
-            now,
-            self.pane_mode.is_some(),
-            self.bar_opacities_at(now).0,
-        );
+        let tabs = self.bar_opacities_at(now).0;
+        let opacity = if self.animations.enabled {
+            notice_overlay_opacity(started, now, self.pane_mode.is_some(), tabs)
+        } else if self.pane_mode.is_some() {
+            1.0
+        } else {
+            tabs
+        };
         (size.0 > 0 && opacity > 0.0).then_some((buffer, size, offset, opacity))
     }
 
@@ -845,6 +1000,11 @@ impl State {
             }
         }
         for window in self.desktop.elements() {
+            if let Some(top) = window.toplevel()
+                && !self.window_needs_frame(top.wl_surface(), output)
+            {
+                continue;
+            }
             window.send_frame(
                 output,
                 self.start_time.elapsed(),
@@ -863,11 +1023,22 @@ impl State {
         }
         self.desktop.refresh();
         self.popups.cleanup();
+        if self
+            .popup_grab
+            .as_ref()
+            .is_some_and(|grab| grab.has_ended())
+        {
+            self.release_popup_grab(None);
+            if let Some(keyboard) = self.seat.get_keyboard() {
+                let focus = self.layer_focus.clone().or_else(|| self.app_focus.clone());
+                keyboard.set_focus(self, focus, smithay::utils::SERIAL_COUNTER.next_serial());
+            }
+        }
         let _ = self.display_handle.flush_clients();
     }
 
     /// Stops the compositor event loop when the host output closes.
-    pub(crate) fn stop(&self) {
-        self.loop_signal.stop();
+    pub(crate) fn stop(&mut self) {
+        self.stopped = true;
     }
 }

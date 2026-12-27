@@ -1,30 +1,37 @@
 # Comparison
 
-Ratspace is both a terminal multiplexer and a Wayland desktop for Linux.
+Ratspace brings terminals, graphical apps and [coding tools](components.md) together on a Linux desktop.
+
+![Ratspace sits where terminal workspaces, coding workspaces and desktop environments overlap.](comparison.svg)
+
+## Coding workspaces
+
+| Tool | Where you work | What you can do |
+| --- | --- | --- |
+| [Ratspace](components.md) | Terminals, apps and components | Connect panes to run tests on save and review changes in [Diff](components.md#diff) |
+| [Terminal Graph](https://terminalgraph.com/) | A canvas on macOS | Connect terminal and browser nodes and let an agent control them over MCP |
+| [cmux](https://cmux.com/) | Split panes and vertical tabs | Keep an agent chat beside Chromium and see which tab needs attention |
+| [Warp](https://www.warp.dev/terminal) | A terminal with a code editor | Review the agent's changes and send comments back for another pass |
+| [Zed](https://zed.dev/blog/terminal-threads) | A code editor with terminal threads | Track CLI agents and running builds alongside agent conversations |
+| [Wave Terminal](https://www.waveterm.dev/) | A terminal workspace | Open a web view beside a shell and edit files in the same workspace |
 
 ## Terminal workspaces
 
-| Tool | What runs in a pane? | Can I reattach? |
+| Tool | Session host | Reattach and mobile access |
 | --- | --- | --- |
-| Ratspace | A terminal, a Wayland app or a [Ratatui component](components.md) | Planned |
-| [Rex](https://www.superlogical.com/rex/docs/what-is-rex) | A terminal block on a Rex server | Yes, even over SSH or Tailscale. |
-| [Zellij](https://zellij.dev/documentation/cli-actions.html#detach) | A terminal or a [Wasm plugin](https://zellij.dev/documentation/plugins.html) | Yes, from a terminal or [browser](https://zellij.dev/documentation/web-client.html). |
-| [tmux](https://github.com/tmux/tmux/wiki/Getting-Started#attaching-and-detaching) | A terminal | Yes, with `tmux attach` on the host. |
+| [Ratspace](sessions.md) | Linux (Wayland or [headless](sessions.md#run-without-a-display)) | Locally. iOS and Android planned. |
+| [Rex](https://www.superlogical.com/rex/docs/what-is-rex) | macOS, Linux, FreeBSD, Windows | SSH or Tailscale. iPhone and iPad. |
+| [Herdr](https://herdr.dev/core/) | macOS, Linux, Windows | Locally or over SSH, including [iPhone, iPad and Android](https://herdr.dev/mobile/) |
+| [Zellij](https://zellij.dev/documentation/installation.html) | Linux, macOS, Windows | [Terminal](https://zellij.dev/documentation/cli-actions.html#detach) or [web browser](https://zellij.dev/documentation/web-client.html) |
+| [tmux](https://github.com/tmux/tmux) | Linux, macOS, BSD and other Unix systems | [Attach](https://github.com/tmux/tmux/wiki/Getting-Started#attaching-and-detaching) on the host or use an SSH app |
 
-## Platforms
+## Desktop environments and window managers
 
-| Workspace | Where sessions run | Mobile access |
+| Project | Display | How you arrange windows |
 | --- | --- | --- |
-| Ratspace | Linux (Wayland), Headless (planned) | iOS and Android planned |
-| [Rex](https://www.superlogical.com/rex/docs/what-is-rex) | macOS, Linux, FreeBSD, Windows | iOS app for iPhone and iPad |
-| [Zellij](https://zellij.dev/documentation/installation.html) | Linux, macOS, Windows | [Web client](https://zellij.dev/documentation/web-client.html) |
-| [tmux](https://github.com/tmux/tmux) | Linux, macOS, BSD and other Unix systems | Via an SSH app |
-
-## Wayland desktops
-
-| Desktop | Run `firefox` in a shell | Layout |
-| --- | --- | --- |
-| [Ratspace](./#try-it-out) | Switch between Firefox and its shell in one pane. | Tile panes or drag them around in Space. |
-| [Sway](https://swaywm.org/) | Firefox opens in a separate window. | Split, stack or tab windows. |
-| [Hyprland](https://wiki.hypr.land/configuring/layouts/) | Firefox opens in a separate window. | Dwindle, master, scrolling or monocle. |
-| [niri](https://github.com/niri-wm/niri) | Firefox opens in a new column by default. | Scroll sideways through columns. |
+| [Ratspace](./#try-it-out) | Wayland | Tile apps alongside terminals or arrange them freely in Space |
+| [Sway](https://swaywm.org/) | Wayland | Split, stack or tab windows |
+| [Hyprland](https://wiki.hypr.land/configuring/layouts/) | Wayland | Choose a dwindle, master, scrolling or monocle layout |
+| [niri](https://github.com/niri-wm/niri) | Wayland | Scroll horizontally through columns |
+| [Emacs + EXWM](https://github.com/emacs-exwm/exwm) | X11 | Manage graphical apps alongside editor buffers in Emacs |
+| [ratpoison](https://ratpoison.sourceforge.net/docs/Commands.html) | X11 | Split the screen into frames and switch windows by number |

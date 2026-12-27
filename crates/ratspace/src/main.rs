@@ -1,55 +1,48 @@
+mod agent;
 mod api;
 mod components;
 mod compositor;
 mod config;
 mod multiplexer;
+mod notifications;
 mod output;
+mod session;
 mod terminal;
+mod ui;
 
 use clap::Parser;
 use compositor::Compositor;
 use config::Config;
-use multiplexer::{Multiplexer, Pane, PaneId};
 
 fn main() -> anyhow::Result<()> {
     let cli = api::cli::Cli::parse();
     if cli.command.is_some() {
-        if cli.tty {
-            anyhow::bail!("--tty cannot be used with a command");
+        if cli.tty || cli.headless {
+            anyhow::bail!("output options cannot be used with a command");
         }
         return api::cli::run(cli);
     }
-    if cli.socket.is_some() || cli.json {
-        anyhow::bail!("--socket and --json require a command");
+    if cli.socket.is_some() {
+        anyhow::bail!("--socket requires a command");
     }
-    println!("🐀🌌");
-
-    let config = Config::load()?;
-    let compositor = if cli.tty {
-        create_tty_compositor(&config)?
-    } else {
-        Compositor::new(&config)?
-    };
-    let (cols, rows) = compositor.terminal_size();
-    let pane = Pane::new(
-        cols,
-        rows,
-        compositor.wayland_display(),
-        compositor.environment(),
-        PaneId::first(),
-    )?;
-
-    compositor.run(Multiplexer::new(pane))
-}
-
-fn create_tty_compositor(config: &Config) -> anyhow::Result<Compositor> {
-    #[cfg(feature = "tty")]
-    {
-        Compositor::new_tty(config)
+    if cli.headless {
+        return Compositor::run_headless(
+            &Config::load()?,
+            session::Host {
+                name: cli.session,
+                size: cli.size,
+                ..Default::default()
+            },
+            compositor::SessionStart::Foreground { json: cli.json },
+        );
     }
-    #[cfg(not(feature = "tty"))]
-    {
-        let _ = config;
-        anyhow::bail!("TTY output is disabled; rebuild Ratspace with --features tty")
+    if cli.session.is_some() {
+        anyhow::bail!(
+            "use ratspace open NAME to start a session, or --session NAME with a command"
+        );
     }
+    if cli.json {
+        anyhow::bail!("--json requires a command or --headless");
+    }
+    Compositor::attach(&Config::load()?, None, cli.tty || output::detect_tty())
 }

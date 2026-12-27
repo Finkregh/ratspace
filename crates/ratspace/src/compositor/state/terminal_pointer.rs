@@ -1,20 +1,113 @@
 //! Mouse and touchpad input for terminal panes.
-use super::{State, space::Target};
-use crate::{multiplexer::PaneId, terminal::selection::Selection};
+use super::{State, space::Target, touchpad};
+use crate::{
+    multiplexer::{Pane, PaneId},
+    terminal::{links::FileReference, selection::Selection},
+};
 use fux_vt::keys::{
     Modifiers,
     mouse::{MouseAction, MouseButton, MouseEvent, ScrollLines},
 };
+use smithay::backend::input::{Axis, InputBackend, PointerAxisEvent};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScrollUnit {
+    Row,
+    Report,
+    Wheel,
+}
+
+/// Accumulate sub-row deltas only within the same pane and input mode.
+#[derive(Default)]
+pub(super) struct Scroll {
+    target: Option<(PaneId, ScrollUnit)>,
+    remainder: f64,
+}
+
+impl Scroll {
+    fn steps(&mut self, id: PaneId, unit: ScrollUnit, delta: f64) -> i32 {
+        if self.target != Some((id, unit)) || self.remainder.signum() != delta.signum() {
+            self.target = Some((id, unit));
+            self.remainder = 0.0;
+        }
+        let total = self.remainder + delta;
+        self.remainder = total.fract();
+        let limit = if unit == ScrollUnit::Row { 60.0 } else { 20.0 };
+        total.trunc().clamp(-limit, limit) as i32
+    }
+}
+
+#[derive(PartialEq, Eq)]
+enum Link {
+    Web(u64),
+    File(FileReference),
+}
+
+fn link_at(pane: &Pane, row: u16, col: u16) -> Option<Link> {
+    let terminal = pane.terminal()?;
+    if let Some(link) = terminal.web_link(row, col) {
+        return Some(Link::Web(link.key()));
+    }
+    terminal
+        .file_reference(row, col, pane.working_directory().as_deref())
+        .map(Link::File)
+}
+
 pub(super) struct Drag {
     pub(super) id: PaneId,
     anchor: (u16, u16),
+    link: Option<Link>,
 }
 
 impl State {
     pub(super) fn terminal_grabbed(&self) -> bool {
         self.terminal_mouse_button.is_some() || self.selecting.is_some()
+    }
+
+    pub(super) fn finish_selection(&mut self) -> bool {
+        let Some(drag) = self.selecting.take() else {
+            return false;
+        };
+        self.space.pointer_to_app.remove(&0x110);
+        // Only a release on the original cell and link can activate it. Output
+        // may have scrolled or replaced the target since the button went down.
+        if let Some(link) = drag.link
+            && let Some(location) = self.pointer_location
+            && let Some((id, row, col)) = self.terminal_pointer_position(location)
+            && id == drag.id
+            && (row, col) == drag.anchor
+            && let Some(pane) = self.multiplexer.as_ref().and_then(|mux| mux.pane(id))
+        {
+            match &link {
+                Link::Web(key) => {
+                    if let Some(link) = pane.terminal().and_then(|t| t.web_link(row, col))
+                        && link.key() == *key
+                    {
+                        self.host.open_web_link(id, link.uri());
+                    }
+                }
+                Link::File(file) if link_at(pane, row, col).as_ref() == Some(&link) => {
+                    let launch = crate::components::Launch {
+                        name: "explorer",
+                        scope: Default::default(),
+                        file: Some(&file.path),
+                        position: file.position,
+                        confirm: false,
+                    };
+                    match self.open_component_for_pane(launch, id) {
+                        Ok(_) => self.schedule_save(),
+                        Err(error) => {
+                            eprintln!("ratspace: open file in Explorer: {}", error.message);
+                            self.notice =
+                                Some((std::time::Instant::now(), "Could not open Explorer"));
+                            self.request_redraw();
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        true
     }
 
     fn set_selection(&mut self, id: PaneId, selection: Option<Selection>) {
@@ -39,7 +132,7 @@ impl State {
             return None;
         }
         if self.space.visible {
-            let id = match (self.selecting, self.space.focus.as_ref()) {
+            let id = match (&self.selecting, self.space.focus.as_ref()) {
                 (Some(drag), _) => drag.id,
                 (_, Some(Target::Terminal(id))) => *id,
                 _ => return None,
@@ -71,7 +164,7 @@ impl State {
             .into_iter()
             .rev()
             .find(|(id, area)| {
-                if let Some(drag) = self.selecting {
+                if let Some(drag) = &self.selecting {
                     drag.id == *id
                 } else {
                     area.contains((col as u16, row as u16).into())
@@ -94,7 +187,7 @@ impl State {
         if width == 0 || height == 0 {
             return None;
         }
-        if let Some(drag) = self.selecting {
+        if let Some(drag) = &self.selecting {
             if drag.id != id {
                 return None;
             }
@@ -163,7 +256,11 @@ impl State {
             .as_ref()
             .and_then(|mux| mux.pane(id))
             .and_then(|pane| {
-                pane.terminal()?
+                let terminal = pane.terminal()?;
+                if terminal.vi_active() {
+                    return None;
+                }
+                terminal
                     .screen()
                     .encode_mouse(event, ScrollLines::new(3).unwrap())
             })
@@ -200,17 +297,21 @@ impl State {
         else {
             return false;
         };
-        let force_select = button == MouseButton::Left
-            && self
-                .seat
-                .get_keyboard()
-                .is_some_and(|kb| kb.modifier_state().shift);
-        let component = self
-            .multiplexer
-            .as_ref()
-            .and_then(|mux| mux.pane(id))
-            .is_some_and(|p| p.component_name().is_some());
-        if (component || !force_select)
+        let modifiers = self
+            .seat
+            .get_keyboard()
+            .expect("keyboard was created")
+            .modifier_state();
+        let pane = self.multiplexer.as_ref().and_then(|mux| mux.pane(id));
+        let link = if button == MouseButton::Left && modifiers.ctrl && !modifiers.shift {
+            pane.and_then(|p| link_at(p, row, col))
+        } else {
+            None
+        };
+        let force_select = button == MouseButton::Left && modifiers.shift;
+        let component = pane.is_some_and(|p| p.component_name().is_some());
+        if link.is_none()
+            && (component || !force_select)
             && self.terminal_mouse_event(id, row, col, MouseAction::Press(button))
         {
             self.terminal_mouse_button = Some((id, button, row, col));
@@ -220,6 +321,7 @@ impl State {
             self.selecting = Some(Drag {
                 id,
                 anchor: (row, col),
+                link,
             });
             self.set_selection(id, None);
             return true;
@@ -229,9 +331,14 @@ impl State {
 
     pub(super) fn terminal_pointer_motion(&mut self, location: (f64, f64)) {
         let position = self.terminal_pointer_position(location);
-        if let Some(drag) = self.selecting {
+        if let Some(drag) = &mut self.selecting {
             if let Some((id, row, col)) = position {
-                self.set_selection(id, Some(Selection::new(drag.anchor, (row, col))));
+                if drag.link.is_some() && drag.anchor == (row, col) {
+                    return;
+                }
+                drag.link = None;
+                let anchor = drag.anchor;
+                self.set_selection(id, Some(Selection::new(anchor, (row, col))));
             }
             return;
         }
@@ -248,16 +355,49 @@ impl State {
             self.terminal_mouse_event(id, row, col, MouseAction::Motion(None));
         }
     }
-    pub(super) fn scroll_terminal(&mut self, location: (f64, f64), amount: f64) -> bool {
+    pub(super) fn scroll_terminal<I: InputBackend>(
+        &mut self,
+        location: (f64, f64),
+        event: &impl PointerAxisEvent<I>,
+    ) -> bool {
+        let wheel = event.amount_v120(Axis::Vertical);
+        let pixels = event.amount(Axis::Vertical).unwrap_or_default();
+        if wheel.unwrap_or(pixels) == 0.0 {
+            return false;
+        }
         let Some((id, row, col)) = self.terminal_pointer_position(location) else {
             return false;
         };
-        if self.terminal_scroll.0 != Some(id) {
-            self.terminal_scroll = (Some(id), 0.0);
-        }
-        self.terminal_scroll.1 += amount;
-        let steps = self.terminal_scroll.1.trunc().clamp(-20.0, 20.0) as i32;
-        self.terminal_scroll.1 -= f64::from(steps);
+        let smooth = wheel.is_none() && touchpad::continuous(event.source());
+        let rows = smooth
+            && self
+                .multiplexer
+                .as_ref()
+                .and_then(|mux| mux.pane(id))
+                .and_then(|pane| pane.terminal())
+                .is_some_and(|terminal| {
+                    let screen = terminal.screen();
+                    terminal.vi_active()
+                        || screen.mouse_protocol_mode() == fux_vt::MouseProtocolMode::None
+                            && !(screen.mode(fux_vt::Mode::AlternateScroll)
+                                && screen.mode(fux_vt::Mode::AlternateScreenSaveCursor))
+                });
+        // Scrollback can move one row at a time. TUIs and components consume
+        // whole wheel events, each of which can move several rows.
+        let (unit, delta) = if rows {
+            (ScrollUnit::Row, pixels * self.touchpad_scroll_speed / 8.0)
+        } else if smooth {
+            (
+                ScrollUnit::Report,
+                pixels * self.touchpad_scroll_speed / 16.0,
+            )
+        } else {
+            (
+                ScrollUnit::Wheel,
+                wheel.map_or(pixels / 24.0, |ticks| ticks / 120.0),
+            )
+        };
+        let steps = self.terminal_scroll.steps(id, unit, delta);
         if steps == 0 {
             return true;
         }
@@ -266,19 +406,22 @@ impl State {
         } else {
             MouseButton::WheelDown
         };
-        let mut reported = false;
-        for _ in 0..steps.unsigned_abs() {
-            reported |= self.terminal_mouse_event(id, row, col, MouseAction::Press(button));
-        }
-        if !reported && let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id))
+        if !rows && self.terminal_mouse_event(id, row, col, MouseAction::Press(button)) {
+            for _ in 1..steps.unsigned_abs() {
+                self.terminal_mouse_event(id, row, col, MouseAction::Press(button));
+            }
+        } else if let Some(terminal) = self
+            .multiplexer
+            .as_mut()
+            .and_then(|mux| mux.pane_mut(id))
+            .and_then(|pane| pane.terminal_mut())
         {
-            if let Some(terminal) = pane.terminal_mut() {
-                terminal.scroll(-(steps as isize) * 3);
+            let before = terminal.scroll_offset();
+            let selected = terminal.selection.is_some();
+            terminal.scroll(-(steps as isize) * if rows { 1 } else { 3 });
+            if before != terminal.scroll_offset() || selected {
+                self.queue_terminal_redraw();
             }
-            if let Err(error) = self.redraw_terminal() {
-                self.stop_with_error(error.context("scroll terminal"));
-            }
-            self.request_redraw();
         }
         true
     }
@@ -292,6 +435,22 @@ fn local_cell(position: f64, extent: u16, cells: u16) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scroll_accumulates_only_for_the_same_pane_direction_and_unit() {
+        use ScrollUnit::*;
+        let id = PaneId::first();
+        let other = PaneId::from_external(2).unwrap();
+        let mut scroll = Scroll::default();
+        assert_eq!(scroll.steps(id, Row, 0.75), 0);
+        assert_eq!(scroll.steps(id, Row, 0.75), 1);
+        assert_eq!(scroll.steps(id, Row, -1.5), -1);
+        assert_eq!(scroll.steps(other, Row, -0.75), 0);
+        assert_eq!(scroll.steps(other, Report, -0.75), 0);
+        assert_eq!(scroll.steps(other, Wheel, -0.75), 0);
+        assert_eq!(scroll.steps(other, Wheel, -500.0), -20);
+        assert_eq!(scroll.steps(other, Wheel, -1.0), -1);
+    }
 
     #[test]
     fn mouse_tracks_local_text_and_clamps_selection_at_both_edges() {

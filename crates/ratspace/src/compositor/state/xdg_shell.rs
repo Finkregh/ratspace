@@ -5,9 +5,25 @@ use smithay::{
     utils::{Logical, Size},
     wayland::{
         compositor::with_states,
-        shell::xdg::{XdgToplevelSurfaceData, XdgToplevelSurfaceRoleAttributes},
+        shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData, XdgToplevelSurfaceRoleAttributes},
     },
 };
+
+/// Firefox restores maximized windows before the initial commit. Keep the
+/// request pending so commit_window sends both the state and the pane size
+/// together. Otherwise GTK may restore its smaller, unmaximized geometry.
+pub(super) fn set_maximized(surface: &ToplevelSurface, maximized: bool) {
+    surface.with_pending_state(|state| {
+        if maximized {
+            state.states.set(XdgState::Maximized);
+        } else {
+            state.states.unset(XdgState::Maximized);
+        }
+    });
+    if surface.is_initial_configure_sent() {
+        surface.send_configure();
+    }
+}
 
 fn window_for_surface<'a>(space: &'a Space<Window>, surface: &WlSurface) -> Option<&'a Window> {
     space.elements().find(|window| {
@@ -27,33 +43,48 @@ pub(super) fn resize_interactive(
     }
 }
 
-/// Sends the initial XDG configure or catches up with an active resize.
-pub(super) fn handle_commit(
-    space: &Space<Window>,
-    surface: &WlSurface,
-    pane_size: Option<Size<i32, Logical>>,
-    resizing: bool,
-) {
-    let Some(window) = window_for_surface(space, surface) else {
-        return;
-    };
-
-    let Some(toplevel) = window.toplevel() else {
-        return;
-    };
-    if !toplevel.is_initial_configure_sent() {
-        let size = pane_size.or_else(|| {
-            space
-                .outputs()
-                .next()
-                .and_then(|output| space.output_geometry(output))
-                .map(|geometry| geometry.size)
-        });
-        toplevel.with_pending_state(|state| state.size = size);
-        toplevel.send_configure();
-    } else if resizing && let Some(size) = pane_size {
-        // The pointer may have moved again while this client was drawing.
-        resize_toplevel(window, size, true);
+impl super::State {
+    pub(super) fn commit_window(&self, surface: &WlSurface) {
+        let mut root = surface.clone();
+        while let Some(parent) = smithay::wayland::compositor::get_parent(&root) {
+            root = parent;
+        }
+        let Some(window) = window_for_surface(&self.desktop, &root) else {
+            return;
+        };
+        window.on_commit();
+        if root != *surface {
+            return;
+        }
+        let Some(toplevel) = window.toplevel() else {
+            return;
+        };
+        // Most commits only change pixels. Avoid arranging all panes unless
+        // this window actually needs a configure.
+        let initial = !toplevel.is_initial_configure_sent();
+        if !initial && self.space.resizing_app() != Some(surface) {
+            return;
+        }
+        let pane_size = if self.space.visible {
+            self.space_app_size(surface)
+        } else {
+            self.window_pane_id(surface)
+                .and_then(|id| self.pane_bounds_target(id).map(|(_, size)| size))
+        };
+        if initial {
+            let size = pane_size.or_else(|| {
+                self.desktop
+                    .outputs()
+                    .next()
+                    .and_then(|output| self.desktop.output_geometry(output))
+                    .map(|geometry| geometry.size)
+            });
+            toplevel.with_pending_state(|state| state.size = size);
+            toplevel.send_configure();
+        } else if let Some(size) = pane_size {
+            // The pointer may have moved again while this client was drawing.
+            resize_toplevel(window, size, true);
+        }
     }
 }
 

@@ -1,6 +1,8 @@
 //! The seat owns one clipboard shared by terminals and Wayland clients.
 mod history;
+mod staged;
 mod transfer;
+mod viewer;
 
 use super::State;
 use crate::multiplexer::PaneId;
@@ -76,6 +78,7 @@ enum Message {
 pub(super) struct Clipboard {
     wlr: wlr_data_control::DataControlState,
     ext: ext_data_control::DataControlState,
+    staged: staged::Staged,
     client_type: Option<String>,
     sensitive: bool,
     generation: u64,
@@ -85,6 +88,7 @@ pub(super) struct Clipboard {
     // Keep the foreign Wayland display alive until the worker has joined.
     backend: Option<Rc<RefCell<WinitGraphicsBackend<GlesRenderer>>>>,
     host_focused: bool,
+    viewer: bool,
 }
 
 impl Clipboard {
@@ -101,10 +105,8 @@ impl Clipboard {
                 channel::Event::Msg(Message::Copied(generation))
                     if state.clipboard.generation == generation =>
                 {
-                    let clipboard = &state.clipboard;
-                    if let Some(destination) =
-                        copy_destination(clipboard.sensitive, clipboard.host_focused)
-                    {
+                    let export = state.exports_copies();
+                    if let Some(destination) = copy_destination(state.clipboard.sensitive, export) {
                         state.read_client(destination);
                     }
                 }
@@ -116,6 +118,7 @@ impl Clipboard {
         Ok(Self {
             wlr: wlr_data_control::DataControlState::new::<State, _>(display, None, |_| true),
             ext: ext_data_control::DataControlState::new::<State, _>(display, None, |_| true),
+            staged: Default::default(),
             client_type: None,
             sensitive: false,
             generation: 0,
@@ -124,6 +127,7 @@ impl Clipboard {
             sender,
             backend: None,
             host_focused: false,
+            viewer: false,
         })
     }
 
@@ -168,11 +172,22 @@ impl State {
         drop(window);
         self.clipboard.backend = Some(backend);
         self.clipboard.worker.install(provider);
+        self.forward(crate::session::wire::Request::Clipboard);
+        self.forward(crate::session::wire::Request::Focus(focused));
         self.clipboard_focus(focused);
     }
 
+    pub(super) fn host_clipboard_focus(&self) -> Option<bool> {
+        self.clipboard
+            .backend
+            .as_ref()
+            .map(|_| self.clipboard.host_focused)
+    }
+
     pub(super) fn clipboard_focus(&mut self, focused: bool) {
-        if self.clipboard.backend.is_none() || self.clipboard.host_focused == focused {
+        if (self.clipboard.backend.is_none() && !self.clipboard.viewer)
+            || self.clipboard.host_focused == focused
+        {
             return;
         }
         self.clipboard.host_focused = focused;
@@ -195,8 +210,12 @@ impl State {
         );
     }
 
+    fn exports_copies(&self) -> bool {
+        self.clipboard.host_focused && !self.viewing_session()
+    }
+
     fn offer_text(&mut self, text: Arc<str>) {
-        let export = self.clipboard.host_focused;
+        let export = self.exports_copies();
         self.clipboard
             .worker
             .transfer(Input::Text(text.clone()), Destination::Capture { export });
@@ -225,6 +244,16 @@ impl State {
         else {
             return;
         };
+        if let Some(terminal) = self
+            .multiplexer
+            .as_mut()
+            .and_then(|mux| mux.pane_mut(id))
+            .and_then(|pane| pane.terminal_mut())
+            && terminal.vi_active()
+        {
+            terminal.clear_vi_selection();
+            self.queue_terminal_redraw();
+        }
         self.offer_text(text.into());
     }
 
@@ -261,6 +290,7 @@ impl State {
 
     fn paste_text(&mut self, id: PaneId, text: &str) {
         if text.is_empty()
+            || self.viewing_session()
             || self.focused_pane_id() != Some(id)
             || (self.clipboard.backend.is_some() && !self.clipboard.host_focused)
         {
@@ -273,6 +303,10 @@ impl State {
             pane.component_event(crossterm::event::Event::Paste(text.to_owned()));
             return;
         };
+        if terminal.vi_paste(text) {
+            self.queue_terminal_redraw();
+            return;
+        }
         let mut bytes = Vec::with_capacity(text.len() + 12);
         let bracketed = terminal.screen().mode(fux_vt::Mode::BracketedPaste);
         fux_vt::keys::encode::paste(text, bracketed, &mut bytes);
@@ -325,7 +359,7 @@ impl SelectionHandler for State {
             return;
         }
         let input = match offer {
-            Offer::Host if self.clipboard.host_focused => Input::Host,
+            Offer::Host if !self.viewing_session() && self.clipboard.host_focused => Input::Host,
             Offer::Host => return,
             Offer::Text(text) => Input::Text(text.clone()),
         };

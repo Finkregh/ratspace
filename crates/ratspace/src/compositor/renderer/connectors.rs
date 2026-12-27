@@ -8,8 +8,8 @@ use ratatui::{
 };
 use std::{num::NonZeroU16, time::Instant};
 
-use super::{Multiplexer, Pane, PaneId, PaneStyle, Space, UiPalette};
-use crate::compositor::state::space::{SpaceItem, Target};
+use super::{Multiplexer, Pane, PaneId, Space, TerminalRenderer};
+use crate::compositor::state::space::{SpaceItem, Target, links::Connection};
 
 /// Inclusive cell bounds. Keep off-screen endpoints signed until rasterization.
 #[derive(Clone, Copy)]
@@ -49,7 +49,9 @@ impl From<Rect> for Bounds {
 struct Port {
     x: i64,
     y: i64,
+    vertical: bool,
     mark: Mark,
+    highlight: Option<Color>,
 }
 
 enum Mark {
@@ -58,6 +60,10 @@ enum Mark {
 }
 
 impl Port {
+    fn distance(&self, other: &Self) -> i64 {
+        (self.x - other.x).abs() + (self.y - other.y).abs()
+    }
+
     fn join(&self, cells: &mut Buffer) {
         // A top edge is a title strip, so its connector stops one cell above it.
         if matches!(self.mark, Mark::Join("╵")) {
@@ -66,14 +72,17 @@ impl Port {
         if let (Ok(x), Ok(y)) = (u16::try_from(self.x), u16::try_from(self.y))
             && let Some(cell) = cells.cell_mut((x, y))
         {
+            if let Some(color) = self.highlight {
+                cell.set_fg(color);
+            }
             match self.mark {
                 Mark::Join(stroke) => cell.merge_symbol(stroke, MergeStrategy::Fuzzy),
                 Mark::Arrow(arrow) => {
                     cell.merge_symbol(
                         match arrow {
-                            "▸" => "╴",
-                            "◂" => "╶",
-                            "▾" => "╵",
+                            "▸" | "▶" => "╴",
+                            "◂" | "◀" => "╶",
+                            "▾" | "▼" => "╵",
                             _ => "╷",
                         },
                         MergeStrategy::Fuzzy,
@@ -121,13 +130,19 @@ fn route(
     let (start, end) = (a.right, b.left);
     let port = |u, v, mark| {
         let (x, y) = if vertical { (v, u) } else { (u, v) };
-        Port { x, y, mark }
+        Port {
+            x,
+            y,
+            vertical,
+            mark,
+            highlight: None,
+        }
     };
-    let arrow = match (vertical, reversed) {
-        (false, false) => "▸",
-        (false, true) => "◂",
-        (true, false) => "▾",
-        (true, true) => "▴",
+    let (arrow, tip) = match (vertical, reversed) {
+        (false, false) => ("▸", "▶"),
+        (false, true) => ("◂", "◀"),
+        (true, false) => ("▾", "▼"),
+        (true, true) => ("▴", "▲"),
     };
     let mut inline = false;
     let (y1, y2) = if end == start + 1 {
@@ -150,9 +165,9 @@ fn route(
         } else {
             (end - 1, y2)
         };
-        inline = (vertical && !reversed) || (!framed && (y1 == y2 || u != middle(start, end)));
+        inline = (vertical && !reversed) || !framed;
         if inline {
-            port(u, v, Mark::Arrow(arrow)).join(cells);
+            port(u, v, Mark::Arrow(tip)).join(cells);
         }
         (y1, y2)
     };
@@ -166,7 +181,11 @@ fn route(
     if !inline {
         // For touching rows, the upper pane's bottom border is the only free cell.
         let tip = if vertical && !reversed { 0 } else { 1 };
-        ports[tip].mark = Mark::Arrow(arrow);
+        ports[tip].mark = Mark::Arrow(if vertical {
+            if reversed { "▲" } else { "▼" }
+        } else {
+            arrow
+        });
     }
     Some(ports)
 }
@@ -229,6 +248,28 @@ fn draw_step(
 #[derive(Default)]
 pub(super) struct Ports(Vec<(PaneId, Port)>);
 
+/// Walk the same three legs as draw_step, in source order. The midpoint must
+/// round toward the smaller coordinate even when the signal travels backwards.
+fn pulse(ports: &mut [Port; 2], step: i64, yellow: Color) -> Option<(u16, u16)> {
+    let vertical = ports[0].vertical;
+    let coordinates = |p: &Port| if vertical { (p.y, p.x) } else { (p.x, p.y) };
+    let (start, y1) = coordinates(&ports[0]);
+    let (end, y2) = coordinates(&ports[1]);
+    let mid = middle(start.min(end), start.max(end));
+    let first = (mid - start).abs();
+    let turn = (y2 - y1).abs();
+    let length = (end - start).abs() + turn;
+    if step == 0 || step == length {
+        ports[usize::from(step == length)].highlight = Some(yellow);
+        return None;
+    }
+    let across = (step - first).clamp(0, turn);
+    let u = start + (end - start).signum() * (step - across);
+    let v = y1 + (y2 - y1).signum() * across;
+    let (x, y) = if vertical { (v, u) } else { (u, v) };
+    Some((x.try_into().ok()?, y.try_into().ok()?))
+}
+
 impl Ports {
     pub(super) fn join(&self, id: PaneId, cells: &mut Buffer) {
         for (pane, port) in &self.0 {
@@ -240,14 +281,16 @@ impl Ports {
 }
 
 pub(super) fn draw_space(
-    cells: &mut Buffer,
+    renderer: &mut TerminalRenderer,
     space: &Space,
     mux: &Multiplexer,
     hidden: &[PaneId],
-    ui: &UiPalette,
-    framed: bool,
     now: Instant,
 ) -> Ports {
+    let cells = &mut renderer.cells;
+    let ui = &renderer.ui;
+    let framed = renderer.pane_style.space_frame(false).is_some();
+    let yellow = renderer.palette.resolve_color(Color::Yellow, ui.text);
     let bounds = |item: &SpaceItem| {
         let (x, y, w, h) = space.geometry_at(item, now);
         Bounds::new(
@@ -257,19 +300,34 @@ pub(super) fn draw_space(
             h,
         )
     };
+    renderer.connections.clear();
     let mut ports = Ports::default();
+    let mut dots = Vec::new();
     for item in &space.items {
         let Target::Terminal(id) = item.target else {
             continue;
         };
         let Some(pane) = mux.pane(id) else { continue };
-        for &source in &pane.sources {
-            if hidden.contains(&id) || mux.pane(source).is_none() {
-                continue;
-            }
-            let Some(parent) = space.item(&Target::Terminal(source)) else {
+        for (source, target) in pane.links(id) {
+            let outbound = source == id;
+            let Some(other) = space.item(&Target::Terminal(if outbound { target } else { source }))
+            else {
                 continue;
             };
+            let (parent, item) = if outbound {
+                (item, other)
+            } else {
+                (other, item)
+            };
+            if space
+                .wire
+                .is_some_and(|wire| wire.original == Some((source, target)))
+            {
+                continue;
+            }
+            if (hidden.contains(&id) && !pane.is_window_only()) || mux.pane(source).is_none() {
+                continue;
+            }
             let focused = space.focus.as_ref().or(space.selected.as_ref());
             let color = if focused == Some(&item.target) || focused == Some(&parent.target) {
                 ui.muted
@@ -277,9 +335,46 @@ pub(super) fn draw_space(
                 let [r, g, b] = ui.star_medium;
                 Color::Rgb(r, g, b)
             };
-            if let Some([a, b]) = route(bounds(parent), bounds(item), Some((cells, color, framed)))
-            {
-                ports.0.extend([(source, a), (id, b)]);
+            if let Some(mut ends) = route(
+                bounds(parent),
+                bounds(item),
+                Some((cells, color, framed && !hidden.contains(&target))),
+            ) {
+                let [a, b] = &ends;
+                let offset = (space.x.floor() as i64, space.y.floor() as i64);
+                if !pane.is_window_only() {
+                    renderer.connections.push(Connection::new(
+                        (source, (a.x + offset.0, a.y + offset.1)),
+                        (target, (b.x + offset.0, b.y + offset.1)),
+                        a.vertical,
+                    ));
+                }
+                let length = ends[0].distance(&ends[1]);
+                if let Some(step) = renderer.transfers.step(source, target, now, length) {
+                    // The title strip covers the destination port. Keep the final
+                    // flash on the visible arrow just outside it.
+                    let step = if length > 1 {
+                        step.clamp(1, length - 1)
+                    } else {
+                        step
+                    };
+                    if let Some(dot) = pulse(&mut ends, step, yellow) {
+                        dots.push(dot);
+                    }
+                }
+                let [a, b] = ends;
+                ports.0.extend([(source, a), (target, b)]);
+            }
+        }
+    }
+    // Merge all crossing lines first. Panes drawn later still occlude the pulse.
+    for dot in dots {
+        if let Some(cell) = cells.cell_mut(dot) {
+            cell.set_fg(yellow);
+            let mut chars = cell.symbol().chars();
+            if let (Some(stroke @ '─'..='╿'), None) = (chars.next(), chars.next()) {
+                cell.set_symbol(&format!("{stroke}●"))
+                    .set_diff_option(CellDiffOption::ForcedWidth(NonZeroU16::MIN));
             }
         }
     }
@@ -310,29 +405,49 @@ pub(super) fn draw_wire(cells: &mut Buffer, space: &Space, color: Color) {
         draw_step(cells, color, vertical, a, b);
         dot(cells, start, "●");
         dot(cells, end, if wire.target.is_some() { "⊕" } else { "○" });
-    } else if let Some(handle) = space.handle {
-        dot(cells, local(handle.point), "⊕");
+    } else if let Some(hover) = space.handle {
+        dot(
+            cells,
+            local(hover.handle.point),
+            if hover.connection.is_some() {
+                "⊖"
+            } else {
+                "⊕"
+            },
+        );
     }
 }
 
 pub(super) fn join_tiled(
-    cells: &mut Buffer,
+    renderer: &mut TerminalRenderer,
     panes: &[(PaneId, &Pane, Rect)],
-    style: PaneStyle,
     floating: &[PaneId],
     hidden: &[PaneId],
 ) {
+    let now = Instant::now();
+    let style = renderer.pane_style;
+    let yellow = renderer
+        .palette
+        .resolve_color(Color::Yellow, renderer.ui.text);
     let framed =
         |id, area| style.has_border(area) && !floating.contains(&id) && !hidden.contains(&id);
     for &(id, pane, area) in panes {
-        for &source in &pane.sources {
+        for (source, target) in pane.links(id) {
+            let other = if source == id { target } else { source };
             if framed(id, area)
-                && let Some(&(_, _, parent)) = panes.iter().find(|(other, _, _)| *other == source)
-                && framed(source, parent)
-                && let Some(ports) = route(parent.into(), area.into(), None)
+                && let Some(&(_, _, peer)) = panes.iter().find(|(p, _, _)| *p == other)
+                && framed(other, peer)
+                && let Some(mut ports) = if source == id {
+                    route(area.into(), peer.into(), None)
+                } else {
+                    route(peer.into(), area.into(), None)
+                }
             {
+                if let Some(step) = renderer.transfers.step(source, target, now, 1) {
+                    ports[step as usize].highlight = Some(yellow);
+                }
                 for port in ports {
-                    port.join(cells);
+                    port.join(&mut renderer.cells);
                 }
             }
         }
@@ -343,6 +458,27 @@ pub(super) fn join_tiled(
 mod tests {
     use super::*;
     use ratatui::buffer::CellWidth;
+
+    #[test]
+    fn pulse_follows_both_turns_in_either_direction() {
+        let a = Bounds::new(0, 0, 3, 3);
+        let b = Bounds::new(7, 2, 3, 3);
+        for (source, target) in [(a, b), (b, a), (a, b.transpose()), (b.transpose(), a)] {
+            let mut cells = Buffer::empty(Rect::new(0, 0, 10, 10));
+            let mut ends = route(source, target, Some((&mut cells, Color::Gray, true))).unwrap();
+            let length = ends[0].distance(&ends[1]);
+            let mut previous = (ends[0].x, ends[0].y);
+            for step in 1..length {
+                let point = pulse(&mut ends, step, Color::Yellow).unwrap();
+                assert_ne!(cells[point].symbol(), " ");
+                let next = (i64::from(point.0), i64::from(point.1));
+                assert_eq!(previous.0.abs_diff(next.0) + previous.1.abs_diff(next.1), 1);
+                previous = next;
+            }
+            assert_eq!(pulse(&mut ends, length, Color::Yellow), None);
+            assert_eq!(ends[1].highlight, Some(Color::Yellow));
+        }
+    }
 
     #[test]
     fn touching_frames_join_only_along_the_shared_edge() {
@@ -363,10 +499,10 @@ mod tests {
     fn arrow_points_into_the_component_on_every_side() {
         let center = Bounds::new(5, 5, 3, 3);
         for (x, y, tip, arrow) in [
-            (10, 5, (9, 6), "─▸"),
-            (0, 5, (3, 6), "─◂"),
-            (5, 10, (6, 9), "│▾"),
-            (5, 0, (6, 3), "│▴"),
+            (10, 5, (9, 6), "─▶"),
+            (0, 5, (3, 6), "─◀"),
+            (5, 10, (6, 9), "│▼"),
+            (5, 0, (6, 3), "│▲"),
         ] {
             let mut cells = Buffer::empty(Rect::new(0, 0, 13, 13));
             let ports = route(
@@ -392,7 +528,7 @@ mod tests {
         for port in route(a, b, None).unwrap() {
             port.join(&mut cells);
         }
-        assert!(cells[(2, 2)].symbol().contains('▾'));
+        assert!(cells[(2, 2)].symbol().contains('▼'));
         assert_eq!(cells[(2, 3)].symbol(), "t");
     }
 
@@ -420,10 +556,10 @@ mod tests {
         assert_eq!(cells[(4, 1)].symbol(), "╮");
         assert_eq!(cells[(4, 2)].symbol(), "│");
         assert_eq!(cells[(4, 3)].symbol(), "╰");
-        assert_eq!(cells[(5, 3)].symbol(), "─▸");
+        assert_eq!(cells[(5, 3)].symbol(), "─▶");
         cells.reset();
         route(b.transpose(), a, Some((&mut cells, Color::Reset, false))).unwrap();
-        assert_eq!(cells[(1, 3)].symbol(), "│▴");
+        assert_eq!(cells[(1, 3)].symbol(), "│▲");
         assert_eq!(cells[(1, 4)].symbol(), "╰");
         assert_eq!(cells[(2, 4)].symbol(), "─");
         assert_eq!(cells[(3, 4)].symbol(), "╮");

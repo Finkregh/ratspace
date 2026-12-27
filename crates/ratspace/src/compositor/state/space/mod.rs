@@ -1,6 +1,6 @@
 //! The scratchpad's world coordinates and interaction state.
 
-use super::State;
+use super::{Animation, State};
 use crate::multiplexer::PaneId;
 use anyhow::{Context, Result};
 use rustc_hash::FxHashMap;
@@ -9,7 +9,8 @@ use std::time::Instant;
 
 mod camera;
 mod layout;
-mod links;
+pub(in crate::compositor) mod links;
+mod snapshot;
 mod view;
 
 /// Add space at each split without changing the size of the terminal screens.
@@ -66,7 +67,6 @@ fn tab_grid_position(
 
 pub(in crate::compositor) const WIDTH: u16 = 64;
 pub(in crate::compositor) const HEIGHT: u16 = 20;
-const TERMINAL_ENTRANCE_DURATION: std::time::Duration = std::time::Duration::from_millis(240);
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(in crate::compositor) enum Target {
@@ -85,6 +85,11 @@ pub(in crate::compositor) struct SpaceItem {
 }
 
 pub(in crate::compositor) enum Drag {
+    Snapshot {
+        panes: Vec<PaneId>,
+        start: (f64, f64),
+        offset: (f64, f64),
+    },
     Pan {
         button: u32,
     },
@@ -100,8 +105,7 @@ pub(in crate::compositor) enum Drag {
 }
 
 pub(super) struct CameraAnimation {
-    start: Instant,
-    duration: std::time::Duration,
+    clock: Animation,
     from_center: (f64, f64),
     to_center: (f64, f64),
     from_font: f32,
@@ -110,21 +114,24 @@ pub(super) struct CameraAnimation {
 
 #[derive(Default)]
 pub(in crate::compositor) struct Space {
-    pub(in crate::compositor) handle: Option<links::Handle>,
+    pub(super) snapshots: Option<super::workflows::selection::Selection>,
+    pub(in crate::compositor) frames: Vec<crate::session::store::SnapshotFrame>,
+    pub(in crate::compositor) handle: Option<links::Hover>,
     pub(in crate::compositor) wire: Option<links::Wire>,
     pub(in crate::compositor) items: Vec<SpaceItem>,
     saved: FxHashMap<PaneId, (f64, f64, u16, u16)>,
     saved_layout: Vec<(usize, Vec<(PaneId, ratatui::layout::Rect)>)>,
     pub(in crate::compositor) visible: bool,
-    pub(in crate::compositor) transition: Option<(Instant, bool)>,
+    pub(in crate::compositor) transition: Option<(Animation, bool)>,
     pub(super) layout_dirty: bool,
     pub(super) pending_split: Option<(PaneId, PaneId)>,
     pub(super) camera_animation: Option<CameraAnimation>,
     pub(in crate::compositor) exits: Vec<super::super::renderer::PaneExit>,
-    pub(super) terminal_entrances: FxHashMap<PaneId, Instant>,
+    pub(super) terminal_entrances: FxHashMap<PaneId, Animation>,
     pub(super) last_entrance_frame: Option<Instant>,
     pub(in crate::compositor) star_tick: u8,
     pub(super) last_star_update: Option<Instant>,
+    resize_anchor: Option<camera::ResizeAnchor>,
     saved_camera: Option<((f64, f64), f32)>,
     before_fullscreen: Option<((f64, f64), f32)>,
     pub(in crate::compositor) mux_font_size: f32,
@@ -144,9 +151,7 @@ pub(in crate::compositor) struct Space {
     pub(super) pinch_remainder: f64,
     pub(super) wheel_zoom_remainder: f64,
     pub(super) zoom_anchor: (f64, f64),
-    pub(super) last_zoom_input: Option<Instant>,
     pub(super) last_zoom_frame: Option<Instant>,
-    pub(super) app_resize_deferred: bool,
 }
 
 impl Space {
@@ -168,10 +173,41 @@ impl Space {
         }
     }
 
+    pub(super) fn inherit_window(&mut self, shell: PaneId, child: PaneId) {
+        self.forget(&Target::Terminal(shell));
+        if let Some(item) = self
+            .items
+            .iter_mut()
+            .find(|i| i.target == Target::Terminal(child))
+        {
+            item.target = Target::Terminal(shell);
+            item.moved = true;
+        }
+        if let Some(position) = self.saved.remove(&child) {
+            self.saved.insert(shell, position);
+        }
+        for frame in &mut self.frames {
+            for id in &mut frame.panes {
+                if *id == child {
+                    *id = shell;
+                }
+            }
+        }
+    }
+
     pub(super) fn forget(&mut self, target: &Target) {
         self.items.retain(|item| &item.target != target);
         if let Target::Terminal(id) = target {
             self.saved.remove(id);
+            if let Some(super::workflows::selection::Selection::Name(editor)) = &self.snapshots
+                && editor.workflow.pane_ids().any(|pane| pane == *id)
+            {
+                self.snapshots = None;
+            }
+            self.frames.retain_mut(|frame| {
+                frame.panes.retain(|pane| pane != id);
+                !frame.panes.is_empty()
+            });
             self.terminal_entrances.remove(id);
         }
         if self.focus.as_ref() == Some(target) {
@@ -198,13 +234,11 @@ impl Space {
         item: &SpaceItem,
         now: Instant,
     ) -> (f64, f64, u16, u16) {
-        let Some((start, _)) = self.transition else {
+        let Some((clock, _)) = self.transition else {
             if let Target::Terminal(id) = item.target
-                && let Some(start) = self.terminal_entrances.get(&id)
+                && let Some(entrance) = self.terminal_entrances.get(&id)
             {
-                let progress = (now.duration_since(*start).as_secs_f64()
-                    / TERMINAL_ENTRANCE_DURATION.as_secs_f64())
-                .clamp(0.0, 1.0);
+                let progress = entrance.progress(now);
                 let eased = 1.0 - (1.0 - progress).powi(3);
                 let scale = 0.1 + 0.9 * eased;
                 let width = (f64::from(item.width) * scale).round().max(1.0) as u16;
@@ -213,7 +247,7 @@ impl Space {
             }
             return (item.x, item.y, item.width, item.height);
         };
-        let t = (now.duration_since(start).as_secs_f64() / 0.26).clamp(0.0, 1.0);
+        let t = clock.progress(now);
         let t = t * t * (3.0 - 2.0 * t);
         let lerp = |a: f64, b: f64| a + (b - a) * t;
         (
@@ -306,14 +340,20 @@ impl State {
             Target::App(surface) => self.window_pane_id(surface),
         };
         let Some(pane) = pane else { return false };
+        self.move_space_panes(&[pane], (dx, dy))
+    }
+
+    /// Snapshot membership is sorted. Move app surfaces along with their
+    /// terminal without running the single-pane tab reassignment on drop.
+    pub(super) fn move_space_panes(&mut self, panes: &[PaneId], (dx, dy): (f64, f64)) -> bool {
         let mut changed = false;
         for item in &mut self.space.items {
             let belongs = match &item.target {
-                Target::Terminal(id) => *id == pane,
+                Target::Terminal(id) => panes.binary_search(id).is_ok(),
                 Target::App(surface) => self
                     .window_panes
                     .iter()
-                    .any(|(s, id)| s == surface && *id == pane),
+                    .any(|(s, id)| s == surface && panes.binary_search(id).is_ok()),
             };
             if belongs {
                 let before = (item.x.floor(), item.y.floor());
@@ -355,16 +395,7 @@ impl State {
         if self.space.transition.is_some() {
             return true;
         }
-        if !self.terminal_visible_panes.contains(&pane)
-            && self
-                .window_fade
-                .as_ref()
-                .is_none_or(|animation| animation.pane != pane)
-            && self.window_panes.iter().any(|(_, id)| *id == pane)
-        {
-            return false;
-        }
-        self.space_pane_in_view(pane)
+        !self.app_covers_terminal(pane) && self.space_pane_in_view(pane)
     }
 
     pub(super) fn space_pane_in_view(&self, pane: PaneId) -> bool {
@@ -398,10 +429,10 @@ impl State {
                 .context("terminal renderer not initialized")?
                 .adjust_space_font_size(amount)?;
             if changed {
+                self.space.resize_anchor = None;
                 let after = self.space_point(anchor);
                 self.space.x += before.0 - after.0;
                 self.space.y += before.1 - after.1;
-                self.space.app_resize_deferred = true;
                 self.update_space_placements(false)?;
                 self.request_redraw();
             } else {
@@ -410,18 +441,33 @@ impl State {
             }
             self.space.last_zoom_frame = Some(now);
         }
-        if self.space.app_resize_deferred
-            && self.space.pending_zoom == 0.0
-            && self.space.last_zoom_input.is_some_and(|last| {
-                now.duration_since(last) >= std::time::Duration::from_millis(120)
-            })
-        {
-            self.space.app_resize_deferred = false;
-            self.update_space_placements(true)?;
-            self.request_redraw();
-        }
         Ok(())
     }
+
+    /// Configure clients in the original workspace grid. Only pane and output
+    /// resizes affect the viewport an app sees, regardless of camera zoom.
+    pub(super) fn space_app_size(
+        &self,
+        surface: &WlSurface,
+    ) -> Option<smithay::utils::Size<i32, smithay::utils::Logical>> {
+        let item = self.space.item(&Target::App(surface.clone()))?;
+        let output = self.desktop.output_geometry(self.output.as_ref()?)?.size;
+        let (cols, rows) = self.space.layout_size;
+        let extent = |cells: u16, total: u16, pixels: i32| {
+            (f64::from(cells) * f64::from(pixels) / f64::from(total.max(1)))
+                .round()
+                .max(1.0) as i32
+        };
+        Some(
+            (
+                extent(item.width, cols, output.w),
+                extent(item.height, rows, output.h),
+            )
+                .into(),
+        )
+    }
+
+    /// Project the client surface into the current camera for drawing and hit testing.
     pub(super) fn space_app_bounds(
         &self,
         surface: &WlSurface,

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Save and restore a snapshot in Space</title>
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="desktop.css">
+  <link rel="stylesheet" href="snapshots.css">
+  <script defer src="snapshots.js"></script>
+</head>
+<body>
+  <main class="demo">
+    <div class="cue"><kbd>Super + S</kbd><span>Start a snapshot in Space</span></div>
+    <div class="desktop" aria-hidden="true">
+      <svg class="deck-sky" viewBox="0 0 900 540" preserveAspectRatio="none">
+        <use href="../architecture/desktop.svg#skyline"/>
+      </svg>
+      <div class="group">
+        <div class="outline"></div>
+        <div class="tag">✦ <span>checks</span><i class="caret"></i></div>
+        <div class="panes">
+          <div class="pane terminal">
+            <div class="strip">⠿<span>Watcher • ~/orbit</span></div>
+            <div class="body"><strong>**/*.rs</strong><br><b>Watching</b><div class="old"><br>src/main.rs<br>src/lib.rs</div></div>
+          </div>
+          <div class="cable"></div>
+          <div class="pane files">
+            <div class="strip">⠿<span>Runner • ~/orbit</span></div>
+            <div class="body"><strong>$ cargo test</strong><div class="old"><b>Auto-run</b><br><br>stdout<br>12 passed</div><div class="ready">Ready<br><br>↵ run<br>a auto-run</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="snapshot-list pane">
+        <div class="strip">⠿<span>Snapshots</span></div>
+        <div class="body"><strong>✦ checks</strong>✦ docs<br>✦ review</div>
+        <small>↵ Open　n New　d Copy　Del Delete</small>
+      </div>
+      <div class="deck-bar"><span>1</span><span>2</span><b>Snapshot</b></div>
+    </div>
+    <div class="controls">
+      <div class="track" aria-hidden="true"></div>
+      <button type="button" aria-label="Replay snapshot walkthrough">↻ Replay</button>
+    </div>
+  </main>
+</body>
+</html>

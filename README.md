@@ -6,13 +6,14 @@ _Your terminals and apps, together in one space 🌌_
 
 [Ratspace](https://ratspace.io/) is a terminal-first desktop environment with a built-in multiplexer.
 
-https://github.com/user-attachments/assets/17322a24-44d2-4594-90d7-ee144d222495
+https://github.com/user-attachments/assets/bfaa638c-2b33-46d7-8190-d32a832b95cb
 
 ## Documentation
 
-- [Getting started](https://ratspace.io/docs/) · [Configuration](https://ratspace.io/docs/#configuration)
+- [Getting started](https://ratspace.io/docs/) · [Configuration](https://ratspace.io/docs/configuration.html) · [Sessions](https://ratspace.io/docs/sessions.html)
 - [Components](https://ratspace.io/docs/components.html) · [Build a component](https://ratspace.io/docs/component-sdk.html)
-- [Workspace CLI](https://ratspace.io/docs/api.html) · [API reference](https://ratspace.io/docs/protocol.html)
+- [API and CLI](https://ratspace.io/docs/api.html) · [API reference](https://ratspace.io/docs/protocol.html)
+- [Comparison](https://ratspace.io/docs/comparison.html)
 
 I'm building Ratspace live on [YouTube](https://www.youtube.com/@orhundev) and [Twitch](https://www.twitch.tv/orhundev).
 

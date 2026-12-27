@@ -1,5 +1,5 @@
 //! Combine explicitly reported session totals with estimates from local agent usage.
-mod discover;
+use crate::agent as discover;
 mod usage;
 
 use super::{
@@ -7,7 +7,7 @@ use super::{
     processes,
 };
 use ratspace_component::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::json;
 use std::path::PathBuf;
 use tui_piechart::{PieChart, PieSlice};
@@ -54,6 +54,32 @@ struct Session {
     output: u64,
 }
 
+// Logs and cost reports bypass the port router. Ignore sorting and slice colors
+// when identifying the panes whose actual usage changed.
+fn changed_sources<'a>(before: &'a [Row], after: &'a [Row]) -> FxHashSet<&'a str> {
+    let mut previous: FxHashMap<_, _> = before.iter().map(|r| (&r.key, r)).collect();
+    let mut sources = FxHashSet::default();
+    for row in after {
+        if previous
+            .remove(&row.key)
+            .is_none_or(|old| old.detail != row.detail || old.value != row.value)
+        {
+            sources.insert(row.target.as_str());
+        }
+    }
+    sources.extend(previous.values().map(|row| row.target.as_str()));
+    sources
+}
+
+pub(super) fn notify_changes(before: &[Row], after: &[Row]) {
+    let sources = changed_sources(before, after);
+    if !sources.is_empty()
+        && let Ok(id) = std::env::var("RATSPACE_PANE")
+    {
+        let _ = workspace::call("component.received", &json!({"id":id, "sources":sources}));
+    }
+}
+
 impl Tracker {
     pub fn rows(&mut self, snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>> {
         let included =
@@ -66,7 +92,10 @@ impl Tracker {
                 sessions.push(Session {
                     pane: pane.into(),
                     name: s["session"].as_str().unwrap_or_default().into(),
-                    model: s["model"].as_str().unwrap_or(pane).into(),
+                    model: s["model"]
+                        .as_str()
+                        .unwrap_or_else(|| snapshot.title(pane))
+                        .into(),
                     micros: s["usd_micros"].as_u64(),
                     estimated: false,
                     input: s["input_tokens"].as_u64().unwrap_or_default(),
@@ -119,7 +148,11 @@ impl Tracker {
                 .collect();
             sessions.push(Session {
                 pane: t.pane.clone(),
-                name: format!("{} · {short}", t.agent.name()),
+                name: format!(
+                    "{} · {}",
+                    t.agent.name(),
+                    t.log.title.as_deref().unwrap_or(&short)
+                ),
                 model: t.log.model.clone(),
                 micros: t.log.micros.map(|m| m.round() as u64),
                 estimated: true,
@@ -159,6 +192,7 @@ impl Tracker {
                     s.micros.unwrap_or_default() as f64
                 });
                 Row {
+                    review: None,
                     key: format!("{}/{}", s.pane, s.name),
                     target: s.pane,
                     color: PALETTE[i % PALETTE.len()],
@@ -218,5 +252,33 @@ impl Tracker {
         .fg(MUTED)
         .render(text(y + 2), buf);
         h
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_usage_changes_light_up_the_corresponding_connection() {
+        let row = |pane: &str, tokens: &str, color| Row {
+            review: None,
+            key: format!("{pane}/test"),
+            target: pane.to_owned(),
+            label: "test".into(),
+            value: "$1.20".into(),
+            detail: tokens.to_owned(),
+            color,
+        };
+        let before = [row("pane-1", "100", BLUE), row("pane-2", "200", GREEN)];
+        let mut after = [row("pane-2", "200", BLUE), row("pane-1", "100", GREEN)];
+        assert!(changed_sources(&before, &after).is_empty());
+        after[1].detail = "101".into();
+        assert_eq!(
+            changed_sources(&before, &after)
+                .into_iter()
+                .collect::<Vec<_>>(),
+            ["pane-1"]
+        );
     }
 }

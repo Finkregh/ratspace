@@ -11,10 +11,11 @@ use smithay::{
 use crate::{
     compositor::input as compositor_input,
     multiplexer::{Multiplexer, MultiplexerAction, PaneId},
+    notifications::appearance::Kind,
     terminal::input,
 };
 
-use super::{PaneMode, State};
+use super::{PaneMode, State, panes::Split};
 
 impl State {
     pub(super) fn focused_pane_id(&self) -> Option<PaneId> {
@@ -45,6 +46,17 @@ impl State {
             return Ok(None);
         };
         if let Some(terminal) = pane.terminal_mut() {
+            if let Some(action) = terminal.vi_key(event) {
+                use crate::terminal::vi::Action;
+                let repeat = matches!(action, Action::Repeat);
+                match action {
+                    Action::Copy => self.copy_selection(),
+                    Action::Open(uri) => self.host.open_web_link(id, &uri),
+                    _ => {}
+                }
+                self.queue_terminal_redraw();
+                return Ok(repeat.then_some(id));
+            }
             let Some(bytes) = input::encode_key(event, terminal) else {
                 return Ok(None);
             };
@@ -60,62 +72,46 @@ impl State {
         Ok(Some(id))
     }
 
-    /// Focuses the next pane's app, or returns to its shell.
-    pub(super) fn focus_next_pane(&mut self) -> Result<()> {
-        let scrolling = self.multiplexer.as_ref().is_some_and(|multiplexer| {
-            multiplexer.layout_mode() == crate::multiplexer::LayoutMode::Scrolling
-        });
-        if scrolling {
-            self.begin_pane_animation();
-        }
-        let changed = self
-            .multiplexer
-            .as_mut()
-            .is_some_and(Multiplexer::focus_next_pane);
-        if scrolling && changed {
-            self.finish_pane_animation();
-            self.resize_terminal()?;
-        } else if scrolling {
-            self.pending_pane_geometry = None;
-        }
-        self.update_pane_focus(changed)
-    }
-
-    /// Focuses the previous pane's app, or returns to its shell.
-    pub(super) fn focus_previous_pane(&mut self) -> Result<()> {
-        let scrolling = self.multiplexer.as_ref().is_some_and(|multiplexer| {
-            multiplexer.layout_mode() == crate::multiplexer::LayoutMode::Scrolling
-        });
-        if scrolling {
-            self.begin_pane_animation();
-        }
-        let changed = self
-            .multiplexer
-            .as_mut()
-            .is_some_and(Multiplexer::focus_previous_pane);
-        if scrolling && changed {
-            self.finish_pane_animation();
-            self.resize_terminal()?;
-        } else if scrolling {
-            self.pending_pane_geometry = None;
-        }
-        self.update_pane_focus(changed)
-    }
-
-    /// Focuses the active pane's app or shell after pane navigation.
-    fn update_pane_focus(&mut self, pane_changed: bool) -> Result<()> {
-        if !pane_changed {
+    fn cycle_pane_focus(&mut self, direction: isize) -> Result<()> {
+        let Some(mux) = &self.multiplexer else {
             return Ok(());
+        };
+        let Some(id) = mux.adjacent_pane(direction, self.space.visible, |id| {
+            self.closing_panes.contains(&id)
+        }) else {
+            return Ok(());
+        };
+
+        if self.space.visible {
+            use super::space::Target;
+            let target = self
+                .focused_window_for_pane(id)
+                .map(Target::App)
+                .unwrap_or(Target::Terminal(id));
+            self.raise_space_pane(&target);
+            self.space.selected = Some(target.clone());
+            self.space_focus(Some(target));
+            self.follow_space_pane();
+        } else {
+            if id == mux.active_pane_id() {
+                return Ok(());
+            }
+            let scrolling = mux.layout_mode() == crate::multiplexer::LayoutMode::Scrolling;
+            if scrolling {
+                self.begin_pane_animation();
+            }
+            self.multiplexer.as_mut().unwrap().focus_pane(id);
+            if scrolling {
+                self.finish_pane_animation();
+                self.resize_terminal()?;
+            }
+            let surface = self.focused_window_for_active_pane();
+            if self.app_focus != surface {
+                self.set_app_focus(surface);
+            }
         }
-        let surface = self.focused_window_for_active_pane();
-        let focus_changed = self.app_focus != surface;
-        if focus_changed {
-            self.set_app_focus(surface);
-        }
-        if pane_changed || focus_changed {
-            self.redraw_terminal()?;
-            self.request_redraw();
-        }
+        self.redraw_terminal()?;
+        self.request_redraw();
         Ok(())
     }
 
@@ -208,21 +204,31 @@ impl State {
             ButtonState, Event, InputEvent, KeyboardKeyEvent, PointerButtonEvent,
         };
 
+        if self.viewer.is_some() {
+            if let InputEvent::Keyboard { event } = event {
+                return self.process_key(
+                    event.key_code(),
+                    event.state(),
+                    event.time() as u32,
+                    allow_vt_switch,
+                );
+            }
+            self.forward_pointer(event);
+            return None;
+        }
         if self.idle() && !matches!(&event, InputEvent::Keyboard { .. }) {
             return None;
         }
         if !self.idle()
-            && (matches!(&event, InputEvent::Keyboard { event, .. } if event.state() == KeyState::Pressed)
-                || matches!(&event, InputEvent::PointerButton { event } if event.state() == ButtonState::Pressed))
+            && matches!(&event, InputEvent::PointerButton { event } if event.state() == ButtonState::Pressed)
         {
             self.dismiss_splash();
         }
 
         if matches!(&event, InputEvent::PointerButton { event }
             if event.button_code() == 0x110 && event.state() == ButtonState::Released)
-            && self.selecting.take().is_some()
+            && self.finish_selection()
         {
-            self.space.pointer_to_app.remove(&0x110);
             return None;
         }
         let event = self.process_overlay_pointer(event)?;
@@ -251,13 +257,19 @@ impl State {
         time: u32,
         allow_vt_switch: bool,
     ) -> Option<u8> {
+        use crossterm::event::KeyCode;
+
+        if self.viewer.is_some() {
+            return self.forward_key(key_code, key_state, time, allow_vt_switch);
+        }
         let serial = SERIAL_COUNTER.next_serial();
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
         // Defer focus changes until Smithay finishes dispatching the key event.
         let mut component = None;
         let mut binding_action = None;
         let mut vt_switch = None;
-        let mut idle_key = None;
+        let mut splash_key = None;
+        let mut snapshot_key = None;
         keyboard.input::<(), _>(
             self,
             key_code,
@@ -266,7 +278,7 @@ impl State {
             time,
             |state, modifiers, sym| {
                 let held = compositor_input::held_modifiers(modifiers);
-                let down = held.contains(state.multiplexer_bindings.leader);
+                let down = held.contains(state.bindings.multiplexer.leader);
                 let was_down = state.leader_pressed_at.is_some();
                 if key_state == KeyState::Released
                     && state.bar_key.is_some_and(|(key, _)| key == key_code)
@@ -278,7 +290,7 @@ impl State {
                     let key = sym
                         .raw_latin_sym_or_raw_current_sym()
                         .and_then(compositor_input::crossterm_key);
-                    if let Some(binding) = state.multiplexer_bindings.keys.iter().find(|binding| {
+                    if let Some(binding) = state.bindings.multiplexer.keys.iter().find(|binding| {
                         binding.action == MultiplexerAction::ShowBar
                             && compositor_input::key_modifier(binding.key).is_none()
                             && Some(binding.key) == key
@@ -288,7 +300,7 @@ impl State {
                         bar_key_pressed = true;
                     }
                 }
-                let show_status = state.multiplexer_bindings.keys.iter().any(|binding| {
+                let show_status = state.bindings.multiplexer.keys.iter().any(|binding| {
                     binding.action == MultiplexerAction::ShowBar
                         && compositor_input::key_modifier(binding.key)
                             .is_some_and(|modifier| held.contains(binding.modifiers | modifier))
@@ -351,10 +363,17 @@ impl State {
                     return if state.forwarded_keys.remove(&key_code) {
                         FilterResult::Forward
                     } else {
+                        if symbol.is_modifier_key() {
+                            state.sync_client_modifiers();
+                        }
                         FilterResult::Intercept(())
                     };
                 }
-                if symbol == smithay::input::keyboard::Keysym::Escape && state.cancel_link() {
+                if (symbol == smithay::input::keyboard::Keysym::Escape && state.cancel_link())
+                    || (held.is_empty()
+                        && symbol == smithay::input::keyboard::Keysym::Delete
+                        && state.delete_link())
+                {
                     return FilterResult::Intercept(());
                 }
                 if bar_key_pressed {
@@ -371,10 +390,53 @@ impl State {
                     vt_switch = Some(vt);
                     return FilterResult::Intercept(());
                 }
-                if state.idle() {
-                    idle_key = sym
+                // Detach must also work on the empty-session splash and in modal tools.
+                if state.attachment.is_some()
+                    && let Some(key) = sym
+                        .raw_latin_sym_or_raw_current_sym()
+                        .and_then(compositor_input::crossterm_key)
+                    && state.bindings.multiplexer.keys.iter().any(|b| {
+                        b.action == MultiplexerAction::Detach && b.key == key && b.modifiers == held
+                    })
+                {
+                    binding_action = Some(MultiplexerAction::Detach);
+                    return FilterResult::Intercept(());
+                }
+                if state.space.snapshots.is_some() {
+                    let toggle = sym
+                        .raw_latin_sym_or_raw_current_sym()
+                        .and_then(compositor_input::crossterm_key)
+                        .is_some_and(|key| {
+                            state.bindings.space.keys.iter().any(|b| {
+                                b.action == MultiplexerAction::Snapshots
+                                    && b.key == key
+                                    && b.modifiers == held
+                            })
+                        });
+                    snapshot_key = if toggle {
+                        Some(KeyCode::Esc)
+                    } else {
+                        compositor_input::crossterm_key(symbol)
+                    };
+                    return FilterResult::Intercept(());
+                }
+                if state.splash.is_some() {
+                    let key = sym
                         .raw_latin_sym_or_raw_current_sym()
                         .and_then(compositor_input::crossterm_key);
+                    splash_key = key.filter(|key| {
+                        held.is_empty() && matches!(key, KeyCode::Enter | KeyCode::Char('o' | 'q'))
+                    });
+                    if splash_key.is_some() || state.idle() {
+                        return FilterResult::Intercept(());
+                    }
+                    // The startup shell is already running. Let other keys reach it.
+                    state.dismiss_splash();
+                }
+                // A nested desktop would run its own leader overlay on the raw
+                // press. Keep the modifier mask for ordinary client shortcuts.
+                if symbol.is_modifier_key() && down && leader_changed {
+                    state.sync_client_modifiers();
                     return FilterResult::Intercept(());
                 }
                 if symbol.is_modifier_key() || state.exclusive_layer().is_some() {
@@ -386,30 +448,39 @@ impl State {
                     let binding_sym = sym.raw_latin_sym_or_raw_current_sym()?;
                     let binding_key = compositor_input::crossterm_key(binding_sym)?;
                     let bindings = state
-                        .space_bindings
+                        .bindings
+                        .space
                         .keys
                         .iter()
                         .filter(|_| state.space.visible)
-                        .chain(&state.multiplexer_bindings.keys);
+                        .chain(&state.bindings.multiplexer.keys);
                     if let Some(mode) = state.pane_mode {
                         let modal = match mode {
-                            PaneMode::Move => &state.move_bindings,
-                            PaneMode::Resize => &state.resize_bindings,
+                            PaneMode::Move => &state.bindings.movement,
+                            PaneMode::Resize => &state.bindings.resize,
                         };
                         return mode.action(binding_key, event.modifiers, bindings, modal);
                     }
                     bindings
-                        .chain(&state.terminal_bindings)
+                        .chain(&state.bindings.terminal)
                         .find(|binding| {
-                            binding.key == binding_key && binding.modifiers == event.modifiers
+                            binding.action != MultiplexerAction::Detach
+                                && binding.key == binding_key
+                                && binding.modifiers == event.modifiers
                         })
                         .map(|binding| {
                             component = binding.component.clone();
                             binding.action
                         })
-                        .filter(|action| {
-                            !matches!(action, MultiplexerAction::Copy | MultiplexerAction::Paste)
-                                || state.focused_pane_id().is_some()
+                        .filter(|action| match action {
+                            MultiplexerAction::ToggleViMode => state
+                                .focused_pane_id()
+                                .and_then(|id| state.multiplexer.as_ref()?.pane(id)?.terminal())
+                                .is_some(),
+                            MultiplexerAction::Copy | MultiplexerAction::Paste => {
+                                state.focused_pane_id().is_some()
+                            }
+                            _ => true,
                         })
                 });
 
@@ -423,6 +494,15 @@ impl State {
                 }
                 // Match compositor bindings before routing keys to the focused app or shell.
                 if (state.app_focus.is_some() || state.layer_focus.is_some()) && action.is_none() {
+                    if state.layer_focus.is_none()
+                        && held == crossterm::event::KeyModifiers::CONTROL
+                        && sym
+                            .raw_latin_sym_or_raw_current_sym()
+                            .and_then(compositor_input::crossterm_key)
+                            == Some(KeyCode::Char('v'))
+                    {
+                        state.offer_staged_paste();
+                    }
                     state.forwarded_keys.insert(key_code);
                     return FilterResult::Forward;
                 }
@@ -455,22 +535,41 @@ impl State {
             },
         );
 
-        if self.idle() {
-            use crossterm::event::KeyCode;
-            match idle_key {
-                Some(KeyCode::Enter) => {
-                    if let Err(error) = self.create_tab() {
+        if let Some(key) = snapshot_key {
+            self.snapshot_key(key);
+            return vt_switch;
+        }
+        if self.splash.is_some() && binding_action.is_none() {
+            match splash_key {
+                Some(KeyCode::Enter) if self.idle() => {
+                    if let Err(error) = self.spawn_tab(None, None) {
                         self.stop_with_error(error);
                     }
                 }
-                Some(KeyCode::Char('q')) => {
-                    self.shell_closed = true;
-                    self.loop_signal.stop();
+                Some(KeyCode::Enter) => self.dismiss_splash(),
+                Some(KeyCode::Char('o')) => {
+                    if let Err(error) = self.open_splash_picker() {
+                        eprintln!("ratspace: open session picker: {error:#}");
+                    }
                 }
+                Some(KeyCode::Char('q')) => self.quit_session(),
                 _ => {}
             }
             return vt_switch;
         }
+        // Both directory choices use the same layout, focus and camera transitions.
+        let (binding_action, shell) = match binding_action {
+            Some(MultiplexerAction::SpawnTerminal) => (
+                Some(MultiplexerAction::NewPane),
+                self.shell_in_active_directory(),
+            ),
+            Some(MultiplexerAction::NewPaneHome) => (Some(MultiplexerAction::NewPane), None),
+            Some(MultiplexerAction::NewTabHome) => (Some(MultiplexerAction::NewTab), None),
+            Some(MultiplexerAction::NewPane | MultiplexerAction::NewTab) => {
+                (binding_action, self.shell_in_active_directory())
+            }
+            _ => (binding_action, None),
+        };
         let mut numbered_tab_changed = false;
         let refresh_space = self.space.visible
             && matches!(
@@ -484,6 +583,21 @@ impl State {
                 )
             );
         match binding_action {
+            Some(MultiplexerAction::Detach) => {
+                self.detach_viewer();
+                return None;
+            }
+            Some(MultiplexerAction::ToggleViMode) => {
+                if let Some(terminal) = self
+                    .multiplexer
+                    .as_mut()
+                    .and_then(Multiplexer::active_pane_mut)
+                    .and_then(|pane| pane.terminal_mut())
+                {
+                    terminal.toggle_vi();
+                    self.queue_terminal_redraw();
+                }
+            }
             Some(MultiplexerAction::Copy) => self.copy_selection(),
             Some(MultiplexerAction::Paste) => self.paste_selection(),
             Some(MultiplexerAction::ToggleSpace) => {
@@ -524,10 +638,47 @@ impl State {
                     self.stop_with_error(error.context("move space camera"));
                 }
             }
-            Some(action) if action.tab_number().is_some() => {
-                match self.select_numbered_tab(action.tab_number().unwrap()) {
-                    Ok(changed) => numbered_tab_changed = changed,
-                    Err(error) => self.stop_with_error(error.context("select tab")),
+            Some(MultiplexerAction::Snapshots) => {
+                if self.space.visible
+                    && let Err(e) = self.open_snapshots()
+                {
+                    eprintln!("ratspace: snapshots: {e:#}");
+                    self.notify(Kind::Warning, "Snapshots unavailable", e.to_string(), None);
+                }
+            }
+            Some(MultiplexerAction::EditScrollback) => {
+                if let Some(id) = self.focused_pane_id()
+                    && let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id))
+                    && pane.terminal().is_some()
+                {
+                    if let Err(error) = pane.edit_scrollback(&self.host, id) {
+                        eprintln!("ratspace: edit scrollback: {error:#}");
+                        self.notify(
+                            Kind::Warning,
+                            "Cannot open editor",
+                            error.to_string(),
+                            Some(id),
+                        );
+                    }
+                    self.queue_terminal_redraw();
+                }
+            }
+            Some(MultiplexerAction::TogglePin) => {
+                if let Some(mux) = &self.multiplexer
+                    && mux.active_pane().is_some()
+                {
+                    let pane = mux.active_pane_id();
+                    let pin = !mux.pinned(pane);
+                    if let Err(error) =
+                        self.pin_pane(pane, pin.then_some(crate::multiplexer::Membership::All))
+                    {
+                        self.notify(
+                            Kind::Warning,
+                            "Cannot change pin",
+                            error.to_string(),
+                            Some(pane),
+                        );
+                    }
                 }
             }
             Some(MultiplexerAction::ResetView) => {
@@ -549,13 +700,11 @@ impl State {
                     && let Err(error) = self.toggle_component(&name)
                 {
                     eprintln!("ratspace: {error:#}");
-                    self.notice = Some((std::time::Instant::now(), "Component unavailable"));
-                    let _ = self.redraw_terminal();
-                    self.request_redraw();
+                    self.notify(Kind::Warning, "Component unavailable", name, None);
                 }
             }
             Some(MultiplexerAction::NewPane) => {
-                if let Err(error) = self.split_active_pane(None) {
+                if let Err(error) = self.split_active_pane(Split::Shell(shell.as_ref())) {
                     self.stop_with_error(error.context("split terminal pane"));
                 }
             }
@@ -570,6 +719,12 @@ impl State {
                 }
             }
             Some(MultiplexerAction::CloseWindow) => self.close_focused_window(),
+            Some(MultiplexerAction::ToggleTerminalFocus)
+                if self
+                    .multiplexer
+                    .as_ref()
+                    .and_then(Multiplexer::active_pane)
+                    .is_some_and(|p| p.is_window_only()) => {}
             Some(MultiplexerAction::ToggleTerminalFocus) => {
                 if self.space.visible {
                     let target = if matches!(self.space.focus, Some(super::space::Target::App(_))) {
@@ -616,18 +771,20 @@ impl State {
                     self.stop_with_error(error.context("toggle app and terminal focus"));
                 }
             }
+            Some(MultiplexerAction::NextAttention) => self.navigate_attention(false),
+            Some(MultiplexerAction::ReturnFromAttention) => self.navigate_attention(true),
             Some(MultiplexerAction::FocusNextPane) => {
-                if let Err(error) = self.focus_next_pane() {
+                if let Err(error) = self.cycle_pane_focus(1) {
                     self.stop_with_error(error.context("focus terminal pane"));
                 }
             }
             Some(MultiplexerAction::FocusPreviousPane) => {
-                if let Err(error) = self.focus_previous_pane() {
+                if let Err(error) = self.cycle_pane_focus(-1) {
                     self.stop_with_error(error.context("focus terminal pane"));
                 }
             }
             Some(MultiplexerAction::NewTab) => {
-                if let Err(error) = self.create_tab() {
+                if let Err(error) = self.spawn_tab(None, shell.as_ref()) {
                     self.stop_with_error(error.context("create multiplexer tab"));
                 }
             }
@@ -663,10 +820,19 @@ impl State {
                     self.stop_with_error(error.context("change terminal font size"));
                 }
             }
-            _ => {}
-        }
-        if self.shell_closed {
-            return vt_switch;
+            Some(action) => {
+                if let Some(number) = action.move_to_tab_number() {
+                    if let Err(error) = self.move_pane_to_tab(number) {
+                        self.stop_with_error(error.context("move pane to tab"));
+                    }
+                } else if let Some(number) = action.tab_number() {
+                    match self.select_numbered_tab(number) {
+                        Ok(changed) => numbered_tab_changed = changed,
+                        Err(error) => self.stop_with_error(error.context("select tab")),
+                    }
+                }
+            }
+            None => {}
         }
         let sync_focus = self.space.visible
             && matches!(
@@ -677,8 +843,6 @@ impl State {
                         | MultiplexerAction::NewTab
                         | MultiplexerAction::NextTab
                         | MultiplexerAction::PreviousTab
-                        | MultiplexerAction::FocusNextPane
-                        | MultiplexerAction::FocusPreviousPane
                 )
             )
             || (self.space.visible && numbered_tab_changed);
@@ -700,14 +864,6 @@ impl State {
         if self.space.visible
             && matches!(
                 binding_action,
-                Some(MultiplexerAction::FocusNextPane | MultiplexerAction::FocusPreviousPane)
-            )
-        {
-            self.follow_space_pane();
-        }
-        if self.space.visible
-            && matches!(
-                binding_action,
                 Some(
                     MultiplexerAction::NextTab
                         | MultiplexerAction::PreviousTab
@@ -723,7 +879,11 @@ impl State {
 
     /// Keep Space selection and keyboard focus aligned after multiplexer navigation.
     pub(super) fn sync_space_focus(&mut self) {
-        let active_pane = self.multiplexer.as_ref().map(|mux| mux.active_pane_id());
+        let active_pane = self
+            .multiplexer
+            .as_ref()
+            .filter(|mux| !mux.active_tab_empty())
+            .map(|mux| mux.active_pane_id());
         let target = self
             .app_focus
             .as_ref()
@@ -737,11 +897,7 @@ impl State {
                     .flatten()
             })
             .map(super::space::Target::App)
-            .or_else(|| {
-                self.multiplexer
-                    .as_ref()
-                    .map(|mux| super::space::Target::Terminal(mux.active_pane_id()))
-            });
+            .or_else(|| active_pane.map(super::space::Target::Terminal));
         self.space.selected = target.clone();
         self.space_focus(target);
     }
@@ -752,6 +908,7 @@ impl State {
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
         let layer = self.exclusive_layer();
         self.layer_focus = layer.clone();
+        self.release_popup_grab(layer.as_ref().or(surface.as_ref()));
         keyboard.set_focus(
             self,
             layer.or_else(|| surface.clone()),

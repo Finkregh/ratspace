@@ -3,7 +3,7 @@
 use super::{MAX_FONT_SIZE, TerminalRenderer, draw_component};
 use crate::{
     multiplexer::{Pane, PaneId},
-    terminal::buffer::Buffer,
+    terminal::buffer,
 };
 use anyhow::Result;
 use ratatui::{buffer::Buffer as Cells, layout::Rect};
@@ -19,7 +19,9 @@ type Area = Rectangle<i32, Logical>;
 #[derive(Default)]
 pub(super) struct PaneFonts {
     cache: FxHashMap<PaneId, Raster>,
+    images: FxHashMap<PaneId, (std::sync::Weak<[u8]>, MemoryRenderBuffer)>,
     layers: Vec<FontLayer>,
+    translucent: bool,
 }
 
 struct Raster {
@@ -51,8 +53,11 @@ fn project(part: Area, full: Area, source: Rectangle<f64, Logical>) -> Rectangle
 }
 
 impl PaneFonts {
-    pub(super) fn begin(&mut self) {
+    pub(super) fn begin(&mut self, translucent: bool) {
+        self.translucent = translucent;
         self.layers.clear();
+        self.images
+            .retain(|_, (pixels, _)| pixels.strong_count() > 0);
         // Keep renderers only for visible panes, with one frame of grace.
         self.cache
             .retain(|_, raster| std::mem::take(&mut raster.visible));
@@ -72,6 +77,18 @@ impl PaneFonts {
                     pixels: old.pixels.clone(),
                 });
             }
+        }
+    }
+}
+
+// Built-in components use a panel fill instead of the terminal default.
+// In translucent panes let that fill share the grid background, keeping
+// explicit selections and syntax highlights opaque.
+fn reset_panel(cells: &mut Cells, area: Rect) {
+    for pos in area.intersection(cells.area).positions() {
+        let cell = &mut cells[pos];
+        if cell.bg == crate::components::PANEL {
+            cell.bg = ratatui::style::Color::Reset;
         }
     }
 }
@@ -98,10 +115,76 @@ impl TerminalRenderer {
         let inner = self.pane_style.inner_area(frame);
         if pane.font_scale == 1.0 {
             super::draw_pane(pane, inner, &mut self.cells);
+            self.draw_image(id, pane, rect(inner));
+            if self.pane_fonts.translucent && pane.component_frame().is_some() {
+                reset_panel(&mut self.cells, inner);
+            }
             Ok(())
         } else {
             self.draw_scaled_pane(id, pane, rect(inner), cursor == Some(id), pane.font_scale)
         }
+    }
+
+    /// Reuse text-layer clipping and occlusion for component images. The child
+    /// decodes the file and premultiplies pixels once, never during a pan.
+    pub(super) fn draw_image(&mut self, id: PaneId, pane: &Pane, area: Area) {
+        let Some(im) = pane.component_image() else {
+            return;
+        };
+        let (cols, rows) = pane.size();
+        if cols == 0 || rows == 0 {
+            return;
+        }
+        let (cw, ch) = self.renderer.cell_pixel_size();
+        let r = im.area;
+        let x = |n: u16| {
+            area.loc.x + (area.size.w as f64 * f64::from(n) / f64::from(cols)).round() as i32
+        };
+        let y = |n: u16| {
+            area.loc.y + (area.size.h as f64 * f64::from(n) / f64::from(rows)).round() as i32
+        };
+        let (w, h) = (x(r.right()) - x(r.x), y(r.bottom()) - y(r.y));
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let factor = (w as f64 * cw as f64 / f64::from(im.width))
+            .min(h as f64 * ch as f64 / f64::from(im.height));
+        let iw = ((factor * f64::from(im.width) / cw as f64).round() as i32).clamp(1, w);
+        let ih = ((factor * f64::from(im.height) / ch as f64).round() as i32).clamp(1, h);
+        let full = Area::new(
+            (x(r.x) + (w - iw) / 2, y(r.y) + (h - ih) / 2).into(),
+            (iw, ih).into(),
+        );
+        let (cols, rows) = self.cell_size();
+        let Some(bounds) =
+            full.intersection(Area::from_size((i32::from(cols), i32::from(rows)).into()))
+        else {
+            return;
+        };
+        self.pane_fonts.cover(bounds);
+        let key = std::sync::Arc::downgrade(&im.pixels);
+        let cache = &mut self.pane_fonts.images;
+        if cache.get(&id).is_none_or(|(old, _)| !old.ptr_eq(&key)) {
+            let pixels = MemoryRenderBuffer::from_slice(
+                &im.pixels,
+                smithay::backend::allocator::Fourcc::Abgr8888,
+                (i32::from(im.width), i32::from(im.height)),
+                1,
+                smithay::utils::Transform::Normal,
+                None,
+            );
+            cache.insert(id, (key, pixels));
+        }
+        let source = project(
+            bounds,
+            full,
+            Rectangle::from_size((f64::from(im.width), f64::from(im.height)).into()),
+        );
+        self.pane_fonts.layers.push(FontLayer {
+            bounds,
+            source,
+            pixels: cache[&id].1.clone(),
+        });
     }
 
     pub(super) fn draw_scaled_pane(
@@ -169,8 +252,8 @@ impl TerminalRenderer {
         raster.cells.reset();
         let origin = (-i32::from(left), -i32::from(top));
         let cursor = if let Some(terminal) = pane.terminal() {
-            Buffer::render_clipped(terminal, origin, (cols, rows), &mut raster.cells);
-            if focused && terminal.scroll_offset() == 0 {
+            buffer::render_clipped(terminal, origin, (cols, rows), &mut raster.cells);
+            if focused && !terminal.vi_active() && terminal.scroll_offset() == 0 {
                 Self::visible_cursor(terminal.screen(), Rect::new(0, 0, cols, rows))
                     .and_then(|(x, y)| Some((x.checked_sub(left)?, y.checked_sub(top)?)))
             } else {
@@ -178,10 +261,17 @@ impl TerminalRenderer {
             }
         } else {
             draw_component(pane, origin, (cols, rows), &mut raster.cells);
+            if self.pane_fonts.translucent {
+                reset_panel(&mut raster.cells, grid);
+            }
             None
         };
         let dirty = (0..grid.height).collect::<Vec<_>>();
         self.palette.resolve_rows(&mut raster.cells, &dirty);
+        // The shared grid already supplies the pane tint beneath this font layer.
+        raster
+            .renderer
+            .set_background_alpha(if self.pane_fonts.translucent { 0 } else { 255 });
         raster.renderer.draw(&raster.cells, &dirty, cursor)?;
         source.loc.x = (source.loc.x - f64::from(left)) * cw as f64;
         source.loc.y = (source.loc.y - f64::from(top)) * ch as f64;
@@ -192,6 +282,7 @@ impl TerminalRenderer {
             source,
             pixels: raster.renderer.pixels().clone(),
         });
+        self.draw_image(id, pane, area);
         Ok(())
     }
 }

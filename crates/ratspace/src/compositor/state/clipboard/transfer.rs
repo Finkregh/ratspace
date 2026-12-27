@@ -28,6 +28,7 @@ pub(super) enum Input {
     Host,
     Client(UnixStream),
     Text(Arc<str>),
+    Bytes(Arc<[u8]>),
 }
 
 pub(super) enum Destination {
@@ -68,6 +69,12 @@ impl Worker {
                     let text = match input {
                         Input::Host => host.as_mut().and_then(|host| host.get_contents().ok()),
                         Input::Client(reader) => read_client(reader).ok(),
+                        Input::Bytes(bytes) => {
+                            if let Destination::Client(fd) = destination {
+                                let _ = write_client(fd, &bytes);
+                            }
+                            continue;
+                        }
                         Input::Text(text) => {
                             if let Destination::Client(fd) = destination {
                                 let _ = write_client(fd, text.as_bytes());
@@ -130,7 +137,7 @@ impl Drop for Worker {
     }
 }
 
-fn read_client(mut reader: UnixStream) -> io::Result<String> {
+pub(super) fn read_client(mut reader: UnixStream) -> io::Result<String> {
     let deadline = Instant::now() + TIMEOUT;
     let mut bytes = Vec::new();
     let mut buf = [0; 8192];
@@ -148,7 +155,7 @@ fn read_client(mut reader: UnixStream) -> io::Result<String> {
     String::from_utf8(bytes).map_err(|_| io::ErrorKind::InvalidData.into())
 }
 
-fn write_client(fd: OwnedFd, mut data: &[u8]) -> io::Result<()> {
+pub(super) fn write_client(fd: OwnedFd, mut data: &[u8]) -> io::Result<()> {
     fcntl_setfl(&fd, fcntl_getfl(&fd)? | OFlags::NONBLOCK)?;
     let mut file = File::from(fd);
     let deadline = Instant::now() + TIMEOUT;
