@@ -111,7 +111,11 @@ pub fn request(
     method: &str,
     params: &Value,
 ) -> io::Result<(Value, BufReader<UnixStream>)> {
-    stream.set_read_timeout(Some(REQUEST_TIMEOUT))?;
+    stream.set_read_timeout(Some(if method == "workspace.import" {
+        Duration::from_secs(30)
+    } else {
+        REQUEST_TIMEOUT
+    }))?;
     stream.set_write_timeout(Some(REQUEST_TIMEOUT))?;
     let mut request =
         serde_json::to_vec(&json!({"jsonrpc":"2.0", "id":1, "method":method, "params":params}))?;

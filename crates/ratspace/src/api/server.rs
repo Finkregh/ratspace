@@ -235,7 +235,12 @@ fn dispatch(
     sender: &channel::Sender<Dispatch>,
     events: &mut Option<subscription::Events>,
 ) -> Result<Response> {
-    let deadline = Instant::now() + REQUEST_TIMEOUT;
+    let deadline = Instant::now()
+        + if request.method == "workspace.import" {
+            std::time::Duration::from_secs(29)
+        } else {
+            REQUEST_TIMEOUT
+        };
     let mut checkpoint = None;
     let mut capture = None;
     let delete = request.method == "session.delete";

@@ -54,6 +54,8 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
+    /// List SSH aliases and paired devices, or sessions on HOST.
+    Remotes { host: Option<String> },
     /// Make a one-use P2P invitation and QR code.
     #[cfg(feature = "p2p")]
     Pair,
@@ -274,6 +276,8 @@ pub(crate) enum EntityCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum WorkspaceCommand {
+    /// Retry an offline workspace immediately.
+    Reconnect { target: String },
     /// Forward a remote loopback port to this device.
     Forward {
         target: String,
@@ -349,6 +353,28 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     let mut params = json!({});
     let mut wait_timeout = None;
     let (method, target) = match command {
+        Command::Remotes { host } => {
+            let list = match host {
+                Some(name) => crate::session::discovery::sessions(&name)?,
+                None => crate::session::discovery::machines()?,
+            };
+            if json_output {
+                println!("{list}");
+            } else if let Some(rows) = list.as_array() {
+                for row in rows {
+                    if let Some(name) = row.as_str() {
+                        println!("{name}");
+                    } else {
+                        println!(
+                            "{}  {}",
+                            row["host"].as_str().unwrap_or_default(),
+                            row["transport"].as_str().unwrap_or_default()
+                        );
+                    }
+                }
+            }
+            return Ok(());
+        }
         #[cfg(feature = "p2p")]
         Command::AllowPort {
             device,
@@ -689,6 +715,12 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         } => {
             params = json!({"target":target,"enabled":mode=="on"});
             ("workspace.clipboard".into(), None)
+        }
+        Command::Workspace {
+            command: WorkspaceCommand::Reconnect { target },
+        } => {
+            params = json!({"target":target});
+            ("workspace.reconnect".into(), None)
         }
         Command::Workspace {
             command: WorkspaceCommand::Import { target },

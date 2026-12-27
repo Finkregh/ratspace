@@ -111,3 +111,10 @@ pub fn manage(value: Value, json_output: bool) -> Result<()> {
     }
     Ok(())
 }
+
+pub fn names() -> Result<Vec<String>> {
+    if !dirs::state_dir().is_some_and(|p| p.join("ratspace-p2p/devices.json").exists()) {
+        return Ok(vec![]);
+    }
+    Ok(store::Devices::load()?.0.into_keys().collect())
+}

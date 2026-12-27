@@ -87,11 +87,11 @@ pub(crate) struct Connection {
     pub check: std::time::Instant,
     pub removed: rustc_hash::FxHashSet<u64>,
     pub epoch: u64,
-    stop: mpsc::Sender<()>,
+    stop: mpsc::SyncSender<bool>,
 }
 impl Drop for Connection {
     fn drop(&mut self) {
-        let _ = self.stop.send(());
+        let _ = self.stop.try_send(false);
         if let Ok(socket) = self.socket.lock()
             && let Some(s) = socket.as_ref()
         {
@@ -112,6 +112,12 @@ pub(crate) enum Message {
     Replaced,
 }
 impl Connection {
+    pub fn reconnect(&self) -> Result<()> {
+        ensure!(self.sender.is_none(), "already connected");
+        self.stop
+            .try_send(true)
+            .map_err(|_| anyhow::anyhow!("reconnect pending or session replaced"))
+    }
     pub fn start(opened: Opened, tx: channel::Sender<Dispatch>) -> Result<Self> {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -122,7 +128,7 @@ impl Connection {
             mut client,
             paired,
         } = opened;
-        let (stop, rx) = mpsc::channel();
+        let (stop, rx) = mpsc::sync_channel(1);
         let socket = Arc::new(Mutex::new(Some(client.socket().try_clone()?)));
         let connection = Self {
             socket: socket.clone(),
@@ -166,7 +172,7 @@ impl Connection {
                     loop {
                         if !matches!(
                             rx.recv_timeout(Duration::from_secs(delay)),
-                            Err(mpsc::RecvTimeoutError::Timeout)
+                            Ok(true) | Err(mpsc::RecvTimeoutError::Timeout)
                         ) {
                             return;
                         }
