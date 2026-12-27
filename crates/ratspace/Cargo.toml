@@ -12,7 +12,7 @@ keywords = ["wayland", "compositor", "terminal", "multiplexer", "ratatui"]
 categories = ["command-line-utilities", "gui"]
 
 [features]
-default = ["p2p"]
+default = ["p2p", "tty"]
 p2p = ["dep:iroh", "dep:tokio", "dep:qrcode"]
 tty = [
     "smithay/backend_udev",

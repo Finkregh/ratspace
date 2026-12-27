@@ -9,8 +9,10 @@ Run terminals and graphical apps side by side on Linux.
 **Cargo** (Rust 1.101 or newer)
 
 ```sh
-cargo install ratspace --features tty
+cargo install ratspace
 ```
+
+TTY support is on by default. Cargo needs the development libraries for libinput, libseat and libudev.
 
 **[Release binary](https://github.com/orhun/ratspace/releases)** (x86-64 Linux, when available)
 
@@ -23,8 +25,10 @@ export PATH="$HOME/.local/bin:$PATH"
 <summary>Build from source</summary>
 
 ```sh
-cargo install --git https://github.com/orhun/ratspace --features tty ratspace
+cargo install --git https://github.com/orhun/ratspace ratspace
 ```
+
+To skip TTY support and keep P2P, add `--no-default-features --features p2p` to either Cargo command.
 
 </details>
 

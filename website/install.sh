@@ -19,7 +19,7 @@ url=https://github.com/orhun/ratspace/releases/latest/download
     for file in "$archive" "$archive.sha256"; do
         if ! curl -fsSL "$url/$file" -o "$file"; then
             echo "Could not download $file. Install with Cargo instead." >&2
-            echo "cargo install ratspace --features tty" >&2
+            echo "cargo install ratspace" >&2
             exit 1
         fi
     done
