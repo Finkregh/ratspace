@@ -330,6 +330,41 @@ fn reload_changes_the_keyboard_layout_sent_to_apps() {
 }
 
 #[test]
+fn reload_changes_keyboard_options_sent_to_apps() {
+    use smithay::input::keyboard::xkb;
+
+    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    let host = Workspace::start();
+    let config = host.home.path().join("ratspace");
+    fs::create_dir_all(&config).unwrap();
+    for (options, expected) in [
+        ("caps:escape", xkb::Keysym::Escape),
+        ("", xkb::Keysym::Caps_Lock),
+    ] {
+        fs::write(
+            config.join("ratspace.toml"),
+            format!("[keyboard]\noptions = \"{options}\"\n"),
+        )
+        .unwrap();
+        host.cli(&["reload"]);
+        let socket = UnixStream::connect(host.ready["wayland_display"].as_str().unwrap()).unwrap();
+        let keymap = xkb::Keymap::new_from_string(
+            &context,
+            client::keymap(socket).trim_end_matches('\0').to_owned(),
+            xkb::KEYMAP_FORMAT_TEXT_V1,
+            xkb::KEYMAP_COMPILE_NO_FLAGS,
+        )
+        .unwrap();
+        let key = keymap.key_by_name("CAPS").unwrap();
+        assert_eq!(
+            xkb::State::new(&keymap).key_get_one_sym(key),
+            expected,
+            "{options}"
+        );
+    }
+}
+
+#[test]
 fn virtual_output_drives_a_native_wayland_window() {
     let mut host = Workspace::start();
     let socket = || UnixStream::connect(host.ready["wayland_display"].as_str().unwrap()).unwrap();

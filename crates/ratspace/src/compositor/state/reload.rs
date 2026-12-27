@@ -61,18 +61,25 @@ impl State {
         } else {
             None
         };
-        if config.keyboard.layout != self.keyboard_layout
-            && let Some(keyboard) = self.seat.get_keyboard()
-        {
+        // A new keymap resets Caps Lock, so skip it on unrelated edits.
+        let keyboard_changed = config.keyboard.layout != self.keyboard_layout
+            || config.keyboard.options != self.keyboard_options;
+        if keyboard_changed && let Some(keyboard) = self.seat.get_keyboard() {
             let xkb = XkbConfig {
                 layout: &config.keyboard.layout,
+                options: (!config.keyboard.options.is_empty())
+                    .then(|| config.keyboard.options.clone()),
                 ..Default::default()
             };
             let locks = keyboard.modifier_state();
-            keyboard
-                .set_xkb_config(self, xkb)
-                .with_context(|| format!("load keyboard layout {:?}", config.keyboard.layout))?;
+            keyboard.set_xkb_config(self, xkb).with_context(|| {
+                format!(
+                    "load keyboard layout {:?} with options {:?}",
+                    config.keyboard.layout, config.keyboard.options
+                )
+            })?;
             self.keyboard_layout = config.keyboard.layout;
+            self.keyboard_options = config.keyboard.options;
             // A new keymap resets the locks, but the viewer and its LEDs keep theirs.
             let mut mods = keyboard.modifier_state();
             mods.caps_lock = locks.caps_lock;

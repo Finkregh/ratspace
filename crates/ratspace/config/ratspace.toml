@@ -5,6 +5,7 @@ size = 32.0
 [keyboard]
 tui_leader = "alt"
 # layout = "fr" # XKB layout, e.g. "de" or "us(dvorak)"
+# options = "caps:escape" # XKB options, e.g. "caps:escape"
 repeat_delay = 180
 repeat_rate = 80
 
