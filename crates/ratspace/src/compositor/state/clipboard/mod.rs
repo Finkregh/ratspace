@@ -53,6 +53,7 @@ fn is_sensitive(types: &[String]) -> bool {
 fn copy_destination(sensitive: bool, host_focused: bool) -> Option<Destination> {
     match (sensitive, host_focused) {
         (false, export) => Some(Destination::Capture { export }),
+        // TODO: keep the password manager hint, copypasta can only offer plain text.
         (true, true) => Some(Destination::Host),
         (true, false) => None,
     }
