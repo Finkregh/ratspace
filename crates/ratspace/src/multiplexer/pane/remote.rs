@@ -29,6 +29,7 @@ pub(crate) struct RemotePane {
     origin: (u16, u16),
     cropped: Option<Buffer>,
     reports: String,
+    pub image_bounds: std::cell::Cell<Option<Rect>>,
 }
 
 impl Pane {
@@ -73,6 +74,7 @@ impl Pane {
             origin: (0, 0),
             cropped: None,
             reports: String::new(),
+            image_bounds: Default::default(),
         }));
         p.remote_meta(meta);
         p
@@ -111,6 +113,9 @@ impl RemotePane {
         Ok(())
     }
     pub fn resize(&mut self, w: u16, h: u16) {
+        if self.size == (w, h) {
+            return;
+        }
         self.size = (w, h);
         self.fit();
     }
@@ -126,15 +131,11 @@ impl RemotePane {
         }
         if let Event::Mouse(mouse) = &mut event {
             if self.graphical {
-                let Some(im) = &self.image else { return false };
-                let (w, h) = (self.size.0 as f64, self.size.1 as f64);
-                let scale = (w / f64::from(im.width)).min(h * 2. / f64::from(im.height));
-                let (iw, ih) = (
-                    scale * f64::from(im.width),
-                    scale * f64::from(im.height) / 2.,
-                );
-                let x = (mouse.column as f64 + 0.5 - (w - iw) / 2.) / iw;
-                let y = (mouse.row as f64 + 0.5 - (h - ih) / 2.) / ih;
+                let Some(bounds) = self.image_bounds.get() else {
+                    return false;
+                };
+                let x = (mouse.column as f64 + 0.5 - f64::from(bounds.x)) / f64::from(bounds.width);
+                let y = (mouse.row as f64 + 0.5 - f64::from(bounds.y)) / f64::from(bounds.height);
                 if !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) {
                     return false;
                 }
@@ -160,6 +161,7 @@ impl RemotePane {
         }
         self.cropped = None;
         if let Some(b) = &self.grid
+            && !b.area.is_empty()
             && !self.graphical
             && (b.area.width > w || b.area.height > h)
         {
@@ -192,6 +194,31 @@ impl RemotePane {
                     for col in 0..w.min(b.area.width) {
                         buffer[(col, row)].clone_from(&b[(col, row)]);
                         buffer[(col, row)].modifier.insert(Modifier::DIM);
+                    }
+                }
+            }
+            if self.graphical
+                && let (Some(img), Some(r)) = (&self.image, self.image_bounds.get())
+            {
+                // Keep a dim version of the last picture behind the confirmation.
+                // This runs only on disconnect, resize or a change to the prompt.
+                for y in 0..r.height.min(h.saturating_sub(r.y)) {
+                    for x in 0..r.width.min(w.saturating_sub(r.x)) {
+                        let col = usize::from(x) * usize::from(img.width) / usize::from(r.width);
+                        let sample = |half: usize| {
+                            let row = (usize::from(y) * 2 + half) * usize::from(img.height)
+                                / (usize::from(r.height) * 2);
+                            let i = (row * usize::from(img.width) + col) * 4;
+                            Color::Rgb(
+                                img.pixels[i] / 3,
+                                img.pixels[i + 1] / 3,
+                                img.pixels[i + 2] / 3,
+                            )
+                        };
+                        buffer[(r.x + x, r.y + y)]
+                            .set_char('▀')
+                            .set_fg(sample(0))
+                            .set_bg(sample(1));
                     }
                 }
             }
