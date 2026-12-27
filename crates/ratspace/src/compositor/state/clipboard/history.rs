@@ -1,9 +1,26 @@
 //! Clipboard history storage and limits.
-use rusqlite::{Connection, OptionalExtension, Result, TransactionBehavior, params};
-use std::sync::Arc;
+use anyhow::{Context, bail};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, Result, TransactionBehavior, params};
+use std::{
+    fs::{DirBuilder, OpenOptions, Permissions},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
+    path::{Path, PathBuf},
+    sync::Arc,
+    thread,
+    time::{Duration, Instant},
+};
 
 const MAX_TOTAL_BYTES: usize = 16 * 1024 * 1024;
 const MAX_PREVIEW_BYTES: usize = 1024;
+const BUSY_TIMEOUT: Duration = Duration::from_millis(100);
+const OPEN_TIMEOUT: Duration = Duration::from_millis(500);
+const OPEN_RETRY_DELAY: Duration = Duration::from_millis(5);
+const SCHEMA_VERSION: i64 = 1;
+
+const CONFIGURE: &str = "
+    PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = NORMAL;
+    PRAGMA secure_delete = ON;";
 
 const CREATE_ENTRIES: &str = "
     CREATE TABLE entries (
@@ -50,9 +67,54 @@ pub(super) struct History {
 }
 
 impl History {
-    pub(super) fn in_memory(max_entries: usize) -> Result<Self> {
-        let database = Connection::open_in_memory()?;
-        database.execute_batch(CREATE_ENTRIES)?;
+    pub(super) fn database_path() -> Option<PathBuf> {
+        Some(dirs::state_dir()?.join("ratspace/clipboard.db"))
+    }
+
+    pub(super) fn open(path: &Path, max_entries: usize) -> anyhow::Result<Self> {
+        if let Some(directory) = path.parent() {
+            DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(directory)
+                .with_context(|| format!("create {}", directory.display()))?;
+        }
+
+        let context = || format!("open {}", path.display());
+        OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .open(path)
+            .and_then(|file| file.set_permissions(Permissions::from_mode(0o600)))
+            .with_context(context)?;
+
+        // SQLite does not wait for the lock when it enables the write-ahead log.
+        let deadline = Instant::now() + OPEN_TIMEOUT;
+        loop {
+            let database = Connection::open(path).with_context(context)?;
+            match Self::with_database(database, max_entries) {
+                Err(error) if is_locked(&error) && Instant::now() < deadline => {
+                    thread::sleep(OPEN_RETRY_DELAY);
+                }
+                result => return result.with_context(context),
+            }
+        }
+    }
+
+    pub(super) fn in_memory(max_entries: usize) -> anyhow::Result<Self> {
+        Self::with_database(Connection::open_in_memory()?, max_entries)
+    }
+
+    fn with_database(mut database: Connection, max_entries: usize) -> anyhow::Result<Self> {
+        database.busy_timeout(BUSY_TIMEOUT)?;
+        database.execute_batch(CONFIGURE)?;
+
+        match schema_version(&database)? {
+            0 => create_schema(&mut database)?,
+            SCHEMA_VERSION => {}
+            version => bail!("unsupported clipboard history version {version}"),
+        }
 
         Ok(Self {
             database,
@@ -108,13 +170,37 @@ impl History {
         let deleted = self
             .database
             .execute("DELETE FROM entries WHERE id = ?1", [id])?;
+        // The deleted text stays in the write-ahead log until a checkpoint.
+        self.database
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")?;
         Ok(deleted > 0)
     }
+}
+
+fn schema_version(database: &Connection) -> Result<i64> {
+    database.pragma_query_value(None, "user_version", |row| row.get(0))
+}
+
+fn create_schema(database: &mut Connection) -> Result<()> {
+    let transaction = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if schema_version(&transaction)? == 0 {
+        transaction.execute_batch(CREATE_ENTRIES)?;
+        transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    }
+
+    transaction.commit()
+}
+
+fn is_locked(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<rusqlite::Error>()
+        .is_some_and(|error| error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn history_of(max_entries: usize, texts: &[&str]) -> History {
         let mut history = History::in_memory(max_entries).unwrap();
@@ -187,6 +273,60 @@ mod tests {
         assert_eq!(history.get(2).unwrap(), None);
         history.record("two").unwrap();
         assert_eq!(ids(&history), [3, 1]);
+    }
+
+    #[test]
+    fn open_keeps_entries_in_a_file_only_the_user_can_read() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("state/ratspace/clipboard.db");
+        let mut history = History::open(&path, 100).unwrap();
+        history.record("one").unwrap();
+        history.record("two").unwrap();
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(path.parent().unwrap()), 0o700);
+        for file in fs::read_dir(path.parent().unwrap()).unwrap() {
+            assert_eq!(mode(&file.unwrap().path()), 0o600);
+        }
+        drop(history);
+        assert_eq!(ids(&History::open(&path, 100).unwrap()), [2, 1]);
+    }
+
+    #[test]
+    fn instances_starting_together_all_open_the_file() {
+        let root = tempfile::tempdir().unwrap();
+        for round in 0..20 {
+            let path = root.path().join(format!("{round}.db"));
+            thread::scope(|scope| {
+                for _ in 0..4 {
+                    scope.spawn(|| History::open(&path, 100).unwrap());
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn open_succeeds_while_another_instance_is_writing() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("clipboard.db");
+        let other = History::open(&path, 100).unwrap();
+        other.database.execute_batch("BEGIN IMMEDIATE").unwrap();
+        History::open(&path, 100).unwrap();
+    }
+
+    #[test]
+    fn deleted_text_does_not_remain_on_disk() {
+        let root = tempfile::tempdir().unwrap();
+        let mut history = History::open(&root.path().join("clipboard.db"), 100).unwrap();
+        let on_disk = || {
+            fs::read_dir(root.path()).unwrap().any(|file| {
+                let bytes = fs::read(file.unwrap().path()).unwrap();
+                memchr::memmem::find(&bytes, b"hunter2").is_some()
+            })
+        };
+        history.record("hunter2").unwrap();
+        assert!(on_disk());
+        history.delete(1).unwrap();
+        assert!(!on_disk());
     }
 
     #[test]
