@@ -35,6 +35,12 @@ Use the IDs from `browse`. To share in the other direction, run `ratspace worksp
 
 </details>
 
+## Use components with remote panes
+
+Focus an imported pane and press <kbd>Super</kbd>+<kbd>C</kbd>. [Explorer](components.md#explorer) opens the server's directory. [Processes and ports](components.md#processes-and-ports) and [Costs](components.md#costs) inspect the server too.
+
+[Notifications](notifications.md) stays on your desktop. You can switch tabs, wait for a remote agent to ask for attention and jump back from its banner.
+
 ## Inside a terminal
 
 Only the server needs Ratspace. SSH in, start a [headless session](sessions.md) and attach. Skip `open` if the session is running.

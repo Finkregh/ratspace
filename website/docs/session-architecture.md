@@ -49,6 +49,10 @@ Both transports expose the session stream through a restricted bridge. The local
 
 The [importer](../../crates/ratspace/src/compositor/state/api/imports.rs) maps remote pane IDs to local IDs. Importing another pane from the same session reuses the connection. A pane follows its ID, while a tab follows its membership. Each host exports only its own panes, so two desktops can import from each other without creating a loop.
 
+[Pane tools](../../crates/ratspace/src/compositor/state/api/remote_component.rs) run on the host that owns the files, processes or windows. The viewer requests a built-in by name and maps the resulting pane back to the local workspace. For local components, `Input.remote` identifies the owner. Treat paths from that input as remote paths.
+
+The [notification feed](../../crates/ratspace/src/notifications/remote.rs) starts at connection time. Each viewer receives changes and action labels. The host checks the notification ID and revision before invoking an action. D-Bus action keys stay on the host.
+
 If the link drops, native imports dim and [retry](../../crates/ratspace/src/session/remote.rs) with increasing delays. The session **generation** identifies a particular run of `work`. If it matches, the viewer resubscribes and gets fresh frames. If it changed, import again. Ratspace never replays queued keystrokes into a replacement session.
 
 For a disconnected terminal viewer, run [attach](remotes.md#inside-a-terminal) again.
