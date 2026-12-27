@@ -2366,3 +2366,50 @@ fn capture_pastes_the_png_once_into_the_connected_app() {
     pastes[0].read_to_end(&mut received).unwrap();
     assert!(received == expected);
 }
+
+#[test]
+fn remotes_browses_expands_and_focuses_a_live_import() {
+    let home = Home::new();
+    let info = home.run(&["open", "desk"]);
+    let viewer = Viewer::attach(&info);
+    home.run(&["session", "create", "work"]);
+    home.run(&[
+        "-s", "work", "run", "--tab", "1", "--label", "logs", "--", "sh",
+    ]);
+    let desk = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    desk(&["workspace", "import", "local:work", "--pane", "pane-1"]);
+    let picker = desk(&["component", "run", "remotes"]);
+    let id = picker["id"].as_str().unwrap();
+    let text = || {
+        desk(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let press = |code| {
+        viewer.key(code, true);
+        viewer.key(code, false);
+    };
+    assert!(text().contains("local:work"));
+    press(36); // Enter
+    until(|| text().contains("Tab 1"));
+    press(36);
+    until(|| text().contains("Focus pane"));
+    press(36);
+    until(|| desk(&["pane", "inspect"])["id"] == "pane-2");
+    desk(&["pane", "focus", id]);
+    press(44); // j
+    until(|| text().contains("Import pane"));
+    press(36);
+    until(|| text().contains("✓ logs"));
+    let imports = || desk(&["workspace", "imports"]);
+    assert_eq!(imports()[0]["panes"].as_object().unwrap().len(), 2);
+    desk(&["pane", "focus", id]);
+    press(9); // Escape
+    until(|| text().contains("i Import"));
+    press(31); // i
+    until(|| imports()[0]["tabs"].as_array().unwrap().len() == 1);
+    let tabs = desk(&["tab", "list"]);
+    assert_eq!(tabs.as_array().unwrap().len(), 2);
+    assert_eq!(tabs[1]["panes"].as_array().unwrap().len(), 2);
+}

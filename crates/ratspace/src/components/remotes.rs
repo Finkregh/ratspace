@@ -378,12 +378,30 @@ impl Component for Remotes {
             Page::Catalog { .. } => "a Attach  r Refresh  Esc Back",
         })
         .fg(MUTED);
+        // A short split must always keep its current selection on screen.
+        let actions_height = actions_text.line_count(area.width) as u16;
+        let help_height = help_text.line_count(area.width) as u16;
+        let compact = area.height < 4 + actions_height + help_height;
+        let status_height = u16::from(
+            area.height > 1 && (!compact || self.editing.is_some() || !self.message.is_empty()),
+        );
+        let action_rows = if compact {
+            u16::from(area.height > 1 + status_height)
+        } else {
+            actions_height
+        };
+        let header_height = u16::from(!compact || area.height >= 5);
+        let help_rows = if compact {
+            u16::from(area.height >= 6)
+        } else {
+            help_height
+        };
         let [header, list, status, actions, help] = Layout::vertical([
-            Constraint::Length(1),
+            Constraint::Length(header_height),
             Constraint::Fill(1),
-            Constraint::Length(1),
-            Constraint::Length(actions_text.line_count(area.width) as u16),
-            Constraint::Length(help_text.line_count(area.width) as u16),
+            Constraint::Length(status_height),
+            Constraint::Length(action_rows),
+            Constraint::Length(help_rows),
         ])
         .areas(area);
         Line::from(format!(" {}", self.heading))
@@ -405,14 +423,17 @@ impl Component for Remotes {
             if active {
                 buf.set_style(row, Style::new().bg(SELECTED));
             }
-            Line::from(format!(
-                " {} {}  ·  {}",
-                if active { "✦" } else { " " },
-                r.label,
-                r.detail
-            ))
-            .fg(if active { BLUE } else { TEXT })
-            .render(row, buf);
+            let label = if row.width < 18 {
+                Line::from(r.label.as_str())
+            } else {
+                Line::from(format!(
+                    " {} {}  ·  {}",
+                    if active { "✦" } else { " " },
+                    r.label,
+                    r.detail
+                ))
+            };
+            label.fg(if active { BLUE } else { TEXT }).render(row, buf);
         }
         if self.rows.is_empty() {
             Line::from(match self.page {
@@ -445,7 +466,12 @@ impl Component for Remotes {
             } else {
                 text.as_str()
             };
-            Line::from(format!(" {label} › {value}█"))
+            let prompt = format!(" {label} › {value}█");
+            let shift = Line::from(prompt.as_str())
+                .width()
+                .saturating_sub(status.width as usize);
+            ratatui::widgets::Paragraph::new(prompt)
+                .scroll((0, shift as u16))
                 .fg(BLUE)
                 .render(status, buf);
         } else {
@@ -453,7 +479,17 @@ impl Component for Remotes {
                 .fg(BLUE)
                 .render(status, buf);
         }
-        actions_text.render(actions, buf);
+        if compact {
+            let short = match current.map(|r| &r.item) {
+                Some(Item::Tab(_)) if area.width < 22 => "i Import",
+                Some(Item::Tab(_)) => "↵ Panes  i Import tab",
+                Some(_) => hint.split("  ").next().unwrap_or_default(),
+                None => "n Browse",
+            };
+            Line::from(short).render(actions, buf);
+        } else {
+            actions_text.render(actions, buf);
+        }
         help_text.render(help, buf);
     }
 }
