@@ -152,6 +152,13 @@ fn clipboard_history_is_saved_to_disk_only_when_configured() {
     home.config("clipboard.persist = true");
     home.run(&["open", "saved"]);
     assert!(on_disk.exists());
+
+    let journal = on_disk.with_extension("db-journal");
+    std::fs::write(&journal, "").unwrap();
+    home.config("clipboard.persist = false");
+    home.run(&["open", "unsaved"]);
+    assert!(!on_disk.exists());
+    assert!(!journal.exists());
 }
 
 #[test]

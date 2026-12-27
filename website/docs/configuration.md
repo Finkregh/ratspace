@@ -100,7 +100,8 @@ history_entries = 100 # 0 disables the history
 persist = false       # true stores the history unencrypted in ~/.local/state/ratspace/clipboard.db
 ```
 
-Restart your sessions after changing `persist`.
+Changes to `persist` apply when a session restarts, and turning it off deletes
+the saved history at that point.
 
 ## Animations
 
