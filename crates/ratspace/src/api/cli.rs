@@ -345,9 +345,11 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                     && (std::env::var_os("SSH_TTY").is_some()
                         || (!crate::output::has_display() && !crate::output::detect_tty())));
             if let Some(target) = name.as_deref().filter(|s| s.contains(':')) {
-                let client =
-                    ratspace_client::Client::connect(ratspace_client::ssh(&target.parse()?)?)?;
-                return ratspace_tui::run(client, &crate::Config::load()?.keyboard.tui_leader);
+                if terminal {
+                    let client = crate::session::remote::connect(target)?;
+                    return ratspace_tui::run(client, &crate::Config::load()?.keyboard.tui_leader);
+                }
+                return session::remote_view(target, tty, pane_socket);
             }
             return session::attach(
                 name.map(|n| n.parse().map_err(anyhow::Error::msg))

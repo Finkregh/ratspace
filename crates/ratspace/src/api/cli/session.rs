@@ -275,3 +275,36 @@ pub(super) fn bridge(name: Name) -> Result<()> {
     }
     Ok(())
 }
+
+/// A native viewer gets its own camera, focus and layout. The projection lives
+/// in a regular local session so detaching never kills the remote programs.
+pub(super) fn remote_view(target: &str, tty: bool, current: Option<&Path>) -> Result<()> {
+    let _: ratspace_client::Target = target.parse()?;
+    let tty = tty || crate::output::detect_tty();
+    ensure!(
+        current.is_some() || tty || crate::output::has_display(),
+        "no display available. Use ratspace attach --tui HOST:SESSION"
+    );
+    let info = session::Host {
+        create: true,
+        ..Default::default()
+    }
+    .launch()?;
+    let call =
+        |method, params| request(UnixStream::connect(&info.socket)?, method, &params).map(|r| r.0);
+    let project = || -> Result<()> {
+        let start = call("workspace.snapshot", serde_json::json!({}))?;
+        let imported = call("workspace.import", serde_json::json!({"target":target}))?;
+        if imported["panes"].as_u64().unwrap_or_default() > 0
+            && let Some(pane) = start["panes"].as_array().and_then(|a| a.first())
+        {
+            call("pane.close", serde_json::json!({"id":pane["id"]}))?;
+        }
+        Ok(())
+    };
+    if let Err(e) = project() {
+        let _ = call("session.stop", serde_json::json!({"name":info.name}));
+        return Err(e);
+    }
+    view(info, tty, current)
+}
