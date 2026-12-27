@@ -316,7 +316,8 @@ fn render_examples() {
             if width == 38 { 14 } else { 22 },
             &[
                 ("online", &[]),
-                ("tabs", &[Enter]),
+                ("add", &[Char('n'), Char('l'), Char('a'), Char('b')]),
+                ("tabs", &[Esc, Enter]),
                 ("panes", &[Enter]),
                 ("logs", &[Down]),
                 ("linked", &[Enter]),
