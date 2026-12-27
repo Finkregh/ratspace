@@ -1,5 +1,5 @@
 //! Expand a machine or session on demand. Moving through an open branch never dials.
-use super::{Remotes, Result, Value, discovery};
+use super::{Remotes, Result, Value};
 use crate::session::profiles::{Accent, Profile};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -96,14 +96,13 @@ impl Tree {
         self.folded.retain(|(t, _)| t != target);
     }
 
-    pub fn discover(&mut self) -> Result<()> {
-        self.devices = discovery::machines()?
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|m| Some((m["host"].as_str()?.into(), m["transport"].as_str()?.into())))
-            .collect();
-        Ok(())
+    pub fn forget_host(&mut self, host: &str) {
+        self.sessions.remove(host);
+        self.hosts.remove(host);
+        let prefix = format!("{host}:");
+        self.catalogs.retain(|t, _| !t.starts_with(&prefix));
+        self.open.retain(|t| !t.starts_with(&prefix));
+        self.folded.retain(|(t, _)| !t.starts_with(&prefix));
     }
 
     fn append_tabs(&self, rows: &mut Vec<Row>, parent: usize, link: &Value) {

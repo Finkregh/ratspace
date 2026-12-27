@@ -1,4 +1,5 @@
 //! Remote requests run off the component's input loop and never on the desktop.
+mod bookmarks;
 mod browser;
 mod edit;
 mod view;
@@ -27,9 +28,13 @@ struct Remotes {
     imports: Value,
     events: Option<EventSender<Result<Value>>>,
     list: Rect,
+    add_button: Rect,
+    ssh_button: Rect,
+    show_ssh: bool,
     editing: Option<(char, String)>,
     pending: bool,
     message: String,
+    message_scroll: Option<u16>,
     ticket: Option<String>,
 }
 
@@ -55,7 +60,8 @@ pub(super) fn run() -> Result<()> {
 impl Remotes {
     fn discover(&mut self) -> Result<()> {
         self.profiles = profiles::load().unwrap_or_default();
-        self.tree.discover()
+        self.tree.devices = discovery::devices(&self.profiles, self.show_ssh)?;
+        Ok(())
     }
 
     fn refresh(&mut self) -> Result<bool> {
@@ -147,7 +153,7 @@ impl Remotes {
         let host = target.split(':').next().unwrap().to_owned();
         let current = connection(&self.imports, &target);
         match key {
-            'n' => return self.browse(text.trim().to_owned()),
+            'n' => return self.add_remote(&text),
             'i' => return self.import(false),
             'w' if target.contains(':') => return self.import(true),
             'a' if target.contains(':') => self.request(move || {
@@ -236,6 +242,24 @@ impl Remotes {
         if self.editor.is_some() {
             return self.edit_key(key);
         }
+        if let Some(offset) = &mut self.message_scroll {
+            match key {
+                Down | Char('j') => {
+                    *offset = offset.saturating_add(1);
+                    return Ok(());
+                }
+                Up | Char('k') => {
+                    *offset = offset.saturating_sub(1);
+                    return Ok(());
+                }
+                Esc if !self.pending => {
+                    self.message_scroll = None;
+                    self.message.clear();
+                    return Ok(());
+                }
+                _ => self.message_scroll = None,
+            }
+        }
         if let Some(offset) = &mut self.help_offset {
             match key {
                 Down | Char('j') => *offset += 1,
@@ -249,11 +273,13 @@ impl Remotes {
             return Ok(());
         }
         if key == Esc {
+            let dismiss = !self.message.is_empty();
             self.message.clear();
             if self.editing.take().is_none()
                 && self.ticket.take().is_none()
                 && !self.pending
                 && !self.back(true)
+                && !dismiss
             {
                 std::process::exit(0)
             }
@@ -300,6 +326,8 @@ impl Remotes {
                 _ => {}
             },
             Char('?') | F(1) => self.help_offset = Some(0),
+            Delete => self.forget_remote()?,
+            Char('S') => self.toggle_ssh()?,
             Char('e') | F(2) => self.edit_profile(),
             Char(c @ ('n' | '+' | 'f' | 's' | 'x' | 'g' | 'C')) => {
                 self.editing = Some((c, String::new()))
@@ -312,6 +340,7 @@ impl Remotes {
 
     fn complete(&mut self, result: Result<Value>) -> bool {
         self.pending = false;
+        self.message_scroll = None;
         self.message = match result {
             Err(e) => e.to_string(),
             Ok(v) if v["invitation"].is_string() => {
@@ -413,6 +442,16 @@ impl Component for Remotes {
             Event::Mouse(m) => match m.kind {
                 MouseEventKind::ScrollUp => KeyCode::Up,
                 MouseEventKind::ScrollDown => KeyCode::Down,
+                MouseEventKind::Down(MouseButton::Left)
+                    if self.add_button.contains((m.column, m.row).into()) =>
+                {
+                    KeyCode::Char('n')
+                }
+                MouseEventKind::Down(MouseButton::Left)
+                    if self.ssh_button.contains((m.column, m.row).into()) =>
+                {
+                    KeyCode::Char('S')
+                }
                 MouseEventKind::Down(MouseButton::Left)
                     if self.list.contains((m.column, m.row).into())
                         && !self.pending

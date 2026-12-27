@@ -143,7 +143,7 @@ Track Codex and Claude Code token usage, estimated costs and [reported totals](a
 
 ## Remotes
 
-Browse [remote machines](remotes.md), sessions, tabs and panes with the arrow keys. Press <kbd>Enter</kbd> on a pane to import it or jump to it if it's already here. Press <kbd>e</kbd> to [name and color the machine](remotes.md#give-a-machine-a-name-and-color).
+Press <kbd>n</kbd> to add a [remote machine](remotes.md) or <kbd>S</kbd> to show SSH aliases. Browse sessions, tabs and panes with the arrows. Press <kbd>Enter</kbd> on a pane to import it or jump to it if it's already here. Press <kbd>e</kbd> to [name and color the machine](remotes.md#give-a-machine-a-name-and-color).
 
 Press <kbd>?</kbd> for shortcuts on the selected row. Try importing **server logs**, then give the server a name and color.
 

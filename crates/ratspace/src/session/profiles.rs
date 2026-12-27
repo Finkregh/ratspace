@@ -1,4 +1,4 @@
-//! Local presentation only. The connection target and paired identity never change.
+//! Local SSH bookmarks and display preferences. OpenSSH still owns authentication.
 use anyhow::{Context, Result, ensure};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use ratatui::style::Color;
@@ -47,6 +47,8 @@ impl Accent {
 pub(crate) struct Profile {
     pub name: String,
     pub color: Accent,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub saved_ssh: bool,
 }
 
 impl Profile {
@@ -94,19 +96,30 @@ pub(crate) fn load() -> Result<Profiles> {
 }
 
 pub(crate) fn save(host: &str, profile: Profile) -> Result<Profiles> {
+    update(&path()?, host, |p| {
+        p.name = profile.name;
+        p.color = profile.color;
+    })
+}
+
+pub(crate) fn remember(host: &str, saved: bool) -> Result<Profiles> {
+    ensure!(host != "local", "Use an SSH host other than local");
+    update(&path()?, host, |p| p.saved_ssh = saved)
+}
+
+fn update(file: &Path, host: &str, change: impl FnOnce(&mut Profile)) -> Result<Profiles> {
     let _: ratspace_client::Target = format!("{host}:work").parse()?;
-    profile.validate()?;
-    let file = path()?;
     let dir = file.parent().unwrap();
     fs::create_dir_all(dir)?;
     // Two pickers may be editing different hosts in separate sessions.
     let lock = fs::File::open(dir)?;
     lock.lock()?;
-    let mut profiles = read(&file)?;
-    if profile == Profile::default() {
+    let mut profiles = read(file)?;
+    let profile = profiles.entry(host.into()).or_default();
+    change(profile);
+    profile.validate()?;
+    if *profile == Profile::default() {
         profiles.remove(host);
-    } else {
-        profiles.insert(host.into(), profile);
     }
     let tmp = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer(&tmp, &profiles)?;
@@ -133,4 +146,20 @@ pub(crate) fn watch(update: impl Fn(Profiles) + Send + 'static) -> Result<Recomm
     })?;
     watcher.watch(&dir, RecursiveMode::NonRecursive)?;
     Ok(watcher)
+}
+
+#[test]
+fn bookmarks_and_colors_are_independent() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("profiles.json");
+    std::fs::write(&file, r#"{"lab":{"name":"Office","color":"sky"}}"#).unwrap();
+    assert!(!read(&file).unwrap()["lab"].saved_ssh);
+    update(&file, "lab", |p| p.saved_ssh = true).unwrap();
+    update(&file, "lab", |p| p.color = Accent::Mint).unwrap();
+    let profiles = read(&file).unwrap();
+    assert!(profiles["lab"].saved_ssh);
+    assert_eq!(profiles["lab"].name, "Office");
+    update(&file, "lab", |p| p.saved_ssh = false).unwrap();
+    assert_eq!(read(&file).unwrap()["lab"].color, Accent::Mint);
+    assert!(update(&file, "-bad", |_| {}).is_err());
 }

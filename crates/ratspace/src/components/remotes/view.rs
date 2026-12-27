@@ -3,6 +3,9 @@ use ratatui::widgets::{Paragraph, Wrap};
 
 impl Remotes {
     pub(super) fn draw(&mut self, buf: &mut Buffer) {
+        self.add_button = Rect::default();
+        self.ssh_button = Rect::default();
+        self.list = Rect::default();
         if buf.area.is_empty() {
             return;
         }
@@ -46,8 +49,39 @@ impl Remotes {
             return;
         }
 
-        let Panel { table, footer } =
-            theme.panel(buf, "Remotes", 60, self.rows.len(), self.selected, 3);
+        let Panel {
+            mut table,
+            mut footer,
+        } = theme.panel(buf, "Remotes", 60, self.rows.len(), self.selected, 3);
+        let toolbar = table.y >= 2 && buf.area.height >= 6;
+        if toolbar && !self.pending && self.editing.is_none() {
+            self.draw_toolbar(buf, Rect::new(table.x, table.y - 1, table.width, 1));
+        }
+        let theme = &self.theme;
+        if !self.message.is_empty() && self.editing.is_none() {
+            let message = Paragraph::new(self.message.as_str())
+                .wrap(Wrap { trim: true })
+                .fg(theme.accent);
+            let lines = message.line_count(footer.width);
+            if lines > usize::from(buf.area.bottom().saturating_sub(table.y + 1)) {
+                // In a short split even the whole picker may be smaller than the error.
+                self.add_button = Rect::default();
+                self.ssh_button = Rect::default();
+                self.draw_detail(buf);
+                return;
+            }
+            self.message_scroll = None;
+            footer.height = lines as u16;
+            footer.y = footer.y.min(buf.area.bottom() - footer.height);
+            table.height = table.height.min(footer.y - table.y);
+            ratatui::widgets::Clear.render(footer, buf);
+            let message = if lines == 1 {
+                message.centered()
+            } else {
+                message
+            };
+            message.bg(theme.ui.background()).render(footer, buf);
+        }
         self.list = table;
         self.offset = self
             .offset
@@ -83,7 +117,8 @@ impl Remotes {
                 footer
             };
             let label = match key {
-                'n' => "Browse host:session",
+                'n' if footer.width < 26 => "Host",
+                'n' => "Host or host:session",
                 'f' => "Local:remote port",
                 's' => "Stop local port",
                 '+' => "Paste invitation",
@@ -106,17 +141,16 @@ impl Remotes {
                 .scroll((0, shift as u16))
                 .bg(theme.ui.selected)
                 .render(footer, buf);
-        } else if !self.message.is_empty() {
-            let line = Line::from(self.message.as_str()).fg(theme.accent);
-            if line.width() <= usize::from(footer.width) {
-                line.centered().render(footer, buf);
-            } else {
-                line.render(footer, buf);
+        } else if self.message.is_empty() {
+            if !toolbar {
+                self.draw_toolbar(buf, footer);
+                return;
             }
-        } else {
             let mut hints = Line::default();
-            // Reserve room for help once the primary action fits.
             for (key, action) in actions {
+                if matches!(key, "n" | "S") {
+                    continue;
+                }
                 let key = if key == "Enter" && footer.width < 27 {
                     "↵"
                 } else {
@@ -136,6 +170,73 @@ impl Remotes {
             }
             theme.hint(&mut hints, footer.width, "?", "More");
             hints.centered().render(footer, buf);
+        }
+    }
+
+    fn ssh_label(&self) -> &'static str {
+        if self.show_ssh {
+            "Hide SSH"
+        } else {
+            "Show SSH"
+        }
+    }
+
+    fn draw_toolbar(&mut self, buf: &mut Buffer, area: Rect) {
+        let mut line = Line::default();
+        let add = if area.width < 25 { "Add" } else { "Add remote" };
+        self.theme.hint(&mut line, area.width, "n", add);
+        self.add_button = Rect::new(area.x, area.y, line.width() as u16, area.height);
+        let label = if area.width < 16 {
+            "SSH"
+        } else {
+            self.ssh_label()
+        };
+        self.theme.hint(&mut line, area.width, "S", label);
+        if line.width() > self.add_button.width as usize {
+            let width = label.len() as u16 + 2;
+            self.ssh_button = Rect::new(
+                area.x + line.width() as u16 - width,
+                area.y,
+                width,
+                area.height,
+            );
+        }
+        line.render(area, buf);
+    }
+
+    fn draw_detail(&mut self, buf: &mut Buffer) {
+        let area = buf.area;
+        ratatui::widgets::Clear.render(area, buf);
+        buf.set_style(area, Style::new().bg(self.theme.ui.background()));
+        let mut body = area;
+        if area.height >= 3 {
+            body.height -= 1;
+            let footer = Rect::new(area.x, body.bottom(), area.width, 1);
+            let mut hints = Line::default();
+            self.theme.hint(&mut hints, footer.width, "↑↓", "Scroll");
+            self.theme.hint(&mut hints, footer.width, "Esc", "Back");
+            hints.centered().render(footer, buf);
+        }
+        let message = Paragraph::new(self.message.as_str()).wrap(Wrap { trim: true });
+        if message.line_count(body.width) > usize::from(body.height) && body.width > 1 {
+            body.width -= 1;
+        }
+        let count = message.line_count(body.width);
+        let max = count
+            .saturating_sub(body.height.into())
+            .min(u16::MAX as usize) as u16;
+        let offset = self.message_scroll.unwrap_or_default().min(max);
+        self.message_scroll = Some(offset);
+        message
+            .scroll((offset, 0))
+            .fg(self.theme.accent)
+            .render(body, buf);
+        if area.width > 1 {
+            let track = Rect {
+                height: body.height,
+                ..area
+            };
+            super::super::scrollbar(buf, track, count, body.height.into(), offset.into());
         }
     }
 
@@ -170,7 +271,10 @@ impl Remotes {
         if current.is_some() {
             keys.push(("e", "Edit"));
         }
-        keys.push(("n", "Browse"));
+        keys.extend([("n", "Add remote"), ("S", self.ssh_label())]);
+        if current.is_some_and(|row| self.can_forget(row)) {
+            keys.push(("Del", "Forget host"));
+        }
         if cfg!(feature = "p2p") {
             keys.extend([("p", "Pair"), ("+", "Join")]);
             if matches!(current.map(|r| &r.item), Some(Item::Machine(true))) {
@@ -271,6 +375,56 @@ mod tests {
         ui.imports = json!([{"target":"server:work","connected":true,"panes":{"pane-1":"pane-3"}}]);
         ui.rebuild();
         ui
+    }
+
+    fn render(ui: &mut Remotes, width: u16, height: u16) -> String {
+        let mut buf = Buffer::empty(Rect::new(0, 0, width, height));
+        ui.draw(&mut buf);
+        buf.content.iter().map(|cell| cell.symbol()).collect()
+    }
+
+    #[test]
+    fn add_and_ssh_actions_are_visible_and_clickable_without_hosts() {
+        let mut ui = Remotes::default();
+        for width in [38, 80] {
+            let frame = render(&mut ui, width, 16);
+            assert!(frame.contains("n Add remote") && frame.contains("S Show SSH"));
+            assert_eq!(
+                frame
+                    .chars()
+                    .nth(usize::from(ui.add_button.y * width + ui.add_button.x)),
+                Some('n')
+            );
+            assert!(ui.event(Event::Mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: ui.add_button.x + 2,
+                row: ui.add_button.y,
+                modifiers: KeyModifiers::NONE,
+            })));
+            assert_eq!(ui.editing, Some(('n', String::new())));
+            ui.key(KeyCode::Esc).unwrap();
+        }
+    }
+
+    #[test]
+    fn long_errors_wrap_and_scroll_to_the_last_word_in_tiny_splits() {
+        let mut ui = tree();
+        ui.message = "Could not list sessions. Check the SSH connection to server".into();
+        let frame = render(&mut ui, 26, 14);
+        assert!(
+            frame.contains("Could not") && frame.contains("to server"),
+            "{frame}"
+        );
+        assert!(ui.message_scroll.is_none());
+        let frame = render(&mut ui, 12, 3);
+        assert!(frame.contains("Could not"));
+        for _ in 0..10 {
+            ui.key(KeyCode::Down).unwrap();
+        }
+        assert!(render(&mut ui, 12, 3).contains("server"));
+        ui.key(KeyCode::Esc).unwrap();
+        assert!(ui.message.is_empty());
+        assert_eq!(ui.selected, 0);
     }
 
     #[test]

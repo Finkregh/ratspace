@@ -18,7 +18,9 @@ List trusted devices with `ratspace devices`. Revoke access with `ratspace devic
 
 ### Open the full remote desktop
 
-Press <kbd>Super</kbd>+<kbd>C</kbd> and choose [Remotes](components.md#remotes). Expand a machine with <kbd>Enter</kbd> and select a session. Or press <kbd>n</kbd> and enter `server:work` using your SSH alias or paired device name and session name.
+Press <kbd>Super</kbd>+<kbd>C</kbd> and choose [Remotes](components.md#remotes). Press <kbd>n</kbd> to save an SSH host like `user@server`, or enter `server:work` to open a session directly.
+
+<kbd>S</kbd> shows or hides hosts from `~/.ssh/config`. Press <kbd>Enter</kbd> on a machine to list sessions. <kbd>Delete</kbd> forgets a saved host without changing your SSH config or disconnecting live panes.
 
 Press <kbd>a</kbd> to **attach**. You see the server's tabs, panes and graphical apps in a separate session. Your local desktop stays as you left it.
 

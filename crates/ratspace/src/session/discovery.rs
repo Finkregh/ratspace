@@ -4,8 +4,27 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, process::Command};
 
 pub fn machines() -> Result<Value> {
+    let hosts = devices(&super::profiles::load().unwrap_or_default(), true)?;
+    Ok(Value::Array(
+        hosts
+            .into_iter()
+            .map(|(name, transport)| json!({"host":name,"transport":transport}))
+            .collect(),
+    ))
+}
+
+pub fn devices(
+    profiles: &super::profiles::Profiles,
+    show_ssh: bool,
+) -> Result<BTreeMap<String, String>> {
     let mut hosts = BTreeMap::new();
-    if let Some(path) = dirs::home_dir()
+    for (host, profile) in profiles {
+        if profile.saved_ssh && host != "local" {
+            hosts.insert(host.clone(), "ssh".into());
+        }
+    }
+    if show_ssh
+        && let Some(path) = dirs::home_dir()
         && let Ok(config) = std::fs::read_to_string(path.join(".ssh/config"))
     {
         for line in config.lines() {
@@ -24,7 +43,7 @@ pub fn machines() -> Result<Value> {
                             .parse::<ratspace_client::Target>()
                             .is_ok()
                     {
-                        hosts.insert(alias.to_owned(), "ssh");
+                        hosts.insert(alias.to_owned(), "ssh".into());
                     }
                 }
             }
@@ -32,14 +51,9 @@ pub fn machines() -> Result<Value> {
     }
     #[cfg(feature = "p2p")]
     for name in crate::p2p::names()? {
-        hosts.insert(name, "p2p");
+        hosts.insert(name, "p2p".into());
     }
-    Ok(Value::Array(
-        hosts
-            .into_iter()
-            .map(|(name, transport)| json!({"host":name,"transport":transport}))
-            .collect(),
-    ))
+    Ok(hosts)
 }
 
 pub fn sessions(host: &str) -> Result<Value> {
