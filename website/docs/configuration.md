@@ -100,6 +100,8 @@ history_entries = 100 # 0 disables the history
 persist = false       # true stores the history unencrypted in ~/.local/state/ratspace/clipboard.db
 ```
 
+Restart your sessions after changing `persist`.
+
 ## Animations
 
 Under `[compositor.animations]`, set durations in milliseconds, such as `tab_ms = 140`. Use `0` to skip one animation or `enabled = false` to disable all.
