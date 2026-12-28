@@ -91,9 +91,7 @@ impl Clipboard {
                     }
                 }
                 channel::Event::Msg(Message::Export(generation))
-                    if !state.viewing_session()
-                        && state.clipboard.host_focused
-                        && state.clipboard.generation == generation =>
+                    if state.exports_copies() && state.clipboard.generation == generation =>
                 {
                     state.read_client(Destination::Host)
                 }
@@ -146,9 +144,15 @@ impl State {
         drop(window);
         self.clipboard.backend = Some(backend);
         self.clipboard.worker.install(provider);
-        self.forward(crate::session::wire::Request::Clipboard);
-        self.forward(crate::session::wire::Request::Focus(focused));
         self.clipboard_focus(focused);
+        self.share_host_clipboard();
+    }
+
+    pub(in crate::compositor) fn share_host_clipboard(&mut self) {
+        if let Some(focused) = self.host_clipboard_focus() {
+            self.forward(crate::session::wire::Request::Clipboard);
+            self.forward(crate::session::wire::Request::Focus(focused));
+        }
     }
 
     pub(super) fn host_clipboard_focus(&self) -> Option<bool> {
@@ -187,8 +191,15 @@ impl State {
         if text.len() > 128 * 1024 {
             return;
         }
-        let text: Arc<str> = text.into();
-        if self.clipboard.host_focused {
+        self.offer_text(text.into());
+    }
+
+    fn exports_copies(&self) -> bool {
+        self.clipboard.host_focused && !self.viewing_session()
+    }
+
+    fn offer_text(&mut self, text: Arc<str>) {
+        if self.exports_copies() {
             self.clipboard
                 .worker
                 .transfer(Input::Text(text.clone()), Destination::Host);
@@ -218,14 +229,13 @@ impl State {
             terminal.clear_vi_selection();
             self.queue_terminal_redraw();
         }
+        self.copy_text(text);
+    }
+
+    pub(super) fn copy_text(&mut self, text: String) {
         let text: Arc<str> = text.into();
-        if self.clipboard.host_focused {
-            self.clipboard
-                .worker
-                .transfer(Input::Text(text.clone()), Destination::Host);
-        }
         self.publish_clipboard(text.clone());
-        self.offer(Offer::Text(text));
+        self.offer_text(text);
     }
 
     pub(super) fn paste_selection(&mut self) {

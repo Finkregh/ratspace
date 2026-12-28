@@ -114,7 +114,7 @@ impl State {
         self.exit_fullscreen()?;
         let command = spec.is_some_and(|s| !s.argv.is_empty());
         if !command && tab.is_none() && !self.idle() {
-            self.split_active_pane(crate::compositor::state::panes::Split::Shell(spec))?;
+            self.split_active_pane(crate::compositor::state::panes::Split::Shell(spec), None)?;
         } else {
             self.spawn_tab(tab, spec)?;
         }

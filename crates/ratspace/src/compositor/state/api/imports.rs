@@ -712,6 +712,8 @@ impl State {
         use crate::multiplexer::MultiplexerAction::*;
         let command = match action {
             SpawnTerminal | NewPane => "split",
+            SplitRight => "split-right",
+            SplitDown => "split-down",
             NewPaneHome => "split-home",
             NewTab => "tab",
             NewTabHome => "tab-home",

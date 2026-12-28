@@ -1,6 +1,7 @@
 //! Keyboard routing and focus transitions between pane shells and app surfaces.
 
 use anyhow::Result;
+use ratatui::layout::Rect;
 use smithay::{
     backend::input::{KeyState, Keycode},
     input::keyboard::FilterResult,
@@ -10,7 +11,7 @@ use smithay::{
 
 use crate::{
     compositor::input as compositor_input,
-    multiplexer::{Multiplexer, MultiplexerAction, PaneId},
+    multiplexer::{Multiplexer, MultiplexerAction, PaneId, SplitAxis},
     notifications::appearance::Kind,
     terminal::input,
 };
@@ -113,22 +114,53 @@ impl State {
             self.space_focus(Some(target));
             self.follow_space_pane();
         } else {
-            if id == mux.active_pane_id() {
-                return Ok(());
-            }
-            let scrolling = mux.layout_mode() == crate::multiplexer::LayoutMode::Scrolling;
-            if scrolling {
-                self.begin_pane_animation();
-            }
-            self.multiplexer.as_mut().unwrap().focus_pane(id);
-            if scrolling {
-                self.finish_pane_animation();
-                self.resize_terminal()?;
-            }
-            let surface = self.focused_window_for_active_pane();
-            if self.app_focus != surface {
-                self.set_app_focus(surface);
-            }
+            return self.focus_layout_pane(id);
+        }
+        self.redraw_terminal()?;
+        self.request_redraw();
+        Ok(())
+    }
+
+    /// Focus the pane across the layout's edge in a direction (`delta`'s sign). Space has no
+    /// grid to follow, so there it cycles like [`Self::cycle_pane_focus`]: left and up back,
+    /// right and down forward.
+    fn focus_pane_in_direction(&mut self, axis: SplitAxis, delta: i16) -> Result<()> {
+        if self.space.visible {
+            return self.cycle_pane_focus(delta.signum().into());
+        }
+        let Some(mux) = &self.multiplexer else {
+            return Ok(());
+        };
+        let (cols, rows) = self.terminal_size();
+        let skip = |id| {
+            self.closing_panes.contains(&id) || mux.pane(id).is_none_or(|pane| !pane.is_open())
+        };
+        match mux.pane_in_direction(Rect::new(0, 0, cols, rows), axis, delta, skip) {
+            Some(id) => self.focus_layout_pane(id),
+            None => Ok(()),
+        }
+    }
+
+    /// Focus a pane of the active tab and the app it shows, outside Space.
+    fn focus_layout_pane(&mut self, id: PaneId) -> Result<()> {
+        let Some(mux) = &self.multiplexer else {
+            return Ok(());
+        };
+        if id == mux.active_pane_id() {
+            return Ok(());
+        }
+        let scrolling = mux.layout_mode() == crate::multiplexer::LayoutMode::Scrolling;
+        if scrolling {
+            self.begin_pane_animation();
+        }
+        self.multiplexer.as_mut().unwrap().focus_pane(id);
+        if scrolling {
+            self.finish_pane_animation();
+            self.resize_terminal()?;
+        }
+        let surface = self.focused_window_for_active_pane();
+        if self.app_focus != surface {
+            self.set_app_focus(surface);
         }
         self.redraw_terminal()?;
         self.request_redraw();
@@ -286,6 +318,8 @@ impl State {
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
         // Defer focus changes until Smithay finishes dispatching the key event.
         let mut component = None;
+        let mut popup = None;
+        let mut command = None;
         let mut binding_action = None;
         let mut vt_switch = None;
         let mut splash_key = None;
@@ -507,6 +541,8 @@ impl State {
                         })
                         .map(|binding| {
                             component = binding.component.clone();
+                            popup = binding.popup;
+                            command = binding.command.clone();
                             binding.action
                         })
                         .filter(|action| match action {
@@ -608,6 +644,14 @@ impl State {
         {
             return None;
         }
+        // A chosen direction is a NewPane along that axis (instead of the pane's longer side).
+        let split_axis = match binding_action {
+            Some(MultiplexerAction::SplitRight) => Some(SplitAxis::LeftRight),
+            Some(MultiplexerAction::SplitDown) => Some(SplitAxis::TopBottom),
+            _ => None,
+        };
+        let binding_action =
+            split_axis.map_or(binding_action, |_| Some(MultiplexerAction::NewPane));
         // Both directory choices use the same layout, focus and camera transitions.
         let (binding_action, shell) = match binding_action {
             Some(MultiplexerAction::SpawnTerminal) => (
@@ -777,6 +821,24 @@ impl State {
                     self.stop_with_error(error.context("toggle space fullscreen"));
                 }
             }
+            Some(MultiplexerAction::Exec) => {
+                if let Some(argv) = command {
+                    let mut process = std::process::Command::new(&argv[0]);
+                    process.args(&argv[1..]);
+                    if let Some(cwd) = self
+                        .shell_in_active_directory()
+                        .map(|s| s.cwd)
+                        .or_else(dirs::home_dir)
+                    {
+                        process.current_dir(cwd);
+                    }
+                    let pane = self
+                        .multiplexer
+                        .as_ref()
+                        .and_then(|mux| mux.active_pane().map(|_| mux.active_pane_id()));
+                    self.host.run_background(pane, process);
+                }
+            }
             Some(MultiplexerAction::ToggleComponent) => {
                 if let Some(name) = component
                     && let Err(error) = self.toggle_component(&name)
@@ -786,7 +848,8 @@ impl State {
                 }
             }
             Some(MultiplexerAction::NewPane) => {
-                if let Err(error) = self.split_active_pane(Split::Shell(shell.as_ref())) {
+                if let Err(error) = self.split_active_pane(Split::Shell(shell.as_ref()), split_axis)
+                {
                     self.stop_with_error(error.context("split terminal pane"));
                 }
             }
@@ -865,6 +928,22 @@ impl State {
                     self.stop_with_error(error.context("focus terminal pane"));
                 }
             }
+            Some(
+                action @ (MultiplexerAction::FocusLeft
+                | MultiplexerAction::FocusRight
+                | MultiplexerAction::FocusUp
+                | MultiplexerAction::FocusDown),
+            ) => {
+                let (axis, delta) = match action {
+                    MultiplexerAction::FocusLeft => (SplitAxis::LeftRight, -1),
+                    MultiplexerAction::FocusRight => (SplitAxis::LeftRight, 1),
+                    MultiplexerAction::FocusUp => (SplitAxis::TopBottom, -1),
+                    _ => (SplitAxis::TopBottom, 1),
+                };
+                if let Err(error) = self.focus_pane_in_direction(axis, delta) {
+                    self.stop_with_error(error.context("focus terminal pane"));
+                }
+            }
             Some(MultiplexerAction::NewTab) => {
                 if let Err(error) = self.spawn_tab(None, shell.as_ref()) {
                     self.stop_with_error(error.context("create multiplexer tab"));
@@ -888,6 +967,14 @@ impl State {
             Some(MultiplexerAction::ToggleFloatingPane) => {
                 if let Err(error) = self.toggle_floating_pane() {
                     self.stop_with_error(error.context("toggle floating pane"));
+                }
+            }
+            Some(MultiplexerAction::ExecPopup) => {
+                if let (Some(argv), Some(size)) = (command, popup)
+                    && let Err(error) = self.toggle_popup(&argv, size)
+                {
+                    eprintln!("ratspace: popup: {error:#}");
+                    self.notify(Kind::Warning, "Popup unavailable", argv[0].clone(), None);
                 }
             }
             Some(

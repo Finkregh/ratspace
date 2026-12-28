@@ -28,9 +28,18 @@ impl State {
             "r-down" => self.apply_layout_action(ResizeDown, false),
             "tab" => self.spawn_tab(None, self.shell_in_active_directory().as_ref()),
             "tab-home" => self.spawn_tab(None, None),
-            "split-home" => self.split_active_pane(Split::Shell(None)),
-            "split" => {
-                self.split_active_pane(Split::Shell(self.shell_in_active_directory().as_ref()))
+            "split-home" => self.split_active_pane(Split::Shell(None), None),
+            "split" | "split-right" | "split-down" => {
+                use crate::multiplexer::SplitAxis;
+                let axis = match action {
+                    "split-right" => Some(SplitAxis::LeftRight),
+                    "split-down" => Some(SplitAxis::TopBottom),
+                    _ => None,
+                };
+                self.split_active_pane(
+                    Split::Shell(self.shell_in_active_directory().as_ref()),
+                    axis,
+                )
             }
             "picker" => self.toggle_component("picker"),
             "layout" => self.cycle_layout(),

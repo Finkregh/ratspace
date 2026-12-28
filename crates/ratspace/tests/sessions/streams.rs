@@ -57,6 +57,28 @@ fn an_empty_viewer_can_start_one_shell_without_a_pane_subscription() {
 }
 
 #[test]
+fn remote_splits_keep_the_requested_direction_on_the_host() {
+    let home = Home::new();
+    let client = connect(&home.run(&["open", "streams"]));
+    let panes = || home.run(&["pane", "list"]);
+    for (action, count) in [("split-down", 2), ("split-right", 3)] {
+        client
+            .sender
+            .send(ratspace_protocol::Kind::Action, 1, action)
+            .unwrap();
+        super::until(|| panes().as_array().unwrap().len() == count);
+    }
+    let panes = panes();
+    let origin = &panes[0]["geometry"];
+    let below = &panes[1]["geometry"];
+    let right = &panes[2]["geometry"];
+    assert_eq!(below["y"], origin["height"]);
+    assert_eq!(below["x"], origin["x"]);
+    assert_eq!(right["x"], origin["width"]);
+    assert_eq!(right["y"], origin["y"]);
+}
+
+#[test]
 fn the_focused_import_controls_the_grid_until_it_unsubscribes() {
     let home = Home::new();
     let info = home.run(&["open", "streams"]);

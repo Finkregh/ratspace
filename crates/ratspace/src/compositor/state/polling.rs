@@ -2,9 +2,11 @@
 use super::State;
 use crate::{
     multiplexer::{Multiplexer, Pane},
-    terminal::pty::OutputPoll,
+    notifications::appearance::Kind,
+    terminal::{copy::Copied, pty::OutputPoll},
 };
 use anyhow::{Context, Result};
+use crossterm::event::{KeyEvent, KeyEventKind};
 use std::time::{Duration, Instant};
 
 // A single full-color redraw can span dozens of PTY reads. Bound the time
@@ -54,7 +56,10 @@ impl State {
                 self.shell_key_repeat = None;
             } else if now >= repeat.next_repeat {
                 repeat.next_repeat += repeat.interval;
-                let event = repeat.event;
+                let event = KeyEvent {
+                    kind: KeyEventKind::Repeat,
+                    ..repeat.event
+                };
                 self.send_pane_key(event)?;
             }
         }
@@ -179,6 +184,9 @@ impl State {
                         let before = if watch_tab { marker(pane) } else { None };
                         let alerts = pane.process_output(&bytes, has_focus)?;
                         pane.report_focus(has_focus);
+                        // Discard background requests now so they cannot overwrite a
+                        // later selection when focus returns to this terminal.
+                        let copied = pane.take_copied().filter(|_| focused == Some(pane_id));
                         changed |= visible || (watch_tab && before != marker(pane));
                         if pane.statuses().changed() {
                             self.publish_status(pane_id);
@@ -186,6 +194,26 @@ impl State {
                         }
                         if !alerts.is_empty() {
                             self.terminal_alerts(pane_id, alerts);
+                        }
+                        match copied {
+                            Some(Copied::Text(text)) => self.copy_text(text),
+                            Some(Copied::TooLarge) => {
+                                let summary = "Copy too large";
+                                let pane = Some(pane_id.external());
+                                let already_warned = self
+                                    .inbox
+                                    .list()
+                                    .any(|notice| notice.summary == summary && notice.pane == pane);
+                                if !already_warned {
+                                    self.notify(
+                                        Kind::Warning,
+                                        summary,
+                                        "The limit is about 48 KiB. The clipboard was not changed.",
+                                        Some(pane_id),
+                                    );
+                                }
+                            }
+                            None => {}
                         }
                         if poll_start.elapsed() >= OUTPUT_BUDGET {
                             more = true;

@@ -14,6 +14,7 @@ use std::{
 use super::{PaneHost, PaneId, component::Component};
 use crate::terminal::{
     Terminal,
+    copy::Copied,
     pty::{OutputPoll, PtySession},
     status::Statuses,
 };
@@ -368,6 +369,13 @@ impl Pane {
             return Ok(terminal.take_alerts(focused));
         }
         Ok(Vec::new())
+    }
+
+    pub(crate) fn take_copied(&mut self) -> Option<Copied> {
+        match &mut self.content {
+            Content::Shell { terminal, .. } => terminal.take_copied(),
+            _ => None,
+        }
     }
 
     pub(crate) fn poll_output(&mut self, visible: bool, focused: bool) -> OutputPoll {

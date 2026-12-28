@@ -1,4 +1,5 @@
 pub(crate) mod buffer;
+pub(crate) mod copy;
 
 pub mod input;
 pub(crate) mod links;
@@ -8,7 +9,7 @@ pub(crate) mod status;
 pub(crate) mod vi;
 
 use anyhow::{Context, Result};
-use fux_vt::{Parser, Screen, Sink, Size, keys::encode::KeyMode};
+use fux_vt::{Event, Parser, Screen, Sink, Size, keys::encode::KeyMode};
 
 /// Emulates the VT screen used by the shell running in Ratspace.
 pub struct Terminal {
@@ -22,6 +23,7 @@ pub struct Terminal {
     reported_focus: Option<bool>,
     alerts: Alerts,
     vi: Option<Box<vi::Vi>>,
+    copied: Option<copy::Copied>,
 }
 
 impl Terminal {
@@ -49,6 +51,7 @@ impl Terminal {
             reported_focus: None,
             alerts: Alerts::default(),
             vi: None,
+            copied: None,
         })
     }
 
@@ -85,6 +88,7 @@ impl Terminal {
         let mut sink = ReplySink {
             replies: Vec::new(),
             alerts: &mut self.alerts,
+            copied: None,
         };
         let mut remaining = bytes;
         while let Some(end) = self.statuses.scan(remaining) {
@@ -94,6 +98,9 @@ impl Terminal {
         }
         self.emulator.process_all(remaining, &mut sink);
         let replies = sink.replies;
+        if sink.copied.is_some() {
+            self.copied = sink.copied;
+        }
         if !self.screen().mode(fux_vt::Mode::FocusReporting) {
             self.reported_focus = None;
         }
@@ -144,6 +151,10 @@ impl Terminal {
         std::mem::take(&mut alerts.messages)
     }
 
+    pub(crate) fn take_copied(&mut self) -> Option<copy::Copied> {
+        self.copied.take()
+    }
+
     /// Resizes the VT screen and returns an optional in-band resize report.
     pub fn resize(&mut self, cols: u16, rows: u16) -> Result<Option<Vec<u8>>> {
         let size = Size::new(rows.max(1), cols.max(1)).context("make terminal size")?;
@@ -178,15 +189,21 @@ struct Alerts {
 struct ReplySink<'a> {
     alerts: &'a mut Alerts,
     replies: Vec<u8>,
+    copied: Option<copy::Copied>,
 }
 
 impl Sink for ReplySink<'_> {
-    fn event(&mut self, event: fux_vt::Event<'_>) {
+    fn event(&mut self, event: Event<'_>) {
         match event {
-            fux_vt::Event::Bell => self.alerts.bell = true,
+            Event::Clipboard { selection, data } => {
+                if let Some(copied) = copy::decode(selection, data) {
+                    self.copied = Some(copied);
+                }
+            }
+            Event::Bell => self.alerts.bell = true,
             // Bound a burst from an untrusted PTY. fux-vt already distinguishes
             // OSC terminators and progress reports from user notifications.
-            fux_vt::Event::Notification(text) if self.alerts.messages.len() < 8 => {
+            Event::Notification(text) if self.alerts.messages.len() < 8 => {
                 let text = crate::notifications::clean(&String::from_utf8_lossy(text.bytes), 1024);
                 if !text.is_empty() {
                     self.alerts.messages.push(text);
