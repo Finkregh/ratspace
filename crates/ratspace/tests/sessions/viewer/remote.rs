@@ -147,3 +147,38 @@ fn double_click_in_an_attached_space_creates_a_remote_shell() {
         2
     );
 }
+
+#[test]
+fn costs_keep_updating_when_only_a_remote_viewer_sees_the_component() {
+    let home = Home::new();
+    let server = Viewer::attach(&home.run(&["open", "server"]));
+    server.send(json!("Ready"));
+    let host = |args: &[&str]| home.run(&[&["-s", "server"][..], args].concat());
+    host(&["component", "run", "costs", "--pane", "pane-1"]);
+    host(&["run", "--tab", "2", "--", "sh"]);
+    host(&["tab", "focus", "2"]);
+    home.run(&["open", "desk"]);
+    let local = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    local(&["workspace", "import", "local:server", "--pane", "pane-2"]);
+    let view = || {
+        local(&["component", "inspect", "pane-2"])["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    until(|| !view().trim().is_empty());
+    for amount in ["1.25", "2.50"] {
+        host(&[
+            "cost",
+            "report",
+            "--agent-session",
+            "review",
+            "--usd",
+            amount,
+            "--pane",
+            "pane-1",
+        ]);
+        until(|| view().contains(&format!("${amount}")));
+    }
+    assert_eq!(host(&["workspace", "snapshot"])["tabs"][1]["focused"], true);
+}

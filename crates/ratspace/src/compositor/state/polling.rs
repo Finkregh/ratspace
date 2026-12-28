@@ -124,7 +124,10 @@ impl State {
                 (visible && focused == Some(pane_id) && self.host_clipboard_focus() != Some(false))
                     || self.peer_focus(pane_id);
             let watch_tab = !visible && tabs_visible;
-            let pane_visible = visible || (headless && component);
+            // A remote viewer can be watching a different tab. Keep its components
+            // ticking without redrawing the local display for hidden output.
+            let pane_visible =
+                visible || (component && (headless || (streaming && self.peer_visible(pane_id))));
             loop {
                 let output = {
                     let Some(pane) = self
@@ -221,7 +224,7 @@ impl State {
                         }
                     }
                     OutputPoll::Redraw => {
-                        changed |= !headless && pane_visible;
+                        changed |= visible;
                         break;
                     }
                     OutputPoll::Empty => break,

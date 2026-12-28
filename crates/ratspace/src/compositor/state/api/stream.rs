@@ -43,6 +43,13 @@ impl State {
         !self.api.peers.is_empty()
     }
 
+    pub(in crate::compositor::state) fn peer_visible(&self, id: PaneId) -> bool {
+        self.api
+            .peers
+            .iter()
+            .any(|peer| peer.view.panes.contains(&id.number()))
+    }
+
     pub(in crate::compositor::state) fn peer_focus(&self, id: PaneId) -> bool {
         self.api
             .peers
