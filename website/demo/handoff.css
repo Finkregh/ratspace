@@ -1,122 +1,69 @@
-#remotes { grid-template-columns: 41% 55%; align-items: center; row-gap: 32px }
-#remotes > div { align-self: center }
-#remote-title { margin-bottom: 0 }
 #remote-title span { display: block }
-.remote-links { display: flex; gap: 1.6em; flex-wrap: wrap; margin-top: .8em }
-#remotes figure { grid-area: auto / 1 / auto / -1; margin: 0 }
-@media (max-width: 980px) {
-  #remotes { grid-template-columns: 1fr; row-gap: 20px }
-  #remotes figure { margin-top: 16px }
-}
+@media (min-width: 981px) { #remote-title { font-size: min(3.72vw, 55px) } }
 @media (max-width: 360px) { #remote-title { font-size: 10vw } }
-
+.remote-links { display: flex; gap: 1.6em; flex-wrap: wrap }
+.workflows .remote-links { align-self: start }
 .handoff {
-  position: relative; container-type: inline-size; aspect-ratio: 1200 / 504;
+  position: relative; container-type: inline-size; aspect-ratio: 5 / 4;
   font-family: var(--mono); overflow: hidden; border-radius: 9px;
   --green: #9fdbb1; --blue: #a4cfff; --progress: .0417;
 }
-.handoff::before {
-  content: ""; position: absolute; inset: 0; z-index: 0;
-  background: radial-gradient(ellipse at 18% 72%, #2863964d, transparent 40%),
-    radial-gradient(ellipse at 69% 90%, #58479647, transparent 48%);
+.handoff .host {
+  display: flex; position: absolute; inset: 4.5cqw 6cqw auto;
+  align-items: center; gap: 2cqw; height: 11cqw; padding: 0 2.5cqw;
+  background: #19273b; border: 1px solid #546d89; border-radius: 1cqw;
+  color: var(--blue); font-size: 2.9cqw;
 }
-.handoff .deck-sky { z-index: -1 }
-.handoff .host, .handoff .device, .handoff .mobile, .handoff .machine {
-  position: absolute; font-size: 1.76cqw; line-height: 1.3;
-}
-.handoff .host { inset: 0 auto 0 4%; width: 26% }
-.handoff .session { position: absolute; width: 100%; top: 6%; text-align: center }
-.handoff .host-name, .handoff .machine, .handoff .mobile { color: #d7e6ff; font-weight: 600 }
-.handoff .host-name strong { color: var(--blue) }
-.handoff .host-name::before {
-  content: ""; display: inline-block; width: .44em; height: .44em; vertical-align: .1em;
-  margin-right: .55em; border-radius: 50%; background: var(--green); box-shadow: 0 0 .7em #84ffbc;
-}
-.handoff .running {
-  display: grid; grid-template-columns: 43% 57%; margin-top: 1em;
-  border: 1px solid #6c8aae; border-radius: .45em; overflow: hidden;
-  font-size: .88em; box-shadow: 0 1em 2em #0207146b; background: #101b2c;
-}
-.handoff .mini-browser, .handoff .mini-tests {
-  display: grid; justify-items: center; align-content: center; gap: .55em; height: 6em;
-}
-.handoff .mini-browser {
-  font: bold 1em/1.1 "Space Grotesk", sans-serif; color: #201935;
-  background: linear-gradient(115deg, #c0b9ff, #f8d7ce);
-}
-.handoff .mini-browser i { width: 2.5em }
-.handoff .mini-tests { color: var(--dim); background: #101b2c }
-.handoff .mini-tests strong { color: var(--green) }
-.handoff .meter { grid-column: 1 / -1; background: #34445a }
+.handoff .host svg { width: 5.3cqw }
+.handoff .count { color: var(--green); min-width: 11ch; text-align: right }
+.handoff .meter { flex: 1; background: #34445a; mask: repeating-linear-gradient(90deg, black 0 4%, transparent 4% 5%) }
 .handoff .meter div {
-  height: .4em; background: var(--green); transform-origin: left;
+  height: 2.6cqw; background: var(--green); transform-origin: left;
   transform: scaleX(var(--progress)); transition: transform .24s linear;
 }
-.handoff .session::after {
-  content: ""; position: absolute; left: 50%; height: 3.8em;
-  border-left: 2px dashed #7ca4cf;
-}
-.handoff:is([data-scene=away],[data-scene=login]) .running {
-  border-color: var(--green); box-shadow: 0 0 1.4em #65e9c136;
-}
-.handoff .rack { position: absolute; width: 100%; bottom: 9%; z-index: 1 }
-.handoff .rack img { display: block; width: 100%; height: auto; filter: drop-shadow(0 1em .65em #030a18ba) }
-.handoff .rack::after {
-  content: ""; position: absolute; width: 2.7%; height: 2%; inset: 26.3% auto auto 9.5%;
-  background: #9affdf; box-shadow: 0 0 .5em #45ffd0; animation: server-led 1.3s steps(2) infinite;
-}
-@keyframes server-led { 30%, 65% { opacity: .15 } 45% { opacity: 1 } }
 .handoff .uplink {
-  position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible;
-  fill: none; stroke: #7798c3; stroke-width: 2.5; transition: opacity .32s;
+  position: absolute; top: 15.5cqw; left: 0; width: 100%; height: 8cqw;
+  stroke: #7692b4; stroke-width: .28; fill: none; transition: opacity .25s;
 }
 .handoff .packet {
-  stroke: var(--gold); stroke-width: 8; stroke-linecap: round; stroke-dasharray: 1 36;
-  filter: drop-shadow(0 0 5px #ffbd52); animation: handoff-packets 1s linear infinite;
+  stroke: var(--gold); stroke-width: 1.15; stroke-dasharray: .1 100;
+  stroke-linecap: round; animation: handoff-pulse 1.15s linear infinite;
 }
-@keyframes handoff-packets { to { stroke-dashoffset: -37 } }
-.handoff .vertical { display: none }
-.handoff:not(.playing) :is(.packet, .lid, .tests), .handoff:not(.playing) .rack::after { animation-play-state: paused }
-
-/* The screen keeps its contents when the monitor gives way to the laptop. */
-.handoff .machine { top: 6%; left: 43%; width: 50%; text-align: center; transition: transform .65s }
+@keyframes handoff-pulse { to { stroke-dashoffset: -100 } }
+.handoff:not(.playing) .packet { animation-play-state: paused }
+.handoff[data-scene=shared]:not(.playing) .packet { opacity: 0 }
 .handoff .device {
-  top: 17%; left: 43%; width: 50%; height: 62%; transform-origin: left center;
-  transition: transform .65s cubic-bezier(.22,.74,.2,1);
-}
-.handoff .lid {
-  position: absolute; inset: 0;
-  background: linear-gradient(145deg, #96b0d7, #405375 35%, #233451 75%, #607a9c);
-  border-radius: .9em; box-shadow: inset 0 1px #bad4f9, 0 1.4em 2em #02081888;
+  position: absolute; top: 23.5cqw; left: 5%; width: 90%;
+  transition: left .5s ease, width .5s ease, top .5s ease;
+  border-radius: 1.6cqw; padding: 1.2cqw; background: #445975;
+  box-shadow: inset 0 1px #98b3d5, 0 1.6cqw 3cqw #02081870;
 }
 .handoff .screen {
-  background: #080f1c; position: absolute; inset: .56em; overflow: hidden;
-  border-radius: .4em; box-shadow: 0 0 0 .18em #0e1625;
+  background: #080f1c; position: relative; overflow: hidden;
+  border-radius: .7cqw; height: 39cqw; transition: height .5s ease;
 }
 .handoff .foot {
-  position: absolute; inset: 100% 34% auto; height: 17%;
-  background: linear-gradient(#263b59, #7a94b6 74%, #98aece 75%, #516889 85%);
+  position: absolute; background: #536987; inset: 100% 34% auto; height: 4cqw;
   clip-path: polygon(27% 0,73% 0,77% 75%,100% 75%,100% 100%,0 100%,0 75%,23% 75%);
 }
-.handoff .laptop .lid {
-  border-radius: .8em .8em .18em .18em;
-  transform-origin: center bottom; transform: perspective(65em) rotateX(-3deg);
-}
-.handoff[data-scene=login] .lid { animation: open-laptop .6s cubic-bezier(.2,.7,.25,1) }
-@keyframes open-laptop {
-  from { transform: perspective(65em) rotateX(-82deg); opacity: 0 }
-  45% { opacity: 1 }
-}
+.handoff .laptop { left: 8%; width: 84%; border-radius: 1.6cqw 1.6cqw 0 0 }
 .handoff .laptop .foot {
-  inset: calc(100% - 1px) -8% auto; height: 24%; clip-path: none;
-  background: url(keyboard.svg) center / 100% 100% no-repeat;
-  filter: drop-shadow(0 .6em .55em #020711aa);
+  inset-inline: -6%; height: 2.4cqw; clip-path: none; background: #7289a7;
+  border-radius: 0 0 3cqw 3cqw;
 }
-.handoff .pane { font-size: .94em; line-height: 1.4; overflow: hidden; white-space: nowrap }
+.handoff .laptop .foot::after {
+  content: ""; display: block; margin: auto; width: 18%; height: 42%;
+  border-radius: 0 0 .6cqw .6cqw; background: #3c516f;
+}
+.handoff .machine {
+  position: absolute; top: calc(100% + 5.2cqw); left: 0; width: 100%; text-align: center;
+  font-size: 2.95cqw; line-height: 1.2; color: var(--dim);
+}
+.handoff .pane { font-size: 2.8cqw; line-height: 1.45; overflow: hidden; white-space: nowrap }
 .handoff .pair { position: absolute; inset: 0; transition: transform .42s, opacity .28s }
-.handoff .pair .pane { inset: 4% 51% 4% 2% }
+.handoff .pair .pane { inset: 4% 51% 4% 2%; transition: inset .5s ease }
 .handoff .pair .tests { inset-inline: 51% 2%; border-color: var(--gold) }
-.handoff .body { padding: .7em .6em }
+.handoff .body { padding: .74em .68em }
 .handoff .browser { display: grid; grid-template-rows: auto 1fr }
 .handoff .ticket { flex-direction: column; font-size: 1.14em; text-align: center; gap: .55em }
 .handoff .ticket span { margin-inline: auto }
@@ -124,61 +71,36 @@
 .handoff .screen strong, .handoff .editor { color: var(--blue) }
 .handoff .editor em { color: #efb6ff; font-style: normal }
 .handoff .disconnected, .handoff .login {
-  position: absolute; inset: 0; padding: 1em; opacity: 0;
-  font-size: 1.06em; transition: opacity .28s;
+  position: absolute; inset: 0; padding: 3cqw; opacity: 0;
+  font-size: 3.15cqw; transition: opacity .28s;
 }
 .handoff .disconnected { display: grid; place-items: center; color: var(--dim) }
 .handoff .hosts { inset: 4% 2% 4% 51%; border-color: var(--gold) }
 .handoff .hosts .body div { color: var(--gold); background: #334860 }
 .handoff:not([data-scene=pick]) .hosts,
-.handoff:not(.local) .editor, .handoff[data-scene=pick] .tests,
-.handoff.local .browser { display: none }
+.handoff:not([data-scene=import],[data-scene=pick]) .editor,
+.handoff[data-scene=pick] .tests,
+.handoff:is([data-scene=import],[data-scene=pick]) .browser { display: none }
 .handoff:is([data-scene=away],[data-scene=login],[data-scene=pick]) .uplink { opacity: 0 }
 .handoff:is([data-scene=away],[data-scene=login]) .pair {
   opacity: 0; transform: scaleY(.02);
 }
 .handoff[data-scene=away] .disconnected, .handoff[data-scene=login] .login { opacity: 1 }
 .handoff[data-scene=import] .tests { animation: receive-pane .42s ease-out }
-@keyframes receive-pane { from { opacity: 0; transform: translateY(-12%) scale(.94) } }
-.handoff.local .tests .strip span { color: var(--gold) }
-.handoff[data-scene=mobile] .result { color: var(--green) }
+@keyframes receive-pane {
+  from { opacity: 0; transform: translateY(-12%) scale(.94) }
+}
+.handoff[data-scene=import] .tests .strip span { color: var(--gold) }
+.handoff[data-scene=import] .result { color: var(--green) }
 
-.handoff .mobile {
-  top: 6%; left: 79%; width: 20%; text-align: center;
-  opacity: 0; transform: translateX(100%); transition: opacity .4s, transform .65s;
-}
-.handoff .mobile strong { display: block }
-.handoff .mobile > div:first-child strong { font-size: .82em; color: var(--gold); margin-top: .2em }
-.handoff .phone {
-  width: 78%; margin: 1.2em auto 0; border-radius: 1.6em; background: #070f20;
-  padding: 1.65em .42em 1.45em; border: .16em solid #91a8c9; font-size: .95em;
-  transform: perspective(35em) rotateY(-12deg) rotateZ(5deg);
-  box-shadow: .2em 0 #536b8e, .25em .9em 1.5em #0006;
-}
-.handoff .phone::before, .handoff .phone::after {
-  content: ""; position: absolute; border-radius: 1em;
-  inset: .56em 36% auto; height: .44em; background: #25324a;
-}
-.handoff .phone::after { inset: auto 32% .56em; height: .18em; background: #9cadc3 }
-.handoff .phone .mini-browser { border-radius: .6em .6em 0 0 }
-.handoff .phone .mini-tests { border-radius: 0 0 .6em .6em }
-.handoff[data-scene=mobile] .mobile { opacity: 1; transform: none }
-.handoff[data-scene=mobile] .machine { transform: translateX(-18%) }
-.handoff[data-scene=mobile] .device { transform: scale(.64) }
 
-@media (max-width: 980px) {
-  .handoff { aspect-ratio: 100 / 111 }
-  .handoff .host, .handoff .device, .handoff .mobile, .handoff .machine { font-size: 3.2cqw }
-  .handoff .host { inset: 3% 5% auto; width: auto; height: 29% }
-  .handoff .rack { width: 37%; left: 0; bottom: 10% }
-  .handoff .session { width: 58%; right: 0 }
-  .handoff .session::after { left: auto; right: 100%; top: 65%; width: 18%; height: 0; border-top: 2px dashed #7ca4cf }
-  .handoff .uplink { display: none }
-  .handoff .vertical { display: block; top: 28%; height: 17%; stroke-width: .5 }
-  .handoff .packet { stroke-width: 1.6; filter: none }
-  .handoff .machine { top: 37%; left: 55%; width: auto }
-  .handoff .device { top: 45%; left: 8%; width: 84%; height: 41%; font-size: 3cqw }
-  .handoff .mobile { top: 39%; width: 32%; left: 66% }
-  .handoff .phone { width: 86%; margin-top: .7em }
-  .handoff[data-scene=mobile] .machine { transform: translate(-230%, 95%) }
-}
+/* Finish with two views of the same terminal, at the original text size. */
+.handoff:not([data-scene=shared]) .shared,
+.handoff[data-scene=shared] :is(.single, .browser) { display: none }
+.handoff[data-scene=shared] .uplink { height: 13cqw }
+.handoff[data-scene=shared] .device { top: 28.5cqw; left: 4%; width: 42% }
+.handoff[data-scene=shared] .laptop { left: 54% }
+.handoff[data-scene=shared] .screen { height: 34cqw }
+.handoff[data-scene=shared] .tests { inset: 3%; border-color: var(--line) }
+.handoff[data-scene=shared] .result { color: var(--green) }
+.handoff .device.shared { animation: receive-pane .35s .28s ease-out backwards }
