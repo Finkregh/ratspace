@@ -1,9 +1,9 @@
 //! Local session management also works before the first workspace exists.
-use std::{os::unix::net::UnixStream, path::Path, time::Instant};
+use std::{os::unix::net::UnixStream, path::Path};
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand};
-use ratspace_component::workspace::{REQUEST_TIMEOUT, request};
+use ratspace_component::workspace::request;
 
 use crate::{
     output::headless::VirtualSize,
@@ -53,6 +53,8 @@ pub(crate) enum SessionCommand {
     List,
     /// Print the API socket, Wayland display and virtual output size.
     Inspect { name: Name },
+    /// Save the layout, close programs and start a detached session with this binary.
+    Restart { name: Name },
     /// End the named session and close its panes and apps.
     Stop { name: Name },
 }
@@ -162,18 +164,7 @@ fn describe(info: &Info, json: bool) -> Result<()> {
 }
 
 fn stop(name: Name, json: bool) -> Result<()> {
-    let info = existing(&name)?;
-    let socket = UnixStream::connect(&info.socket).context("connect to session")?;
-    request(socket, "session.stop", &serde_json::json!({"name": name}))?;
-    // Allow immediate recreation. Don't wait for a replacement using the same name.
-    let deadline = Instant::now() + REQUEST_TIMEOUT;
-    while session::lookup(&name)?.is_some_and(|s| s.socket == info.socket) {
-        ensure!(
-            Instant::now() < deadline,
-            "session '{name}' is still stopping"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    existing(&name)?.stop()?;
     if json {
         println!("{}", serde_json::json!({"stopped":name}));
     } else {
@@ -268,6 +259,24 @@ pub(super) fn run(command: SessionCommand, json: bool) -> Result<()> {
             Ok(())
         }
         SessionCommand::Inspect { name } => describe(&existing(&name)?, json),
+        SessionCommand::Restart { name } => {
+            let previous = existing(&name)?;
+            let info = session::Host {
+                name: Some(name),
+                restart_from: Some(previous.socket),
+                ..Default::default()
+            }
+            .launch()?;
+            if json {
+                describe(&info, true)
+            } else {
+                println!(
+                    "Restarted {}. Reconnect with `ratspace attach {}`.",
+                    info.name, info.name
+                );
+                Ok(())
+            }
+        }
         SessionCommand::Stop { name } => stop(name, json),
     }
 }

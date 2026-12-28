@@ -98,6 +98,7 @@ impl Compositor {
             size,
             create,
             splash,
+            restart_from,
         } = host;
         let automatic = splash && name.is_none();
         let fresh = create || name.is_none();
@@ -128,7 +129,12 @@ impl Compositor {
         let lease = compositor.state.lease.as_ref().context("missing session")?;
         State::listen_for_viewer(&compositor.event_loop, &lease.info)?;
         lease.publish()?;
-        headless::ready(&lease.info, json)?;
+        // Restarting from the old session can close the CLI's reply socket.
+        if let Err(error) = headless::ready(&lease.info, json)
+            && (restart_from.is_none() || error.kind() != std::io::ErrorKind::BrokenPipe)
+        {
+            return Err(error).context("report headless workspace");
+        }
         compositor.state.automatic_session = automatic;
         compositor.run_loop()
     }

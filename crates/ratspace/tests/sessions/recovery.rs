@@ -453,6 +453,7 @@ fn failed_save_does_not_acknowledge_a_stop_or_lose_the_session() {
     fs::create_dir(&path).unwrap();
     home.fails(&["session", "save", "work"]);
     home.fails(&["session", "stop", "work"]);
+    home.fails(&["session", "restart", "work"]);
     assert_eq!(
         home.run(&["session", "inspect", "work"])["pid"],
         info["pid"]
@@ -610,4 +611,63 @@ fn program_resume_is_private_and_requires_confirmation() {
     assert!(!home.0.path().join("private-recipe").exists());
     home.send("pane-1", "y");
     until(|| home.0.path().join("private-recipe").exists());
+}
+
+#[test]
+fn restart_replaces_only_the_named_host_and_restores_its_layout() {
+    let home = Home::new();
+    let before = home.run(&["open", "work", "--size", "1280x720"]);
+    home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
+    home.run(&["mode", "space", "--fit"]);
+    let other = home.run(&["open", "other"]);
+    let after = home.run(&["session", "restart", "work"]);
+    assert_eq!(after["name"], "work");
+    assert_ne!(before["pid"], after["pid"]);
+    assert_ne!(before["socket"], after["socket"]);
+    assert_eq!(after["attached"], false);
+    assert_eq!(after["width"], 1280);
+    assert_eq!(after["height"], 720);
+    assert_eq!(
+        home.run(&["session", "inspect", "work"])["pid"],
+        after["pid"]
+    );
+    assert_eq!(
+        home.run(&["session", "inspect", "other"])["pid"],
+        other["pid"]
+    );
+    let snapshot = home.run(&["-s", "work", "workspace", "snapshot"]);
+    assert_eq!(snapshot["mode"], "space");
+    assert_eq!(snapshot["panes"][1]["component"], "explorer");
+    assert_eq!(snapshot["panes"][1]["source_panes"], json!(["pane-1"]));
+}
+
+#[test]
+fn restart_rejects_missing_sessions_and_bad_config_before_stopping() {
+    let home = Home::new();
+    home.fails(&["session", "restart", "missing"]);
+    assert_eq!(home.run(&["session", "list"]), json!([]));
+    let before = home.run(&["open", "work"]);
+    home.config("[font");
+    home.fails(&["session", "restart", "work"]);
+    home.config("");
+    assert_eq!(
+        home.run(&["session", "inspect", "work"])["pid"],
+        before["pid"]
+    );
+}
+
+#[test]
+fn restart_survives_the_calling_pane_closing() {
+    let home = Home::new();
+    let before = home.run(&["open", "work"]);
+    home.send("pane-1", r#""$RATSPACE_BIN" session restart work"#);
+    until(|| {
+        home.run(&["session", "list"])
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["name"] == "work" && s["pid"] != before["pid"])
+    });
+    home.send("pane-1", "echo restart-$((30 + 12))");
+    until(|| home.captured("pane-1").contains("restart-42"));
 }

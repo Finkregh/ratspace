@@ -26,9 +26,9 @@ To use two sessions side by side, [import panes](remotes.md#import-into-your-cur
 
 ## Restore after a restart
 
-Run `ratspace open work` after a reboot or session stop. Ratspace restores tabs, pane positions and component connections. Each shell starts fresh in its previous directory.
+After upgrading Ratspace, save your work and run `ratspace session restart work`. This closes programs and disconnects viewers. Reconnect with `ratspace attach work`.
 
-Reopen graphical apps manually. Unsaved edits and scrollback are lost.
+After a reboot or session stop, use `ratspace open work`. In both cases Ratspace restores tabs, pane positions and component connections. Shells start fresh in their previous directories. Reopen graphical apps manually. Unsaved edits and scrollback are lost.
 
 ### Resume a command
 
@@ -51,6 +51,7 @@ Press <kbd>y</kbd> then <kbd>Enter</kbd> to rerun, or <kbd>Enter</kbd> for a she
 | Reload settings | `ratspace -s work reload` |
 | Switch | `ratspace -s work switch docs` |
 | Detach | `ratspace detach work` |
+| Restart with the installed version | `ratspace session restart work` |
 | Stop and save | `ratspace session stop work` |
 
 ## Run without a display
