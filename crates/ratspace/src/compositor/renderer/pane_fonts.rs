@@ -160,10 +160,7 @@ impl TerminalRenderer {
         if w <= 0 || h <= 0 {
             return;
         }
-        let factor = (w as f64 * cw as f64 / f64::from(im.width))
-            .min(h as f64 * ch as f64 / f64::from(im.height));
-        let iw = ((factor * f64::from(im.width) / cw as f64).round() as i32).clamp(1, w);
-        let ih = ((factor * f64::from(im.height) / ch as f64).round() as i32).clamp(1, h);
+        let (iw, ih) = crate::components::fit_image(im, (w, h), (cw, ch));
         let full = Area::new(
             (x(r.x) + (w - iw) / 2, y(r.y) + (h - ih) / 2).into(),
             (iw, ih).into(),

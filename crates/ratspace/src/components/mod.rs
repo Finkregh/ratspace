@@ -21,6 +21,7 @@ mod window_capture;
 mod worktrees;
 
 use clap::ValueEnum;
+pub(crate) use images::fit_image;
 pub(crate) use monitor::PANEL;
 use ratspace_component::{ports::Port, workspace::Scope};
 
@@ -75,7 +76,7 @@ pub(crate) enum Builtin {
     Notifications,
     /// Compose prompts from inputs
     PromptBuilder,
-    /// Capture a window or region
+    /// Capture an app, terminal or component
     WindowCapture,
     /// Inspect sockets and local services
     Ports,

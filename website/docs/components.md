@@ -46,7 +46,7 @@ In Notifications, Processes and Costs, press <kbd>Tab</kbd> to switch between co
 | --- | --- | --- |
 | [Watcher](#watcher) | Directory and glob | Watched root and file changes (signal) |
 | [Runner](#runner) | Root, file changes or run signal | Logs (streams), latest output, errors and exit signal |
-| [Window Capture](#window-capture) | App, terminal or capture trigger | PNG screenshot |
+| [Window Capture](#window-capture) | App, terminal, component or capture trigger | PNG screenshot |
 | [Prompt Builder](#prompt-builder) | Files, screenshots, diffs, logs or text | Reviewed prompt |
 | [Diff](#diff) | Git changes, files, text or screenshots | Patch or image comparison |
 | [Explorer](#explorer) | Directory, file, screenshot, diff or refresh signal | Selected path and refresh signal |
@@ -88,7 +88,7 @@ To run on each matching save, press <kbd>Ctrl</kbd>+<kbd>A</kbd> while editing o
 
 ### Window Capture
 
-Connect a pane for an instant screenshot. <kbd>Tab</kbd> switches targets, <kbd>Enter</kbd> captures again and <kbd>a</kbd> captures changes.
+Open Window Capture from an app, terminal or component to screenshot just that pane. <kbd>Tab</kbd> switches targets, <kbd>Enter</kbd> captures again and <kbd>a</kbd> captures changes.
 
 <div class="component-demo" data-example="window-capture"></div>
 

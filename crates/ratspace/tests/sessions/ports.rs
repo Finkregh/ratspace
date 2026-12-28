@@ -505,6 +505,92 @@ fn terminal_screenshot_is_private_and_contains_the_rendered_grid() {
 }
 
 #[test]
+fn capture_follows_one_component_including_its_image_layer() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let show = |name: &str, color| {
+        let path = home.0.path().join(name);
+        image::RgbImage::from_pixel(32, 24, image::Rgb(color))
+            .save(&path)
+            .unwrap();
+        home.run(&[
+            "component",
+            "state",
+            "pane-1",
+            "file",
+            "--text",
+            path.to_str().unwrap(),
+        ]);
+    };
+    let red = [255, 0, 0];
+    let green = [0, 255, 0];
+    show("red.png", red);
+    let explorer = home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
+    let source = explorer["id"].as_str().unwrap();
+    until(|| {
+        home.run(&["component", "inspect", source])["text"]
+            .as_str()
+            .is_some_and(|s| s.contains("red.png"))
+    });
+    let capture = home.run(&["component", "run", "window-capture", "--pane", source]);
+    let id = capture["id"].as_str().unwrap();
+    let state = || home.run(&["component", "ports", id])["state"]["screenshot"].clone();
+    let check = |file: &Value, color| {
+        let image = image::open(file.as_str().unwrap()).unwrap().into_rgb8();
+        assert!(image.pixels().any(|pixel| pixel.0 == color));
+        assert_ne!(image.get_pixel(0, 0).0, color);
+    };
+    until(|| state().is_string());
+    let first = state();
+    check(&first, red);
+    check(&home.run(&["screenshot", source])["path"], red);
+    home.run(&["send", "-b", id, "--key", "a"]);
+    until(|| {
+        home.run(&["component", "inspect", id])["text"]
+            .as_str()
+            .is_some_and(|s| s.contains("Auto-capture"))
+    });
+    show("green.png", green);
+    until(|| state() != first);
+    check(&state(), green);
+}
+
+#[test]
+fn workspace_capture_cycles_over_components_but_never_itself() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["component", "run", "watcher", "--pane", "pane-1"]);
+    let capture = home.run(&[
+        "component",
+        "run",
+        "window-capture",
+        "--pane",
+        "pane-1",
+        "--scope",
+        "workspace",
+    ]);
+    let id = capture["id"].as_str().unwrap();
+    let title = || {
+        home.run(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap_or_default()
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    };
+    until(|| !title().is_empty());
+    let first = title();
+    home.run(&["send", "-b", id, "--key", "Tab"]);
+    until(|| title().starts_with("Watcher"));
+    home.run(&["send", "-b", id, "--key", "Enter"]);
+    until(|| home.run(&["component", "ports", id])["state"]["screenshot"].is_string());
+    home.run(&["send", "-b", id, "--key", "Tab"]);
+    until(|| title() == first);
+}
+
+#[test]
 fn capture_signals_require_opt_in_and_region_is_shared_only_after_confirmation() {
     let home = Home::new();
     home.run(&["open", "work"]);

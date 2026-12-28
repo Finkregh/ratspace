@@ -37,6 +37,7 @@ pub(crate) struct RemotePane {
     links: Vec<Link>,
     next_links: Option<Vec<Link>>,
     hovered: Option<WebId>,
+    pub(super) revision: u64,
     grid: Option<Buffer>,
     overlay: Option<Buffer>,
     origin: (u16, u16),
@@ -113,6 +114,7 @@ impl Pane {
             links: Vec::new(),
             next_links: None,
             hovered: None,
+            revision: 0,
             grid: None,
             overlay: None,
             origin: (0, 0),
@@ -199,6 +201,7 @@ impl RemotePane {
             self.image = image
         }
         update.apply(&mut self.grid)?;
+        self.revision = self.revision.wrapping_add(1);
         if let Some(links) = self.next_links.take() {
             self.links = links;
             self.hovered = None;

@@ -423,7 +423,7 @@ impl State {
                 {"method":"pane.unpin","description":"Keep a pane in a single tab"},
                 {"method":"pane.move","description":"Move a pane to a numbered tab"},
                 {"method":"app.move","description":"Move an app and its pane to a numbered tab"},
-                {"method":"pane.screenshot","description":"Save one visible terminal grid as a PNG"},
+                {"method":"pane.screenshot","description":"Save a terminal or component pane as a PNG"},
                 {"method":"pane.capture","description":"Read the visible terminal screen"},
                 {"method":"pane.send","description":"Type text or press a named key in a pane"},
                 {"method":"pane.wait","description":"Check completion and exit status"},
@@ -493,7 +493,10 @@ impl State {
                 } else {
                     None
                 };
-                Ok(self.api_snapshot(source.as_ref().map(std::slice::from_ref))?)
+                Ok(self.snapshot_for(
+                    source.as_ref().map(std::slice::from_ref),
+                    request.params["revisions"] == true,
+                )?)
             }
             "tab.list" | "pane.list" | "app.list" | "tab.get" | "pane.get" | "app.get" => {
                 let (kind, key) = match request.method.as_str() {

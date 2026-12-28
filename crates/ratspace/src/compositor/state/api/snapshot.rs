@@ -146,7 +146,13 @@ impl State {
                     value["approval"]=json!({"request":number,"question":question});
                 }
                 value["statuses"] = Value::Array(owner.statuses().snapshot());
-                if revisions && let Some(t)=owner.terminal(){value["revision"]=json!(t.revision);}
+                if revisions {
+                    if let Some(t) = owner.terminal() {
+                        value["revision"] = json!(t.revision);
+                    } else if owner.component_frame().is_some() {
+                        value["revision"] = json!(owner.component_revision());
+                    }
+                }
                 value
             })
             .collect();

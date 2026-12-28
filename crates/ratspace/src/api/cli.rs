@@ -160,7 +160,7 @@ pub(crate) enum Command {
         #[arg(last = true, required = true)]
         argv: Vec<String>,
     },
-    /// Save a window or terminal as a PNG and print its path.
+    /// Save a window, terminal or component as a PNG and print its path.
     Screenshot { target: String },
     /// Read the visible screen of a pane or labeled command.
     Capture {

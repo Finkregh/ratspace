@@ -289,6 +289,7 @@ impl Pane {
     pub(crate) fn component_revision(&self) -> u64 {
         match &self.content {
             Content::Component(c) => c.revision,
+            Content::Remote(r) => r.revision,
             _ => 0,
         }
     }
