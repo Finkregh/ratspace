@@ -5,6 +5,7 @@ use crate::{
     terminal::pty::OutputPoll,
 };
 use anyhow::{Context, Result};
+use crossterm::event::{KeyEvent, KeyEventKind};
 use std::time::{Duration, Instant};
 
 // A single full-color redraw can span dozens of PTY reads. Bound the time
@@ -53,7 +54,10 @@ impl State {
                 self.shell_key_repeat = None;
             } else if now >= repeat.next_repeat {
                 repeat.next_repeat += repeat.interval;
-                let event = repeat.event;
+                let event = KeyEvent {
+                    kind: KeyEventKind::Repeat,
+                    ..repeat.event
+                };
                 self.send_pane_key(event)?;
             }
         }

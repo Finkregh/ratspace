@@ -57,7 +57,8 @@ fn main() -> std::io::Result<()> {
 | `tick` | Check for updates between input events. |
 
 Return `true` from `event` or `tick` to redraw. Mouse coordinates start at
-`(0, 0)` in the pane's content area. For interactive [ratcn](https://ratcn.com/) controls, see how
+`(0, 0)` in the pane's content area. A held key sends one `Press`, then `Repeat`
+events. For interactive [ratcn](https://ratcn.com/) controls, see how
 the counter pairs `render_into` with `handle_event`.
 
 Call `workspace::set_title("README.md")?` when the selected file changes.

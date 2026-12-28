@@ -2,13 +2,14 @@
 #[path = "viewer/notifications.rs"]
 mod notifications;
 use super::{Home, client, until};
+use ratspace_component::workspace::request;
 use rustix::net::{
     self, AddressFamily, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SocketAddrUnix,
     SocketFlags, SocketType,
 };
 use serde_json::{Value, json};
 use std::{
-    fs::File,
+    fs::{self, File},
     io::{IoSliceMut, Read, Write},
     mem::MaybeUninit,
     os::unix::{fs::PermissionsExt, net::UnixStream},
@@ -178,6 +179,44 @@ fn quitting_at_startup_leaves_no_running_or_saved_desktop() {
         assert_eq!(home.run(&["session", "list"]), json!([]));
         assert_eq!(home.run(&["session", "saved"]), json!([]));
     }
+}
+
+#[test]
+fn a_held_key_reaches_components_as_one_press_then_repeats() {
+    let home = Home::new();
+    let recorder = home.0.path().join("recorder");
+    let received = home.0.path().join("received");
+    fs::write(
+        &recorder,
+        format!("#!/bin/sh\nexec cat 3>&1 > '{}'\n", received.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&recorder, fs::Permissions::from_mode(0o700)).unwrap();
+    let info = home.run(&["open", "work"]);
+    let viewer = Viewer::attach(&info);
+    let stream = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
+    request(
+        stream,
+        "component.open",
+        &json!({"component": recorder, "id": "pane-1"}),
+    )
+    .unwrap();
+    let received = || fs::read_to_string(&received).unwrap_or_default();
+    until(|| received().contains("FocusGained"));
+    let kinds = || -> Vec<Value> {
+        received()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .map(|request| request["Input"]["Key"]["kind"].clone())
+            .filter(|kind| !kind.is_null())
+            .collect()
+    };
+    viewer.key(116, true); // Down
+    until(|| kinds().len() >= 3);
+    viewer.key(116, false);
+    let kinds = kinds();
+    assert_eq!(kinds[0], "Press");
+    assert!(kinds[1..].iter().all(|kind| kind == "Repeat"), "{kinds:?}");
 }
 
 #[test]
