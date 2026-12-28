@@ -113,7 +113,6 @@ impl Terminal {
         Ok(sink.replies)
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "not used by the pane yet"))]
     pub(crate) fn take_copied(&mut self) -> Option<copy::Copied> {
         self.copied.take()
     }

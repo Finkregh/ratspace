@@ -77,9 +77,7 @@ impl Clipboard {
             .insert_source(receiver, |event, _, state| match event {
                 channel::Event::Msg(Message::Paste(id, text)) => state.paste_text(id, &text),
                 channel::Event::Msg(Message::Export(generation))
-                    if !state.viewing_session()
-                        && state.clipboard.host_focused
-                        && state.clipboard.generation == generation =>
+                    if state.exports_copies() && state.clipboard.generation == generation =>
                 {
                     state.read_client(Destination::Host)
                 }
@@ -169,6 +167,19 @@ impl State {
         );
     }
 
+    fn exports_copies(&self) -> bool {
+        self.clipboard.host_focused && !self.viewing_session()
+    }
+
+    pub(super) fn offer_text(&mut self, text: Arc<str>) {
+        if self.exports_copies() {
+            self.clipboard
+                .worker
+                .transfer(Input::Text(text.clone()), Destination::Host);
+        }
+        self.offer(Offer::Text(text));
+    }
+
     pub(super) fn copy_selection(&mut self) {
         let Some(id) = self.focused_pane_id() else {
             return;
@@ -191,13 +202,7 @@ impl State {
             terminal.clear_vi_selection();
             self.queue_terminal_redraw();
         }
-        let text: Arc<str> = text.into();
-        if self.clipboard.host_focused {
-            self.clipboard
-                .worker
-                .transfer(Input::Text(text.clone()), Destination::Host);
-        }
-        self.offer(Offer::Text(text));
+        self.offer_text(text.into());
     }
 
     pub(super) fn paste_selection(&mut self) {
