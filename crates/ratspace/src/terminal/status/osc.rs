@@ -25,9 +25,43 @@ enum Phase {
 pub(super) struct Scanner {
     phase: Phase,
     payload: Vec<u8>,
+    notice: Option<&'static str>,
 }
 
 impl Statuses {
+    /// Some programs only report status while their TUI has focus. A second
+    /// viewer may be looking at a different tab. Keep one transition per read.
+    pub(crate) fn take_program_notice(&mut self) -> Option<&'static str> {
+        self.scanner.notice.take()
+    }
+
+    fn observe_program(&mut self, report: &Report) {
+        if report.id.is_some() {
+            return;
+        }
+        let Some(app) = &report.app else {
+            self.scanner.notice = None;
+            return;
+        };
+        let previous = self
+            .records
+            .iter()
+            .find(|r| r.id.is_none() && r.app.as_ref() == Some(app));
+        if previous.is_some_and(|r| r.state == report.state) {
+            return;
+        }
+        self.scanner.notice = match report.state {
+            State::Blocked => Some("Needs attention"),
+            State::Error => Some("Task failed"),
+            State::Done => Some("Task finished"),
+            State::Idle if previous.is_some_and(|r| r.state == State::Working) => {
+                Some("Task finished")
+            }
+            State::Idle => return,
+            _ => None,
+        };
+    }
+
     /// Stop at each feature query so replies stay ordered with VT queries.
     pub(in crate::terminal) fn scan(&mut self, bytes: &[u8]) -> Option<usize> {
         let mut i = 0;
@@ -50,6 +84,7 @@ impl Statuses {
                         b"7501;?" => return Some(i),
                         payload if payload.starts_with(b"7501;") => {
                             if let Some(report) = parse(&payload[5..]) {
+                                self.observe_program(&report);
                                 self.rich = true;
                                 self.apply(report);
                             }

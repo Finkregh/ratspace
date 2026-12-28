@@ -182,7 +182,7 @@ impl State {
                             .context("pane disappeared")?;
                         let marker = |pane: &Pane| pane.statuses().indicator().map(|r| r.state);
                         let before = if watch_tab { marker(pane) } else { None };
-                        let alerts = pane.process_output(&bytes, has_focus)?;
+                        let alerts = pane.process_output(&bytes, has_focus, streaming)?;
                         pane.report_focus(has_focus);
                         // Discard background requests now so they cannot overwrite a
                         // later selection when focus returns to this terminal.

@@ -138,8 +138,16 @@ impl Terminal {
         Some(bytes)
     }
 
-    pub(crate) fn take_alerts(&mut self, focused: bool) -> Vec<String> {
+    pub(crate) fn take_alerts(&mut self, focused: bool, streaming: bool) -> Vec<String> {
         let alerts = &mut self.alerts;
+        // Prefer explicit OSC notifications, then a named program's status
+        // change for remote viewers, then an unfocused terminal bell.
+        if let Some(summary) = self.statuses.take_program_notice()
+            && streaming
+            && alerts.messages.is_empty()
+        {
+            alerts.messages.push(summary.into());
+        }
         if std::mem::take(&mut alerts.bell)
             && !focused
             && alerts.messages.is_empty()
@@ -228,14 +236,17 @@ mod tests {
         for byte in b"\x1b]0;title\x07\x1b]9;4;1;22\x07\x1b]9;Done\x1b\\\x1b]777;notify;Tool;Ready\x07\x1b]99;;Review\x07" {
             t.process_output(&[*byte]).unwrap();
         }
-        assert_eq!(t.take_alerts(false), ["Done", "Tool;Ready", "Review"]);
+        assert_eq!(
+            t.take_alerts(false, false),
+            ["Done", "Tool;Ready", "Review"]
+        );
         assert_eq!(t.statuses.current().unwrap().progress, Some(22));
         t.process_output(b"\x07").unwrap();
-        assert!(t.take_alerts(true).is_empty());
+        assert!(t.take_alerts(true, false).is_empty());
         t.process_output(b"\x07\x07").unwrap();
-        assert_eq!(t.take_alerts(false), ["Terminal bell"]);
+        assert_eq!(t.take_alerts(false, false), ["Terminal bell"]);
         t.process_output(b"\x07").unwrap();
-        assert!(t.take_alerts(false).is_empty());
+        assert!(t.take_alerts(false, false).is_empty());
     }
 
     #[test]

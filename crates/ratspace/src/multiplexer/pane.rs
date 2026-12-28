@@ -360,13 +360,18 @@ impl Pane {
         }
     }
 
-    pub(crate) fn process_output(&mut self, bytes: &[u8], focused: bool) -> Result<Vec<String>> {
+    pub(crate) fn process_output(
+        &mut self,
+        bytes: &[u8],
+        focused: bool,
+        streaming: bool,
+    ) -> Result<Vec<String>> {
         if let Content::Shell { terminal, pty, .. } = &mut self.content {
             let replies = terminal.process_output(bytes)?;
             if !replies.is_empty() {
                 pty.write(&replies)?;
             }
-            return Ok(terminal.take_alerts(focused));
+            return Ok(terminal.take_alerts(focused, streaming));
         }
         Ok(Vec::new())
     }

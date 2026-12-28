@@ -473,6 +473,50 @@ fn offscreen_terminal_alerts_reach_only_the_connected_pane() {
 }
 
 #[test]
+fn remote_program_status_notifies_on_completion_and_attention_without_replaying_idle() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let desk = home.run(&["open", "desk"]);
+    home.run(&[
+        "-s",
+        "desk",
+        "workspace",
+        "import",
+        "local:work",
+        "--pane",
+        "pane-1",
+    ]);
+    let send = |events: &str| {
+        home.run(&[
+            "-s",
+            "work",
+            "send",
+            "-b",
+            "pane-1",
+            "--submit",
+            &format!("printf '{events}'"),
+        ]);
+    };
+    send(
+        r"\033]7501;app=codex:state=idle\007\033]7501;app=codex:state=working\007\033]7501;app=codex:state=idle\007",
+    );
+    until(|| list(&desk)[0]["summary"] == "Task finished");
+    send(
+        r"\033]7501;app=codex:state=blocked:kind=permission\007\033]7501;app=codex:state=blocked:kind=permission\007",
+    );
+    until(|| list(&desk)[0]["summary"] == "Needs attention");
+    send(r"\033]7501;app=codex:state=done\007\033]9;Review ready\007");
+    until(|| list(&desk)[0]["summary"] == "Review ready");
+    let inbox = list(&desk);
+    let entries = inbox
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["pane"] == "pane-2");
+    assert_eq!(entries.count(), 3);
+}
+
+#[test]
 fn remote_graphical_actions_target_the_live_origin_and_respect_selective_imports() {
     let home = Home::new();
     let Some((_bus, conn)) = bus(&home) else {
