@@ -358,7 +358,12 @@ fn settings_apply_live_and_survive_a_reload() {
             .to_owned()
     };
     let key = |k| home.run(&["send", "-b", component, "--key", k]);
-    until(|| text().contains("Settings"));
+    // Narrow panes abbreviate "s Settings" to just the shortcut.
+    until(|| {
+        text().lines().next().is_some_and(|header| {
+            header.contains("f Filter") && header.split_whitespace().any(|key| key == "s")
+        })
+    });
     key("s");
     until(|| text().contains("16 px"));
     assert!(text().contains("Preview"));
