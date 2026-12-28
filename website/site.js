@@ -44,3 +44,12 @@ twinkle()
 addEventListener('resize', resize)
 reduced.addEventListener('change', twinkle)
 document.addEventListener('visibilitychange', twinkle)
+
+// Keep the player off the network until someone presses play.
+$('.video-preview').addEventListener('click', event => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  const player = $('#first-look template').content.querySelector('iframe').cloneNode()
+  event.currentTarget.replaceWith(player)
+  player.focus()
+})

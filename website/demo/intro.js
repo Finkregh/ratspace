@@ -53,7 +53,7 @@ async function introduceDesktop() {
   const astronaut = document.querySelector('.astronaut')
   astronaut.inert = true
   reveal(astronaut, time + 80).then(() => { astronaut.inert = false })
-  for (const node of document.querySelectorAll('#architecture, #components, #sponsor, footer')) reveal(node, time)
+  for (const node of document.querySelectorAll('#first-look, #architecture, #components, #sponsor, footer')) reveal(node, time)
 
   const events = new AbortController()
   const skip = () => animations.forEach(animation => animation.finish())
