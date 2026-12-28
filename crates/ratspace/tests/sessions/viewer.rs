@@ -1901,6 +1901,37 @@ fn snapshot_selection_and_management_are_separate() {
 }
 
 #[test]
+fn only_the_focused_terminal_can_replace_the_clipboard_with_osc52() {
+    let home = Home::new();
+    let viewer = Viewer::attach(&home.run(&["open", "work"]));
+    viewer.shortcut(57, false);
+    until(|| home.run(&["pane", "list"])[1]["focused"] == true);
+    for (id, value) in [("pane-2", "Zm9jdXNlZA=="), ("pane-1", "YmFjaw==")] {
+        let copy = format!(r"printf '\033]52;c;{value}\007%s\n' 'copy''-done'");
+        home.run(&["send", "-b", id, "--submit", &copy]);
+        until(|| {
+            home.run(&["capture", "-b", id])["text"]
+                .as_str()
+                .unwrap()
+                .contains("copy-done")
+        });
+    }
+    for key in [37, 50, 55] {
+        viewer.key(key, true);
+    }
+    for key in [55, 50, 37] {
+        viewer.key(key, false);
+    }
+    until(|| {
+        home.run(&["capture", "-b", "pane-2"])["text"]
+            .as_str()
+            .unwrap()
+            .trim_end()
+            .ends_with("focused")
+    });
+}
+
+#[test]
 fn vi_mode_searches_history_and_yanks_without_typing_into_the_shell() {
     let home = Home::new();
     let viewer = Viewer::attach(&home.run(&["open", "work"]));

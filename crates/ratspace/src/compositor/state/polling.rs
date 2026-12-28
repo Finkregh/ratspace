@@ -169,7 +169,9 @@ impl State {
                         let marker = |pane: &Pane| pane.statuses().indicator().map(|r| r.state);
                         let before = if watch_tab { marker(pane) } else { None };
                         pane.process_output(&bytes)?;
-                        let copied = pane.take_copied();
+                        // Discard background requests now so they cannot overwrite a
+                        // later selection when focus returns to this terminal.
+                        let copied = pane.take_copied().filter(|_| focused == Some(pane_id));
                         changed |= visible || (watch_tab && before != marker(pane));
                         if pane.statuses().changed() {
                             self.publish_status(pane_id);
