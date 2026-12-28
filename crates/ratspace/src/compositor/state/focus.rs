@@ -1,6 +1,7 @@
 //! Keyboard routing and focus transitions between pane shells and app surfaces.
 
 use anyhow::Result;
+use ratatui::layout::Rect;
 use smithay::{
     backend::input::{KeyState, Keycode},
     input::keyboard::FilterResult,
@@ -10,7 +11,7 @@ use smithay::{
 
 use crate::{
     compositor::input as compositor_input,
-    multiplexer::{Multiplexer, MultiplexerAction, PaneId},
+    multiplexer::{Multiplexer, MultiplexerAction, PaneId, SplitAxis},
     notifications::appearance::Kind,
     terminal::input,
 };
@@ -93,22 +94,53 @@ impl State {
             self.space_focus(Some(target));
             self.follow_space_pane();
         } else {
-            if id == mux.active_pane_id() {
-                return Ok(());
-            }
-            let scrolling = mux.layout_mode() == crate::multiplexer::LayoutMode::Scrolling;
-            if scrolling {
-                self.begin_pane_animation();
-            }
-            self.multiplexer.as_mut().unwrap().focus_pane(id);
-            if scrolling {
-                self.finish_pane_animation();
-                self.resize_terminal()?;
-            }
-            let surface = self.focused_window_for_active_pane();
-            if self.app_focus != surface {
-                self.set_app_focus(surface);
-            }
+            return self.focus_layout_pane(id);
+        }
+        self.redraw_terminal()?;
+        self.request_redraw();
+        Ok(())
+    }
+
+    /// Focus the pane across the layout's edge in a direction (`delta`'s sign). Space has no
+    /// grid to follow, so there it cycles like [`Self::cycle_pane_focus`]: left and up back,
+    /// right and down forward.
+    fn focus_pane_in_direction(&mut self, axis: SplitAxis, delta: i16) -> Result<()> {
+        if self.space.visible {
+            return self.cycle_pane_focus(delta.signum().into());
+        }
+        let Some(mux) = &self.multiplexer else {
+            return Ok(());
+        };
+        let (cols, rows) = self.terminal_size();
+        let skip = |id| {
+            self.closing_panes.contains(&id) || mux.pane(id).is_none_or(|pane| !pane.is_open())
+        };
+        match mux.pane_in_direction(Rect::new(0, 0, cols, rows), axis, delta, skip) {
+            Some(id) => self.focus_layout_pane(id),
+            None => Ok(()),
+        }
+    }
+
+    /// Focus a pane of the active tab and the app it shows, outside Space.
+    fn focus_layout_pane(&mut self, id: PaneId) -> Result<()> {
+        let Some(mux) = &self.multiplexer else {
+            return Ok(());
+        };
+        if id == mux.active_pane_id() {
+            return Ok(());
+        }
+        let scrolling = mux.layout_mode() == crate::multiplexer::LayoutMode::Scrolling;
+        if scrolling {
+            self.begin_pane_animation();
+        }
+        self.multiplexer.as_mut().unwrap().focus_pane(id);
+        if scrolling {
+            self.finish_pane_animation();
+            self.resize_terminal()?;
+        }
+        let surface = self.focused_window_for_active_pane();
+        if self.app_focus != surface {
+            self.set_app_focus(surface);
         }
         self.redraw_terminal()?;
         self.request_redraw();
@@ -780,6 +812,22 @@ impl State {
             }
             Some(MultiplexerAction::FocusPreviousPane) => {
                 if let Err(error) = self.cycle_pane_focus(-1) {
+                    self.stop_with_error(error.context("focus terminal pane"));
+                }
+            }
+            Some(
+                action @ (MultiplexerAction::FocusLeft
+                | MultiplexerAction::FocusRight
+                | MultiplexerAction::FocusUp
+                | MultiplexerAction::FocusDown),
+            ) => {
+                let (axis, delta) = match action {
+                    MultiplexerAction::FocusLeft => (SplitAxis::LeftRight, -1),
+                    MultiplexerAction::FocusRight => (SplitAxis::LeftRight, 1),
+                    MultiplexerAction::FocusUp => (SplitAxis::TopBottom, -1),
+                    _ => (SplitAxis::TopBottom, 1),
+                };
+                if let Err(error) = self.focus_pane_in_direction(axis, delta) {
                     self.stop_with_error(error.context("focus terminal pane"));
                 }
             }

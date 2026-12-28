@@ -885,6 +885,24 @@ fn pane_and_tab_shortcuts_inherit_the_live_directory_unless_shift_is_held() {
 }
 
 #[test]
+fn arrows_focus_tiles_but_keep_camera_controls_in_space() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let viewer = Viewer::attach(&home.run(&["open", "work"]));
+    let active = || home.run(&["pane", "inspect"])["id"].clone();
+    viewer.shortcut(57, false); // N
+    until(|| active() == "pane-2");
+    viewer.shortcut(113, false); // Left
+    until(|| active() == "pane-1");
+    viewer.shortcut(114, false); // Right
+    until(|| active() == "pane-2");
+    home.run(&["mode", "space"]);
+    viewer.shortcut(113, false);
+    viewer.shortcut(43, false); // H still cycles in Space.
+    until(|| active() == "pane-1");
+}
+
+#[test]
 fn pane_shortcuts_cross_tabs_only_in_space_and_follow_the_visible_app() {
     let home = Home::new();
     home.config("compositor.animations.enabled = false");
