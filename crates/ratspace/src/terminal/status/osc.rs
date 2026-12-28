@@ -25,13 +25,18 @@ enum Phase {
 pub(super) struct Scanner {
     phase: Phase,
     payload: Vec<u8>,
-    notice: Option<&'static str>,
+    notice: Option<Box<Report>>,
+    codex_active: bool,
 }
 
 impl Statuses {
+    pub(crate) fn codex_active(&self) -> bool {
+        self.scanner.codex_active
+    }
+
     /// Some programs only report status while their TUI has focus. A second
     /// viewer may be looking at a different tab. Keep one transition per read.
-    pub(crate) fn take_program_notice(&mut self) -> Option<&'static str> {
+    pub(crate) fn take_program_notice(&mut self) -> Option<Box<Report>> {
         self.scanner.notice.take()
     }
 
@@ -39,6 +44,11 @@ impl Statuses {
         if report.id.is_some() {
             return;
         }
+        self.scanner.codex_active = report.state != State::Clear
+            && report
+                .app
+                .as_deref()
+                .is_some_and(|app| app.eq_ignore_ascii_case("codex"));
         let Some(app) = &report.app else {
             self.scanner.notice = None;
             return;
@@ -50,16 +60,20 @@ impl Statuses {
         if previous.is_some_and(|r| r.state == report.state) {
             return;
         }
-        self.scanner.notice = match report.state {
-            State::Blocked => Some("Needs attention"),
-            State::Error => Some("Task failed"),
-            State::Done => Some("Task finished"),
-            State::Idle if previous.is_some_and(|r| r.state == State::Working) => {
-                Some("Task finished")
+        let completed =
+            report.state == State::Idle && previous.is_some_and(|r| r.state == State::Working);
+        if completed || matches!(report.state, State::Blocked | State::Error | State::Done) {
+            let mut notice = report.clone();
+            if completed {
+                notice.state = State::Done;
             }
-            State::Idle => return,
-            _ => None,
-        };
+            if notice.title.is_none() {
+                notice.title = previous.and_then(|r| r.title.clone());
+            }
+            self.scanner.notice = Some(Box::new(notice));
+        } else if report.state != State::Idle {
+            self.scanner.notice = None;
+        }
     }
 
     /// Stop at each feature query so replies stay ordered with VT queries.
@@ -95,6 +109,7 @@ impl Statuses {
                             }
                         }
                         b"133;A" | [b'1', b'3', b'3', b';', b'A', b';', ..] => {
+                            self.scanner.codex_active = false;
                             self.retain(|r| !matches!(r.state, State::Working | State::Blocked));
                         }
                         _ => {}
@@ -109,6 +124,8 @@ impl Statuses {
                 (Phase::Escape | Phase::Terminator, b'c') => {
                     scanner.phase = Phase::Ground;
                     self.retain(|_| false);
+                    self.scanner.codex_active = false;
+                    self.scanner.notice = None;
                     self.rich = false;
                 }
                 (Phase::Osc, 0x18 | 0x1a) => scanner.phase = Phase::Ground,

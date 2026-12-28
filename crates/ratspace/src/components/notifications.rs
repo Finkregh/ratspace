@@ -48,10 +48,30 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
             .map(|app| app.id.clone())
             .or_else(|| notice.pane.clone().filter(|_| linked))
             .unwrap_or_default();
-        let label = if notice.summary.is_empty() {
-            notice.app
+        // A terminal report already has a short status. Keep it separate
+        // from the program and host so the two never truncate each other.
+        let (label, value) = if notice.pane.is_some()
+            && notice.window.is_none()
+            && notice.actions.is_empty()
+            && matches!(
+                notice.summary.as_str(),
+                "Task finished" | "Task failed" | "Needs attention"
+            ) {
+            (notice.app, notice.summary)
         } else {
-            format!("{} · {}", notice.app, notice.summary)
+            let label = if notice.summary.is_empty() {
+                notice.app
+            } else {
+                format!("{} · {}", notice.app, notice.summary)
+            };
+            let value = if notice.expired {
+                "History"
+            } else if notice.actions.is_empty() {
+                "↵ Read"
+            } else {
+                "↵ Actions"
+            };
+            (label, value.to_owned())
         };
         rows.push(Row {
             key: format!("desktop-{}-{}", notice.id, notice.revision),
@@ -63,14 +83,7 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
             },
             label,
             detail: notice.body,
-            value: if notice.expired {
-                "History"
-            } else if notice.actions.is_empty() {
-                "↵ Read"
-            } else {
-                "↵ Actions"
-            }
-            .into(),
+            value,
             review: Some(Kind::Desktop {
                 id: notice.id,
                 revision: notice.revision,
@@ -100,15 +113,19 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
             .as_deref()
             .or_else(|| app.and_then(|a| a.app_id.as_deref()));
         let task = report.title.as_deref().or(report.id.as_deref());
+        let pane_title = snapshot.title(&pane.id);
         let label = match (name, task) {
             (Some(app), Some(task)) => format!("{app} · {task}"),
+            (Some(app), None) if pane_title.split(" · ").any(|s| s.eq_ignore_ascii_case(app)) => {
+                pane_title.to_owned()
+            }
             (Some(s), _) | (_, Some(s)) => s.to_owned(),
-            _ => snapshot.title(&pane.id).to_owned(),
+            _ => pane_title.to_owned(),
         }
         .replace(char::is_control, "");
         let mut detail = report.message.clone().unwrap_or_default();
-        if scope == Scope::Workspace && label != snapshot.title(&pane.id) {
-            detail = format!("{}  {detail}", snapshot.title(&pane.id));
+        if scope == Scope::Workspace && label != pane_title {
+            detail = format!("{pane_title}  {detail}");
         }
         rows.push(Row {
             review: None,
@@ -177,6 +194,19 @@ pub(super) struct Approval {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_named_remote_pane_already_identifies_its_program() {
+        let snapshot = serde_json::from_value(json!({
+            "panes":[{"id":"pane-1","title":"bee:work · Codex · Fix search",
+                "statuses":[{"app":"codex","state":"working","message":"Testing"}]}],
+            "apps":[]
+        }))
+        .unwrap();
+        let rows = rows(&snapshot, Scope::Workspace).unwrap();
+        assert_eq!(rows[0].label, "bee:work · Codex · Fix search");
+        assert_eq!(rows[0].detail, "Testing");
+    }
 
     #[test]
     fn prioritizes_attention_and_keeps_each_task_linked_to_its_owner() {

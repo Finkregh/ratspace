@@ -498,9 +498,14 @@ fn remote_program_status_notifies_on_completion_and_attention_without_replaying_
         ]);
     };
     send(
-        r"\033]7501;app=codex:state=idle\007\033]7501;app=codex:state=working\007\033]7501;app=codex:state=idle\007",
+        r"\033[999;1HGPT-6 high · ~/project · Fix search\033]7501;app=codex:state=idle\007\033]7501;app=codex:state=working\007\033]7501;app=codex:state=idle\007",
     );
     until(|| list(&desk)[0]["summary"] == "Task finished");
+    let completed = &list(&desk)[0];
+    assert_eq!(completed["app"], "Codex · local:work");
+    assert_eq!(completed["body"], "Fix search");
+    assert_eq!(completed["kind"], "success");
+    send(r"\007");
     send(
         r"\033]7501;app=codex:state=blocked:kind=permission\007\033]7501;app=codex:state=blocked:kind=permission\007",
     );

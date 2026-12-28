@@ -368,7 +368,7 @@ impl Pane {
         bytes: &[u8],
         focused: bool,
         streaming: bool,
-    ) -> Result<Vec<String>> {
+    ) -> Result<Vec<crate::notifications::Notification>> {
         if let Content::Shell { terminal, pty, .. } = &mut self.content {
             let replies = terminal.process_output(bytes)?;
             if !replies.is_empty() {

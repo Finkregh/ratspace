@@ -1,3 +1,4 @@
+mod alerts;
 pub(crate) mod buffer;
 pub(crate) mod copy;
 
@@ -139,27 +140,6 @@ impl Terminal {
         Some(bytes)
     }
 
-    pub(crate) fn take_alerts(&mut self, focused: bool, streaming: bool) -> Vec<String> {
-        let alerts = &mut self.alerts;
-        // Prefer explicit OSC notifications, then a named program's status
-        // change for remote viewers, then an unfocused terminal bell.
-        if let Some(summary) = self.statuses.take_program_notice()
-            && streaming
-            && alerts.messages.is_empty()
-        {
-            alerts.messages.push(summary.into());
-        }
-        if std::mem::take(&mut alerts.bell)
-            && !focused
-            && alerts.messages.is_empty()
-            && alerts.last_bell.is_none_or(|t| t.elapsed().as_secs() >= 2)
-        {
-            alerts.last_bell = Some(std::time::Instant::now());
-            alerts.messages.push("Terminal bell".into());
-        }
-        std::mem::take(&mut alerts.messages)
-    }
-
     pub(crate) fn take_copied(&mut self) -> Option<copy::Copied> {
         self.copied.take()
     }
@@ -192,7 +172,7 @@ impl Terminal {
 struct Alerts {
     bell: bool,
     last_bell: Option<std::time::Instant>,
-    messages: Vec<String>,
+    messages: Vec<crate::notifications::Notification>,
 }
 
 struct ReplySink<'a> {
@@ -215,7 +195,14 @@ impl Sink for ReplySink<'_> {
             Event::Notification(text) if self.alerts.messages.len() < 8 => {
                 let text = crate::notifications::clean(&String::from_utf8_lossy(text.bytes), 1024);
                 if !text.is_empty() {
-                    self.alerts.messages.push(text);
+                    let (summary, body) = text.split_once(';').unwrap_or((&text, ""));
+                    self.alerts
+                        .messages
+                        .push(crate::notifications::Notification {
+                            summary: crate::notifications::clean(summary, 160),
+                            body: body.trim().to_owned(),
+                            ..Default::default()
+                        });
                 }
             }
             _ => {}
@@ -238,14 +225,17 @@ mod tests {
             t.process_output(&[*byte]).unwrap();
         }
         assert_eq!(
-            t.take_alerts(false, false),
-            ["Done", "Tool;Ready", "Review"]
+            t.take_alerts(false, false)
+                .iter()
+                .map(|n| (n.summary.as_str(), n.body.as_str()))
+                .collect::<Vec<_>>(),
+            [("Done", ""), ("Tool", "Ready"), ("Review", "")]
         );
         assert_eq!(t.statuses.current().unwrap().progress, Some(22));
         t.process_output(b"\x07").unwrap();
         assert!(t.take_alerts(true, false).is_empty());
         t.process_output(b"\x07\x07").unwrap();
-        assert_eq!(t.take_alerts(false, false), ["Terminal bell"]);
+        assert_eq!(t.take_alerts(false, false)[0].summary, "Terminal bell");
         t.process_output(b"\x07").unwrap();
         assert!(t.take_alerts(false, false).is_empty());
     }

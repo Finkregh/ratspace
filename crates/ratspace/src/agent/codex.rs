@@ -87,26 +87,28 @@ pub(super) fn resolve(
     )
 }
 
+/// Recognize the model, directory and optional thread name in a Codex status line.
+pub(crate) fn footer(text: &str) -> Option<(&str, Option<&str>)> {
+    text.lines().rev().take(4).find_map(|line| {
+        let mut fields = line.trim().split(" · ");
+        if !fields.next()?.get(..4)?.eq_ignore_ascii_case("gpt-") {
+            return None;
+        }
+        let dir = fields.next()?;
+        if dir != "~" && !dir.starts_with("~/") && !dir.starts_with('/') {
+            return None;
+        }
+        Some((dir, fields.next().map(str::trim).filter(|s| !s.is_empty())))
+    })
+}
+
 /// A footer is only a hint. Require an open rollout and a matching project
 /// in Codex's own index, using the thread name to break ties.
 fn selected_project(home: &Path, footer: &str, active: &[PathBuf]) -> Match {
     if active.is_empty() {
         return Err(WAITING);
     }
-    let line = footer
-        .lines()
-        .rev()
-        .take(4)
-        .filter_map(|line| line.trim().split_once(" · "))
-        .find(|(model, _)| {
-            model
-                .get(..4)
-                .is_some_and(|s| s.eq_ignore_ascii_case("gpt-"))
-        })
-        .map(|(_, rest)| rest)
-        .ok_or(WAITING)?;
-    let mut fields = line.split(" · ");
-    let dir = fields.next().ok_or(WAITING)?;
+    let (dir, name) = self::footer(footer).ok_or(WAITING)?;
     let cwd = match dir.strip_prefix("~/") {
         Some(path) => dirs::home_dir().ok_or(WAITING)?.join(path),
         None if dir == "~" => dirs::home_dir().ok_or(WAITING)?,
@@ -118,7 +120,7 @@ fn selected_project(home: &Path, footer: &str, active: &[PathBuf]) -> Match {
     match unique(open()) {
         Ok(path) => path.ok_or(WAITING),
         Err(_) => {
-            let name = fields.next().ok_or(AMBIGUOUS)?;
+            let name = name.ok_or(AMBIGUOUS)?;
             let named = indexed(home, None, Some(name)).ok_or(AMBIGUOUS)?;
             unique(open().filter(|path| named.contains(path)))?.ok_or(AMBIGUOUS)
         }

@@ -1,6 +1,6 @@
 //! Attribute agent logs to processes in the requested panes, never a global history.
 mod codex;
-pub(crate) use codex::session_name;
+pub(crate) use codex::{footer as codex_footer, session_name};
 
 use std::{
     ffi::OsStr,
