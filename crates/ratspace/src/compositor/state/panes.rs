@@ -775,6 +775,72 @@ impl State {
         Ok(())
     }
 
+    /// Open an ExecPopup binding's command in a floating pane over the tab, or close the one it
+    /// opened if that's still running here. Its directory is the active pane's. Space places
+    /// panes on its own canvas, so popups open outside it.
+    pub(super) fn toggle_popup(
+        &mut self,
+        argv: &[String],
+        popup: crate::compositor::input::PopupSize,
+    ) -> Result<()> {
+        if self.space.visible {
+            return Ok(());
+        }
+        let Some(mux) = &self.multiplexer else {
+            return Ok(());
+        };
+        self.command_popups
+            .retain(|(_, id)| mux.pane(*id).is_some_and(|pane| pane.is_open()));
+        let tab = mux.active_tab_pane_ids();
+        if let Some(&(_, id)) = self
+            .command_popups
+            .iter()
+            .find(|(command, id)| command == argv && tab.contains(id))
+        {
+            return self.request_close_pane(id);
+        }
+        let Some(cwd) = self
+            .shell_in_active_directory()
+            .map(|spec| spec.cwd)
+            .or_else(dirs::home_dir)
+        else {
+            return Ok(());
+        };
+        let spec = CommandSpec {
+            argv: argv.to_vec(),
+            cwd,
+            label: None,
+            resume: false,
+            confirm: false,
+        };
+        let (cols, rows) = self.terminal_size();
+        let percent = |cells: u16, percent: u8| {
+            (u32::from(cells) * u32::from(percent) / 100).clamp(1, u32::from(cells.max(1))) as u16
+        };
+        let size = (percent(cols, popup.width), percent(rows, popup.height));
+        let content = self.pane_style.inner_area(Rect::new(0, 0, size.0, size.1));
+        let id = mux.next_pane_id();
+        let pane = Pane::spawn(
+            content.width.max(1),
+            content.height.max(1),
+            &self.host,
+            id,
+            Some(&spec),
+        )?;
+        self.begin_pane_animation();
+        self.multiplexer
+            .as_mut()
+            .and_then(|mux| mux.open_floating(pane, size))
+            .context("open popup")?;
+        self.command_popups.push((spec.argv, id));
+        self.api.record(id, "Terminal opened", &argv[0]);
+        self.finish_pane_animation();
+        self.set_app_focus(None);
+        self.resize_terminal()?;
+        self.request_redraw();
+        Ok(())
+    }
+
     pub(super) fn toggle_floating_pane(&mut self) -> Result<()> {
         self.begin_pane_animation();
         if let Some(multiplexer) = &mut self.multiplexer {

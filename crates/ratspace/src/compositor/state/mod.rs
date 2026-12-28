@@ -216,6 +216,8 @@ pub(crate) struct State {
     bar_animation: bar::BarAnimation,
     tab_notice: Option<Instant>,
     notice: Option<(Instant, &'static str)>,
+    /// Panes opened by ExecPopup bindings, with the command each runs (to close it on a second press).
+    command_popups: Vec<(Vec<String>, PaneId)>,
     bar_position: BarPosition,
     status_provider: Option<bar::StatusSource>,
     status_blocks: Vec<status::Block>,
@@ -487,6 +489,7 @@ impl State {
             bar_animation: bar::BarAnimation::default(),
             tab_notice: None,
             notice: None,
+            command_popups: Vec::new(),
             bar_position: config.bar.position,
             status_provider: None,
             bar_command: config.bar.command.clone(),

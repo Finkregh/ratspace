@@ -138,6 +138,9 @@ pub(crate) enum MultiplexerAction {
     CycleLayout,
     /// Toggle the active pane between tiled and floating placement.
     ToggleFloatingPane,
+    /// Run a command in a floating pane over the tab, or close it if it's open: the binding's
+    /// `command`, in the active pane's directory. It closes when the command exits.
+    ExecPopup,
 }
 
 impl MultiplexerAction {
@@ -738,6 +741,23 @@ impl Multiplexer {
         Some(id)
     }
 
+    /// Add a focused pane floating over the active tab at `size` cells, centered, as a dialog
+    /// is: the tiled layout (a manually resized one too) stays as it is.
+    pub(crate) fn open_floating(&mut self, pane: Pane, size: (u16, u16)) -> Option<PaneId> {
+        let id = self.next_pane_id();
+        let tab = self.active_tab_mut();
+        if tab.layout.is_empty() {
+            tab.layout = PaneLayout::new(id);
+        } else if !tab.layout.split(tab.active_pane, id, SplitAxis::LeftRight) {
+            return None;
+        }
+        tab.floating.insert(id);
+        tab.floating_sizes.insert(id, size);
+        tab.active_pane = id;
+        self.insert_pane(pane);
+        Some(id)
+    }
+
     /// Adds a pane along the selected axis and focuses it.
     pub(crate) fn split_active(&mut self, pane: Pane, axis: SplitAxis) -> Option<PaneId> {
         self.split_tab(self.active_tab, pane, axis)
@@ -1082,6 +1102,51 @@ fn arrange_master_stack(ids: &[PaneId], area: Rect) -> Vec<(PaneId, Rect)> {
         ));
     }
     panes
+}
+
+#[cfg(test)]
+mod floating_tests {
+    use super::*;
+
+    #[test]
+    fn a_floating_pane_opens_over_the_tiles_without_moving_them() {
+        let area = Rect::new(0, 0, 120, 40);
+        let mut tab = Tab::new(PaneId(0), 1);
+        assert!(tab.layout.split(PaneId(0), PaneId(1), SplitAxis::LeftRight));
+        let mut mux = Multiplexer {
+            panes: Default::default(),
+            next_id: PaneId(2),
+            tabs: vec![tab],
+            active_tab: 0,
+        };
+        let tiles = mux.arrange(area);
+        let id = mux
+            .open_floating(Pane::window(PaneId(0), false), (96, 32))
+            .unwrap();
+        assert_eq!(id, PaneId(2));
+        assert_eq!(mux.active_pane_id(), id);
+        assert!(mux.pane_is_floating(id));
+        let arranged = mux.arrange(area);
+        assert_eq!(&arranged[..2], &tiles[..]);
+        assert_eq!(arranged[2], (id, Rect::new(12, 4, 96, 32)));
+    }
+
+    #[test]
+    fn a_floating_pane_can_open_on_an_empty_tab() {
+        let mut mux = Multiplexer {
+            panes: Default::default(),
+            next_id: PaneId(1),
+            tabs: vec![Tab::empty(PaneId(0), 1)],
+            active_tab: 0,
+        };
+        let id = mux
+            .open_floating(Pane::window(PaneId(0), false), (60, 20))
+            .unwrap();
+        assert_eq!(
+            mux.arrange(Rect::new(0, 0, 120, 40)),
+            [(id, Rect::new(30, 10, 60, 20))]
+        );
+    }
 }
 
 #[cfg(test)]

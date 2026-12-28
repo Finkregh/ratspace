@@ -84,6 +84,13 @@ Add a shortcut to `[bindings.multiplexer].keys` and run `ratspace reload`. `Exec
 { key = "v", action = "Exec", command = ["vpn.sh", "select"] },
 ```
 
+For interactive programs, use `ExecPopup` in the multiplexer. Press the shortcut again or quit the program to close the floating pane. Width and height are percentages from 10 to 100 and default to 80.
+
+```toml
+{ key = "g", with = "alt", action = "ExecPopup", command = ["lazygit"] },
+{ key = "s", with = "alt", action = "ExecPopup", command = ["systemctl-tui"], width = 90, height = 90 },
+```
+
 ## Keyboard layout
 
 Set an XKB layout and run `ratspace reload`. Omit `layout` to use the XKB default.

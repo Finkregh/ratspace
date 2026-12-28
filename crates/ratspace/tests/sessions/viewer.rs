@@ -866,6 +866,33 @@ fn sessions_component_switches_and_closes_its_own_pane() {
 }
 
 #[test]
+fn exec_popup_toggles_a_floating_program_without_splitting_the_tab() {
+    let home = Home::new();
+    home.config(r#"
+        compositor.animations.enabled = false
+        [bindings.multiplexer]
+        keys = [{ key = "g", with = "alt", action = "ExecPopup", command = ["sh"], width = 60, height = 80 }]
+    "#);
+    let viewer = Viewer::attach(&home.run(&["open", "work"]));
+    let toggle = || {
+        viewer.key(64, true); // Alt
+        viewer.shortcut(42, false); // Super+G
+        viewer.key(64, false);
+    };
+    let panes = || home.run(&["pane", "list"]);
+    let original = panes()[0]["geometry"].clone();
+    toggle();
+    until(|| panes()[1]["floating"] == true);
+    let open = panes();
+    assert_eq!(open[0]["geometry"], original);
+    assert_eq!(open[1]["focused"], true);
+    assert_eq!(open[1]["command"], "sh");
+    toggle();
+    until(|| panes().as_array().unwrap().len() == 1);
+    assert_eq!(panes()[0]["focused"], true);
+}
+
+#[test]
 fn exec_shortcut_runs_in_the_shell_directory_without_creating_a_pane() {
     let home = Home::new();
     home.config(r#"
