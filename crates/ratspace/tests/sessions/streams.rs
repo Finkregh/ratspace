@@ -516,7 +516,7 @@ fn remote_state_replays_and_updates_an_existing_local_component() {
 }
 
 #[test]
-fn snapshot_reuses_the_original_projection_and_never_dials_a_saved_host() {
+fn snapshot_reuses_live_mirrors_and_reconnects_after_disconnect() {
     let home = Home::new();
     home.run(&["session", "create", "a"]);
     home.run(&["session", "create", "b"]);
@@ -532,12 +532,28 @@ fn snapshot_reuses_the_original_projection_and_never_dials_a_saved_host() {
             .contains(&serde_json::json!("pane-2"))
     );
     run(&["workspace", "disconnect", "local:a"]);
-    home.fails(&["-s", "b", "snapshot", "restore", "shared"]);
+    run(&["snapshot", "export", "shared", "copy.json"]);
+    run(&["snapshot", "import", "copy.json", "untrusted"]);
+    home.fails(&["-s", "b", "snapshot", "restore", "untrusted"]);
     assert!(
         run(&["workspace", "imports"])
             .as_array()
             .unwrap()
             .is_empty()
+    );
+    let restored = run(&["snapshot", "restore", "shared"]);
+    let imports = run(&["workspace", "imports"]);
+    assert_eq!(imports[0]["connected"], true);
+    assert_eq!(imports[0]["all"], false);
+    let mirror = &imports[0]["panes"]["pane-1"];
+    assert_ne!(mirror, "pane-2");
+    assert!(restored["panes"].as_array().unwrap().contains(mirror));
+    assert_eq!(
+        home.run(&["-s", "a", "pane", "list"])
+            .as_array()
+            .unwrap()
+            .len(),
+        1
     );
 }
 

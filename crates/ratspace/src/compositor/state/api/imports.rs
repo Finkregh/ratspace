@@ -3,6 +3,7 @@
 mod desktop;
 mod retry;
 mod review;
+mod snapshot;
 
 use super::{Kind, PaneId, State, Value, json};
 use crate::session::profiles::{self, Profiles};

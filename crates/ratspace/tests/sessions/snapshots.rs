@@ -156,3 +156,61 @@ fn unnamed_saves_get_distinct_workflow_names() {
     assert_ne!(a, b);
     assert_eq!(home.run(&["snapshot", "list"]).as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn restores_a_removed_remote_pane_without_its_neighbors_even_from_an_empty_desktop() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["-s", "work", "spawn"]);
+    home.run(&["open", "desk"]);
+    let local = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    local(&["workspace", "import", "local:work", "--pane", "pane-1"]);
+    local(&["mode", "space"]);
+    local(&["snapshot", "save", "one", "--panes", "pane-2"]);
+    local(&["close", "pane-2"]);
+    local(&["close", "pane-1"]);
+    let restored = local(&["snapshot", "restore", "one"]);
+    let id = restored["panes"][0].as_str().unwrap();
+    assert_eq!(
+        local(&["workspace", "imports"])[0]["panes"],
+        json!({"pane-1": id})
+    );
+    assert_eq!(local(&["pane", "list"]).as_array().unwrap().len(), 1);
+    home.run(&[
+        "-s",
+        "work",
+        "send",
+        "-b",
+        "pane-1",
+        "--submit",
+        "echo REATTACHED",
+    ]);
+    until(|| {
+        local(&["capture", "-b", id])["text"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("REATTACHED")
+    });
+}
+
+#[test]
+fn stale_remote_snapshot_fails_before_creating_any_panes_or_links() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["open", "desk"]);
+    let local = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    local(&["workspace", "import", "local:work", "--pane", "pane-1"]);
+    local(&["mode", "space"]);
+    local(&["snapshot", "save", "gone", "--panes", "pane-1,pane-2"]);
+    local(&["workspace", "disconnect", "local:work"]);
+    home.run(&["session", "stop", "work"]);
+    home.run(&["open", "work"]);
+    let result = home
+        .command(&["-s", "desk", "snapshot", "restore", "gone"])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("local:work restarted"));
+    assert_eq!(local(&["workspace", "imports"]), json!([]));
+    assert_eq!(local(&["pane", "list"]).as_array().unwrap().len(), 1);
+}

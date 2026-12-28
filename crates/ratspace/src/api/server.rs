@@ -3,7 +3,9 @@ mod paste;
 pub(crate) mod stream;
 pub(crate) use paste::Paste;
 mod screenshot;
+mod snapshot;
 pub(crate) use screenshot::{Frame, save_capture};
+pub(crate) use snapshot::{RemoteInfo, Restore};
 mod session;
 mod subscription;
 pub(crate) use subscription::Subscriber;
@@ -32,10 +34,7 @@ const MAX_CONNECTIONS: usize = 16;
 pub(crate) enum Dispatch {
     PickSource(i32, UnixStream),
     Profiles(crate::session::profiles::Profiles),
-    Remote(
-        String,
-        mpsc::SyncSender<Option<Arc<ratspace_client::model::Workspace>>>,
-    ),
+    Remote(String, mpsc::SyncSender<Option<RemoteInfo>>),
     Retry(
         Option<String>,
         mpsc::SyncSender<Result<crate::session::remote::Retry>>,
@@ -54,6 +53,7 @@ pub(crate) struct Message {
 }
 
 pub(crate) enum Transport {
+    Restore(Box<Restore>),
     Retry {
         opened: Box<crate::session::remote::Opened>,
         epoch: u64,
@@ -267,7 +267,7 @@ fn dispatch(
     let deadline = Instant::now()
         + if matches!(
             request.method.as_str(),
-            "workspace.import" | "workspace.browse" | "workspace.retry"
+            "workspace.import" | "workspace.browse" | "workspace.retry" | "snapshot.restore"
         ) {
             std::time::Duration::from_secs(29)
         } else {
@@ -277,6 +277,15 @@ fn dispatch(
     let mut capture = None;
     let delete = request.method == "session.delete";
     let transport = match request.method.as_str() {
+        "snapshot.restore" => {
+            let Ok(name) = serde_json::from_value(request.params["name"].clone()) else {
+                return Ok(Response::error(request.id, -32602, "invalid snapshot name"));
+            };
+            match Restore::prepare(name, sender, deadline) {
+                Ok(restore) => Transport::Restore(Box::new(restore)),
+                Err(error) => return Ok(Response::error(request.id, -32000, format!("{error:#}"))),
+            }
+        }
         "workspace.retry" => {
             let target = match &request.params["target"] {
                 Value::Null => None,
@@ -307,11 +316,7 @@ fn dispatch(
         "workspace.import" | "workspace.browse" => {
             use crate::session::remote::{Opened, selection};
             let key = request.params["target"].as_str().unwrap_or_default();
-            let (reply, rx) = mpsc::sync_channel(1);
-            sender
-                .send(Dispatch::Remote(key.to_owned(), reply))
-                .map_err(|_| anyhow::anyhow!("compositor unavailable"))?;
-            let cached = wait_for_reply(rx, Some(deadline)).context("remote lookup timed out")?;
+            let cached = RemoteInfo::lookup(key, sender, deadline)?.map(|info| info.meta);
             // A tree refresh must never redial a workspace just disconnected elsewhere.
             if cached.is_none()
                 && request.method == "workspace.browse"

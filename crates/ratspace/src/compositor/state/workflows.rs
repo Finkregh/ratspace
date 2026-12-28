@@ -65,13 +65,6 @@ impl State {
             );
             return Ok(json!({"name":copy}));
         }
-        if request.method == "snapshot.restore" {
-            let panes = self.restore_workflow(&name)?;
-            self.notify(Kind::Success, "Snapshot restored", name.as_str(), None);
-            return Ok(
-                json!({"name":name,"panes":panes.iter().map(|id|id.external()).collect::<Vec<_>>()}),
-            );
-        }
         let mut panes = Vec::new();
         if let Some(value) = request.params.get("panes") {
             for id in value
@@ -178,17 +171,23 @@ impl State {
             .collect()
     }
 
-    pub(super) fn restore_workflow(&mut self, name: &Name) -> Result<Vec<PaneId>> {
-        let workflow = snapshots::load(name)?;
-        ensure!(!self.idle(), "start a terminal before restoring a snapshot");
+    pub(super) fn restore_workflow(
+        &mut self,
+        name: &Name,
+        workflow: Workflow,
+    ) -> Result<Vec<PaneId>> {
         if !self.space.visible {
             self.toggle_space(false)?;
         }
         self.finish_space_animations()?;
         let mux = self.multiplexer.as_mut().context("missing workspace")?;
-        let mut places = workflow.restore(mux, &self.host, self.space.layout_size, |area| {
-            self.pane_style.inner_area(area)
-        })?;
+        let mut places = workflow.restore(
+            mux,
+            &self.host,
+            self.space.layout_size,
+            |area| self.pane_style.inner_area(area),
+            |key, id| self.api.snapshot_mirror(key, id),
+        )?;
         // Never place a copy over live work. Shift the entire group together.
         let mut right = f64::NEG_INFINITY;
         let mut overlaps = false;
@@ -217,6 +216,7 @@ impl State {
             }
         }
         let active = mux.active_pane_id();
+        self.dismiss_splash();
         self.sync_space_layout();
         for p in &places {
             if let Some(item) = self

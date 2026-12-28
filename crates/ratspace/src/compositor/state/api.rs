@@ -134,7 +134,15 @@ impl State {
                         return;
                     }
                     if let server::Dispatch::Remote(key, reply) = dispatch {
-                        let _ = reply.send(state.api.imports.get(&key).map(|c| c.latest.clone()));
+                        let _ =
+                            reply.send(state.api.imports.get(&key).map(|c| server::RemoteInfo {
+                                meta: c.latest.clone(),
+                                retry: c.sender.is_none().then(|| crate::session::remote::Retry {
+                                    key: key.clone(),
+                                    epoch: c.epoch,
+                                    paired: c.paired,
+                                }),
+                            }));
                         return;
                     }
                     if let server::Dispatch::Profiles(profiles) = dispatch {
@@ -159,6 +167,9 @@ impl State {
                     }
                     let mut request = message.request;
                     let result = match message.transport {
+                        server::Transport::Restore(restore) => {
+                            state.restore_snapshot(*restore).map_err(RpcError::from)
+                        }
                         server::Transport::Retry {
                             opened,
                             epoch,
@@ -301,7 +312,6 @@ impl State {
                 | "component.open"
                 | "snapshot.select"
                 | "snapshot.save"
-                | "snapshot.restore"
                 | "pane.pin"
                 | "pane.unpin"
                 | "pane.move"
@@ -323,7 +333,6 @@ impl State {
                 | "pane.focus"
                 | "app.focus"
                 | "snapshot.save"
-                | "snapshot.restore"
                 | "pane.pin"
                 | "pane.unpin"
                 | "pane.move"
@@ -466,8 +475,8 @@ impl State {
                 {"method":"app.focus", "description":"Focus a graphical app"},
                 {"method":"events.subscribe", "description":"Subscribe to workspace snapshots"}
             ])),
-            "snapshot.list" | "snapshot.select" | "snapshot.save" | "snapshot.restore"
-            | "snapshot.duplicate" | "snapshot.delete" => self.workflow_request(request),
+            "snapshot.list" | "snapshot.select" | "snapshot.save" | "snapshot.duplicate"
+            | "snapshot.delete" => self.workflow_request(request),
             "workspace.reconnect" => {
                 let c = self
                     .api
