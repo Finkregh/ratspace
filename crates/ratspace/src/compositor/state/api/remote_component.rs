@@ -3,20 +3,14 @@
 use super::{PaneId, Request, Response, RpcError, State, Value, json};
 use crate::{
     components::{self, Builtin},
-    session::remote::{Launch, selection::Pick},
+    session::remote::{ComponentLaunch, Launch, LaunchKind, selection::Pick},
 };
 use ratspace_component::workspace::Scope;
 use ratspace_protocol::{
     COMPONENTS, Kind,
     model::{ComponentReply, ComponentRequest, OpenedComponent},
 };
-use std::{
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        mpsc::SyncSender,
-    },
-    time::Instant,
-};
+use std::{sync::mpsc::SyncSender, time::Instant};
 
 fn runs_at_source(name: &str) -> bool {
     use clap::ValueEnum;
@@ -96,12 +90,15 @@ impl State {
         }
         link.launches.retain(|p| p.deadline > Instant::now());
         if link.launches.len() >= 16
-            || picker.is_some() && link.launches.iter().any(|p| p.picker == picker)
+            || picker.is_some()
+                && link
+                    .launches
+                    .iter()
+                    .any(|p| matches!(&p.kind, LaunchKind::Component(c) if c.picker == picker))
         {
             return Err(RpcError::invalid("Component launch pending"));
         }
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        let token = NEXT.fetch_add(1, Ordering::Relaxed);
+        let token = Launch::next_token();
         remote
             .sender
             .as_ref()
@@ -116,11 +113,13 @@ impl State {
             )?;
         link.launches.push(Launch {
             token,
-            name: name.into(),
+            kind: LaunchKind::Component(ComponentLaunch {
+                name: name.into(),
+                source,
+                picker,
+                popup,
+            }),
             request: req.id.clone(),
-            source,
-            picker,
-            popup,
             reply: reply.clone(),
             deadline,
         });
@@ -138,6 +137,16 @@ impl State {
             (p.is_open() && p.remote().is_none()).then_some(id)
         };
         match request {
+            ComponentRequest::Spawn { token, tab } => {
+                let result = self
+                    .serve_remote_shell(target, tab.as_deref())
+                    .map(|id| OpenedComponent {
+                        id: id.number(),
+                        reloaded: false,
+                    })
+                    .map_err(|error| error.message);
+                Some(ComponentReply { token, result })
+            }
             ComponentRequest::Link { source, connect } => {
                 let (a, b) = (local(source)?, local(target)?);
                 if let Err(e) = self.update_link(a, b, connect) {
@@ -196,12 +205,21 @@ impl State {
         };
         let launch = link.launches.swap_remove(index);
         if launch.deadline <= Instant::now() {
+            self.discard_unused_import(key);
             return;
         }
         let result = reply
             .result
             .map_err(|s| RpcError::new(-32000, crate::notifications::clean(&s, 256)))
-            .and_then(|n| self.finish_remote_component(key, n, &launch));
+            .and_then(|opened| match &launch.kind {
+                LaunchKind::Component(component) => {
+                    self.finish_remote_component(key, opened, component)
+                }
+                LaunchKind::Shell => self.finish_remote_shell(key, opened.id),
+            });
+        if result.is_err() && matches!(launch.kind, LaunchKind::Shell) {
+            self.discard_unused_import(key);
+        }
         let response = match result {
             Ok(value) => Response::success(launch.request, value),
             Err(e) => Response::error(launch.request, e.code, e.message),
@@ -213,7 +231,7 @@ impl State {
         &mut self,
         key: &str,
         opened: OpenedComponent,
-        launch: &Launch,
+        launch: &ComponentLaunch,
     ) -> Result<Value, RpcError> {
         let OpenedComponent { id: n, reloaded } = opened;
         let source = self

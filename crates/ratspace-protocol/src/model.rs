@@ -52,8 +52,19 @@ pub struct Pane {
 /// Arbitrary executables and filesystem paths never cross this interface.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub enum ComponentRequest {
-    Open { token: u64, name: String },
-    Link { source: u64, connect: bool },
+    Open {
+        token: u64,
+        name: String,
+    },
+    Link {
+        source: u64,
+        connect: bool,
+    },
+    /// A zero packet pane selects the tab's active pane or the session default.
+    Spawn {
+        token: u64,
+        tab: Option<String>,
+    },
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]

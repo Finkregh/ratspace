@@ -272,7 +272,11 @@ fn dispatch(
     let deadline = Instant::now()
         + if matches!(
             request.method.as_str(),
-            "workspace.import" | "workspace.browse" | "workspace.retry" | "snapshot.restore"
+            "workspace.import"
+                | "workspace.spawn"
+                | "workspace.browse"
+                | "workspace.retry"
+                | "snapshot.restore"
         ) {
             std::time::Duration::from_secs(29)
         } else {
@@ -318,7 +322,7 @@ fn dispatch(
                 sender: sender.clone(),
             }
         }
-        "workspace.import" | "workspace.browse" => {
+        "workspace.import" | "workspace.spawn" | "workspace.browse" => {
             use crate::session::remote::{Opened, selection};
             let key = request.params["target"].as_str().unwrap_or_default();
             let cached = RemoteInfo::lookup(key, sender, deadline)?.map(|info| info.meta);

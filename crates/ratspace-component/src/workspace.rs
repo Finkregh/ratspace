@@ -140,6 +140,7 @@ pub fn request(
         if matches!(
             method,
             "workspace.import"
+                | "workspace.spawn"
                 | "workspace.browse"
                 | "workspace.retry"
                 | "snapshot.restore"

@@ -145,6 +145,10 @@ impl State {
                     Message::Component(n, request)
                         if peer.caps & ratspace_protocol::COMPONENTS != 0
                             && peer.caps & ratspace_protocol::INPUT != 0
+                            && (!matches!(
+                                request,
+                                ratspace_protocol::model::ComponentRequest::Spawn { .. }
+                            ) || peer.caps & ratspace_protocol::SPAWN != 0)
                             && peer.replies.len() < 16 =>
                     {
                         peer.check = now;

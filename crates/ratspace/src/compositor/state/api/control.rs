@@ -106,6 +106,15 @@ impl State {
         tab: Option<usize>,
         spec: Option<&CommandSpec>,
     ) -> Result<Value, RpcError> {
+        let id = self.launch_terminal(tab, spec)?;
+        Ok(json!({"id":id.external(),"label":spec.and_then(|s| s.label.as_ref())}))
+    }
+
+    pub(super) fn launch_terminal(
+        &mut self,
+        tab: Option<usize>,
+        spec: Option<&CommandSpec>,
+    ) -> Result<PaneId, RpcError> {
         let id = self
             .multiplexer
             .as_ref()
@@ -127,7 +136,7 @@ impl State {
             self.update_space_placements(true)?;
             self.api_focus_target(id, None)?;
         }
-        Ok(json!({"id":id.external(),"label":spec.and_then(|s| s.label.as_ref())}))
+        Ok(id)
     }
 
     pub(super) fn control(&mut self, req: &Request) -> Result<Value, RpcError> {

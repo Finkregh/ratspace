@@ -128,13 +128,30 @@ pub(crate) struct Tile {
 
 pub(crate) struct Launch {
     pub token: u64,
-    pub name: String,
+    pub kind: LaunchKind,
     pub request: serde_json::Value,
+    pub reply: mpsc::SyncSender<crate::api::Response>,
+    pub deadline: std::time::Instant,
+}
+
+pub(crate) enum LaunchKind {
+    Shell,
+    Component(ComponentLaunch),
+}
+
+pub(crate) struct ComponentLaunch {
+    pub name: String,
     pub source: crate::multiplexer::PaneId,
     pub picker: Option<crate::multiplexer::PaneId>,
     pub popup: Option<bool>,
-    pub reply: mpsc::SyncSender<crate::api::Response>,
-    pub deadline: std::time::Instant,
+}
+
+impl Launch {
+    pub fn next_token() -> u64 {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    }
 }
 
 pub(crate) enum Follow {

@@ -5,6 +5,7 @@ mod retry;
 mod review;
 mod saved;
 mod snapshot;
+mod spawn;
 
 use super::{Kind, PaneId, State, Value, json};
 use crate::session::profiles::{self, Profiles};
@@ -329,11 +330,15 @@ impl State {
             Message::Offline | Message::Replaced => {
                 c.sender = None;
                 c.follow_new = None;
+                let pending = !c.launches.is_empty();
                 c.launches.clear();
                 c.forwards.clear();
                 c.visible.clear();
                 c.focus = None;
                 c.ports.clear();
+                if pending {
+                    self.discard_unused_import(&key);
+                }
                 if self.inbox.retire(epoch, None) {
                     self.notifications_changed();
                 }
@@ -671,12 +676,19 @@ impl State {
             })
             .and_then(|id| mux.pane(id)?.remote());
         let mut imports = std::mem::take(&mut self.api.imports);
+        let mut expired = Vec::new();
         for (key, c) in &mut imports {
             let Some(sender) = &c.sender else { continue };
             let now = std::time::Instant::now();
             let mut check_sizes = now >= c.check;
             if check_sizes {
                 c.check = now + std::time::Duration::from_millis(250);
+                if !c.launches.is_empty() {
+                    c.launches.retain(|p| p.deadline > now);
+                    if c.launches.is_empty() {
+                        expired.push(key.clone());
+                    }
+                }
                 for (id, p) in mux.panes() {
                     let Some(r) = p.remote().filter(|r| &r.key == key) else {
                         continue;
@@ -750,5 +762,8 @@ impl State {
             }
         }
         self.api.imports = imports;
+        for key in expired {
+            self.discard_unused_import(&key);
+        }
     }
 }

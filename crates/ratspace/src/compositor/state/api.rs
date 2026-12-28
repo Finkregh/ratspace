@@ -201,6 +201,20 @@ impl State {
                         } => state
                             .retry_workspace(*opened, epoch, sender)
                             .map_err(RpcError::from),
+                        server::Transport::Import(open, tx)
+                            if request.method == "workspace.spawn" =>
+                        {
+                            match state.queue_remote_shell(
+                                open.map(|o| *o),
+                                tx,
+                                &request,
+                                &message.reply,
+                                message.deadline,
+                            ) {
+                                Ok(()) => return,
+                                Err(e) => Err(RpcError::from(e)),
+                            }
+                        }
                         server::Transport::Import(open, tx) => state
                             .import_workspace(open.map(|o| *o), tx, &request.params)
                             .map_err(RpcError::from),
@@ -441,6 +455,7 @@ impl State {
                 {"method":"snapshot.save","description":"Save a selection of Space panes"},
                 {"method":"snapshot.restore","description":"Restore a fresh copy of a workflow"},
                 {"method":"workspace.browse","description":"List remote tabs and panes without importing them"},
+                {"method":"workspace.spawn","description":"Start a shell in HOST:SESSION and import the new pane"},
                 {"method":"workspace.import","description":"Import HOST:SESSION with an optional tab or pane selector"},
                 {"method":"workspace.retry","description":"Reconnect an offline workspace, including a restarted host"},
                 {"method":"workspace.reconnect","description":"Retry an offline import"},

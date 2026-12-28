@@ -1046,3 +1046,76 @@ fn upgrade_both_hosts_keeps_remote_shell_and_component_connected() {
         local(&["pane", "inspect", shell])["statuses"][0]["message"] == "after upgrade"
     });
 }
+
+#[test]
+fn remote_spawn_imports_only_the_new_shell_and_preserves_its_directory() {
+    let home = Home::new();
+    home.run(&["session", "create", "work"]);
+    home.run(&["session", "create", "desk"]);
+    let local = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    let host = |args: &[&str]| home.run(&[&["-s", "work"][..], args].concat());
+    host(&[
+        "send",
+        "-b",
+        "pane-1",
+        "--submit",
+        "mkdir project && cd project && touch ready",
+    ]);
+    super::until(|| home.0.path().join("project/ready").exists());
+    host(&["spawn", "--tab", "2"]);
+    let spawn = ["-s", "desk", "workspace", "spawn", "local:work"];
+    home.fails(&[&spawn[..], &["--tab", "99"]].concat());
+    home.fails(&[&spawn[..], &["--pane", "pane-99"]].concat());
+    assert_eq!(local(&["workspace", "imports"]), serde_json::json!([]));
+    let created = local(&["workspace", "spawn", "local:work", "--pane", "pane-1"]);
+    assert_eq!(created["remote_pane"], "pane-3");
+    let id = created["id"].as_str().unwrap();
+    let local_panes = local(&["pane", "list"]);
+    assert_eq!(local_panes.as_array().unwrap().len(), 2);
+    assert_eq!(local(&["pane", "inspect", id])["focused"], true);
+    assert_eq!(
+        local(&["workspace", "imports"])[0]["panes"],
+        serde_json::json!({"pane-3":id})
+    );
+    assert_eq!(
+        host(&["pane", "inspect", "pane-3"])["tab"],
+        host(&["pane", "inspect", "pane-1"])["tab"]
+    );
+    local(&["send", "-b", id, "--submit", "touch new-shell"]);
+    super::until(|| home.0.path().join("project/new-shell").exists());
+
+    let second = local(&["workspace", "spawn", "local:work", "--tab", "2"]);
+    assert_eq!(second["remote_pane"], "pane-4");
+    assert_eq!(
+        host(&["pane", "inspect", "pane-4"])["tab"],
+        host(&["pane", "inspect", "pane-2"])["tab"]
+    );
+    assert_eq!(
+        local(&["workspace", "imports"]).as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(local(&["pane", "list"]).as_array().unwrap().len(), 3);
+
+    local(&["workspace", "import", "local:work"]);
+    let third = local(&["workspace", "spawn", "local:work"]);
+    assert_eq!(third["remote_pane"], "pane-5");
+    assert_eq!(
+        local(&["pane", "inspect", third["id"].as_str().unwrap()])["focused"],
+        true
+    );
+    assert_eq!(local(&["pane", "list"]).as_array().unwrap().len(), 6);
+}
+
+#[test]
+fn remote_spawn_recovers_an_empty_session() {
+    let home = Home::new();
+    home.run(&["session", "create", "work"]);
+    home.run(&["session", "create", "desk"]);
+    home.run(&["-s", "work", "close", "pane-1"]);
+    super::until(|| home.run(&["-s", "work", "pane", "list"]) == serde_json::json!([]));
+    let created = home.run(&["-s", "desk", "workspace", "spawn", "local:work"]);
+    assert_eq!(created["target"], "local:work");
+    let host = home.run(&["-s", "work", "pane", "list"]);
+    assert_eq!(host.as_array().unwrap().len(), 1);
+    assert_eq!(host[0]["id"], created["remote_pane"]);
+}

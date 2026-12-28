@@ -303,6 +303,19 @@ pub(crate) enum EntityCommand {
     Focus { id: String },
 }
 
+#[derive(clap::Args, serde::Serialize)]
+pub(crate) struct WorkspaceTarget {
+    target: String,
+    /// Remote tab number or ID.
+    #[arg(long, conflicts_with = "pane")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tab: Option<String>,
+    /// Remote pane ID.
+    #[arg(long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pane: Option<String>,
+}
+
 #[derive(Subcommand)]
 pub(crate) enum WorkspaceCommand {
     /// Reconnect an offline workspace, even after the host restarted.
@@ -327,14 +340,10 @@ pub(crate) enum WorkspaceCommand {
     },
     /// List the remote tabs and panes without importing them.
     Browse { target: String },
+    /// Start a remote terminal and bring it into this workspace.
+    Spawn(WorkspaceTarget),
     /// Import a session, one tab or a single pane into the current tab.
-    Import {
-        target: String,
-        #[arg(long, conflicts_with = "pane")]
-        tab: Option<String>,
-        #[arg(long)]
-        pane: Option<String>,
-    },
+    Import(WorkspaceTarget),
     /// Disconnect locally, leaving remote processes running.
     Disconnect { target: String },
     /// List connected or offline workspaces.
@@ -770,15 +779,15 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             ("workspace.browse".into(), None)
         }
         Command::Workspace {
-            command: WorkspaceCommand::Import { target, tab, pane },
+            command: WorkspaceCommand::Spawn(target),
         } => {
-            params = json!({"target":target});
-            if let Some(id) = tab {
-                params["tab"] = json!(id);
-            }
-            if let Some(id) = pane {
-                params["pane"] = json!(id);
-            }
+            params = json!(target);
+            ("workspace.spawn".into(), None)
+        }
+        Command::Workspace {
+            command: WorkspaceCommand::Import(target),
+        } => {
+            params = json!(target);
             ("workspace.import".into(), None)
         }
         Command::Workspace {
@@ -895,7 +904,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                 println!("{}", result["text"].as_str().unwrap_or_default());
                 return Ok(());
             }
-            "pane.run" | "pane.spawn" => {
+            "pane.run" | "pane.spawn" | "workspace.spawn" => {
                 println!("{}", result["id"].as_str().unwrap_or_default());
                 return Ok(());
             }

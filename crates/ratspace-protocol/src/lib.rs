@@ -18,8 +18,10 @@ pub const COMPONENTS: u32 = 16;
 pub const NUMBERED_TABS: u32 = 32;
 /// Web link targets and on-demand terminal history for native viewers.
 pub const TERMINAL: u32 = 64;
+/// Open a remote shell and reply with the exact ID after publishing its workspace.
+pub const SPAWN: u32 = 128;
 pub const CAPABILITIES: u32 =
-    CELLS | GRAPHICS | INPUT | PORTS | COMPONENTS | NUMBERED_TABS | TERMINAL;
+    CELLS | GRAPHICS | INPUT | PORTS | COMPONENTS | NUMBERED_TABS | TERMINAL | SPAWN;
 pub const MAX_FRAME: usize = 8 * 1024 * 1024 + 4;
 pub const MAX_CONTROL: usize = 1024 * 1024;
 const MAGIC: &[u8; 4] = b"RSPC";

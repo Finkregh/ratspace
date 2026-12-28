@@ -1,0 +1,197 @@
+//! Spawn on the owning host. Only import the pane named in its reply, even
+//! if other viewers open shells between our request and the workspace update.
+use super::*;
+use crate::{
+    api::{Request, Response, RpcError},
+    session::remote::{Launch, LaunchKind},
+};
+use ratspace_protocol::{COMPONENTS, INPUT, SPAWN, model::ComponentRequest};
+use std::{sync::mpsc::SyncSender, time::Instant};
+
+impl State {
+    pub(in crate::compositor::state::api) fn queue_remote_shell(
+        &mut self,
+        opened: Option<Opened>,
+        tx: channel::Sender<Dispatch>,
+        request: &Request,
+        reply: &SyncSender<Response>,
+        deadline: Instant,
+    ) -> Result<()> {
+        let params = &request.params;
+        let key = params["target"].as_str().context("missing target")?;
+        ensure!(!self.workspace_focus_blocked(), "Workspace is busy");
+        let mux = self.multiplexer.as_ref().context("workspace unavailable")?;
+        ensure!(mux.panes().count() < 512, "Too many panes to import");
+        let link = self.api.imports.get(key);
+        let fresh = link.is_none();
+        let (meta, caps) = if let Some(link) = link {
+            ensure!(
+                link.sender.is_some(),
+                "Workspace offline. Retry the session first"
+            );
+            (&*link.latest, link.capabilities)
+        } else {
+            let open = opened
+                .as_ref()
+                .context("Workspace disconnected. Try again")?;
+            (&open.meta, open.client.capabilities)
+        };
+        Self::validate_workspace(meta)?;
+        ensure!(meta.panes.len() < 512, "Too many panes on the host");
+        let required = SPAWN | COMPONENTS | INPUT;
+        ensure!(
+            caps & required == required,
+            "Upgrade Ratspace on {key} to create remote panes"
+        );
+        let (pane, tab) = match Pick::parse(params, meta)? {
+            Pick::Workspace => (0, None),
+            Pick::Tab(id) => (0, Some(id)),
+            Pick::Pane(n) => {
+                // Pinned panes can occur in more than one branch of the tree.
+                let parent = params.get("parent_tab");
+                let tab = meta
+                    .tabs
+                    .iter()
+                    .find(|t| t.panes.contains(&n) && parent.is_none_or(|id| id == &t.id))
+                    .context("Pane moved. Refresh the session")?;
+                (n, Some(tab.id.clone()))
+            }
+        };
+        if fresh {
+            self.start_import(opened.context("Workspace disconnected")?, tx, false)?;
+        }
+        let link = self.api.imports.get_mut(key).unwrap();
+        link.launches.retain(|p| p.deadline > Instant::now());
+        ensure!(link.launches.len() < 16, "Too many pending launches");
+        let token = Launch::next_token();
+        if let Err(error) = link.sender.as_ref().context("Workspace offline")?.send(
+            ratspace_protocol::Kind::Component,
+            pane,
+            &ComponentRequest::Spawn { token, tab },
+        ) {
+            if fresh {
+                let _ = self.disconnect_workspace(key);
+            }
+            return Err(error);
+        }
+        link.launches.push(Launch {
+            token,
+            kind: LaunchKind::Shell,
+            request: request.id.clone(),
+            reply: reply.clone(),
+            deadline,
+        });
+        Ok(())
+    }
+
+    pub(in crate::compositor::state::api) fn serve_remote_shell(
+        &mut self,
+        target: u64,
+        tab: Option<&str>,
+    ) -> Result<PaneId, RpcError> {
+        if self.workspace_focus_blocked() {
+            return Err(RpcError::invalid("Remote workspace is busy"));
+        }
+        let restore = !self.detached();
+        let mux = self
+            .multiplexer
+            .as_mut()
+            .ok_or_else(|| RpcError::not_found("workspace"))?;
+        if mux.panes().count() >= 512 {
+            return Err(RpcError::invalid("Too many panes on the host"));
+        }
+        let original = mux.active_pane_id();
+        let surface = self.app_focus.clone();
+        let source = PaneId::from_external(target);
+        if target != 0
+            && source.is_none_or(|id| {
+                self.closing_panes.contains(&id)
+                    || mux
+                        .pane(id)
+                        .is_none_or(|p| !p.is_open() || p.remote().is_some())
+            })
+        {
+            return Err(RpcError::not_found("remote pane"));
+        }
+        if let Some(tab) = tab {
+            let index = mux
+                .tab_info()
+                .find(|t| {
+                    t.id == tab
+                        && t.panes
+                            .iter()
+                            .any(|id| mux.pane(*id).is_some_and(|p| p.remote().is_none()))
+                        && source.is_none_or(|id| t.panes.contains(&id))
+                })
+                .map(|t| t.index)
+                .ok_or_else(|| RpcError::invalid("Remote tab changed. Refresh the session"))?;
+            mux.select_tab(index);
+        } else if source.is_some() {
+            return Err(RpcError::invalid("Missing remote tab"));
+        }
+        if let Some(id) = source {
+            mux.focus_pane(id);
+        }
+        let spec = self.shell_in_active_directory();
+        let result = self.launch_terminal(None, spec.as_ref());
+        if restore || result.is_err() {
+            let _ = self.api_focus_target(original, surface);
+        }
+        if result.is_ok() {
+            self.schedule_save();
+        }
+        result
+    }
+
+    pub(in crate::compositor::state::api) fn finish_remote_shell(
+        &mut self,
+        key: &str,
+        pane: u64,
+    ) -> Result<Value, RpcError> {
+        let link = self
+            .api
+            .imports
+            .get_mut(key)
+            .ok_or_else(|| RpcError::not_found("workspace"))?;
+        let meta = link.latest.clone();
+        if !meta
+            .panes
+            .iter()
+            .any(|p| p.id == pane && p.component.is_none())
+            || !meta.tabs.iter().any(|t| t.panes.contains(&pane))
+        {
+            return Err(RpcError::not_found("new remote terminal"));
+        }
+        let pick = Pick::Pane(pane);
+        let before = link.selection.clone();
+        link.selection.add(&pick, &meta);
+        if link.selection != before
+            && let Err(error) = self.project(key, meta, Some(&pick))
+        {
+            if let Some(link) = self.api.imports.get_mut(key) {
+                link.selection = before;
+            }
+            return Err(error.into());
+        }
+        let id = self
+            .remote_ids(key)
+            .get(&pane)
+            .copied()
+            .ok_or_else(|| RpcError::not_found("imported terminal"))?;
+        self.schedule_save();
+        self.api_focus_target(id, None)?;
+        Ok(json!({"id":id.external(), "target":key, "remote_pane":format!("pane-{pane}")}))
+    }
+
+    pub(in crate::compositor::state::api) fn discard_unused_import(&mut self, key: &str) {
+        if self.api.imports.get(key).is_some_and(|c| {
+            c.launches.is_empty()
+                && c.selection == Default::default()
+                && !c.desktop
+                && c.forwards.is_empty()
+                && !c.clipboard
+        }) {
+            let _ = self.disconnect_workspace(key);
+        }
+    }
+}
