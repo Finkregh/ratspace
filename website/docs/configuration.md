@@ -133,6 +133,8 @@ font_size = 18.0
 
 Under `[compositor.animations]`, set durations in milliseconds, such as `tab_ms = 140`. Use `0` to skip one animation or `enabled = false` to disable all.
 
+In Space, a small rat follows the connection when a component receives data. Set `transfer_style = "dot"` under `[compositor.animations]` to use a dot instead, or `transfer_ms = 0` to hide the animation.
+
 Session rendering follows the display refresh rate up to 60 FPS. Change `max_fps` under `[output]` to set a different limit. Check it with `ratspace workspace stats`.
 
 ## Wallpaper

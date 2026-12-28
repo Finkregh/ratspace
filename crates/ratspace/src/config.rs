@@ -9,7 +9,7 @@ mod load;
 mod notifications;
 pub(crate) use notifications::{Corner, NotificationConfig};
 
-pub(crate) use animations::Animations;
+pub(crate) use animations::{Animations, TransferStyle};
 
 /// Name of the Wayland display environment variable.
 pub(crate) const WAYLAND_DISPLAY: &str = "WAYLAND_DISPLAY";

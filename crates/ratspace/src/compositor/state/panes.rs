@@ -182,7 +182,12 @@ impl State {
                 .terminal_renderer
                 .as_mut()
                 .context("terminal renderer not initialized")?
-                .draw_space(&self.space, multiplexer, &hidden);
+                .draw_space(
+                    &self.space,
+                    multiplexer,
+                    &hidden,
+                    self.animations.transfer_style,
+                );
         }
         if multiplexer.active_tab_empty() {
             let stars = self

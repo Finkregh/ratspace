@@ -3,6 +3,14 @@ use serde::Deserialize;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum TransferStyle {
+    #[default]
+    Rat,
+    Dot,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(from = "Settings")]
 pub(crate) struct Animations {
     pub enabled: bool,
@@ -14,6 +22,7 @@ pub(crate) struct Animations {
     pub open: Duration,
     pub close: Duration,
     pub transfer: Duration,
+    pub transfer_style: TransferStyle,
     pub bar_in: Duration,
     pub bar_out: Duration,
 }
@@ -31,6 +40,7 @@ struct Settings {
     open_ms: u16,
     close_ms: u16,
     transfer_ms: u16,
+    transfer_style: TransferStyle,
     bar_in_ms: u16,
     bar_out_ms: u16,
 }
@@ -51,6 +61,7 @@ impl From<Settings> for Animations {
             open: ms(settings.open_ms),
             close: ms(settings.close_ms),
             transfer: ms(settings.transfer_ms),
+            transfer_style: settings.transfer_style,
             bar_in: ms(settings.bar_in_ms),
             bar_out: ms(settings.bar_out_ms),
         }

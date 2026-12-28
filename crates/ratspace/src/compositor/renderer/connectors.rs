@@ -1,5 +1,11 @@
 //! Draw component links below panes, then join them to each pane's own frame.
 
+pub(super) mod rat;
+mod route;
+
+use crate::config::TransferStyle;
+use route::Route;
+
 use ratatui::{
     buffer::{Buffer, CellDiffOption},
     layout::Rect,
@@ -60,10 +66,6 @@ enum Mark {
 }
 
 impl Port {
-    fn distance(&self, other: &Self) -> i64 {
-        (self.x - other.x).abs() + (self.y - other.y).abs()
-    }
-
     fn join(&self, cells: &mut Buffer) {
         // A top edge is a title strip, so its connector stops one cell above it.
         if matches!(self.mark, Mark::Join("╵")) {
@@ -248,28 +250,6 @@ fn draw_step(
 #[derive(Default)]
 pub(super) struct Ports(Vec<(PaneId, Port)>);
 
-/// Walk the same three legs as draw_step, in source order. The midpoint must
-/// round toward the smaller coordinate even when the signal travels backwards.
-fn pulse(ports: &mut [Port; 2], step: i64, yellow: Color) -> Option<(u16, u16)> {
-    let vertical = ports[0].vertical;
-    let coordinates = |p: &Port| if vertical { (p.y, p.x) } else { (p.x, p.y) };
-    let (start, y1) = coordinates(&ports[0]);
-    let (end, y2) = coordinates(&ports[1]);
-    let mid = middle(start.min(end), start.max(end));
-    let first = (mid - start).abs();
-    let turn = (y2 - y1).abs();
-    let length = (end - start).abs() + turn;
-    if step == 0 || step == length {
-        ports[usize::from(step == length)].highlight = Some(yellow);
-        return None;
-    }
-    let across = (step - first).clamp(0, turn);
-    let u = start + (end - start).signum() * (step - across);
-    let v = y1 + (y2 - y1).signum() * across;
-    let (x, y) = if vertical { (v, u) } else { (u, v) };
-    Some((x.try_into().ok()?, y.try_into().ok()?))
-}
-
 impl Ports {
     pub(super) fn join(&self, id: PaneId, cells: &mut Buffer) {
         for (pane, port) in &self.0 {
@@ -286,7 +266,9 @@ pub(super) fn draw_space(
     mux: &Multiplexer,
     hidden: &[PaneId],
     now: Instant,
+    transfer_style: TransferStyle,
 ) -> Ports {
+    let cell = renderer.cell_pixel_size();
     let cells = &mut renderer.cells;
     let ui = &renderer.ui;
     let framed = renderer.pane_style.space_frame(false).is_some();
@@ -349,17 +331,26 @@ pub(super) fn draw_space(
                         a.vertical,
                     ));
                 }
-                let length = ends[0].distance(&ends[1]);
-                if let Some(step) = renderer.transfers.step(source, target, now, length) {
-                    // The title strip covers the destination port. Keep the final
-                    // flash on the visible arrow just outside it.
-                    let step = if length > 1 {
-                        step.clamp(1, length - 1)
-                    } else {
-                        step
-                    };
-                    if let Some(dot) = pulse(&mut ends, step, yellow) {
-                        dots.push(dot);
+                // Adjacent panes have no exposed wire to run along.
+                if (a.x - b.x).abs() + (a.y - b.y).abs() == 1 {
+                    if let Some(step) = renderer.transfers.step(source, target, now, 1) {
+                        ends[step as usize].highlight = Some(yellow);
+                    }
+                } else if transfer_style == TransferStyle::Dot {
+                    let path = Route::track(&ends, (1, 1));
+                    if let Some(step) = renderer.transfers.step(source, target, now, path.length) {
+                        // Keep the dot on the exposed wire, clear of the pane headers.
+                        let (x, y) = path.at(step.clamp(1, path.length - 1));
+                        if let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) {
+                            dots.push((x, y));
+                        }
+                    }
+                } else {
+                    let path = Route::pixels(&ends, cell);
+                    if let Some(step) = renderer.transfers.step(source, target, now, path.length)
+                        && let Some(layer) = renderer.rats.layer(&path, step, cell, cells.area)
+                    {
+                        renderer.pane_fonts.layers.push(layer);
                     }
                 }
                 let [a, b] = ends;
@@ -458,27 +449,6 @@ pub(super) fn join_tiled(
 mod tests {
     use super::*;
     use ratatui::buffer::CellWidth;
-
-    #[test]
-    fn pulse_follows_both_turns_in_either_direction() {
-        let a = Bounds::new(0, 0, 3, 3);
-        let b = Bounds::new(7, 2, 3, 3);
-        for (source, target) in [(a, b), (b, a), (a, b.transpose()), (b.transpose(), a)] {
-            let mut cells = Buffer::empty(Rect::new(0, 0, 10, 10));
-            let mut ends = route(source, target, Some((&mut cells, Color::Gray, true))).unwrap();
-            let length = ends[0].distance(&ends[1]);
-            let mut previous = (ends[0].x, ends[0].y);
-            for step in 1..length {
-                let point = pulse(&mut ends, step, Color::Yellow).unwrap();
-                assert_ne!(cells[point].symbol(), " ");
-                let next = (i64::from(point.0), i64::from(point.1));
-                assert_eq!(previous.0.abs_diff(next.0) + previous.1.abs_diff(next.1), 1);
-                previous = next;
-            }
-            assert_eq!(pulse(&mut ends, length, Color::Yellow), None);
-            assert_eq!(ends[1].highlight, Some(Color::Yellow));
-        }
-    }
 
     #[test]
     fn touching_frames_join_only_along_the_shared_edge() {

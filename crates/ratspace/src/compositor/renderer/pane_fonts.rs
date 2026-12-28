@@ -20,7 +20,7 @@ type Area = Rectangle<i32, Logical>;
 pub(super) struct PaneFonts {
     cache: FxHashMap<PaneId, Raster>,
     images: FxHashMap<PaneId, (std::sync::Weak<[u8]>, MemoryRenderBuffer)>,
-    layers: Vec<FontLayer>,
+    pub(super) layers: Vec<FontLayer>,
     translucent: bool,
 }
 

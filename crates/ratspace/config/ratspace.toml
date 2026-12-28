@@ -168,6 +168,7 @@ detach_on_close = false # Set to true to keep programs running after closing the
 
 [compositor.animations]
 enabled = true
+transfer_style = "rat" # rat or dot
 # Durations in milliseconds. Use 0 to skip a transition.
 pane_ms = 220
 tab_ms = 220

@@ -15,7 +15,7 @@ use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 use smithay::utils::Rectangle;
 
 use crate::{
-    config::{Config, StatusColors, UiThemeConfig},
+    config::{Config, StatusColors, TransferStyle, UiThemeConfig},
     multiplexer::{Multiplexer, MultiplexerAction, Pane, PaneId},
     terminal::{buffer, status::State as ProgramState},
 };
@@ -240,6 +240,7 @@ pub(super) struct TerminalRenderer {
     renderer: RatatuiSmithay,
     pub(super) transfers: super::transfers::Transfers,
     pub(super) connections: Vec<super::state::space::links::Connection>,
+    rats: connectors::rat::Rats,
     pane_fonts: pane_fonts::PaneFonts,
     tab_renderer: RatatuiSmithay,
     pub(super) toasts: Option<toast::Toasts>,
@@ -388,6 +389,7 @@ impl TerminalRenderer {
         space: &Space,
         mux: &Multiplexer,
         hidden: &[PaneId],
+        transfer_style: TransferStyle,
     ) -> Result<()> {
         use super::state::space::Target;
         self.renderer.set_background_alpha(255);
@@ -413,7 +415,7 @@ impl TerminalRenderer {
         );
         let now = std::time::Instant::now();
         snapshots::draw(&mut self.cells, space, mux, &self.ui);
-        let ports = connectors::draw_space(self, space, mux, hidden, now);
+        let ports = connectors::draw_space(self, space, mux, hidden, now, transfer_style);
         for exit in &space.exits {
             let scale = exit.scale(now);
             let width = (f64::from(exit.frame.area.width) * scale).round() as u16;
@@ -607,6 +609,7 @@ impl TerminalRenderer {
             renderer,
             connections: Vec::new(),
             transfers: super::transfers::Transfers::new(config.compositor.animations.transfer),
+            rats: Default::default(),
             pane_fonts: Default::default(),
             tab_renderer,
             toasts: None,

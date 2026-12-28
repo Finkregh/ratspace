@@ -89,7 +89,7 @@ impl Transfers {
     }
 
     /// Only a rendered connector requests another frame. Wake when its marker
-    /// advances one cell, capped at 50 fps, then once more to clear the arrow.
+    /// moves, capped at 50 fps, then once more to clear the arrow.
     pub(super) fn step(
         &mut self,
         source: PaneId,
@@ -128,7 +128,7 @@ impl Transfers {
 
 impl Link {
     fn start(&mut self, next_frame: &mut Option<Instant>, duration: Duration) {
-        // Coalesce bursts without restarting the dot halfway along the link.
+        // Coalesce bursts without restarting the animation halfway along the link.
         let now = Instant::now();
         if self
             .started

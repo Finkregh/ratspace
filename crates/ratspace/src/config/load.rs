@@ -165,6 +165,7 @@ mod tests {
             r#"
                 [compositor.animations]
                 pane_ms = 115
+                transfer_style = "dot"
                 [bindings.multiplexer]
                 leader = "alt"
                 [bindings.space]
@@ -176,6 +177,12 @@ mod tests {
         assert_eq!(config.font.size, defaults.font.size);
         let animations = config.compositor.animations;
         assert!(animations.enabled);
+        assert_eq!(
+            defaults.compositor.animations.transfer_style,
+            crate::config::TransferStyle::Rat
+        );
+        assert_eq!(animations.transfer_style, crate::config::TransferStyle::Dot);
+        assert_eq!(animations.transfer, defaults.compositor.animations.transfer);
         assert_eq!(animations.pane.as_millis(), 115);
         assert_eq!(animations.tab, defaults.compositor.animations.tab);
         assert_eq!(config.bindings.multiplexer.leader, "alt");
@@ -213,6 +220,7 @@ mod tests {
         for contents in [
             "[font",
             "font.size = false",
+            r#"compositor.animations.transfer_style = "unknown""#,
             r#"keyboard.layout = "fr\u0000""#,
         ] {
             fs::write(&path, contents).unwrap();
