@@ -287,6 +287,7 @@ Run [`ratspace open work --json`](sessions.md) and connect to the returned `sock
 | `session.create` | Optional `name` and `size` | New session, or an error if the name is taken |
 | `session.open` | Optional `name` and `size` | Running session, restored desktop or new session |
 | `session.rename` | Current `name` and unused `new_name` | Rename the connected session and its checkpoint. Returns `{"name":"orbit"}` |
+| `session.upgrade` | Current `name` | Installed local CLI only. Returns `{"upgraded":"work","terminals":2}` from the replacement host. Other API clients must reconnect. |
 | `session.save` | None | Save the layout and return `{"saved":"work"}` |
 | `session.saved` | None | Array of names with checkpoints, including live sessions |
 | `session.forget` | `name` | Remove a stopped session's checkpoint and return `{"forgotten":"work"}` |

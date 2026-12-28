@@ -24,11 +24,23 @@ To use two sessions side by side, [import panes](remotes.md#import-into-your-cur
 | <kbd>r</kbd> | Reload settings |
 | <kbd>d</kbd> then <kbd>y</kbd> | Stop programs and delete the saved layout. Project files stay on disk. |
 
+## Upgrade a running session
+
+Install the new binary at the same path. Close graphical apps, then run this on the machine hosting the session.
+
+```sh
+ratspace session upgrade work
+```
+
+Shells and terminal jobs keep running. The local viewer stays attached, built-in components reopen and imported panes reconnect. Relaunch graphical apps from their original shells. Detach and reattach to update the viewer itself.
+
+**Older hosts need a one-time restart.** If the running version lacks upgrade support, save your work before using `ratspace session restart work`. This closes programs and disconnects viewers.
+
 ## Restore after a restart
 
-After upgrading Ratspace, save your work and run `ratspace session restart work`. This closes programs and disconnects viewers. Reconnect with `ratspace attach work`.
+Run `ratspace open work` after a reboot or session stop. Ratspace restores tabs, pane positions and component connections. Shells start fresh in their previous directories. Unsaved edits and scrollback are lost.
 
-After a reboot or session stop, use `ratspace open work`. In both cases Ratspace restores tabs, pane positions and component connections. Shells start fresh in their previous directories. Reopen graphical apps manually. Unsaved edits and scrollback are lost.
+Imported panes reconnect to the original session. If the source restarted too, check the session and run `ratspace retry server:work` to accept the replacement. Enable clipboard sharing and port forwarding again if needed.
 
 ### Resume a command
 
@@ -51,7 +63,8 @@ Press <kbd>y</kbd> then <kbd>Enter</kbd> to rerun, or <kbd>Enter</kbd> for a she
 | Reload settings | `ratspace -s work reload` |
 | Switch | `ratspace -s work switch docs` |
 | Detach | `ratspace detach work` |
-| Restart with the installed version | `ratspace session restart work` |
+| Upgrade and keep terminal jobs | `ratspace session upgrade work` |
+| Restart and close programs | `ratspace session restart work` |
 | Stop and save | `ratspace session stop work` |
 
 ## Run without a display
