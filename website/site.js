@@ -44,17 +44,3 @@ twinkle()
 addEventListener('resize', resize)
 reduced.addEventListener('change', twinkle)
 document.addEventListener('visibilitychange', twinkle)
-
-// Keep the player off the network until someone presses play.
-$('.video-preview').addEventListener('click', event => {
-  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-  event.preventDefault()
-  const player = document.createElement('iframe')
-  player.src = 'https://www.youtube-nocookie.com/embed' + event.currentTarget.pathname + '?autoplay=1&playsinline=1'
-  player.title = 'Ratspace First Look: A Linux Desktop with Superpowers'
-  player.allow = 'autoplay; encrypted-media; picture-in-picture; web-share'
-  player.allowFullscreen = true
-  player.referrerPolicy = 'strict-origin-when-cross-origin'
-  event.currentTarget.replaceWith(player)
-  player.focus()
-})
