@@ -197,12 +197,23 @@ impl State {
                             let _ = self.answer(&req);
                         }
                     }
+                    // An empty viewer cannot subscribe to a pane. Recheck the live
+                    // workspace so a second viewer cannot race the first shell.
+                    Message::Action(0, action)
+                        if peer.caps & ratspace_protocol::INPUT != 0
+                            && matches!(action.as_str(), "tab" | "split")
+                            && peer.meta.as_ref().is_some_and(|m| m.panes.is_empty())
+                            && self
+                                .multiplexer
+                                .as_ref()
+                                .is_some_and(|m| m.panes().all(|(_, p)| p.remote().is_some())) =>
+                    {
+                        peer.check = now;
+                        self.stream_action(0, "tab");
+                    }
                     Message::Action(n, action)
                         if peer.caps & ratspace_protocol::INPUT != 0
-                            && (peer.view.panes.contains(&n)
-                                || (n == 0
-                                    && action == "tab"
-                                    && peer.meta.as_ref().is_some_and(|m| m.panes.is_empty()))) =>
+                            && peer.view.panes.contains(&n) =>
                     {
                         peer.check = now;
                         self.stream_action(n, &action);

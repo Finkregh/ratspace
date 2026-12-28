@@ -29,6 +29,34 @@ fn next(c: &mut Client, b: &mut Option<ratatui::buffer::Buffer>) {
 }
 
 #[test]
+fn an_empty_viewer_can_start_one_shell_without_a_pane_subscription() {
+    let home = Home::new();
+    let info = home.run(&["open", "streams"]);
+    for action in ["split", "tab"] {
+        let panes = home.run(&["pane", "list"]);
+        home.run(&["close", panes[0]["id"].as_str().unwrap()]);
+        super::until(|| home.run(&["workspace", "snapshot"])["mode"] == "splash");
+        let mut client =
+            Client::connect(local(Path::new(info["socket"].as_str().unwrap())).unwrap()).unwrap();
+        client
+            .socket()
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        assert!(matches!(client.receive().unwrap(), Change::Workspace(w) if w.panes.is_empty()));
+        for _ in 0..2 {
+            client
+                .sender
+                .send(ratspace_protocol::Kind::Action, 0, action)
+                .unwrap();
+        }
+        super::until(|| home.run(&["workspace", "snapshot"])["mode"] == "multiplexer");
+        let panes = home.run(&["pane", "list"]);
+        assert_eq!(panes.as_array().unwrap().len(), 1);
+        assert!(panes[0]["command"].is_null());
+    }
+}
+
+#[test]
 fn the_focused_import_controls_the_grid_until_it_unsubscribes() {
     let home = Home::new();
     let info = home.run(&["open", "streams"]);

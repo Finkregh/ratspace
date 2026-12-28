@@ -120,6 +120,20 @@ impl View {
                 }
             }
         }
+        if meta.panes.is_empty() {
+            let hint = if b.area.width >= 32 {
+                "Press Enter to open a terminal"
+            } else {
+                "Enter: open terminal"
+            };
+            b.set_stringn(
+                b.area.width.saturating_sub(hint.len() as u16) / 2,
+                (b.area.height - 1) / 2,
+                hint,
+                b.area.width as usize,
+                Style::new().fg(GOLD),
+            );
+        }
         let status = if self.confirm.is_some() {
             format!(" [c] Close on {}   [Esc] Cancel", meta.host)
         } else if let Some(mode) = self.mode {

@@ -193,6 +193,12 @@ impl View {
     fn update(&mut self, tx: &Sender, change: Change) -> Result<()> {
         match change {
             Change::Workspace(meta) => {
+                if meta.panes.is_empty() {
+                    self.confirm = None;
+                    self.mode = None;
+                    self.drag = None;
+                    self.camera.zoom = 0.;
+                }
                 self.camera
                     .positions
                     .retain(|id, _| meta.panes.iter().any(|p| p.id == *id));

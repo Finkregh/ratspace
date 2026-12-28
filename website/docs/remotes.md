@@ -122,7 +122,8 @@ Use <kbd>Alt</kbd>+<kbd>Space</kbd> to arrange panes and <kbd>Alt</kbd>+<kbd>D</
 
 | Hold <kbd>Alt</kbd> and press | Action |
 | --- | --- |
-| <kbd>N</kbd> / <kbd>T</kbd> / <kbd>C</kbd> | Split, open a tab or pick a component |
+| <kbd>N</kbd> or <kbd>Enter</kbd> | Open a terminal. In an empty session, <kbd>Enter</kbd> alone works too. |
+| <kbd>T</kbd> / <kbd>C</kbd> | Open a tab or pick a component |
 | <kbd>H</kbd> / <kbd>L</kbd> | Focus a pane |
 | <kbd>1</kbd> to <kbd>9</kbd> | Switch tabs |
 | <kbd>M</kbd> / <kbd>R</kbd> | Move or resize with arrows. Press <kbd>Enter</kbd> to finish |

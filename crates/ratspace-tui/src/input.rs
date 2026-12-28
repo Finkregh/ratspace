@@ -53,6 +53,20 @@ impl View {
             let leader = k
                 .modifiers
                 .contains(self.leader.unwrap_or(KeyModifiers::ALT));
+            if self.meta.as_ref().is_some_and(|m| m.panes.is_empty()) {
+                if leader && k.code == K::Char('d') {
+                    return Ok(false);
+                }
+                if k.kind == KeyEventKind::Press
+                    && ((k.modifiers.is_empty() && k.code == K::Enter)
+                        || (leader && matches!(k.code, K::Enter | K::Char('n' | 't'))))
+                {
+                    // There is no pane to split. Older hosts also accept tab on ID zero.
+                    tx.send(Kind::Action, 0, "tab")?;
+                    self.follow_new = true;
+                }
+                return Ok(true);
+            }
             if leader && let K::Char(mode @ ('m' | 'r')) = k.code {
                 self.mode = (self.mode != Some(mode)).then_some(mode);
                 return Ok(true);
