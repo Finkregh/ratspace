@@ -2447,7 +2447,7 @@ fn only_the_focused_terminal_can_replace_the_clipboard_with_osc52() {
         home.run(&["capture", "-b", "pane-2"])["text"]
             .as_str()
             .unwrap()
-            .trim_end()
+            .replace('\n', "")
             .ends_with("focused")
     });
 }
