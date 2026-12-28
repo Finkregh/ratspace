@@ -31,6 +31,8 @@ pub(crate) use pane::{Destination, Pane};
 #[serde(rename_all = "PascalCase")]
 pub(crate) enum MultiplexerAction {
     ToggleComponent,
+    /// Run a program without creating a terminal.
+    Exec,
     Copy,
     Paste,
     /// Show the status bar while the binding is held.

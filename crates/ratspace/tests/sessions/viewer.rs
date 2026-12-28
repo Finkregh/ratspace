@@ -866,6 +866,28 @@ fn sessions_component_switches_and_closes_its_own_pane() {
 }
 
 #[test]
+fn exec_shortcut_runs_in_the_shell_directory_without_creating_a_pane() {
+    let home = Home::new();
+    home.config(r#"
+        [bindings.multiplexer]
+        keys = [{ key = "v", action = "Exec", command = ["sh", "-c", 'echo "$RATSPACE_PANE $1" > result', "test", "literal $HOME"] }]
+    "#);
+    let project = home.0.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    let peer = Viewer::attach(&home.run(&["open", "work"]));
+    let pid = home.run(&["pane", "inspect", "pane-1"])["pid"]
+        .as_u64()
+        .unwrap();
+    home.run(&["send", "-b", "pane-1", "--submit", "cd project"]);
+    until(|| std::fs::read_link(format!("/proc/{pid}/cwd")).unwrap() == project);
+    peer.shortcut(55, false);
+    until(|| {
+        std::fs::read_to_string(project.join("result")).is_ok_and(|s| s == "pane-1 literal $HOME\n")
+    });
+    assert_eq!(home.run(&["pane", "list"]).as_array().unwrap().len(), 1);
+}
+
+#[test]
 fn pane_and_tab_shortcuts_inherit_the_live_directory_unless_shift_is_held() {
     const N: u32 = 57;
     const T: u32 = 28;

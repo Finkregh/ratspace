@@ -31,8 +31,8 @@ impl Bindings {
                 .keys
                 .iter()
                 .chain(&movement.keys)
-                .any(|b| b.component.is_some()),
-            "component shortcuts belong in multiplexer or space bindings"
+                .any(|b| b.component.is_some() || b.command.is_some()),
+            "component and command shortcuts belong in multiplexer or space bindings"
         );
         Ok(Self {
             terminal,
@@ -47,6 +47,7 @@ impl Bindings {
 /// A validated multiplexer key binding ready for input matching.
 pub(super) struct KeyBinding {
     pub(super) component: Option<String>,
+    pub(super) command: Option<Vec<String>>,
     /// Key code that triggers this action.
     pub(super) key: KeyCode,
     /// Modifiers required with the key.
@@ -93,6 +94,7 @@ pub(super) fn terminal_bindings(
         .into_iter()
         .map(|(key, action)| KeyBinding {
             component: None,
+            command: None,
             key: KeyCode::Char(key),
             modifiers: KeyModifiers::CONTROL | KeyModifiers::SHIFT,
             action,
@@ -146,7 +148,19 @@ fn resolve_bindings(
             (Some(_), _) => bail!("component is only valid for ToggleComponent"),
             _ => {}
         }
+        if binding.action == MultiplexerAction::Exec {
+            let args = binding.command.as_deref().unwrap_or_default();
+            if args.first().is_none_or(|program| program.trim().is_empty()) {
+                bail!("Exec requires a command");
+            }
+            if args.iter().any(|arg| arg.contains('\0')) {
+                bail!("command must not contain NUL bytes");
+            }
+        } else if binding.command.is_some() {
+            bail!("command is only valid for Exec");
+        }
         resolved.push(KeyBinding {
+            command: binding.command.clone(),
             component: binding.component.clone(),
             key,
             modifiers,
@@ -482,6 +496,20 @@ mod tests {
             (Keysym::KP_4, KeyCode::Char('4')),
         ] {
             assert_eq!(super::crossterm_key(keypad), Some(key));
+        }
+    }
+
+    #[test]
+    fn exec_requires_an_executable_and_literal_arguments() {
+        for invalid in [
+            r#"{ key = "v", action = "Exec" }"#,
+            r#"{ key = "v", action = "Exec", command = [] }"#,
+            r#"{ key = "v", action = "Exec", command = [" "] }"#,
+            r#"{ key = "v", action = "Exec", command = ["vpn.sh", "a\u0000b"] }"#,
+            r#"{ key = "v", action = "NewPane", command = ["vpn.sh"] }"#,
+        ] {
+            let config = toml::from_str(&format!("keys = [{invalid}]")).unwrap();
+            assert!(ModeBindings::resolve(&config).is_err(), "{invalid}");
         }
     }
 

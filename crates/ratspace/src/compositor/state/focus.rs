@@ -298,6 +298,7 @@ impl State {
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
         // Defer focus changes until Smithay finishes dispatching the key event.
         let mut component = None;
+        let mut command = None;
         let mut binding_action = None;
         let mut vt_switch = None;
         let mut splash_key = None;
@@ -502,6 +503,7 @@ impl State {
                         })
                         .map(|binding| {
                             component = binding.component.clone();
+                            command = binding.command.clone();
                             binding.action
                         })
                         .filter(|action| match action {
@@ -733,6 +735,24 @@ impl State {
                     && let Err(error) = self.toggle_space_fullscreen()
                 {
                     self.stop_with_error(error.context("toggle space fullscreen"));
+                }
+            }
+            Some(MultiplexerAction::Exec) => {
+                if let Some(argv) = command {
+                    let mut process = std::process::Command::new(&argv[0]);
+                    process.args(&argv[1..]);
+                    if let Some(cwd) = self
+                        .shell_in_active_directory()
+                        .map(|s| s.cwd)
+                        .or_else(dirs::home_dir)
+                    {
+                        process.current_dir(cwd);
+                    }
+                    let pane = self
+                        .multiplexer
+                        .as_ref()
+                        .and_then(|mux| mux.active_pane().map(|_| mux.active_pane_id()));
+                    self.host.run_background(pane, process);
                 }
             }
             Some(MultiplexerAction::ToggleComponent) => {

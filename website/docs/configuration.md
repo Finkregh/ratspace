@@ -76,6 +76,14 @@ Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> to navigate scrollback. 
 
 </details>
 
+## Run a command
+
+Add a shortcut to `[bindings.multiplexer].keys` and run `ratspace reload`. `Exec` runs in the background in the active pane's directory. Each argument is passed literally.
+
+```toml
+{ key = "v", action = "Exec", command = ["vpn.sh", "select"] },
+```
+
 ## Keyboard layout
 
 Set an XKB layout and run `ratspace reload`. Omit `layout` to use the XKB default.

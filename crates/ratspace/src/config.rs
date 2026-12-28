@@ -361,6 +361,8 @@ pub(crate) struct MultiplexerBinding {
     /// Built-in component name or executable for ToggleComponent.
     #[serde(default)]
     pub(crate) component: Option<String>,
+    /// Executable followed by literal arguments.
+    pub(crate) command: Option<Vec<String>>,
     /// Key that triggers the configured action.
     pub(crate) key: String,
     /// Additional modifiers required for this binding.
