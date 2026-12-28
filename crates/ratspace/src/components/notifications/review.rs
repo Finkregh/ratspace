@@ -58,7 +58,7 @@ impl Review {
 
     pub fn event(&mut self, event: Event) -> Option<io::Result<()>> {
         let Event::Key(key) = event else { return None };
-        if key.kind != crossterm::event::KeyEventKind::Press {
+        if key.kind == crossterm::event::KeyEventKind::Release {
             return None;
         }
         match key.code {
@@ -67,6 +67,7 @@ impl Review {
                 self.scroll = self.scroll.saturating_add(1).min(self.end)
             }
             KeyCode::Up | KeyCode::Char('k') => self.scroll = self.scroll.saturating_sub(1),
+            _ if key.kind == crossterm::event::KeyEventKind::Repeat => return None,
             _ => match &self.kind {
                 Kind::Approval(number) => {
                     let approved = key.code == KeyCode::Char('y');

@@ -24,6 +24,7 @@ Hold <kbd>Super</kbd> for these shortcuts. To change it, set `leader` in each mo
 | <kbd>N</kbd> or <kbd>Enter</kbd> | Open a terminal |
 | <kbd>Q</kbd> or <kbd>Shift</kbd> + <kbd>Q</kbd> | Close the pane |
 | <kbd>H</kbd> / <kbd>L</kbd> | Previous or next pane. In Space, cycle across tabs. |
+| <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Focus the pane in that direction. In Space, pan the view. |
 | <kbd>A</kbd> / <kbd>Shift</kbd> + <kbd>A</kbd> | [Jump to an alert](api.md#program-status) or return |
 | <kbd>M</kbd> / <kbd>R</kbd> | Move or resize with arrows. <kbd>Enter</kbd> finishes. |
 | <kbd>E</kbd> | Open scrollback in your editor |
@@ -39,6 +40,15 @@ Hold <kbd>Super</kbd> for these shortcuts. To change it, set `leader` in each mo
 | <kbd>D</kbd> | Detach from your [session](sessions.md) |
 
 New panes and tabs inherit the current directory. Add <kbd>Shift</kbd> to <kbd>Super</kbd>+<kbd>N</kbd> or <kbd>Super</kbd>+<kbd>T</kbd> to start in your home directory.
+
+To choose a split direction, add these bindings to `[bindings.multiplexer].keys`. They apply to the Split layout. In Space, Super+S still selects a snapshot.
+
+```toml
+{ key = "v", action = "SplitRight" },
+{ key = "s", action = "SplitDown" },
+```
+
+The focused terminal can copy text to your clipboard with OSC 52, including over SSH. Clipboard reads are ignored.
 
 <kbd>Ctrl</kbd>+click a path like `src/main.rs:42:7` to jump there in [Explorer](components.md#explorer), or an underlined URL to open it.
 
@@ -66,20 +76,20 @@ Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> to navigate scrollback. 
 
 </details>
 
-### Popups
+## Run a command
 
-Open any terminal program in a floating pane over your tab, like tmux's `display-popup`. Press the same shortcut again to close it, or quit the program. It starts in the current pane's directory.
+Add a shortcut to `[bindings.multiplexer].keys` and run `ratspace reload`. `Exec` runs in the background in the active pane's directory. Each argument is passed literally.
 
 ```toml
-[bindings.multiplexer]
-keys = [
-  # ...the default shortcuts: this list replaces them
-  { key = "g", with = "alt", action = "Popup", command = ["lazygit"] },
-  { key = "s", with = "alt", action = "Popup", command = ["systemctl-tui"], width = 90, height = 90 },
-]
+{ key = "v", action = "Exec", command = ["vpn.sh", "select"] },
 ```
 
-`width` and `height` are percentages of the workspace, 80 by default. Popups open outside Space.
+For interactive programs, use `ExecPopup` in the multiplexer. Press the shortcut again or quit the program to close the floating pane. Width and height are percentages from 10 to 100 and default to 80.
+
+```toml
+{ key = "g", with = "alt", action = "ExecPopup", command = ["lazygit"] },
+{ key = "s", with = "alt", action = "ExecPopup", command = ["systemctl-tui"], width = 90, height = 90 },
+```
 
 ## Keyboard layout
 

@@ -31,6 +31,8 @@ pub(crate) use pane::{Destination, Pane};
 #[serde(rename_all = "PascalCase")]
 pub(crate) enum MultiplexerAction {
     ToggleComponent,
+    /// Run a program without creating a terminal.
+    Exec,
     Copy,
     Paste,
     /// Show the status bar while the binding is held.
@@ -89,6 +91,10 @@ pub(crate) enum MultiplexerAction {
     NewPane,
     /// Split the active pane with a shell in the home directory.
     NewPaneHome,
+    /// Split the active pane side by side (new pane on the right), inheriting its directory.
+    SplitRight,
+    /// Split the active pane stacked (new pane below), inheriting its directory.
+    SplitDown,
     /// Close the active pane and its applications.
     ClosePane,
     /// Close every pane in the active tab.
@@ -105,6 +111,11 @@ pub(crate) enum MultiplexerAction {
     ReturnFromAttention,
     /// Focus the previous pane and its app, when available.
     FocusPreviousPane,
+    /// Focus the pane to the left, right, above or below, across the layout's shared edges.
+    FocusLeft,
+    FocusRight,
+    FocusUp,
+    FocusDown,
     /// Increase the terminal font size.
     IncreaseFontSize,
     /// Decrease the terminal font size.
@@ -129,7 +140,7 @@ pub(crate) enum MultiplexerAction {
     ToggleFloatingPane,
     /// Run a command in a floating pane over the tab, or close it if it's open: the binding's
     /// `command`, in the active pane's directory. It closes when the command exits.
-    Popup,
+    ExecPopup,
 }
 
 impl MultiplexerAction {
@@ -1135,5 +1146,30 @@ mod floating_tests {
             mux.arrange(Rect::new(0, 0, 120, 40)),
             [(id, Rect::new(30, 10, 60, 20))]
         );
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    #[test]
+    fn a_chosen_axis_wins_over_the_longer_side() {
+        // A wide pane would split side by side; asked for TopBottom, it stacks.
+        let area = Rect::new(0, 0, 120, 40);
+        let mut tab = Tab::new(PaneId(0), 1);
+        assert!(tab.split(PaneId(0), PaneId(1), SplitAxis::TopBottom));
+        assert_eq!(
+            tab.arrange(area),
+            [
+                (PaneId(0), Rect::new(0, 0, 120, 20)),
+                (PaneId(1), Rect::new(0, 20, 120, 20))
+            ]
+        );
+        assert_eq!(tab.active_pane, PaneId(1));
+        // And a tall one goes side by side when asked.
+        assert!(tab.split(PaneId(1), PaneId(2), SplitAxis::LeftRight));
+        let right = tab.arrange(area)[2].1;
+        assert_eq!((right.x, right.y, right.height), (60, 20, 20));
     }
 }
