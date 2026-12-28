@@ -243,16 +243,23 @@ impl State {
 
     /// Converts a pane's full cell area into Wayland logical coordinates.
     pub(super) fn pane_bounds(&self, pane_id: PaneId) -> Option<((i32, i32), Size<i32, Logical>)> {
+        let pane_area = self
+            .pane_arrangement()
+            .into_iter()
+            .find_map(|(id, area)| (id == pane_id).then_some(area))?;
+        self.pane_area_bounds(pane_area)
+    }
+
+    pub(super) fn pane_area_bounds(
+        &self,
+        pane_area: Rect,
+    ) -> Option<((i32, i32), Size<i32, Logical>)> {
         let output = self.output.as_ref()?;
         let output_size = self.desktop.output_geometry(output)?.size;
         let (cols, rows) = self.terminal_size();
         if cols == 0 || rows == 0 || output_size.w <= 0 || output_size.h <= 0 {
             return None;
         }
-        let pane_area = self
-            .pane_arrangement()
-            .into_iter()
-            .find_map(|(id, area)| (id == pane_id).then_some(area))?;
         let project = |start_cell: u16, length: u16, cells: u16, extent: i32| {
             let start_pixel = (i64::from(start_cell) * i64::from(extent) / i64::from(cells)) as i32;
             let end_cell = u32::from(start_cell) + u32::from(length);

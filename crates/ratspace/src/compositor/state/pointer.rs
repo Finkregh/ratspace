@@ -261,8 +261,17 @@ impl State {
                 Some((surface, offset.to_f64()))
             });
         }
-        let hit = self.pane_at_pointer(location)?;
-        self.focused_window_for_pane(hit.id)?;
+        // Avoid a second layout pass for ordinary tiled desktops.
+        if self
+            .multiplexer
+            .as_ref()?
+            .floating_pane_ids()
+            .next()
+            .is_some()
+        {
+            let hit = self.pane_at_pointer(location)?;
+            self.focused_window_for_pane(hit.id)?;
+        }
         let point = Point::<f64, Logical>::from(location);
         let mut windows: Vec<_> = self.desktop.elements().rev().cloned().collect();
         windows.sort_by_key(|window| {
