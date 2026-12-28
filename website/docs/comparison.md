@@ -4,7 +4,7 @@ Ratspace manages shells and Wayland windows in the same tabs.
 
 ![Ratspace sits where terminal workspaces, coding workspaces and desktop environments overlap.](comparison.svg)
 
-What makes Ratspace different? [Read the FAQ](faq.md).
+See the [frequently asked questions](faq.md).
 
 ## Coding workspaces
 
