@@ -10,6 +10,7 @@ use std::{
 pub(crate) struct PaneHost {
     pub headless: bool,
     pub display: OsString,
+    pub x11_display: Option<String>,
     pub environment: HashMap<String, String>,
     pub signal: Ping,
 }
@@ -26,8 +27,12 @@ impl PaneHost {
             .env_remove("WAYLAND_SOCKET")
             .env("WAYLAND_DISPLAY", &self.display)
             .env_remove("RATSPACE_PANE");
-        if self.headless {
-            command.env_remove("DISPLAY");
+        if !self.environment.contains_key("DISPLAY") {
+            if let Some(x11) = &self.x11_display {
+                command.env("DISPLAY", x11);
+            } else if self.headless {
+                command.env_remove("DISPLAY");
+            }
         }
     }
 

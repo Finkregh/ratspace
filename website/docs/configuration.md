@@ -135,3 +135,9 @@ pane_opacity = 0.8
 ```
 
 `pane_opacity` ranges from `0.0` (transparent) to `1.0` (opaque). Relative paths start at the config directory.
+
+## X11 applications
+
+Install `xwayland-satellite` with `-listenfd` support before starting a session with `ratspace open`. Ratspace reserves a display for the session and starts the satellite on the first X11 connection. This also works before a viewer attaches, so GPU acceleration depends on the graphics support available at activation. If the satellite exits, the session waits two seconds before listening for another activation.
+
+Set `DISPLAY` in `[env]` to use an existing X server instead. Restart the session after changing this setting.

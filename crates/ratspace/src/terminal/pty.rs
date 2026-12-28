@@ -136,8 +136,12 @@ impl PtySession {
             command.env(name, value);
         }
         command.env_remove("WAYLAND_SOCKET");
-        if host.headless {
-            command.env_remove("DISPLAY");
+        if !host.environment.contains_key("DISPLAY") {
+            if let Some(x11) = &host.x11_display {
+                command.env("DISPLAY", x11);
+            } else if host.headless {
+                command.env_remove("DISPLAY");
+            }
         }
         command.env(config::WAYLAND_DISPLAY, &host.display);
         command.env("RATSPACE_PANE", pane_id);
