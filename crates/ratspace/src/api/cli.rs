@@ -60,6 +60,8 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
+    #[command(hide = true)]
+    PortalPicker,
     /// List paired devices and SSH hosts, or sessions on HOST.
     Remotes { host: Option<String> },
     /// Make a one-use P2P invitation and QR code.
@@ -383,6 +385,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     let mut params = json!({});
     let mut wait_timeout = None;
     let (method, target) = match command {
+        Command::PortalPicker => return crate::compositor::state::cast::choose(),
         Command::Remotes { host } => return remotes::list(host.as_deref(), json_output),
         #[cfg(feature = "p2p")]
         Command::AllowPort {

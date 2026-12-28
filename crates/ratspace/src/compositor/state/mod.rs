@@ -47,6 +47,7 @@ use super::{input as compositor_input, pane_style::PaneStyle, renderer::Terminal
 
 mod api;
 mod bar;
+pub(crate) mod cast;
 mod checkpoint;
 mod clipboard;
 mod close;
@@ -96,6 +97,7 @@ pub(crate) struct State {
     window_groups: std::collections::HashMap<String, crate::multiplexer::Membership>,
     pub(in crate::compositor) viewer: Option<view::Viewer>,
     attachment: Option<view::Attachment>,
+    cast: cast::Capture,
     render_node: Option<u64>,
     session_gpu: Option<crate::output::shared::gpu::Gpu>,
     pixman: Option<std::cell::RefCell<smithay::backend::renderer::pixman::PixmanRenderer>>,
@@ -336,8 +338,14 @@ impl State {
         let bindings = compositor_input::Bindings::resolve(&config.bindings)?;
         let pane_style = PaneStyle::new(&config.compositor.style)?;
         let display_handle = display.handle();
+        if headless {
+            cast::register(&display_handle);
+        }
         let compositor_state = CompositorState::new::<Self>(&display_handle);
-        let shm_state = ShmState::new::<Self>(&display_handle, vec![]);
+        let shm_state = ShmState::new::<Self>(
+            &display_handle,
+            [smithay::reexports::wayland_server::protocol::wl_shm::Format::Abgr8888],
+        );
         let clipboard = clipboard::Clipboard::new(event_loop, &display_handle)?;
         let data_device_state = DataDeviceState::new::<Self>(&display_handle);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&display_handle);
@@ -499,6 +507,7 @@ impl State {
             status_provider: None,
             bar_command: config.bar.command.clone(),
             attachment: None,
+            cast: cast::Capture::new(&config.pointer),
             viewer,
             render_node: None,
             session_gpu: None,
@@ -714,6 +723,8 @@ impl State {
         let location = self.pointer_location?;
         let image = if let Some(viewer) = &self.viewer {
             viewer.cursor.clone()
+        } else if let Some(icon) = self.cast.picker_cursor() {
+            smithay::input::pointer::CursorImageStatus::Named(icon)
         } else if let Some(selection) = &self.space.snapshots {
             use smithay::input::pointer::{CursorIcon, CursorImageStatus};
             CursorImageStatus::Named(if selection.selecting() {
@@ -744,12 +755,13 @@ impl State {
 
     fn set_pointer_location(&mut self, location: (f64, f64)) -> (f64, f64) {
         let old = self.pointer_location.replace(location);
-        if (self.tty_pointer.is_some()
-            || matches!(
-                self.cursor_image,
-                smithay::input::pointer::CursorImageStatus::Surface(_)
-            ))
-            && old != Some(location)
+        if old != Some(location)
+            && (self.tty_pointer.is_some()
+                || (self.cast.active() && self.cast.cursor_moved())
+                || matches!(
+                    self.cursor_image,
+                    smithay::input::pointer::CursorImageStatus::Surface(_)
+                ))
         {
             self.request_redraw();
         }

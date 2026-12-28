@@ -113,6 +113,7 @@ impl SeatHandler for State {
         image: smithay::input::pointer::CursorImageStatus,
     ) {
         self.cursor_image = image;
+        self.cast.cursor_moved();
         self.request_redraw();
     }
 }

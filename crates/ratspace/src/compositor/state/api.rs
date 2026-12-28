@@ -123,6 +123,12 @@ impl State {
             .handle()
             .insert_source(receiver, move |event, _, state| {
                 if let channel::Event::Msg(dispatch) = event {
+                    if let server::Dispatch::PickSource(pid, stream) = dispatch {
+                        if let Some(handle) = handle.upgrade() {
+                            state.pick_cast_source(&handle, pid, stream);
+                        }
+                        return;
+                    }
                     if let server::Dispatch::Remote(key, reply) = dispatch {
                         let _ = reply.send(state.api.imports.get(&key).map(|c| c.latest.clone()));
                         return;

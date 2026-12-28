@@ -34,7 +34,7 @@ pub(in crate::compositor::state) struct Attachment {
     socket: Arc<UnixStream>,
     buttons: HashSet<u32>,
     cursor: Option<CursorIcon>,
-    pub(super) surface: Option<RefCell<ViewSurface>>,
+    pub(in crate::compositor::state) surface: Option<RefCell<ViewSurface>>,
     resize: Option<(i32, i32, f64)>,
     refresh_mhz: u32,
     render_node: Option<u64>,
@@ -300,6 +300,10 @@ impl State {
                 } else {
                     KeyState::Released
                 };
+                if self.cast_key(code, pressed) {
+                    self.sync_viewer_cursor()?;
+                    return Ok(());
+                }
                 self.process_key(code.into(), key_state, time, false);
                 if self.hovered_terminal.is_some() {
                     self.sync_viewer_cursor()?;
@@ -307,6 +311,11 @@ impl State {
                 self.display_handle.flush_clients()?;
             }
             Request::Pointer(pointer) => {
+                if self.cast_pointer(&pointer) {
+                    self.sync_viewer_cursor()?;
+                    return Ok(());
+                }
+                let attachment = self.attachment.as_mut().unwrap();
                 if let Pointer::Button(event) = &pointer {
                     if event.data.pressed {
                         ensure!(attachment.buttons.len() < 32, "too many pressed buttons");
@@ -355,6 +364,7 @@ impl State {
         }
         self.release_buttons();
         self.host_focus(false);
+        self.cast.stop();
         self.remove_viewer_clipboard();
         if let Some(writer) = &mut self.checkpoints {
             writer.due = Some(std::time::Instant::now());
@@ -501,6 +511,9 @@ impl State {
                 peer.stats.sent += 1;
             } else {
                 peer.stats.unchanged += 1;
+            }
+            if self.cast.active() {
+                self.present_cast(pending);
             }
         }
         Ok(())

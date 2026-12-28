@@ -1,4 +1,6 @@
 //! Exercise the real session host without requiring a graphics stack in CI.
+#[path = "viewer/cast.rs"]
+mod cast;
 #[path = "viewer/notifications.rs"]
 mod notifications;
 use super::{Home, client, until};

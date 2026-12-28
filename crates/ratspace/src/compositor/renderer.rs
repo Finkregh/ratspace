@@ -276,7 +276,7 @@ impl TerminalRenderer {
         ]
     }
 
-    pub(super) fn snapshot_name_renderer(&self) -> Result<RatatuiSmithay> {
+    pub(super) fn overlay_renderer(&self) -> Result<RatatuiSmithay> {
         RatatuiSmithay::new(
             1,
             1,

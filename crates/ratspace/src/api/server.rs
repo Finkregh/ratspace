@@ -30,6 +30,7 @@ use std::{
 const MAX_CONNECTIONS: usize = 16;
 
 pub(crate) enum Dispatch {
+    PickSource(i32, UnixStream),
     Profiles(crate::session::profiles::Profiles),
     Remote(
         String,
@@ -191,6 +192,20 @@ fn serve(stream: UnixStream, sender: channel::Sender<Dispatch>) -> Result<()> {
     let mut delete = false;
     let response = match read_request(&stream) {
         Ok(request) if request.method == "session.stream" => return stream::serve(stream, sender),
+        Ok(request) if request.method == "portal.pick" => {
+            // The chooser is exec'd by the portal. Derive its parent from
+            // socket credentials, never from a caller-supplied process ID.
+            let peer = rustix::net::sockopt::socket_peercred(&stream)?.pid;
+            let status = fs::read_to_string(format!("/proc/{peer}/status"))?;
+            let pid = status
+                .lines()
+                .find_map(|line| line.strip_prefix("PPid:")?.trim().parse::<i32>().ok())
+                .filter(|n| *n > 1)
+                .context("invalid portal peer")?;
+            stream.set_nonblocking(true)?;
+            let _ = sender.send(Dispatch::PickSource(pid, stream));
+            return Ok(());
+        }
         Ok(request)
             if matches!(
                 request.method.as_str(),

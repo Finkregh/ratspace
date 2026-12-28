@@ -469,6 +469,14 @@ impl Multiplexer {
             .position(|tab| tab.name.parse() == Ok(number))
     }
 
+    pub(crate) fn has_tab(&self, id: PaneId) -> bool {
+        self.tabs.iter().any(|t| t.id == id)
+    }
+
+    pub(crate) fn active_tab_id(&self) -> PaneId {
+        self.active_tab().id
+    }
+
     pub(crate) fn active_tab_number(&self) -> usize {
         self.active_tab().name.parse().expect("numeric tab name")
     }
