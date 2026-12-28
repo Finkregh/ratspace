@@ -599,6 +599,37 @@ fn empty_session_can_detach_and_restart_from_the_splash() {
 }
 
 #[test]
+fn empty_desktop_shortcuts_spawn_on_the_attached_machine_only() {
+    for desktop in [true, false] {
+        let home = Home::new();
+        let info = home.run(&["open", "viewer"]);
+        home.run(&["open", "server"]);
+        let snapshot = |name| home.run(&["-s", name, "workspace", "snapshot"]);
+        home.run(&["-s", "server", "close", "pane-1"]);
+        until(|| snapshot("server")["mode"] == "splash");
+        ratspace_component::workspace::request(
+            UnixStream::connect(info["socket"].as_str().unwrap()).unwrap(),
+            "workspace.import",
+            &json!({"target":"local:server", "desktop":desktop}),
+        )
+        .unwrap();
+        home.run(&["-s", "viewer", "close", "pane-1"]);
+        until(|| snapshot("viewer")["mode"] == "splash");
+        let viewer = Viewer::attach(&info);
+        viewer.send(json!("Ready"));
+        viewer.shortcut(if desktop { 36 } else { 57 }, false);
+        until(|| snapshot("viewer")["mode"] == "multiplexer");
+        let panes = snapshot("viewer")["panes"].clone();
+        assert_eq!(panes.as_array().unwrap().len(), 1);
+        assert_eq!(panes[0]["remote"].is_object(), desktop);
+        assert_eq!(
+            snapshot("server")["panes"].as_array().unwrap().len(),
+            usize::from(desktop)
+        );
+    }
+}
+
+#[test]
 fn open_picker_in_a_pane_switches_the_existing_viewer() {
     let home = Home::new();
     let work = home.run(&["open", "work"]);

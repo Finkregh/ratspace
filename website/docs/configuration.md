@@ -23,7 +23,7 @@ The [terminal viewer](remotes.md#from-an-ssh-terminal) uses <kbd>Alt</kbd> by de
 
 | Key | Action |
 | --- | --- |
-| <kbd>N</kbd> or <kbd>Enter</kbd> | Open a terminal |
+| <kbd>N</kbd> or <kbd>Enter</kbd> | Open a terminal in the current tab. On the welcome screen, <kbd>Enter</kbd> alone works too. |
 | <kbd>Q</kbd> or <kbd>Shift</kbd> + <kbd>Q</kbd> | Close the pane |
 | <kbd>H</kbd> / <kbd>L</kbd> | Previous or next pane. In Space, cycle across tabs. |
 | <kbd>A</kbd> / <kbd>Shift</kbd> + <kbd>A</kbd> | [Jump to an alert](api.md#program-status) or return |

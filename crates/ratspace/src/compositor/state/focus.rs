@@ -451,6 +451,19 @@ impl State {
                     splash_key = key.filter(|key| {
                         held.is_empty() && matches!(key, KeyCode::Enter | KeyCode::Char('o' | 'q'))
                     });
+                    if state.idle()
+                        && state.bindings.multiplexer.keys.iter().any(|b| {
+                            use MultiplexerAction::*;
+                            Some(b.key) == key
+                                && b.modifiers == held
+                                && matches!(
+                                    b.action,
+                                    SpawnTerminal | NewPane | NewPaneHome | NewTab | NewTabHome
+                                )
+                        })
+                    {
+                        splash_key = Some(KeyCode::Enter);
+                    }
                     if splash_key.is_some() || state.idle() {
                         return FilterResult::Intercept(());
                     }
@@ -573,7 +586,9 @@ impl State {
         if self.splash.is_some() && binding_action.is_none() {
             match splash_key {
                 Some(KeyCode::Enter) if self.idle() => {
-                    if let Err(error) = self.spawn_tab(None, None) {
+                    if !self.remote_shortcut(MultiplexerAction::SpawnTerminal)
+                        && let Err(error) = self.spawn_tab(None, None)
+                    {
                         self.stop_with_error(error);
                     }
                 }

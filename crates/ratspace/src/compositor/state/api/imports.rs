@@ -722,23 +722,44 @@ impl State {
         if self.api.imports.is_empty() {
             return false;
         }
-        let Some(remote) = self
+        let remote = self
             .multiplexer
             .as_ref()
             .and_then(|m| m.active_pane())
-            .and_then(|p| p.remote())
-        else {
-            return false;
-        };
-        let Some(c) = self.api.imports.get_mut(&remote.key).filter(|c| c.desktop) else {
+            .and_then(|p| p.remote());
+        let (c, id, command) = if let Some(remote) = remote {
+            let Some(c) = self.api.imports.get_mut(&remote.key).filter(|c| c.desktop) else {
+                return false;
+            };
+            (c, remote.id, command)
+        } else if self.idle() && action == SpawnTerminal {
+            // Only a full desktop owns the empty splash. Regular imports must
+            // never redirect a new local shell to another machine.
+            let Some(c) = self
+                .api
+                .imports
+                .values_mut()
+                .find(|c| c.desktop && c.latest.panes.is_empty())
+            else {
+                return false;
+            };
+            (c, 0, "tab")
+        } else {
             return false;
         };
         if let Some(tx) = &c.sender
             && tx
-                .send(ratspace_protocol::Kind::Action, remote.id, command)
+                .send(ratspace_protocol::Kind::Action, id, command)
                 .is_ok()
         {
             c.follow_new = command != "layout";
+        } else if id == 0 {
+            self.notify(
+                Kind::Warning,
+                "Remote workspace",
+                "Waiting for reconnection",
+                None,
+            );
         }
         true
     }
