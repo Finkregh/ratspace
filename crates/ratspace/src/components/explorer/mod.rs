@@ -2,7 +2,7 @@
 pub(super) mod diff;
 pub(super) mod project;
 mod view;
-use super::PANEL;
+use super::{PANEL, automation};
 use project::{Entry, Project};
 use ratspace_component::prelude::*;
 use std::{path::Path, sync::Arc};
@@ -209,7 +209,7 @@ impl Explorer {
         };
         inputs
             .into_iter()
-            .find_map(|p| p.cwd)
+            .find_map(automation::project_directory)
             .is_some_and(|cwd| self.change_directory(&cwd))
     }
 
@@ -319,9 +319,8 @@ impl Component for Explorer {
     }
 
     fn ports(&self) -> Ports {
-        Ports::new()
+        automation::project_inputs()
             .input(super::FILE)
-            .input(super::REFRESH)
             .input(super::SCREENSHOT)
             .input(super::DIFF)
             .output(super::FILE)
@@ -352,8 +351,27 @@ impl Component for Explorer {
     }
 
     fn message(&mut self, msg: &PortMessage) -> bool {
-        if super::REFRESH.read(msg).ok().flatten().is_some() && self.document.is_none() {
-            return self.refresh(true);
+        if automation::project_update(msg) {
+            if msg.port.name == automation::ROOT.name() {
+                return self.follow_source();
+            }
+            if let Some(doc) = &mut self.document {
+                return doc.message(msg);
+            }
+            if let Some(view) = &mut self.preview {
+                let Some(entry) = self.tree.entries.get(self.tree.cursor) else {
+                    return false;
+                };
+                view.lines = self
+                    .project
+                    .preview(entry, view.diff)
+                    .lines()
+                    .map(str::to_owned)
+                    .collect();
+                view.offset = view.offset.min(view.lines.len().saturating_sub(self.rows));
+                return true;
+            }
+            return self.refresh(msg.port.name == super::REFRESH.name());
         }
         self.preview = None;
         let doc = self.document.get_or_insert_with(Default::default);

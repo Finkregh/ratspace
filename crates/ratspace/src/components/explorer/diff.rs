@@ -1,6 +1,6 @@
 //! A live review of the working tree, sharing Explorer's Git scan, file list and renderer.
 use super::{Explorer, Project};
-use crate::components::{FILE, REFRESH};
+use crate::components::{FILE, automation};
 use ratspace_component::prelude::*;
 use std::path::{Path, PathBuf};
 
@@ -83,7 +83,7 @@ impl Diff {
 
     fn refresh(&mut self) -> bool {
         if let Ok(inputs) = workspace::inputs()
-            && let Some(cwd) = inputs.into_iter().find_map(|i| i.cwd)
+            && let Some(cwd) = inputs.into_iter().find_map(automation::project_directory)
             && cwd != self.browser.project.cwd
             && cwd.is_dir()
         {
@@ -138,7 +138,7 @@ impl Component for Diff {
     }
 
     fn ports(&self) -> Ports {
-        Ports::new().input(FILE).input(REFRESH).output(FILE)
+        automation::project_inputs().input(FILE).output(FILE)
     }
 
     fn message(&mut self, msg: &PortMessage) -> bool {
@@ -155,7 +155,7 @@ impl Component for Diff {
                 return true;
             }
         }
-        matches!(REFRESH.read(msg), Ok(Some(()))) && self.refresh()
+        automation::project_update(msg) && self.refresh()
     }
 
     fn tick(&mut self) -> bool {

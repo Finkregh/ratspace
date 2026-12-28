@@ -190,7 +190,7 @@ impl Monitor {
             let mut dirs = vec![];
             if self.scope == Scope::Pane {
                 for input in workspace::inputs()? {
-                    if let Some(path) = input.cwd
+                    if let Some(path) = super::automation::project_directory(input)
                         && !dirs.contains(&path)
                     {
                         dirs.push(path)
@@ -370,7 +370,11 @@ impl Component for Monitor {
                 .input(PROGRAM_COMPLETED)
                 .input(PROGRAM_ATTENTION)
                 .input(super::automation::CHANGED),
-            _ => Ports::new(),
+            Source::Costs(_) => Ports::new().input(PROGRAM_USAGE),
+            Source::Project { .. } => super::automation::project_inputs(),
+            Source::Processes | Source::Ports => Ports::new()
+                .input(super::automation::EXIT)
+                .input(super::REFRESH),
         }
     }
 

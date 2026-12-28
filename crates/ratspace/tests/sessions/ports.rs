@@ -1057,3 +1057,43 @@ fn runner_chains_require_auto_run_and_a_successful_exit() {
     until(|| latest(&b) == "done\n");
     assert_eq!(fs::read_to_string(dir.join("log")).unwrap(), "ran\n");
 }
+
+#[test]
+fn project_views_receive_save_and_exit_signals() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let open = |name| {
+        home.run(&["component", "run", name, "--pane", "pane-1"])["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let explorer = open("explorer");
+    open("diff");
+    open("worktrees");
+    fs::write(home.0.path().join("report.txt"), "Build report").unwrap();
+    let save = home.run(&[
+        "component",
+        "signal",
+        "pane-1",
+        "changed",
+        r#"["report.txt"]"#,
+    ]);
+    assert_eq!(save["delivered"], 3);
+    until(|| {
+        home.run(&["component", "inspect", &explorer])["text"]
+            .as_str()
+            .unwrap()
+            .contains("report.txt")
+    });
+    let exit = home.run(&[
+        "component",
+        "signal",
+        "pane-1",
+        "exit",
+        "1",
+        "--type",
+        "i64",
+    ]);
+    assert_eq!(exit["delivered"], 3);
+}

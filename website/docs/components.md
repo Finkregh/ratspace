@@ -54,7 +54,7 @@ In Notifications, Processes and Costs, press <kbd>Tab</kbd> to switch between co
 | [Explorer](#explorer) | Directory, file, screenshot, diff or refresh signal | Selected path and refresh signal |
 | [Notifications](#notifications) | Runner results, Watcher saves, alerts and approvals | Dismissals and replies |
 | [Worktrees](#worktrees) | Git repository | Terminal in a worktree |
-| [Processes and ports](#processes-and-ports) | Panes or workspace | Processes and listening ports |
+| [Processes and ports](#processes-and-ports) | Panes, workspace or Runner exit | Processes and listening ports |
 | [Costs](#costs) | Usage reports | Token counts and cost estimates |
 | [Snapshots](#snapshots) | Selected panes | Reusable workflow |
 | [Sessions](#sessions) | Running and saved desktops | Attached session |
@@ -73,6 +73,8 @@ Terminals receive file paths for attachments. If the destination app didn't get 
 ## Automate a project
 
 ### Watcher
+
+Connect **Watcher** or **Runner** to Explorer, Diff or Worktrees to refresh the project on saves or command exits.
 
 Try `**/*.rs !**/generated/**` to watch Rust files outside generated directories. <kbd>Enter</kbd> starts or pauses watching. Watcher respects `.gitignore` and `.ignore`.
 
