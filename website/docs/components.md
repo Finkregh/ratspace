@@ -50,7 +50,7 @@ In Notifications, Processes and Costs, press <kbd>Tab</kbd> to switch between co
 | [Runner](#runner) | Root, file changes, successful exit or run signal | Directory, logs, latest output, errors and exit signal |
 | [Window Capture](#window-capture) | App, terminal, component or capture trigger | PNG screenshot |
 | [Prompt Builder](#prompt-builder) | Files, screenshots, diffs, logs or text | Reviewed prompt |
-| [Diff](#diff) | Git changes, files, text or screenshots | Patch or image comparison |
+| [Diff](#diff) | Git changes, files, prompts, text or screenshots | Patch or image comparison |
 | [Explorer](#explorer) | Directory, file, screenshot, diff or refresh signal | Selected path and refresh signal |
 | [Notifications](#notifications) | Runner results, Watcher saves, alerts and approvals | Dismissals and replies |
 | [Worktrees](#worktrees) | Git repository | Terminal in a worktree |
@@ -120,7 +120,7 @@ Press <kbd>f</kbd> to [filter by source or type](notifications.md#filter-the-lis
 
 ### Diff
 
-Review Git changes or compare two files, text sources or screenshots. <kbd>b</kbd> pins a baseline. <kbd>g</kbd> returns to Git.
+Review Git changes or compare files, screenshots, command output or published prompts. <kbd>b</kbd> pins a baseline. <kbd>g</kbd> returns to Git.
 
 <div class="component-demo" data-example="diff"></div>
 

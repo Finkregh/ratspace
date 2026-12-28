@@ -13,7 +13,7 @@ use super::{
 use ratspace_component::prelude::*;
 use serde_json::json;
 
-const PROMPT: Port<String> = Port::state("prompt");
+pub(super) const PROMPT: Port<String> = Port::state("prompt");
 
 #[derive(PartialEq)]
 enum Source {

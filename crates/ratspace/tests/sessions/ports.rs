@@ -1097,3 +1097,23 @@ fn project_views_receive_save_and_exit_signals() {
     ]);
     assert_eq!(exit["delivered"], 3);
 }
+
+#[test]
+fn diff_compares_published_prompts() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let pane = home.run(&["component", "run", "diff", "--pane", "pane-1"]);
+    let diff = pane["id"].as_str().unwrap();
+    let send = |prompt| home.run(&["component", "state", "pane-1", "prompt", "--text", prompt]);
+    assert_eq!(send("original")["delivered"], 1);
+    let patch = || {
+        home.run(&["component", "ports", diff])["state"]["diff"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    home.run(&["send", "-b", diff, "--key", "b"]);
+    until(|| patch() == "No changes");
+    send("reviewed");
+    until(|| patch().contains("-original") && patch().contains("+reviewed"));
+}

@@ -173,6 +173,7 @@ impl Component for Review {
             .ports()
             .input(SCREENSHOT)
             .input(TEXT_INPUT)
+            .input(super::prompt_builder::PROMPT)
             .input(LATEST)
             .output(DIFF)
             .output(SCREENSHOT)
