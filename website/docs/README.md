@@ -18,6 +18,8 @@ TTY support is on by default. Cargo needs the development libraries for libinput
 
 **[Release binary](https://github.com/orhun/ratspace/releases)** (x86-64 Linux, when available)
 
+Install the libseat and libinput runtime libraries first, even on a headless server.
+
 ```sh
 curl -fsSLO https://ratspace.io/install.sh && sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
