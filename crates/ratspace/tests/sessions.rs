@@ -213,6 +213,30 @@ fn concurrent_open_reuses_one_live_shell_and_component_graph() {
 }
 
 #[test]
+fn cli_lists_are_tables_and_json_stays_structured() {
+    let home = Home::new();
+    home.run(&["session", "create", "work"]);
+    for (command, columns) in [
+        (["session", "list"], "Session Status Size PID"),
+        (["tab", "list"], "Tab Number Layout Panes"),
+        (["pane", "list"], "Pane Tab Title"),
+        (["component", "list"], "Component Description"),
+        (["api", "list"], "Method Description"),
+    ] {
+        let output = home.binary().args(command).output().unwrap();
+        assert!(output.status.success());
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(!text.contains('\x1b'));
+        let heading = text.lines().next().unwrap();
+        assert!(
+            heading.split_whitespace().eq(columns.split_whitespace()),
+            "{text}"
+        );
+        assert!(home.run(&command).is_array());
+    }
+}
+
+#[test]
 fn registry_api_isolates_sessions_and_validates_shutdown() {
     let home = Home::new();
     home.fails(&["--session", "work", "ping"]);

@@ -242,9 +242,28 @@ pub(super) fn run(command: SessionCommand, json: bool) -> Result<()> {
             if json {
                 println!("{}", serde_json::to_string(&sessions)?);
             } else {
-                for info in sessions {
-                    summary(&info);
+                let mut list =
+                    super::table::Listing::new(["Session", "Status", "Size", "PID", "Apps"]);
+                list.hide_below(3, 54);
+                if sessions.iter().any(|info| !info.app_names.is_empty()) {
+                    list.hide_below(4, 44);
+                } else {
+                    list.hide(4);
                 }
+                for info in sessions {
+                    list.row([
+                        info.name.as_str(),
+                        if info.attached {
+                            "Attached"
+                        } else {
+                            "Detached"
+                        },
+                        &format!("{}x{}", info.width, info.height),
+                        &info.pid.to_string(),
+                        &info.app_names.join(", "),
+                    ]);
+                }
+                return list.print("No running sessions.");
             }
             Ok(())
         }

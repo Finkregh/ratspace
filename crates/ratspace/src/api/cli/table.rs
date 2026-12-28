@@ -43,9 +43,13 @@ impl<const N: usize> Listing<N> {
     }
 
     pub fn hide_below(&mut self, column: usize, width: u16) {
-        if self.table.width().is_some_and(|w| w < width)
-            && let Some(column) = self.table.column_mut(column)
-        {
+        if self.table.width().is_some_and(|w| w < width) {
+            self.hide(column);
+        }
+    }
+
+    pub fn hide(&mut self, column: usize) {
+        if let Some(column) = self.table.column_mut(column) {
             column.set_constraint(ColumnConstraint::Hidden);
         }
     }

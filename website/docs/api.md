@@ -10,7 +10,7 @@ ratspace pane list
 ratspace app list
 ```
 
-Replace the example IDs below with yours. IDs last until Ratspace exits.
+An asterisk marks the focused row. Use the IDs from these tables in the commands below. IDs last until Ratspace exits.
 
 | Action | Command |
 | --- | --- |
@@ -137,7 +137,7 @@ ratspace component run explorer --pane "$RATSPACE_PANE"
 ratspace component signal "$RATSPACE_PANE" refresh
 ```
 
-Use `ratspace component ports pane-1` to inspect [ports](protocol.md#component-ports). Follow raw output with `ratspace component watch pane-1 terminal.output` **from another pane**.
+Use `ratspace component ports pane-1` to inspect [ports](protocol.md#component-ports). Add `--json` to `component ports` or `component inputs` to read the published values. Follow raw output with `ratspace component watch pane-1 terminal.output` **from another pane**.
 
 ## Program status
 

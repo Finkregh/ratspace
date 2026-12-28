@@ -1,6 +1,7 @@
 //! Human and script friendly client for the local workspace API.
 mod component;
 mod help;
+mod lists;
 mod picker;
 mod remotes;
 mod session;
@@ -868,8 +869,8 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             return Ok(());
         }
     }
-    let mut output = std::io::stdout().lock();
     if matches!(method.as_str(), "events.subscribe" | "component.watch") {
+        let mut output = std::io::stdout().lock();
         writeln!(output, "{result}")?;
         output.flush()?;
         reader.get_ref().set_read_timeout(None)?;
@@ -893,7 +894,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     }
     if method == "component.get" && !json_output {
         writeln!(
-            output,
+            std::io::stdout().lock(),
             "{}",
             result["text"].as_str().unwrap_or("Waiting for first frame")
         )?;
@@ -902,47 +903,11 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     if matches!(method.as_str(), "pane.status" | "cost.report") && !json_output {
         return Ok(());
     }
-    if json_output || method == "component.inputs" || !result.is_array() {
-        writeln!(output, "{result:#}")?;
-    } else if let Some(items) = result.as_array() {
-        for item in items {
-            if method == "timeline.list" {
-                writeln!(
-                    output,
-                    "{}  {}  {}  {}",
-                    item["time"],
-                    item["pane"].as_str().unwrap_or(""),
-                    item["label"].as_str().unwrap_or(""),
-                    item["detail"].as_str().unwrap_or("")
-                )?;
-                continue;
-            }
-            if let Some(method) = item["method"].as_str().or_else(|| item["name"].as_str()) {
-                writeln!(
-                    output,
-                    "{method}  {}",
-                    item["description"].as_str().unwrap_or("")
-                )?;
-                continue;
-            }
-            let id = item["id"].as_str().unwrap_or("?");
-            let focus = if item["focused"] == true { "*" } else { " " };
-            let description = item["label"]
-                .as_str()
-                .or_else(|| item["component"].as_str())
-                .or_else(|| item["number"].as_str())
-                .or_else(|| item["app_id"].as_str())
-                .or_else(|| item["tab"].as_str())
-                .unwrap_or("");
-            // Wayland clients supply their own app IDs.
-            writeln!(
-                output,
-                "{focus} {id} {}",
-                description.replace(char::is_control, "")
-            )?;
-        }
+    if json_output {
+        writeln!(std::io::stdout().lock(), "{result:#}")?;
+        return Ok(());
     }
-    Ok(())
+    lists::print(&method, &result)
 }
 
 fn import_summary(result: &Value) -> Result<String> {
