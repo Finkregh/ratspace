@@ -807,3 +807,69 @@ fn the_active_viewer_sizes_sibling_components_even_with_a_newer_mirror() {
     other.sender.subscribe(vec![], 120, 60).unwrap();
     ready(100);
 }
+
+#[test]
+fn imported_costs_follow_codex_resume_all_outside_the_launch_directory() {
+    use std::{fs, io::Write};
+    let home = Home::new();
+    let root = home.0.path();
+    let codex = root.join(".codex");
+    fs::create_dir_all(codex.join("app-server-daemon")).unwrap();
+    fs::create_dir_all(codex.join("sessions")).unwrap();
+    fs::write(
+        codex.join("app-server-daemon/daemon.pid"),
+        format!(r#"{{"pid":{}}}"#, std::process::id()),
+    )
+    .unwrap();
+    // Only the shared daemon (this test) has the live rollout open.
+    let path = codex.join("sessions/rollout-test.jsonl");
+    let mut log = fs::File::create(&path).unwrap();
+    writeln!(
+        log,
+        r#"{{"type":"turn_context","payload":{{"model":"gpt-5.4"}}}}"#
+    )
+    .unwrap();
+    let report = |log: &mut fs::File, n| {
+        writeln!(
+            log,
+            "{}",
+            serde_json::json!({"type":"token_usage_record","payload":{
+                "thread_token_usage":{"input_tokens":n, "output_tokens":11}
+            }})
+        )
+        .unwrap();
+    };
+    report(&mut log, 1234);
+    let db = rusqlite::Connection::open(codex.join("state_5.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE threads(cwd TEXT, rollout_path TEXT, archived INTEGER, updated_at INTEGER)",
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO threads VALUES(?1,?2,0,1)",
+        [
+            root.join("project").to_str().unwrap(),
+            path.to_str().unwrap(),
+        ],
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("/bin/sh", root.join("codex")).unwrap();
+    home.run(&["open", "work"]);
+    home.run(&["open", "desk"]);
+    // Keep the shell alive as "codex" instead of letting it exec sleep.
+    let command = r#"exec ./codex -c 'printf "\033[2J\033[999;1HGPT-6 high · ~/project · demo"; sleep 30; :' resume --all"#;
+    home.run(&["-s", "work", "send", "-b", "pane-1", "--submit", command]);
+    let local = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    local(&["workspace", "import", "local:work", "--pane", "pane-1"]);
+    let costs = local(&["component", "run", "costs", "--pane", "pane-2"]);
+    assert_eq!(costs["remote"], "local:work");
+    let view = || {
+        local(&["component", "inspect", costs["id"].as_str().unwrap()])["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    super::until(|| view().contains("1234"));
+    report(&mut log, 5678);
+    super::until(|| view().contains("5678"));
+}

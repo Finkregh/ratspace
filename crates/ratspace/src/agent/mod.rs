@@ -48,7 +48,7 @@ pub(super) struct SessionLog {
     pub path: Result<PathBuf, &'static str>,
 }
 
-pub(super) fn find(pid: u32) -> Option<SessionLog> {
+pub(super) fn find(pid: u32, footer: impl FnOnce() -> Option<String>) -> Option<SessionLog> {
     let proc = PathBuf::from(format!("/proc/{pid}"));
     let name = fs::read_to_string(proc.join("comm")).ok()?;
     let agent = match name.trim() {
@@ -87,7 +87,7 @@ pub(super) fn find(pid: u32) -> Option<SessionLog> {
         if args.first().is_some_and(|s| *s == "app-server") {
             return None;
         }
-        codex::resolve(&proc, &home, &args)
+        codex::resolve(&proc, &home, &args, footer)
     } else {
         claude(&proc, &home, pid).ok_or("Claude Code detected. Waiting for session data.")
     };
@@ -229,7 +229,7 @@ mod tests {
 /// Only persist the provider and an unambiguous thread ID. Never reuse flags,
 /// startup prompts or credentials from the agent's original command line.
 pub(crate) fn resume(pid: u32) -> Option<Vec<String>> {
-    let log = find(pid)?;
+    let log = find(pid, || None)?;
     Some(log.resume_command())
 }
 

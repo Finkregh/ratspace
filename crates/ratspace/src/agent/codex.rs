@@ -43,7 +43,12 @@ impl<'a> Launch<'a> {
     }
 }
 
-pub(super) fn resolve(proc: &Path, home: &Path, args: &[&OsStr]) -> Match {
+pub(super) fn resolve(
+    proc: &Path,
+    home: &Path,
+    args: &[&OsStr],
+    footer: impl FnOnce() -> Option<String>,
+) -> Match {
     let root = home.join("sessions");
     let direct = open_logs(proc, &root);
     if let [file] = direct.as_slice() {
@@ -64,13 +69,60 @@ pub(super) fn resolve(proc: &Path, home: &Path, args: &[&OsStr]) -> Match {
     } else {
         direct
     };
+    let launch = Launch::from_args(args);
+    if launch == Launch::Picker
+        && args.contains(&OsStr::new("--all"))
+        && let Some(footer) = footer()
+    {
+        // The TUI keeps the launch directory even after switching projects.
+        // Never pick the daemon's newest thread across unrelated projects.
+        return selected_project(home, &footer, &active);
+    }
     select(
         home,
         cwd.as_deref(),
-        Launch::from_args(args),
+        launch,
         &active,
         started(proc).ok_or(WAITING)?,
     )
+}
+
+/// A footer is only a hint. Require an open rollout and a matching project
+/// in Codex's own index, using the thread name to break ties.
+fn selected_project(home: &Path, footer: &str, active: &[PathBuf]) -> Match {
+    if active.is_empty() {
+        return Err(WAITING);
+    }
+    let line = footer
+        .lines()
+        .rev()
+        .take(4)
+        .filter_map(|line| line.trim().split_once(" · "))
+        .find(|(model, _)| {
+            model
+                .get(..4)
+                .is_some_and(|s| s.eq_ignore_ascii_case("gpt-"))
+        })
+        .map(|(_, rest)| rest)
+        .ok_or(WAITING)?;
+    let mut fields = line.split(" · ");
+    let dir = fields.next().ok_or(WAITING)?;
+    let cwd = match dir.strip_prefix("~/") {
+        Some(path) => dirs::home_dir().ok_or(WAITING)?.join(path),
+        None if dir == "~" => dirs::home_dir().ok_or(WAITING)?,
+        None if dir.starts_with('/') => PathBuf::from(dir),
+        _ => return Err(WAITING),
+    };
+    let paths = indexed(home, Some(&cwd), None).ok_or(WAITING)?;
+    let open = || paths.iter().filter(|path| active.contains(path));
+    match unique(open()) {
+        Ok(path) => path.ok_or(WAITING),
+        Err(_) => {
+            let name = fields.next().ok_or(AMBIGUOUS)?;
+            let named = indexed(home, None, Some(name)).ok_or(AMBIGUOUS)?;
+            unique(open().filter(|path| named.contains(path)))?.ok_or(AMBIGUOUS)
+        }
+    }
 }
 
 fn daemon_logs(home: &Path, root: &Path) -> Vec<PathBuf> {
@@ -349,6 +401,30 @@ mod tests {
         assert_eq!(
             select(home, None, Launch::Explicit(ID), &[], SystemTime::now()),
             Ok(file)
+        );
+    }
+
+    #[test]
+    fn all_projects_picker_requires_an_open_rollout_for_the_visible_project() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let a = add(home, ID, "first", 1);
+        let b = add(home, SECOND, "second", 2);
+        let footer = "  GPT-6.3-Astra high · /work · first  \n";
+        let both = [a.clone(), b.clone()];
+        assert_eq!(selected_project(home, footer, &both), Ok(a.clone()));
+        assert_eq!(
+            selected_project(home, "GPT-6 high · /work", &both),
+            Err(AMBIGUOUS)
+        );
+        assert_eq!(
+            selected_project(home, "GPT-6 high · /elsewhere", &both),
+            Err(WAITING)
+        );
+        assert_eq!(selected_project(home, footer, &[]), Err(WAITING));
+        assert_eq!(
+            selected_project(home, "some text · /work", &[a]),
+            Err(WAITING)
         );
     }
 

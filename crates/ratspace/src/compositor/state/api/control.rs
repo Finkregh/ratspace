@@ -15,7 +15,7 @@ pub(super) struct Completed {
     text: String,
 }
 
-fn capture(pane: &Pane) -> String {
+fn capture(pane: &Pane, tail: Option<usize>) -> String {
     if let Some(remote) = pane.remote() {
         return remote
             .source_grid()
@@ -30,15 +30,13 @@ fn capture(pane: &Pane) -> String {
     };
     let screen = terminal.screen();
     let mut text = String::new();
-    for row in screen
-        .rows()
-        .skip(
-            screen
-                .history_len()
-                .saturating_sub(terminal.scroll_offset()),
-        )
-        .take(screen.window().rows().into())
-    {
+    let rows = usize::from(screen.window().rows());
+    let count = tail.unwrap_or(rows).min(rows);
+    let start = screen
+        .history_len()
+        .saturating_sub(terminal.scroll_offset())
+        + (rows - count);
+    for row in screen.rows().skip(start).take(count) {
         for col in 0..screen.window().cols() {
             if let Some(cell) = row.cell(col.into())
                 && !cell.is_wide_continuation()
@@ -79,7 +77,7 @@ impl WorkspaceApi {
             id,
             label: pane.label.clone(),
             code,
-            text: capture(pane),
+            text: capture(pane, None),
         });
     }
 }
@@ -259,13 +257,14 @@ impl State {
         }
         match req.method.as_str() {
             "pane.capture" => {
+                let tail = req.params["tail"].as_u64().and_then(|n| n.try_into().ok());
                 let selection = pane
                     .terminal()
                     .filter(|_| req.params["selection"] == true)
                     .and_then(|terminal| terminal.selected_text());
                 Ok(json!({
                     "id": id.external(),
-                    "text": selection.unwrap_or_else(|| capture(pane)),
+                    "text": selection.unwrap_or_else(|| capture(pane, tail)),
                     "cursor": pane.terminal().map(|t|t.screen().cursor_position())
                 }))
             }

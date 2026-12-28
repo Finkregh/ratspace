@@ -107,7 +107,11 @@ impl Tracker {
         self.empty = "Run Codex or Claude Code to track usage";
         let mut active = Vec::new();
         for (pid, owner) in processes::tree(processes::roots(snapshot, scope)) {
-            if let Some(session) = discover::find(pid) {
+            if let Some(session) = discover::find(pid, || {
+                let footer =
+                    workspace::call("pane.capture", &json!({"id":owner.pane, "tail":4})).ok()?;
+                Some(footer["text"].as_str()?.to_owned())
+            }) {
                 let path = match session.path {
                     Ok(path) => path,
                     Err(message) => {
