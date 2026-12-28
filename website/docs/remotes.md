@@ -54,6 +54,8 @@ Use `ratspace devices` for full device IDs and `ratspace devices --revoke laptop
 
 [Open Remotes](#from-ratspace), expand a machine and press <kbd>i</kbd> on a session, tab or pane. Press <kbd>w</kbd> anywhere inside a session to import it all.
 
+To start a new shell, select a session, tab or pane and press <kbd>Shift</kbd>+<kbd>N</kbd> or click **New pane**. The shell runs on the server and opens in your current desktop. Select a pane to start in its directory.
+
 <div data-remote-demo="import"></div>
 
 The programs keep running on the server. Each pane title shows its source. You can import from several sessions at once.
@@ -63,10 +65,11 @@ Press <kbd>Super</kbd>+<kbd>Q</kbd> to remove a pane locally (<kbd>R</kbd>) or c
 <details>
 <summary>Import from the CLI</summary>
 
-Find pane IDs and tab numbers with `browse`, then choose one import command.
+Use `browse` to find tab numbers and pane IDs. Choose `spawn` for a new terminal or `import` for existing panes.
 
 ```sh
 ratspace workspace browse server:work
+ratspace workspace spawn server:work --tab 1
 ratspace workspace import server:work --pane pane-2
 ratspace workspace import server:work --tab 1
 ratspace workspace import server:work

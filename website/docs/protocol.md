@@ -332,6 +332,7 @@ These methods operate on the local session. A `target` is a machine and session 
 | Method | Parameters | Result |
 | --- | --- | --- |
 | `workspace.browse` | `target` | Session generation, tabs and pane IDs, titles and kinds |
+| `workspace.spawn` | `target`, optional `tab` or `pane` and `generation` | Start a remote shell and focus it here. Returns local `id`, `remote_pane` and `target`. |
 | `workspace.import` | `target`, optional `tab` or `pane` and `generation` | Session name and imported tab and pane counts |
 | `workspace.imports` | None | Targets, transport, connection state, clipboard, forwards, followed tabs and remote-to-local pane IDs |
 | `workspace.reconnect` | `target` | Retry the original session in the background |
@@ -340,7 +341,7 @@ These methods operate on the local session. A `target` is a machine and session 
 | `workspace.clipboard` | `enabled`, optional `target` | Update sharing on this host or one import |
 | `workspace.forward` | `target`, `port`, `local`, `stop` | Start or stop a loopback listener |
 
-Use the string IDs from `workspace.browse` and pass its `generation` to reject a selection if the remote session restarts. A tab number also works. Omit both selectors to follow the whole workspace.
+Use the string IDs from `workspace.browse` and pass its `generation` to reject a selection if the remote session restarts. A tab number also works. With no selector, `workspace.import` follows the whole workspace and `workspace.spawn` opens a shell in the active tab. When spawning from a pinned pane, pass its tab ID as `parent_tab` to select the tab.
 
 ### Session stream
 
@@ -352,6 +353,8 @@ Send `session.stream` on the private socket to upgrade directly to binary frames
 2. Each packet starts with a kind (1 byte), pane ID (8 bytes), wire length and decoded length (4 bytes each). Integers are little-endian. Different lengths indicate an LZ4 block. Channel zero carries session control.
 3. Read the workspace description, then subscribe to visible pane IDs and set an image size limit. Apply each binary grid update before acknowledging its pane. The host keeps one update in flight per pane and coalesces changes while waiting.
 4. After reconnecting, check the session generation before reusing pane IDs. Discard old grids and subscribe again. Never replay pending input.
+
+With `SPAWN`, `COMPONENTS` and `INPUT`, a viewer can request a new shell. The host publishes the workspace update before replying with the new pane ID.
 
 With the optional `TERMINAL` capability, the host sends changed web link targets alongside cell updates. A viewer can request a plain text copy of a subscribed terminal's history for local review. Match replies to the request token and discard pending requests on disconnect.
 

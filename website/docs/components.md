@@ -160,7 +160,9 @@ Track Codex and Claude Code token usage, estimated costs and [reported totals](a
 
 ## Remotes
 
-Press <kbd>n</kbd> to add a [remote machine](remotes.md) or <kbd>S</kbd> to show SSH aliases. Select a pane and press <kbd>Enter</kbd> to import or focus it. Press <kbd>?</kbd> for shortcuts or <kbd>e</kbd> to [name and color a machine](remotes.md#give-a-machine-a-name-and-color).
+Press <kbd>n</kbd> to add a [remote machine](remotes.md) or <kbd>S</kbd> to show SSH aliases. Select a pane and press <kbd>Enter</kbd> to import or focus it.
+
+Select a session, tab or pane and press <kbd>Shift</kbd>+<kbd>N</kbd> to open a new terminal there. Press <kbd>?</kbd> for shortcuts or <kbd>e</kbd> to [name and color a machine](remotes.md#give-a-machine-a-name-and-color).
 
 <div class="component-demo" data-example="remotes"></div>
 

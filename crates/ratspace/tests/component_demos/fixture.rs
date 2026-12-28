@@ -224,6 +224,15 @@ fi
                 "pane":null, "window":null, "actions":["Open","Mark as read"]
             }]);
             let mut imported = json!({"pane-1":"pane-4"});
+            let mut catalog = json!({"generation":"demo","tabs":[
+                {"id":"tab-1","number":"1","panes":[
+                    {"id":"pane-1","title":"npm run dev","kind":"terminal"},
+                    {"id":"pane-2","title":"server logs","kind":"terminal"}
+                ]},
+                {"id":"tab-2","number":"2","panes":[
+                    {"id":"pane-3","title":"cargo test","kind":"terminal"}
+                ]}
+            ]});
             for conn in socket.incoming() {
                 let mut stream = conn.unwrap();
                 let mut line = String::new();
@@ -262,15 +271,19 @@ fi
                     "session.saved" => json!(["milky-way"]),
                     "component.emit" => json!({"delivered":1,"dropped":0,"sequence":1}),
                     "app.capture" => json!({"path":"../orbit.png"}),
-                    "workspace.browse" => json!({"generation":"demo","tabs":[
-                        {"id":"tab-1","number":"1","panes":[
-                            {"id":"pane-1","title":"npm run dev","kind":"terminal"},
-                            {"id":"pane-2","title":"server logs","kind":"terminal"}
-                        ]},
-                        {"id":"tab-2","number":"2","panes":[
-                            {"id":"pane-3","title":"cargo test","kind":"terminal"}
-                        ]}
-                    ]}),
+                    "workspace.browse" => catalog.clone(),
+                    "workspace.spawn" => {
+                        assert_eq!(
+                            req["params"],
+                            json!({"target":"server:work","generation":"demo","pane":"pane-2","parent_tab":"tab-1"})
+                        );
+                        catalog["tabs"][0]["panes"]
+                            .as_array_mut()
+                            .unwrap()
+                            .push(json!({"id":"pane-4","title":"bash","kind":"terminal"}));
+                        imported["pane-4"] = json!("pane-6");
+                        json!({"target":"server:work","remote_pane":"pane-4","id":"pane-6"})
+                    }
                     "workspace.import" => {
                         assert_eq!(
                             req["params"],
@@ -280,7 +293,7 @@ fi
                         json!({"panes":1,"tabs":1})
                     }
                     "workspace.imports" => json!([
-                        {"target":"server:work","panes":imported,"transport":"p2p","clipboard":true,"connected":true,"forwards":[{"local":3000,"remote":3000}]},
+                        {"target":"server:work","panes":imported,"catalog_revision":catalog["tabs"][0]["panes"].as_array().unwrap().len(),"transport":"p2p","clipboard":true,"connected":true,"forwards":[{"local":3000,"remote":3000}]},
                         {"target":"staging:build","connected":false,"transport":"ssh","forwards":[]}
                     ]),
                     "cost.list" => json!({"sessions":[

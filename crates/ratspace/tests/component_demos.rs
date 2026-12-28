@@ -116,6 +116,12 @@ impl Book {
             let buf: &Buffer = grid.as_ref().unwrap();
             let text: String = buf.content.iter().map(|c| c.symbol()).collect();
             assert!(!text.contains("invalid type"), "{name}/{state}: {text}");
+            if name == "remotes" && state == "spawned" {
+                assert!(
+                    text.contains("✓ bash") && text.contains("Opened terminal"),
+                    "{text}"
+                );
+            }
             if name == "remotes" && state == "linked" {
                 assert!(
                     text.contains("✓ server logs") && text.contains("Imported"),
@@ -331,6 +337,17 @@ fn render_examples() {
                 ("rename-next", &[F(2)]),
                 ("saved", &[Esc, Down]),
                 ("new", &[Char('n')]),
+            ],
+        );
+        record(
+            "remotes",
+            if width == 38 { 14 } else { 22 },
+            &[
+                ("online", &[]),
+                ("tabs", &[Enter]),
+                ("panes", &[Enter]),
+                ("logs", &[Down]),
+                ("spawned", &[Char('N')]),
             ],
         );
         record(

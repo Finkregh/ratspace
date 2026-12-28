@@ -397,7 +397,8 @@ const remoteSteps = {
   add: [['Escape', 'Cancel', 'online']],
   tabs: [['Enter', 'Browse Tab 1', 'panes'], ['Escape', 'Collapse session', 'online']],
   panes: [['ArrowDown', 'Select server logs', 'logs'], ['ArrowUp', 'Select Tab 1', 'tabs']],
-  logs: [['Enter', 'Import server logs', 'linked'], ['ArrowUp', 'Previous pane', 'panes']],
+  logs: [['Enter', 'Import server logs', 'linked'], ['N', 'New pane', 'spawned'], ['ArrowUp', 'Previous pane', 'panes']],
+  spawned: [['', 'Restart example', 'online']],
   linked: [['e', 'Try Orbit in mint', 'edit'], ['', 'Restart example', 'online']],
   edit: [['Enter', 'Save name and color', 'named'], ['Escape', 'Cancel', 'linked']],
   named: [['', 'Restart example', 'online']]
