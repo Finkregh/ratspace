@@ -138,6 +138,8 @@ pub(crate) enum MultiplexerAction {
     CycleLayout,
     /// Toggle the active pane between tiled and floating placement.
     ToggleFloatingPane,
+    /// Fill the output with the focused pane, preserving the layout underneath.
+    TogglePaneFullscreen,
     /// Run a command in a floating pane over the tab, or close it if it's open: the binding's
     /// `command`, in the active pane's directory. It closes when the command exits.
     ExecPopup,
@@ -185,9 +187,15 @@ impl PaneId {
     pub(crate) fn first() -> Self {
         Self(0)
     }
+
+    pub(crate) fn number(self) -> u64 {
+        self.0 as u64 + 1
+    }
+
     pub(crate) fn external(self) -> String {
         format!("pane-{}", self.0 + 1)
     }
+
     pub(crate) fn from_external(number: u64) -> Option<Self> {
         Some(Self(usize::try_from(number).ok()?.checked_sub(1)?))
     }
@@ -461,6 +469,14 @@ impl Multiplexer {
             .position(|tab| tab.name.parse() == Ok(number))
     }
 
+    pub(crate) fn has_tab(&self, id: PaneId) -> bool {
+        self.tabs.iter().any(|t| t.id == id)
+    }
+
+    pub(crate) fn active_tab_id(&self) -> PaneId {
+        self.active_tab().id
+    }
+
     pub(crate) fn active_tab_number(&self) -> usize {
         self.active_tab().name.parse().expect("numeric tab name")
     }
@@ -534,7 +550,7 @@ impl Multiplexer {
         self.open_tab(Tab::empty(id, number), number);
     }
 
-    fn next_tab_number(&self) -> usize {
+    pub(crate) fn next_tab_number(&self) -> usize {
         (1..)
             .find(|&n| {
                 self.numbered_tab(n)
@@ -883,6 +899,7 @@ impl Multiplexer {
     fn active_tab(&self) -> &Tab {
         &self.tabs[self.active_tab]
     }
+
     fn active_tab_mut(&mut self) -> &mut Tab {
         &mut self.tabs[self.active_tab]
     }
@@ -1102,6 +1119,60 @@ fn arrange_master_stack(ids: &[PaneId], area: Rect) -> Vec<(PaneId, Rect)> {
         ));
     }
     panes
+}
+
+impl Multiplexer {
+    /// Apply a host layout only while the whole tab still belongs to it.
+    /// A locally rearranged mixed tab always keeps its own layout.
+    pub(crate) fn project_layout(
+        &mut self,
+        index: usize,
+        name: &str,
+        cells: &[(PaneId, ratspace_client::model::Area, bool)],
+    ) -> bool {
+        let Some(tab) = self.tabs.get_mut(index) else {
+            return false;
+        };
+        let ids = tab.layout.pane_ids();
+        if ids.len() != cells.len() || !ids.iter().all(|id| cells.iter().any(|(i, _, _)| i == id)) {
+            return false;
+        }
+        tab.mode = match name {
+            "grid" => LayoutMode::Grid,
+            "master-stack" => LayoutMode::MasterStack,
+            "scrolling" => LayoutMode::Scrolling,
+            _ => LayoutMode::Bsp,
+        };
+        tab.floating.clear();
+        let mut tiles = vec![];
+        let mut bounds = Rect::default();
+        for &(id, r, float) in cells {
+            if float {
+                tab.floating.insert(id);
+                continue;
+            }
+            let rect = Rect::new(
+                r.x.clamp(0, 65535) as u16,
+                r.y.clamp(0, 65535) as u16,
+                r.width,
+                r.height,
+            );
+            if rect.is_empty() {
+                continue;
+            }
+            bounds = bounds.union(rect);
+            tiles.push((id, rect));
+        }
+        tab.resized_layout = if tab.mode != LayoutMode::Scrolling
+            && tiles.len() + tab.floating.len() == ids.len()
+            && tiles.len() <= 128
+        {
+            PaneLayout::from_rectangles(&tiles, bounds)
+        } else {
+            None
+        };
+        true
+    }
 }
 
 #[cfg(test)]

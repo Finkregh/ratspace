@@ -49,6 +49,7 @@ pub(crate) enum Offer {
 
 enum Message {
     Export(u64),
+    Share(u64, String),
     Paste(PaneId, String),
 }
 
@@ -76,6 +77,19 @@ impl Clipboard {
             .handle()
             .insert_source(receiver, |event, _, state| match event {
                 channel::Event::Msg(Message::Paste(id, text)) => state.paste_text(id, &text),
+                channel::Event::Msg(Message::Share(generation, text))
+                    if state.clipboard.generation == generation =>
+                {
+                    state.publish_clipboard(text.into())
+                }
+                channel::Event::Msg(Message::Export(generation))
+                    if state.clipboard.generation == generation && state.sharing_clipboard() =>
+                {
+                    state.read_client(Destination::Share(generation));
+                    if state.clipboard.host_focused {
+                        state.read_client(Destination::Host);
+                    }
+                }
                 channel::Event::Msg(Message::Export(generation))
                     if state.exports_copies() && state.clipboard.generation == generation =>
                 {
@@ -173,11 +187,18 @@ impl State {
         );
     }
 
+    pub(super) fn accept_clipboard(&mut self, text: String) {
+        if text.len() > 128 * 1024 {
+            return;
+        }
+        self.offer_text(text.into());
+    }
+
     fn exports_copies(&self) -> bool {
         self.clipboard.host_focused && !self.viewing_session()
     }
 
-    pub(super) fn offer_text(&mut self, text: Arc<str>) {
+    fn offer_text(&mut self, text: Arc<str>) {
         if self.exports_copies() {
             self.clipboard
                 .worker
@@ -208,7 +229,13 @@ impl State {
             terminal.clear_vi_selection();
             self.queue_terminal_redraw();
         }
-        self.offer_text(text.into());
+        self.copy_text(text);
+    }
+
+    pub(super) fn copy_text(&mut self, text: String) {
+        let text: Arc<str> = text.into();
+        self.publish_clipboard(text.clone());
+        self.offer_text(text);
     }
 
     pub(super) fn paste_selection(&mut self) {
@@ -291,7 +318,7 @@ impl SelectionHandler for State {
         self.clipboard.generation = self.clipboard.generation.wrapping_add(1);
         self.clipboard.client_type = source.and_then(|source| preferred_type(&source.mime_types()));
         if !self.viewing_session()
-            && self.clipboard.host_focused
+            && (self.clipboard.host_focused || self.sharing_clipboard())
             && self.clipboard.client_type.is_some()
         {
             // Smithay installs the new selection after returning from this callback.
@@ -329,11 +356,13 @@ impl wlr_data_control::DataControlHandler for State {
         &self.clipboard.wlr
     }
 }
+
 impl ext_data_control::DataControlHandler for State {
     fn data_control_state(&self) -> &ext_data_control::DataControlState {
         &self.clipboard.ext
     }
 }
+
 smithay::delegate_data_control!(State);
 smithay::delegate_ext_data_control!(State);
 

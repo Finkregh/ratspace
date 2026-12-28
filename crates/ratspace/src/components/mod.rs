@@ -12,6 +12,7 @@ mod picker;
 mod ports;
 mod processes;
 mod prompt_builder;
+mod remotes;
 mod runner;
 mod sessions;
 mod snapshots;
@@ -86,6 +87,8 @@ pub(crate) enum Builtin {
     Costs,
     /// Switch or create sessions
     Sessions,
+    /// Connect to SSH and P2P desktops
+    Remotes,
     /// Save and reopen pane groups
     Snapshots,
     /// Choose a component for this pane
@@ -122,6 +125,7 @@ impl Builtin {
             Self::Worktrees => monitor::project("No worktrees", worktrees::rows, worktrees::open),
             Self::Costs => monitor::costs(),
             Self::Sessions => sessions::run(),
+            Self::Remotes => remotes::run(),
             Self::Snapshots => snapshots::run(),
             Self::Picker => picker::run(),
             Self::Explorer => explorer::run(),

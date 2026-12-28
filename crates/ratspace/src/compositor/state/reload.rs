@@ -109,6 +109,7 @@ impl State {
         self.detach_on_close = config.compositor.detach_on_close;
         self.bindings = bindings;
         self.touchpad_scroll_speed = config.pointer.touchpad_scroll_speed;
+        self.cast.set_pointer(&config.pointer);
         self.terminal_scroll = Default::default();
         self.shell_key_repeat = None;
         self.pane_repeat = None;

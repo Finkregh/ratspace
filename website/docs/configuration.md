@@ -1,6 +1,6 @@
 # Configuration
 
-Edit `~/.config/ratspace/ratspace.toml`, then run `ratspace reload`.
+Edit `~/.config/ratspace/ratspace.toml`, then run `ratspace reload`. If you set `XDG_CONFIG_HOME`, use `$XDG_CONFIG_HOME/ratspace/ratspace.toml`.
 
 <details>
 <summary>Download the default config</summary>
@@ -17,16 +17,19 @@ test -e "$config" || curl -fsSL --create-dirs --remove-on-error \
 
 ## Key bindings
 
-Hold <kbd>Super</kbd> for these shortcuts. To change it, set `leader` in each mode's bindings, starting with `[bindings.multiplexer]`.
+Hold <kbd>Super</kbd> and press a key below. To change the modifier, edit `leader` in each mode's bindings, starting with `[bindings.multiplexer]`.
+
+The [terminal viewer](remotes.md#from-an-ssh-terminal) uses <kbd>Alt</kbd> by default. Change `tui_leader` under `[keyboard]` to `"alt"`, `"ctrl"` or `"super"`.
 
 | Key | Action |
 | --- | --- |
-| <kbd>N</kbd> or <kbd>Enter</kbd> | Open a terminal |
+| <kbd>N</kbd> or <kbd>Enter</kbd> | Open a terminal in the current tab. On the welcome screen, <kbd>Enter</kbd> alone works too. |
 | <kbd>Q</kbd> or <kbd>Shift</kbd> + <kbd>Q</kbd> | Close the pane |
 | <kbd>H</kbd> / <kbd>L</kbd> | Previous or next pane. In Space, cycle across tabs. |
 | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Focus the pane in that direction. In Space, pan the view. |
 | <kbd>A</kbd> / <kbd>Shift</kbd> + <kbd>A</kbd> | [Jump to an alert](api.md#program-status) or return |
 | <kbd>M</kbd> / <kbd>R</kbd> | Move or resize with arrows. <kbd>Enter</kbd> finishes. |
+| <kbd>Z</kbd> | Toggle fullscreen for the focused pane in either view |
 | <kbd>E</kbd> | Open scrollback in your editor |
 | <kbd>P</kbd> | [Pin or unpin a pane across tabs](api.md#sticky-panes) |
 | <kbd>T</kbd> / <kbd>X</kbd> | Open or close a tab |
@@ -48,9 +51,9 @@ To choose a split direction, add these bindings to `[bindings.multiplexer].keys`
 { key = "s", action = "SplitDown" },
 ```
 
-The focused terminal can copy text to your clipboard with OSC 52, including over SSH. Clipboard reads are ignored.
+In a terminal, use <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd> to copy and <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> to paste. Change these shortcuts under `[bindings.terminal]`. The focused terminal can also copy text using OSC 52, including over SSH. Clipboard reads are ignored.
 
-<kbd>Ctrl</kbd>+click a path like `src/main.rs:42:7` to jump there in [Explorer](components.md#explorer), or an underlined URL to open it.
+Hover over an underlined link to highlight it. <kbd>Shift</kbd>+click to open it, or drag to select text. <kbd>Ctrl</kbd>+click also opens links and jumps to paths like `src/main.rs:42:7` in [Explorer](components.md#explorer).
 
 <details id="vi-mode">
 <summary>Vi mode shortcuts</summary>

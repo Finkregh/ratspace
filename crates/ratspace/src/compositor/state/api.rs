@@ -21,11 +21,15 @@ mod capture;
 mod component;
 mod control;
 mod events;
+mod imports;
 mod links;
 mod paste;
 mod ports;
 mod program;
+mod remote_component;
+mod sharing;
 mod snapshot;
+mod stream;
 mod timeline;
 
 // Expand each entry separately so the catalog can grow without hitting
@@ -41,6 +45,13 @@ struct App {
 
 #[derive(Default)]
 pub(super) struct WorkspaceApi {
+    peers: Vec<stream::Peer>,
+    stream_inbox: bool,
+    share_clipboard: bool,
+    profiles: crate::session::profiles::Profiles,
+    profile_watch: Option<notify::RecommendedWatcher>,
+    imports: FxHashMap<String, crate::session::remote::Connection>,
+    pending_return_hint: Option<String>,
     costs: crate::api::cost::Ledger,
     ports: ports::Router,
     timeline: timeline::Timeline,
@@ -112,6 +123,28 @@ impl State {
             .handle()
             .insert_source(receiver, move |event, _, state| {
                 if let channel::Event::Msg(dispatch) = event {
+                    if let server::Dispatch::PickSource(pid, stream) = dispatch {
+                        if let Some(handle) = handle.upgrade() {
+                            state.pick_cast_source(&handle, pid, stream);
+                        }
+                        return;
+                    }
+                    if let server::Dispatch::Remote(key, reply) = dispatch {
+                        let _ = reply.send(state.api.imports.get(&key).map(|c| c.latest.clone()));
+                        return;
+                    }
+                    if let server::Dispatch::Profiles(profiles) = dispatch {
+                        state.apply_remote_profiles(profiles);
+                        return;
+                    }
+                    if let server::Dispatch::Import(event) = dispatch {
+                        state.import_event(*event);
+                        return;
+                    }
+                    if let server::Dispatch::Stream(command) = dispatch {
+                        state.stream_command(command);
+                        return;
+                    }
                     let server::Dispatch::Call(message) = dispatch else {
                         state.stop();
                         return;
@@ -122,6 +155,9 @@ impl State {
                     }
                     let mut request = message.request;
                     let result = match message.transport {
+                        server::Transport::Import(open, tx) => state
+                            .import_workspace(open.map(|o| *o), tx, &request.params)
+                            .map_err(RpcError::from),
                         server::Transport::Paste(paste) => state.api_stage_paste(&request, paste),
                         server::Transport::Capture(reply) => state.queue_capture(&request, reply),
                         server::Transport::Subscribe(subscription) => {
@@ -144,7 +180,7 @@ impl State {
                                 .map_err(|error| RpcError::new(-32000, format!("{error:#}")))
                         }
                         server::Transport::Switch(socket) => state
-                            .switch_session(socket)
+                            .switch_session(socket, request.params["return_on_detach"] == true)
                             .map(|()| json!({"switching": request.params["name"]}))
                             .map_err(RpcError::from),
                         server::Transport::Checkpoint(reply) => {
@@ -162,6 +198,20 @@ impl State {
                                 }
                                 Ok(value)
                             })
+                        }
+                        server::Transport::Request
+                            if request.method == "component.open"
+                                && !state.api.imports.is_empty() =>
+                        {
+                            match state.queue_remote_component(
+                                &request,
+                                &message.reply,
+                                message.deadline,
+                            ) {
+                                Ok(true) => return,
+                                Ok(false) => state.api_request(&mut request),
+                                Err(error) => Err(error),
+                            }
                         }
                         server::Transport::Request => state.api_request(&mut request),
                     };
@@ -245,6 +295,7 @@ impl State {
                 | "pane.unpin"
                 | "pane.move"
                 | "app.move"
+                | "pane.spawn"
                 | "pane.run"
                 | "pane.close"
                 | "workspace.mode"
@@ -266,6 +317,7 @@ impl State {
                 | "pane.unpin"
                 | "pane.move"
                 | "app.move"
+                | "pane.spawn"
                 | "pane.run"
                 | "pane.close"
                 | "workspace.mode"
@@ -340,12 +392,20 @@ impl State {
                 {"method":"snapshot.delete","description":"Remove a saved workflow without closing panes"},
                 {"method":"snapshot.save","description":"Save a selection of Space panes"},
                 {"method":"snapshot.restore","description":"Restore a fresh copy of a workflow"},
+                {"method":"workspace.browse","description":"List remote tabs and panes without importing them"},
+                {"method":"workspace.import","description":"Import HOST:SESSION with an optional tab or pane selector"},
+                {"method":"workspace.reconnect","description":"Retry an offline import"},
+                {"method":"workspace.forward","description":"Forward or stop a loopback port"},
+                {"method":"workspace.clipboard","description":"Opt in to clipboard sharing for the host or a named import"},
+                {"method":"workspace.imports","description":"List imported workspaces"},
+                {"method":"workspace.disconnect","description":"Remove imported panes locally"},
                 {"method":"workspace.stats", "description":"Inspect session rendering counters"},
                 {"method":"workspace.snapshot", "description":"Read the workspace"},
                 {"method":"tab.list", "description":"List tabs"},
                 {"method":"tab.get", "description":"Inspect a tab"},
                 {"method":"tab.focus", "description":"Focus a tab"},
                 {"method":"pane.dismiss","description":"Discard the restart command in a restored pane"},
+                {"method":"pane.spawn","description":"Open a shell in the active or specified tab"},
                 {"method":"pane.run","description":"Launch argv in a new pane, optionally in a numbered tab"},
                 {"method":"pane.pin","description":"Share a pane across tabs"},
                 {"method":"pane.unpin","description":"Keep a pane in a single tab"},
@@ -396,6 +456,21 @@ impl State {
             ])),
             "snapshot.list" | "snapshot.select" | "snapshot.save" | "snapshot.restore"
             | "snapshot.duplicate" | "snapshot.delete" => self.workflow_request(request),
+            "workspace.reconnect" => {
+                let c = self
+                    .api
+                    .imports
+                    .get(request.params["target"].as_str().unwrap_or_default())
+                    .ok_or_else(|| RpcError::not_found("workspace"))?;
+                c.reconnect().map_err(RpcError::from)?;
+                Ok(json!({"reconnecting":true}))
+            }
+            "workspace.forward" => self.configure_forward(request).map_err(RpcError::from),
+            "workspace.clipboard" => self.configure_clipboard(request),
+            "workspace.imports" => Ok(self.imported_workspaces()),
+            "workspace.disconnect" => self
+                .disconnect_workspace(request.params["target"].as_str().unwrap_or_default())
+                .map_err(RpcError::from),
             "workspace.stats" => Ok(self.frame_stats()),
             "workspace.snapshot" => {
                 let source = if request.params.get("id").is_some() {
@@ -453,10 +528,9 @@ impl State {
                 self.request_redraw();
                 Ok(json!({"focused": true}))
             }
-            "pane.pin" | "pane.unpin" | "pane.move" | "app.move" | "pane.run" | "pane.dismiss"
-            | "pane.capture" | "pane.send" | "pane.wait" | "pane.close" | "workspace.mode" => {
-                self.control(request)
-            }
+            "pane.pin" | "pane.unpin" | "pane.move" | "app.move" | "pane.spawn" | "pane.run"
+            | "pane.dismiss" | "pane.capture" | "pane.send" | "pane.wait" | "pane.close"
+            | "workspace.mode" => self.control(request),
             "component.ports" | "component.register" | "component.emit" => self.api_ports(request),
             "component.connect"
             | "component.disconnect"

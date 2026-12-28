@@ -116,8 +116,14 @@ impl State {
     /// Composes all pane screens into the output-sized terminal pixel buffer.
     pub(super) fn redraw_terminal(&mut self) -> Result<()> {
         self.terminal_dirty = false;
+        if self.fullscreen_lost_focus() {
+            return self.exit_fullscreen();
+        }
         if self.detached() || self.viewing_session() {
             return Ok(());
+        }
+        if self.hovered_terminal.is_some() {
+            self.refresh_link_hover();
         }
         let Some(multiplexer) = &self.multiplexer else {
             return Ok(());
@@ -145,6 +151,19 @@ impl State {
                         &[]
                     },
                 )?;
+        }
+        if let Some(full) = &self.fullscreen {
+            let scale = self.fullscreen_scale();
+            let renderer = self
+                .terminal_renderer
+                .as_mut()
+                .context("terminal renderer not initialized")?;
+            if full.app.is_some() {
+                return renderer.draw_empty_tab(None);
+            }
+            if let Some(pane) = multiplexer.pane(full.pane) {
+                return renderer.draw_fullscreen(full.pane, pane, scale);
+            }
         }
         if self.space.visible {
             let hidden: Vec<_> = self
@@ -213,6 +232,12 @@ impl State {
 
     /// Resizes every pane's VT screen and PTY to match its styled content area.
     pub(in crate::compositor) fn resize_terminal(&mut self) -> Result<()> {
+        if self.fullscreen_lost_focus() {
+            return self.exit_fullscreen();
+        }
+        if self.fullscreen.is_some() {
+            return self.fit_fullscreen();
+        }
         if self.space.visible {
             return self.update_space_placements(true);
         }
@@ -282,6 +307,13 @@ impl State {
         }
         let col = (location.0 / f64::from(output_size.w) * f64::from(cols)).floor() as u16;
         let row = (location.1 / f64::from(output_size.h) * f64::from(rows)).floor() as u16;
+        if let Some(full) = &self.fullscreen {
+            return Some(PaneHit {
+                id: full.pane,
+                offset: (col, row),
+                part: PanePart::Content,
+            });
+        }
         let point = (col, row).into();
         let (id, area) = multiplexer
             .arrange(Rect::new(0, 0, cols, rows))
@@ -403,13 +435,7 @@ impl State {
         while pane.is_window_only() {
             pane = mux.pane(pane.source()?)?;
         }
-        Some(CommandSpec {
-            cwd: pane.working_directory()?,
-            argv: Vec::new(),
-            label: None,
-            resume: false,
-            confirm: false,
-        })
+        Some(CommandSpec::shell(pane.working_directory()?))
     }
 
     /// Splits the active pane: side by side or stacked as `axis` says, or along its longer

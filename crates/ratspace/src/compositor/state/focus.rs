@@ -46,6 +46,26 @@ impl State {
         else {
             return Ok(None);
         };
+        if let Some(r) = pane.remote_mut().filter(|r| r.confirm) {
+            use crossterm::event::KeyCode;
+            match event.code {
+                KeyCode::Char('c') => {
+                    if let Some(s) = &r.sender {
+                        let _ = s.close(r.id);
+                    }
+                }
+                KeyCode::Char('r') => {
+                    self.finish_close_pane(id)?;
+                    return Ok(None);
+                }
+                KeyCode::Esc => {}
+                _ => return Ok(None),
+            }
+            r.confirm = false;
+            r.fit();
+            self.queue_terminal_redraw();
+            return Ok(None);
+        }
         if let Some(terminal) = pane.terminal_mut() {
             if let Some(action) = terminal.vi_key(event) {
                 use crate::terminal::vi::Action;
@@ -265,7 +285,7 @@ impl State {
         }
         let event = self.process_overlay_pointer(event)?;
         let event = self.process_layer_pointer(event)?;
-        let event = if self.space.visible {
+        let event = if self.space.visible && self.fullscreen.is_none() {
             self.process_space_pointer(event)?
         } else {
             event
@@ -304,6 +324,8 @@ impl State {
         let mut vt_switch = None;
         let mut splash_key = None;
         let mut snapshot_key = None;
+        let before = keyboard.modifier_state();
+        let mut link_modifier_changed = false;
         keyboard.input::<(), _>(
             self,
             key_code,
@@ -311,6 +333,8 @@ impl State {
             serial,
             time,
             |state, modifiers, sym| {
+                link_modifier_changed =
+                    (before.shift || before.ctrl) != (modifiers.shift || modifiers.ctrl);
                 let held = compositor_input::held_modifiers(modifiers);
                 let down = held.contains(state.bindings.multiplexer.leader);
                 let was_down = state.leader_pressed_at.is_some();
@@ -461,6 +485,19 @@ impl State {
                     splash_key = key.filter(|key| {
                         held.is_empty() && matches!(key, KeyCode::Enter | KeyCode::Char('o' | 'q'))
                     });
+                    if state.idle()
+                        && state.bindings.multiplexer.keys.iter().any(|b| {
+                            use MultiplexerAction::*;
+                            Some(b.key) == key
+                                && b.modifiers == held
+                                && matches!(
+                                    b.action,
+                                    SpawnTerminal | NewPane | NewPaneHome | NewTab | NewTabHome
+                                )
+                        })
+                    {
+                        splash_key = Some(KeyCode::Enter);
+                    }
                     if splash_key.is_some() || state.idle() {
                         return FilterResult::Intercept(());
                     }
@@ -571,6 +608,13 @@ impl State {
             },
         );
 
+        if link_modifier_changed {
+            if self.refresh_link_hover() {
+                self.queue_terminal_redraw();
+            } else if self.hovered_terminal.is_some() {
+                self.request_redraw();
+            }
+        }
         if let Some(key) = snapshot_key {
             self.snapshot_key(key);
             return vt_switch;
@@ -578,7 +622,9 @@ impl State {
         if self.splash.is_some() && binding_action.is_none() {
             match splash_key {
                 Some(KeyCode::Enter) if self.idle() => {
-                    if let Err(error) = self.spawn_tab(None, None) {
+                    if !self.remote_shortcut(MultiplexerAction::SpawnTerminal)
+                        && let Err(error) = self.spawn_tab(None, None)
+                    {
                         self.stop_with_error(error);
                     }
                 }
@@ -592,6 +638,11 @@ impl State {
                 _ => {}
             }
             return vt_switch;
+        }
+        if let Some(action) = binding_action
+            && self.remote_shortcut(action)
+        {
+            return None;
         }
         // A chosen direction is a NewPane along that axis (instead of the pane's longer side).
         let split_axis = match binding_action {
@@ -614,6 +665,27 @@ impl State {
             }
             _ => (binding_action, None),
         };
+        if self.fullscreen.is_some()
+            && let Some(action) = binding_action
+            && !matches!(
+                action,
+                MultiplexerAction::TogglePaneFullscreen
+                    | MultiplexerAction::Copy
+                    | MultiplexerAction::Paste
+                    | MultiplexerAction::ToggleViMode
+                    | MultiplexerAction::ShowBar
+                    | MultiplexerAction::IncreasePaneFontSize
+                    | MultiplexerAction::DecreasePaneFontSize
+                    | MultiplexerAction::ResetPaneFontSize
+                    | MultiplexerAction::IncreaseFontSize
+                    | MultiplexerAction::DecreaseFontSize
+                    | MultiplexerAction::ResetFontSize
+            )
+            && let Err(error) = self.exit_fullscreen()
+        {
+            self.stop_with_error(error.context("restore pane layout"));
+            return None;
+        }
         let mut numbered_tab_changed = false;
         let refresh_space = self.space.visible
             && matches!(
@@ -730,6 +802,16 @@ impl State {
                     && let Err(error) = self.reset_space_camera(false)
                 {
                     self.stop_with_error(error.context("reset space camera"));
+                }
+            }
+            Some(MultiplexerAction::TogglePaneFullscreen) => {
+                let result = if self.fullscreen.is_some() {
+                    self.exit_fullscreen()
+                } else {
+                    self.enter_fullscreen()
+                };
+                if let Err(error) = result {
+                    self.stop_with_error(error.context("toggle pane fullscreen"));
                 }
             }
             Some(MultiplexerAction::ToggleFullscreen) => {

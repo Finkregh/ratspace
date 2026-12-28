@@ -128,7 +128,7 @@ impl State {
             InputEvent::PointerButton { event } => {
                 if event.button() == Some(MouseButton::Left) {
                     let location = self.pointer_location.unwrap_or((0.0, 0.0));
-                    let leader_down = self.drag_leader_down();
+                    let leader_down = self.fullscreen.is_none() && self.drag_leader_down();
                     if event.state() == ButtonState::Released && self.resize_drag.take().is_some() {
                         return None;
                     }
@@ -314,6 +314,8 @@ impl State {
         let pointer = self.seat.get_pointer().expect("pointer was created");
         if (focus.is_none() && !pointer.is_grabbed()) || self.terminal_grabbed() {
             self.terminal_pointer_motion((location.x, location.y));
+        } else if self.update_link_hover(None) {
+            self.queue_terminal_redraw();
         }
         let focus = if self.terminal_grabbed() { None } else { focus };
         // A click grab keeps sending motion to its original surface even when

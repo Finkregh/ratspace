@@ -180,6 +180,7 @@ pub(crate) struct FontConfig {
 #[derive(Debug, Deserialize)]
 #[serde(default)]
 pub(crate) struct KeyboardConfig {
+    pub(crate) tui_leader: String,
     /// XKB layout; if empty, defaults to XKB_DEFAULT_LAYOUT or the system default.
     pub(crate) layout: String,
     /// Delay in milliseconds before a held key begins repeating.
@@ -192,6 +193,7 @@ impl Default for KeyboardConfig {
     fn default() -> Self {
         Self {
             layout: String::new(),
+            tui_leader: "alt".into(),
             repeat_delay: 200,
             repeat_rate: 25,
         }

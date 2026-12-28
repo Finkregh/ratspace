@@ -108,7 +108,7 @@ impl Book {
                 timeout = match name {
                     "watcher" => 500,
                     "runner" => 100,
-                    "window-capture" => 350,
+                    "window-capture" | "remotes" => 350,
                     _ => 30,
                 };
             }
@@ -116,6 +116,12 @@ impl Book {
             let buf: &Buffer = grid.as_ref().unwrap();
             let text: String = buf.content.iter().map(|c| c.symbol()).collect();
             assert!(!text.contains("invalid type"), "{name}/{state}: {text}");
+            if name == "remotes" && state == "linked" {
+                assert!(
+                    text.contains("✓ server logs") && text.contains("Imported"),
+                    "{text}"
+                );
+            }
             if name == "notifications" {
                 assert_eq!(image.is_some(), state == "settings", "{state}: {text}");
             }
@@ -303,6 +309,31 @@ fn render_examples() {
                 ("rename-next", &[F(2)]),
                 ("saved", &[Esc, Down]),
                 ("new", &[Char('n')]),
+            ],
+        );
+        record(
+            "remotes",
+            if width == 38 { 14 } else { 22 },
+            &[
+                ("online", &[]),
+                ("add", &[Char('n'), Char('l'), Char('a'), Char('b')]),
+                ("tabs", &[Esc, Enter]),
+                ("panes", &[Enter]),
+                ("logs", &[Down]),
+                ("linked", &[Enter]),
+                (
+                    "edit",
+                    &[
+                        Char('e'),
+                        Char('O'),
+                        Char('r'),
+                        Char('b'),
+                        Char('i'),
+                        Char('t'),
+                        Right,
+                    ],
+                ),
+                ("named", &[Enter]),
             ],
         );
     }
