@@ -78,6 +78,7 @@ impl Compositor {
             .launch()?;
             println!("🐀🌌  {}   ·   ratspace attach {}", info.name, info.name);
             state.viewer = Some(state::view::Viewer::connect(&event_loop, &info)?);
+            state.share_host_clipboard();
         }
         state.set_output_size(width, height, scale)?;
         #[cfg(feature = "tty")]
@@ -211,6 +212,9 @@ impl Compositor {
                     next_tick = now + Duration::from_millis(8);
                 }
                 next = Some(panes.map_or(next_tick, |due| due.min(next_tick)));
+            }
+            if let Some(due) = self.state.publish_streams(now) {
+                next = Some(next.map_or(due, |n| n.min(due)));
             }
             if let Some(due) = self.state.notification_deadline(now) {
                 next = Some(next.map_or(due, |n| n.min(due)));
