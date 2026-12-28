@@ -48,6 +48,8 @@ To choose a split direction, add these bindings to `[bindings.multiplexer].keys`
 { key = "s", action = "SplitDown" },
 ```
 
+The focused terminal can copy text to your clipboard with OSC 52, including over SSH. Clipboard reads are ignored.
+
 <kbd>Ctrl</kbd>+click a path like `src/main.rs:42:7` to jump there in [Explorer](components.md#explorer), or an underlined URL to open it.
 
 <details id="vi-mode">
