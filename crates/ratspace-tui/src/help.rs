@@ -52,7 +52,6 @@ impl View {
             if key.kind == KeyEventKind::Press {
                 self.help_offset = self.help_offset.is_none().then_some(0);
                 self.drag = None;
-                self.confirm = None;
             }
             return true;
         }

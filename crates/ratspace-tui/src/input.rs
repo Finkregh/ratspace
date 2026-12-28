@@ -39,17 +39,6 @@ impl View {
         if self.help_input(&e) {
             return Ok(true);
         }
-        if let Some(id) = self.confirm {
-            if let Event::Key(k) = e
-                && k.kind == KeyEventKind::Press
-            {
-                if k.code == K::Char('c') {
-                    tx.close(id)?
-                }
-                self.confirm = None;
-            }
-            return Ok(true);
-        }
         if let Event::Key(k) = &e
             && k.kind != KeyEventKind::Release
         {
@@ -119,7 +108,9 @@ impl View {
                         self.space = !self.space;
                         self.drag = None;
                     }
-                    K::Char('q') if self.active != 0 => self.confirm = Some(self.active),
+                    K::Char('q') if self.active != 0 && k.kind == KeyEventKind::Press => {
+                        tx.close(self.active)?
+                    }
                     K::Char('[') => self.switch((self.tab + n - 1) % n),
                     K::Char(']') => self.switch((self.tab + 1) % n),
                     K::Char(c @ '1'..='9') => {

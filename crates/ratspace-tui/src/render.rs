@@ -134,9 +134,7 @@ impl View {
                 Style::new().fg(GOLD),
             );
         }
-        let status = if self.confirm.is_some() {
-            format!(" [c] Close on {}   [Esc] Cancel", meta.host)
-        } else if let Some(mode) = self.mode {
+        let status = if let Some(mode) = self.mode {
             format!(
                 " {} · arrows or hjkl · Esc to finish",
                 if mode == 'm' { "Move" } else { "Resize" }
@@ -173,7 +171,7 @@ impl View {
         );
         if self.help_offset.is_some() {
             self.draw_help(b);
-        } else if self.confirm.is_none() && self.mode.is_none() && self.notice.is_none() {
+        } else if self.mode.is_none() && self.notice.is_none() {
             let leader = self.leader_name();
             let hint = "+? Help ";
             let x = b

@@ -49,7 +49,6 @@ struct View {
     camera: layout::Camera,
     last: (f64, f64),
     drag: Option<input::Drag>,
-    confirm: Option<u64>,
     help_offset: Option<usize>,
     mode: Option<char>,
     kitty: bool,
@@ -196,7 +195,6 @@ impl View {
         match change {
             Change::Workspace(meta) => {
                 if meta.panes.is_empty() {
-                    self.confirm = None;
                     self.mode = None;
                     self.drag = None;
                     self.camera.zoom = 0.;
