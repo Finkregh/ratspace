@@ -5,9 +5,9 @@ use ratatui::{
     style::{Color, Modifier, Style},
     widgets::{Block, Widget},
 };
-const SKY: Color = Color::Rgb(13, 19, 32);
+pub(super) const SKY: Color = Color::Rgb(13, 19, 32);
 const STAR: Color = Color::Rgb(85, 101, 139);
-const GOLD: Color = Color::Rgb(241, 193, 85);
+pub(super) const GOLD: Color = Color::Rgb(241, 193, 85);
 
 pub(super) fn crop(grid: &Buffer, r: Rect) -> (u16, u16) {
     let (w, h) = (r.width - 2, r.height - 2);
@@ -164,13 +164,28 @@ impl View {
                 if self.space { "Space" } else { "" }
             )
         };
-        b.set_stringn(
+        let (end, y) = b.set_stringn(
             0,
             b.area.height - 1,
             status.replace(char::is_control, ""),
             b.area.width as usize,
             Style::new().fg(GOLD).bg(SKY),
         );
+        if self.help_offset.is_some() {
+            self.draw_help(b);
+        } else if self.confirm.is_none() && self.mode.is_none() && self.notice.is_none() {
+            let leader = self.leader_name();
+            let hint = "+? Help ";
+            let x = b
+                .area
+                .width
+                .saturating_sub((leader.len() + hint.len()) as u16);
+            if x > end {
+                let style = Style::new().fg(GOLD).bg(SKY);
+                b.set_string(x, y, leader, style);
+                b.set_string(x + leader.len() as u16, y, hint, style);
+            }
+        }
     }
 }
 

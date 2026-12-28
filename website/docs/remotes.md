@@ -122,6 +122,7 @@ Use <kbd>Alt</kbd>+<kbd>Space</kbd> to arrange panes and <kbd>Alt</kbd>+<kbd>D</
 
 | Hold <kbd>Alt</kbd> and press | Action |
 | --- | --- |
+| <kbd>?</kbd> | Show key bindings. Press <kbd>Esc</kbd> to close. |
 | <kbd>N</kbd> or <kbd>Enter</kbd> | Open a terminal. In an empty session, <kbd>Enter</kbd> alone works too. |
 | <kbd>T</kbd> / <kbd>C</kbd> | Open a tab or pick a component |
 | <kbd>H</kbd> / <kbd>L</kbd> | Focus a pane |

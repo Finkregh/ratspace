@@ -36,6 +36,9 @@ impl View {
     }
 
     pub(super) fn input(&mut self, tx: &Sender, e: Event) -> Result<bool> {
+        if self.help_input(&e) {
+            return Ok(true);
+        }
         if let Some(id) = self.confirm {
             if let Event::Key(k) = e
                 && k.kind == KeyEventKind::Press

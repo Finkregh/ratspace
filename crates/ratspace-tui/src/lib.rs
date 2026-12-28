@@ -1,5 +1,6 @@
 //! An ordinary terminal is a viewer. The host owns PTYs and component processes.
 mod graphics;
+mod help;
 mod input;
 mod layout;
 mod render;
@@ -49,6 +50,7 @@ struct View {
     last: (f64, f64),
     drag: Option<input::Drag>,
     confirm: Option<u64>,
+    help_offset: Option<usize>,
     mode: Option<char>,
     kitty: bool,
     notice: Option<(String, Instant)>,
