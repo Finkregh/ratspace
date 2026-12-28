@@ -52,7 +52,7 @@ pane('worktrees', 'fix', state => navigate(branches, state), (lines, state, draw
 const snapshots = ['checks', 'docs', 'review']
 pane('snapshots', 'checks', state => {
   if (!snapshots.includes(state)) return [['Escape', 'Cancel', state.split('-')[1]]]
-  return [...navigate(snapshots, state), ['d', 'Duplicate', 'copy-' + state], ['Delete', 'Remove', 'delete-' + state]]
+  return [...navigate(snapshots, state), ['d', 'Duplicate', 'copy-' + state], ['x', 'Close panes', 'close-' + state], ['Delete', 'Remove', 'delete-' + state]]
 }, (lines, state, draw) => {
   if (snapshots.includes(state)) snapshots.forEach((name, i) => clickable(lines[i], () => draw(name)))
 })

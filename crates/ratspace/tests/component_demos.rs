@@ -290,12 +290,15 @@ fn render_examples() {
             &[
                 ("checks", &[]),
                 ("copy-checks", &[Char('d')]),
+                ("close-checks", &[Esc, Char('x')]),
                 ("delete-checks", &[Esc, Delete]),
                 ("docs", &[Esc, Down]),
                 ("copy-docs", &[Char('d')]),
+                ("close-docs", &[Esc, Char('x')]),
                 ("delete-docs", &[Esc, Delete]),
                 ("review", &[Esc, Down]),
                 ("copy-review", &[Char('d')]),
+                ("close-review", &[Esc, Char('x')]),
                 ("delete-review", &[Esc, Delete]),
             ],
         );
