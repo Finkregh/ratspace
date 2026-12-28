@@ -40,7 +40,12 @@ Hold <kbd>Super</kbd> for these shortcuts. To change it, set `leader` in each mo
 
 New panes and tabs inherit the current directory. Add <kbd>Shift</kbd> to <kbd>Super</kbd>+<kbd>N</kbd> or <kbd>Super</kbd>+<kbd>T</kbd> to start in your home directory.
 
-A new pane splits the current one along its longer side. To choose the side, bind `SplitRight` (side by side) or `SplitDown` (stacked) under `[bindings.multiplexer]`, for example `{ key = "v", action = "SplitRight" }` and `{ key = "s", action = "SplitDown" }` for Vim's <kbd>Super</kbd>+<kbd>V</kbd> and <kbd>Super</kbd>+<kbd>S</kbd> (<kbd>S</kbd> still draws a snapshot in Space). The direction shapes the Split layout; Grid, Master stack and Scrolling arrange panes their own way.
+To choose a split direction, add these bindings to `[bindings.multiplexer].keys`. They apply to the Split layout. In Space, Super+S still selects a snapshot.
+
+```toml
+{ key = "v", action = "SplitRight" },
+{ key = "s", action = "SplitDown" },
+```
 
 <kbd>Ctrl</kbd>+click a path like `src/main.rs:42:7` to jump there in [Explorer](components.md#explorer), or an underlined URL to open it.
 
