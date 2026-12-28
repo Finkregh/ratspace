@@ -11,7 +11,9 @@ In a Git project, connect **Explorer** to **Diff**. Explorer sends the path of t
 
 ## Open a component
 
-Press <kbd>Super</kbd>+<kbd>C</kbd>. Browse with the arrows or search with <kbd>/</kbd>. Press <kbd>Enter</kbd> to open a component connected to the focused pane.
+Press <kbd>Super</kbd>+<kbd>C</kbd> to open the picker over your workspace. Browse with the arrows or search with <kbd>/</kbd>.
+
+Press <kbd>Enter</kbd> or click to open a pane. Hold <kbd>Shift</kbd> while choosing to open a floating popup. Both stay connected to the original pane.
 
 </section>
 <section>

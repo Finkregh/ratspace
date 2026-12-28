@@ -106,6 +106,12 @@ For interactive programs, use `ExecPopup` in the multiplexer. Press the shortcut
 { key = "s", with = "alt", action = "ExecPopup", command = ["systemctl-tui"], width = 90, height = 90 },
 ```
 
+To toggle a [component](components.md#open-a-component) as a popup in either view, add `popup = true` to its shortcut. The picker floats by default.
+
+```toml
+{ key = "e", with = "shift", action = "ToggleComponent", component = "explorer", popup = true, width = 70, height = 80 },
+```
+
 ## Keyboard layout
 
 Set an XKB layout and run `ratspace reload`. Omit `layout` to use the XKB default.
