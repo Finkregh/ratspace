@@ -1,17 +1,27 @@
 //! Desktop notifications, agent requests and program reports.
+mod filter;
 mod review;
 mod settings;
 use super::monitor::{BLUE, GREEN, MUTED, Row, Snapshot};
-use crate::terminal::status::State;
+use crate::{notifications::appearance::Kind as MessageKind, terminal::status::State};
+use filter::Choice;
+pub(super) use filter::Filter;
 use ratspace_component::prelude::*;
 pub(super) use review::{Kind, Review};
 pub(super) use settings::Settings;
 
-pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>> {
+pub(super) fn rows(
+    snapshot: &Snapshot,
+    scope: Scope,
+    filter: &mut Filter,
+) -> anyhow::Result<Vec<Row>> {
+    filter.reset_counts();
     let mut rows = Vec::new();
     let mut reports = Vec::new();
     for pane in &snapshot.panes {
-        if let Some(approval) = &pane.approval {
+        if let Some(approval) = &pane.approval
+            && filter.include(Choice::Approvals, snapshot.title(&pane.id), true)
+        {
             rows.push(Row {
                 key: format!("approval-{}-{}", pane.id, approval.request),
                 target: pane.id.clone(),
@@ -39,6 +49,13 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
             .iter()
             .any(|pane| Some(&pane.id) == notice.pane.as_ref());
         if scope == Scope::Pane && !linked {
+            continue;
+        }
+        if !filter.include(
+            Choice::Messages,
+            &notice.app,
+            notice.urgent || matches!(notice.kind, MessageKind::Alert | MessageKind::Warning),
+        ) {
             continue;
         }
         let target = snapshot
@@ -93,11 +110,7 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
     }
     let desktop = rows.len() - approvals;
     reports.sort_by_key(|(_, _, report)| std::cmp::Reverse(report.priority()));
-
-    let urgent = reports
-        .iter()
-        .take_while(|(_, _, report)| matches!(report.state, State::Blocked | State::Error))
-        .count();
+    let mut urgent = 0;
     for (pane, app, report) in reports {
         let color = match report.state {
             State::Blocked => Color::Rgb(229, 190, 114),
@@ -107,13 +120,18 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
             State::Idle => MUTED,
             State::Clear => continue,
         };
-        let state = report.label();
+        let pane_title = snapshot.title(&pane.id);
         let name = report
             .app
             .as_deref()
             .or_else(|| app.and_then(|a| a.app_id.as_deref()));
+        let attention = matches!(report.state, State::Blocked | State::Error);
+        if !filter.include(Choice::Reports, name.unwrap_or(pane_title), attention) {
+            continue;
+        }
+        urgent += usize::from(attention);
+        let state = report.label();
         let task = report.title.as_deref().or(report.id.as_deref());
-        let pane_title = snapshot.title(&pane.id);
         let label = match (name, task) {
             (Some(app), Some(task)) => format!("{app} · {task}"),
             (Some(app), None) if pane_title.split(" · ").any(|s| s.eq_ignore_ascii_case(app)) => {
@@ -166,12 +184,16 @@ pub(super) fn rows(snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>
             ) {
                 continue;
             }
+            let title = snapshot.title(id);
+            if !filter.include(Choice::Events, title, false) {
+                continue;
+            }
             rows.push(Row {
                 review: None,
                 key: format!("event-{}", event["sequence"]),
                 target: id.into(),
                 color: MUTED,
-                label: snapshot.title(id).to_owned(),
+                label: title.to_owned(),
                 detail: if detail.starts_with("app-") {
                     String::new()
                 } else {
@@ -203,7 +225,7 @@ mod tests {
             "apps":[]
         }))
         .unwrap();
-        let rows = rows(&snapshot, Scope::Workspace).unwrap();
+        let rows = rows(&snapshot, Scope::Workspace, &mut Filter::default()).unwrap();
         assert_eq!(rows[0].label, "bee:work · Codex · Fix search");
         assert_eq!(rows[0].detail, "Testing");
     }
@@ -217,7 +239,7 @@ mod tests {
             ],
             "apps":[{"id":"app-3","pane":"pane-2","frontmost":true,"app_id":"Firefox"}]
         })).unwrap();
-        let rows = rows(&snapshot, Scope::Workspace).unwrap();
+        let rows = rows(&snapshot, Scope::Workspace, &mut Filter::default()).unwrap();
         assert_eq!(rows[0].target, "app-3");
         assert_eq!(rows[0].label, "Firefox");
         assert!(rows[0].detail.contains("Approve?"));

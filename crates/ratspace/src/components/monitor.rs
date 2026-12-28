@@ -80,7 +80,7 @@ type Rows = anyhow::Result<Vec<Row>>;
 
 enum Source {
     Costs(super::costs::Tracker),
-    Notifications,
+    Notifications(super::notifications::Filter),
     Processes,
     Ports,
     Project {
@@ -109,7 +109,10 @@ struct Monitor {
 }
 
 pub(super) fn notifications() -> anyhow::Result<()> {
-    start("No notifications yet", Source::Notifications)
+    start(
+        "No notifications yet",
+        Source::Notifications(Default::default()),
+    )
 }
 
 pub(super) fn system(ports: bool) -> anyhow::Result<()> {
@@ -159,11 +162,11 @@ fn start(empty: &'static str, source: Source) -> anyhow::Result<()> {
     };
     if matches!(
         monitor.source,
-        Source::Project { .. } | Source::Notifications
+        Source::Project { .. } | Source::Notifications(_)
     ) {
         ratspace_component::run_with_events(
             |events| {
-                if matches!(monitor.source, Source::Notifications) {
+                if matches!(monitor.source, Source::Notifications(_)) {
                     monitor.preview_events = Some(events);
                 } else {
                     monitor.watch = Some(super::worktrees::Changes::new(events));
@@ -232,7 +235,15 @@ impl Monitor {
             }
         };
         let rows = match &mut self.source {
-            Source::Notifications => super::notifications::rows(&snapshot, self.scope)?,
+            Source::Notifications(filter) => {
+                self.empty = if let Some(label) = filter.label() {
+                    context = format!("{label} · {context}");
+                    "No matches. Press Esc to clear the filter."
+                } else {
+                    "No notifications yet"
+                };
+                super::notifications::rows(&snapshot, self.scope, filter)?
+            }
             Source::Processes => {
                 self.empty = "No live processes";
                 context = format!("Processes · {context}   p ports");
@@ -273,7 +284,7 @@ impl Monitor {
             return false;
         }
         // Follow incoming desktop messages at the top. Keep a scrolled selection stable.
-        self.selected = if matches!(self.source, Source::Notifications)
+        self.selected = if matches!(self.source, Source::Notifications(_))
             && self.selected == 0
             && self.review.is_none()
         {
@@ -396,6 +407,16 @@ impl Component for Monitor {
             }
             return true;
         }
+        if let Source::Notifications(filter) = &mut self.source
+            && let Some(changed) = filter.event(&event)
+        {
+            if changed {
+                self.selected = 0;
+                self.offset = 0;
+                self.refresh();
+            }
+            return true;
+        }
         let last = self.rows.len().saturating_sub(1);
         match event {
             Event::Key(key) if key.kind != crossterm::event::KeyEventKind::Release => {
@@ -411,7 +432,7 @@ impl Component for Monitor {
                         self.offset = 0;
                         self.refresh();
                     }
-                    KeyCode::Char('s') if matches!(self.source, Source::Notifications) => {
+                    KeyCode::Char('s') if matches!(self.source, Source::Notifications(_)) => {
                         self.settings()
                     }
                     KeyCode::Tab => self.toggle(),
@@ -490,6 +511,11 @@ impl Component for Monitor {
             review.render(buf);
             return;
         }
+        if let Source::Notifications(filter) = &mut self.source
+            && filter.render_picker(buf)
+        {
+            return;
+        }
         let mut lines = area.rows();
         let header = lines.next().unwrap();
         let toggle = if self.detached {
@@ -499,19 +525,27 @@ impl Component for Monitor {
         } else {
             " Tab ⇄ "
         };
-        let settings_width = if matches!(self.source, Source::Notifications) && area.width >= 12 {
-            if area.width >= 30 { 12 } else { 3 }
-        } else {
-            0
+        let notifications = matches!(self.source, Source::Notifications(_));
+        let (filter_width, settings_width) = match (notifications, area.width) {
+            (true, 41..) => (10, 12),
+            (true, 32..) => (10, 3),
+            (true, 10..) => (3, 3),
+            _ => (0, 0),
         };
-        let [title, hint, settings] = Layout::horizontal([
+        let [title, hint, filter, settings] = Layout::horizontal([
             Constraint::Fill(1),
-            Constraint::Length(if area.width > 20 { 8 } else { 0 }),
+            Constraint::Length(if !toggle.is_empty() && area.width > 20 {
+                8
+            } else {
+                0
+            }),
+            Constraint::Length(filter_width),
             Constraint::Length(settings_width),
         ])
         .areas(header);
         self.settings_x = (settings_width > 0).then_some(settings.x);
-        if settings_width > 0 {
+        if let Source::Notifications(state) = &mut self.source {
+            state.button(filter, buf);
             Line::from(if settings_width == 3 {
                 " s "
             } else {
