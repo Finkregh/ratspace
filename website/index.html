@@ -306,11 +306,11 @@
       <div>
         <p class="eyebrow"><span class="spark">✦</span> Sessions &amp; remotes</p>
         <h2 id="remote-title">Detach. <span>Connect anywhere.</span></h2>
-        <p>Detach from your desktop and pick up where you left off on your laptop. Your apps keep running on the server.</p>
+        <p>Your session keeps running when you disconnect. Pick up where you left off from another device.</p>
         <p>Connect over SSH or P2P to open the whole desktop or bring just one pane into your workspace.</p>
       </div>
       <figure>
-        <div class="handoff" data-scene="desk" role="img" aria-label="Tests keep running on the server while you detach from your desktop, reconnect from a laptop and import the test pane beside your local editor. Both devices can view the same running session.">
+        <div class="handoff" data-scene="desk" role="img" aria-label="Reconnect to a running session, share it across devices and bring one remote terminal into Space alongside local panes. Mobile access is coming soon.">
           <svg class="deck-sky" viewBox="0 0 900 540" preserveAspectRatio="none" aria-hidden="true">
             <use href="architecture/desktop.svg#skyline"/>
           </svg>
@@ -335,6 +335,10 @@
               <use class="packet" href="#desktop-link" transform="translate(100 0) scale(-1 1)"/>
             </g>
           </svg>
+          <svg class="pane-link" viewBox="0 0 100 11" aria-hidden="true">
+            <path id="import-link" d="M50 0V3Q50 5 52 5H71Q73 5 73 7V11" pathLength="100"/>
+            <use class="packet" href="#import-link"/>
+          </svg>
           <div class="device">
             <div class="screen">
               <div class="pair">
@@ -342,8 +346,12 @@
                   <div class="strip">● ● ● <span>localhost</span></div>
                   <div class="ticket"><i></i><div>Moon tour<span>Book a seat</span></div></div>
                 </div>
+                <div class="pane shell">
+                  <div class="strip">⠿<span>Terminal</span></div>
+                  <div class="body"><strong>~/orbit</strong> ❯ <i class="caret"></i></div>
+                </div>
                 <div class="pane editor">
-                  <div class="strip">⠿<span>tour.css · local</span></div>
+                  <div class="strip">⠿<span>local · tour.css</span></div>
                   <div class="body"><strong>.book</strong> {<br>&nbsp; width: <em>auto</em>;<br>&nbsp; padding: <em>1em</em>;<br>}</div>
                 </div>
                 <div class="pane tests">
@@ -359,11 +367,15 @@
               </div>
             </div>
             <div class="foot"></div>
-            <div class="machine">Desktop</div>
           </div>
+          <div class="phone">
+            <div class="strip">⠿<span>server · npm test</span></div>
+            <div class="body"><strong>~/orbit</strong> ❯ npm test<br><br>✓ booking<br>✓ checkout<br><b>✓ 48 passed</b></div>
+          </div>
+          <div class="soon">Mobile <strong>· Soon</strong></div>
         </div>
         <figcaption>
-          <span>Start the tests in a remote session.</span>
+          <span>Run your desktop on a server.</span>
           <button type="button" hidden>Pause demo</button>
         </figcaption>
       </figure>
