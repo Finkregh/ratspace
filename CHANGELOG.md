@@ -15,8 +15,6 @@
 - **Screen sharing**: Record or share your screen, current tab, a visible pane area or a custom region. TTY sessions use PipeWire and [xdg-desktop-portal-wlr](https://github.com/emersion/xdg-desktop-portal-wlr) 0.8 or newer.
 - **[Installation](https://ratspace.io/docs/#install-ratspace)**: `cargo install ratspace` now includes TTY and P2P support by default. A Nix flake is available with `nix run github:orhun/ratspace`.
 
-> Remote connectivity is experimental. Feedback and bug reports are welcome!
-
 ### ratspace v0.4.0 🐀🌌
 
 - **[Snapshots](https://ratspace.io/docs/snapshots.html)**: Press `Super+S` in Space and draw around panes to save a workflow. Move the group together or use the [Snapshots component](https://ratspace.io/docs/components.html#snapshots) to open a fresh copy. [Share workflows as JSON](https://ratspace.io/docs/snapshots.html#share-a-workflow).
