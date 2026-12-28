@@ -541,6 +541,38 @@ impl Multiplexer {
         self.active_tab().floating.contains(&pane)
     }
 
+    pub(crate) fn popup_size(&self, id: PaneId) -> Option<(u16, u16)> {
+        let tab = self.active_tab();
+        tab.floating_sizes
+            .get(&id)
+            .copied()
+            .filter(|_| tab.floating.contains(&id))
+    }
+
+    /// Retain the picker's ID and source while changing its placement.
+    pub(crate) fn set_component_popup(&mut self, id: PaneId, size: Option<(u16, u16)>) {
+        let Some(i) = self.tab_for_pane(id) else {
+            return;
+        };
+        let tab = &mut self.tabs[i];
+        tab.floating_positions.remove(&id);
+        if let Some(size) = size {
+            tab.floating.insert(id);
+            tab.floating_sizes.insert(id, size);
+        } else if tab.floating.remove(&id) {
+            tab.floating_sizes.remove(&id);
+            // The picker was never inserted in the resized tile layout.
+            if let Some(layout) = &mut tab.resized_layout
+                && !layout.contains(id)
+            {
+                let source = self.panes.get(&id).and_then(Pane::source);
+                if !source.is_some_and(|parent| layout.split(parent, id, SplitAxis::LeftRight)) {
+                    tab.resized_layout = None;
+                }
+            }
+        }
+    }
+
     pub(crate) fn move_floating_pane(&mut self, pane: PaneId, x: u16, y: u16) -> bool {
         let Some(tab) = self
             .tabs
@@ -769,12 +801,17 @@ impl Multiplexer {
 
     /// Add a focused pane floating over the active tab at `size` cells, centered, as a dialog
     /// is: the tiled layout (a manually resized one too) stays as it is.
-    pub(crate) fn open_floating(&mut self, pane: Pane, size: (u16, u16)) -> Option<PaneId> {
+    pub(crate) fn open_floating(
+        &mut self,
+        pane: Pane,
+        size: (u16, u16),
+        axis: SplitAxis,
+    ) -> Option<PaneId> {
         let id = self.next_pane_id();
         let tab = self.active_tab_mut();
         if tab.layout.is_empty() {
             tab.layout = PaneLayout::new(id);
-        } else if !tab.layout.split(tab.active_pane, id, SplitAxis::LeftRight) {
+        } else if !tab.layout.split(tab.active_pane, id, axis) {
             return None;
         }
         tab.floating.insert(id);
@@ -1202,7 +1239,11 @@ mod floating_tests {
         };
         let tiles = mux.arrange(area);
         let id = mux
-            .open_floating(Pane::window(PaneId(0), false), (96, 32))
+            .open_floating(
+                Pane::window(PaneId(0), false),
+                (96, 32),
+                SplitAxis::LeftRight,
+            )
             .unwrap();
         assert_eq!(id, PaneId(2));
         assert_eq!(mux.active_pane_id(), id);
@@ -1221,7 +1262,11 @@ mod floating_tests {
             active_tab: 0,
         };
         let id = mux
-            .open_floating(Pane::window(PaneId(0), false), (60, 20))
+            .open_floating(
+                Pane::window(PaneId(0), false),
+                (60, 20),
+                SplitAxis::LeftRight,
+            )
             .unwrap();
         assert_eq!(
             mux.arrange(Rect::new(0, 0, 120, 40)),

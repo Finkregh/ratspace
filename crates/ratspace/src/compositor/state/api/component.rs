@@ -1,7 +1,7 @@
 //! Launch and reload native components through the owner-only workspace socket.
 use super::super::panes::Split;
 use super::{PaneId, Request, RpcError, State};
-use crate::multiplexer::Pane;
+use crate::{compositor::input::PopupSize, multiplexer::Pane};
 use anyhow::{Context, Result};
 use ratatui::buffer::{Buffer, CellWidth};
 use serde_json::{Value, json};
@@ -60,7 +60,44 @@ pub(super) fn rendered_text(frame: &Buffer) -> String {
     text
 }
 
+pub(super) fn popup_requested(request: &Request) -> Result<Option<bool>, RpcError> {
+    request
+        .params
+        .get("popup")
+        .map(|v| {
+            v.as_bool()
+                .ok_or_else(|| RpcError::invalid("popup must be a boolean"))
+        })
+        .transpose()
+}
+
 impl State {
+    pub(super) fn place_component(
+        &mut self,
+        id: PaneId,
+        source: Option<PaneId>,
+        popup: bool,
+    ) -> Result<()> {
+        let size = popup.then(|| PopupSize::DEFAULT.cells(self.terminal_size(), false));
+        self.begin_pane_animation();
+        let mux = self
+            .multiplexer
+            .as_mut()
+            .context("multiplexer unavailable")?;
+        mux.set_component_popup(id, size);
+        self.finish_pane_animation();
+        if self.space.visible {
+            self.cancel_space_camera();
+            self.space.pending_split = Some((source.unwrap_or(id), id));
+            self.sync_space_layout();
+            self.update_space_placements(true)?;
+        } else {
+            self.resize_terminal()?;
+        }
+        self.request_redraw();
+        Ok(())
+    }
+
     pub(super) fn api_get_component(&self, request: &Request) -> Result<Value, RpcError> {
         let id = PaneId::from_external(request.numeric_id("pane")?)
             .ok_or_else(|| RpcError::invalid("invalid pane id"))?;
@@ -126,13 +163,14 @@ impl State {
                 .context("multiplexer unavailable")?
                 .active_pane_id(),
         };
-        self.open_component_for_pane(launch, target)
+        self.open_component_for_pane(launch, target, popup_requested(request)?)
     }
 
     pub(in crate::compositor::state) fn open_component_for_pane(
         &mut self,
         launch: crate::components::Launch<'_>,
         target: PaneId,
+        popup: Option<bool>,
     ) -> Result<Value, RpcError> {
         let name = launch.name;
         let mux = self
@@ -169,6 +207,7 @@ impl State {
             }
             let pane = mux.pane(id).context("component unavailable")?;
             let source = pane.source();
+            let from_picker = pane.component_name() == Some("picker") && name != "picker";
             let cwd = launch.directory(
                 source
                     .and_then(|id| mux.pane(id))
@@ -203,6 +242,9 @@ impl State {
             self.shell_key_repeat = None;
             let visible = self.space.visible && self.space_pane_in_view(id);
             self.api_focus_target(id, None)?;
+            if from_picker || popup.is_some() {
+                self.place_component(id, source, popup.unwrap_or(false))?;
+            }
             if visible {
                 self.cancel_space_camera();
             }
@@ -219,7 +261,10 @@ impl State {
                     .map(|(surface, _)| surface.clone());
                 self.api_focus_target(target, window)?;
             }
-            self.split_active_pane(Split::Component(launch), None)?;
+            let popup = popup
+                .unwrap_or(name == "picker")
+                .then_some(PopupSize::DEFAULT);
+            self.split_active_pane(Split::Component(launch, popup), None)?;
             let id = self
                 .multiplexer
                 .as_ref()

@@ -17,6 +17,7 @@ struct Picker {
     selected: usize,
     offset: usize,
     rows: Vec<Rect>,
+    pressed: Option<(usize, bool)>,
     error: Option<String>,
 }
 
@@ -83,7 +84,7 @@ impl Picker {
         self.selected = selected.unwrap_or(0);
     }
 
-    fn choose(&mut self) {
+    fn choose(&mut self, popup: bool) {
         let Some(entry) = self.choices().nth(self.selected) else {
             return;
         };
@@ -94,7 +95,7 @@ impl Picker {
         };
         self.error = workspace::call(
             "component.open",
-            &json!({"id":std::env::var("RATSPACE_PANE").ok(),"component":entry.name, "scope":scope}),
+            &json!({"id":std::env::var("RATSPACE_PANE").ok(),"component":entry.name, "scope":scope, "popup":popup}),
         )
         .err()
         .map(|e| e.to_string());
@@ -126,8 +127,9 @@ impl Component for Picker {
         }
         if footer != 0 {
             let help = match (self.query.is_some(), area.width) {
-                (true, 28..) => "Tab Next   ↵ Open   Esc Back",
-                (false, 27..) => "↑↓ j/k   Enter/l Open   Esc",
+                (true, 43..) => "Tab Next   ↵ Open   Shift+↵ Popup   Esc Back",
+                (false, 41..) => "↑↓ j/k   ↵ Open   Shift+↵ Popup   Esc",
+                (_, 24..) => "↵ Open   Shift+↵ Popup",
                 (true, 17..) => "Tab Next   ↵ Open",
                 (false, 17..) => "↑↓   Enter Open",
                 _ => "↵ Open",
@@ -206,7 +208,7 @@ impl Component for Picker {
                         self.selected = (self.selected + 1).min(last);
                     }
                     (KeyCode::Char('l') | KeyCode::Right, None) | (KeyCode::Enter, _) => {
-                        self.choose()
+                        self.choose(key.modifiers.contains(KeyModifiers::SHIFT))
                     }
                     (KeyCode::Backspace, Some(query)) => {
                         query.pop();
@@ -226,7 +228,18 @@ impl Component for Picker {
                         return false;
                     };
                     self.selected = index;
-                    self.choose();
+                    self.pressed = Some((index, mouse.modifiers.contains(KeyModifiers::SHIFT)));
+                }
+                // Wait for the desktop to release its pointer grab before requesting focus.
+                MouseEventKind::Up(MouseButton::Left) => {
+                    let Some((index, popup)) = self.pressed.take() else {
+                        return false;
+                    };
+                    if self.choice_at((mouse.column, mouse.row).into()) == Some(index)
+                        && self.selected == index
+                    {
+                        self.choose(popup);
+                    }
                 }
                 MouseEventKind::ScrollUp => self.selected = self.selected.saturating_sub(1),
                 MouseEventKind::ScrollDown => self.selected = (self.selected + 1).min(last),

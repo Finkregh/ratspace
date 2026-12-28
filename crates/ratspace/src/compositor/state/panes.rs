@@ -11,10 +11,11 @@ use crate::{
 };
 
 use super::State;
+use crate::compositor::input::PopupSize;
 
 pub(super) enum Split<'a> {
     Shell(Option<&'a CommandSpec>),
-    Component(Launch<'a>),
+    Component(Launch<'a>, Option<PopupSize>),
 }
 
 pub(super) struct PaneHit {
@@ -409,7 +410,7 @@ impl State {
     }
 
     /// Toggle a component in the current tab, keeping its source pane alive.
-    pub(super) fn toggle_component(&mut self, name: &str) -> Result<()> {
+    pub(super) fn toggle_component(&mut self, name: &str, popup: Option<PopupSize>) -> Result<()> {
         if let Some(mux) = &self.multiplexer
             && let Some(id) = mux.active_tab_pane_ids().into_iter().find(|id| {
                 mux.pane(*id).is_some_and(|pane| {
@@ -422,13 +423,16 @@ impl State {
             return self.request_close_pane(id);
         }
         self.split_active_pane(
-            Split::Component(Launch {
-                name,
-                scope: Default::default(),
-                confirm: false,
-                file: None,
-                position: None,
-            }),
+            Split::Component(
+                Launch {
+                    name,
+                    scope: Default::default(),
+                    confirm: false,
+                    file: None,
+                    position: None,
+                },
+                popup,
+            ),
             None,
         )
     }
@@ -478,11 +482,17 @@ impl State {
         };
         let axis = axis
             .unwrap_or_else(|| SplitAxis::for_pane(active_area, self.output_size, (cols, rows)));
+        let popup = match split {
+            Split::Component(launch, Some(size)) => {
+                Some(size.cells((cols, rows), launch.name == "picker"))
+            }
+            _ => None,
+        };
         let dimension = match axis {
             SplitAxis::LeftRight => active_area.width,
             SplitAxis::TopBottom => active_area.height,
         };
-        if !empty && !self.space.visible && dimension < 2 {
+        if popup.is_none() && !empty && !self.space.visible && dimension < 2 {
             return Ok(());
         }
 
@@ -493,7 +503,8 @@ impl State {
         };
         let existing_content_area = self.pane_style.inner_area(existing_pane_area);
         let new_content_area = self.pane_style.inner_area(new_pane_area);
-        if !self.space.visible
+        if popup.is_none()
+            && !self.space.visible
             && (existing_content_area.width == 0
                 || existing_content_area.height == 0
                 || new_content_area.width == 0
@@ -503,7 +514,7 @@ impl State {
         }
         let id = multiplexer.next_pane_id();
         let pane = match split {
-            Split::Component(launch) => {
+            Split::Component(launch, _) => {
                 let cwd = launch
                     .directory(multiplexer.active_pane().and_then(Pane::working_directory))?;
                 Pane::component(launch, &cwd, &self.host, id, (!empty).then_some(active_id))?
@@ -519,7 +530,10 @@ impl State {
         self.begin_pane_animation();
         self.multiplexer
             .as_mut()
-            .and_then(|multiplexer| multiplexer.split_active(pane, axis))
+            .and_then(|multiplexer| match popup {
+                Some(size) => multiplexer.open_floating(pane, size, axis),
+                None => multiplexer.split_active(pane, axis),
+            })
             .context("split active pane")?;
         if self.space.visible {
             self.cancel_space_camera();
@@ -528,7 +542,7 @@ impl State {
                 item.moved = true;
             }
         }
-        if let Split::Component(launch) = split {
+        if let Split::Component(launch, _) = split {
             crate::components::remember(launch.name);
             self.api.record(
                 if empty { id } else { active_id },
@@ -809,11 +823,7 @@ impl State {
     /// Open an ExecPopup binding's command in a floating pane over the tab, or close the one it
     /// opened if that's still running here. Its directory is the active pane's. Space places
     /// panes on its own canvas, so popups open outside it.
-    pub(super) fn toggle_popup(
-        &mut self,
-        argv: &[String],
-        popup: crate::compositor::input::PopupSize,
-    ) -> Result<()> {
+    pub(super) fn toggle_popup(&mut self, argv: &[String], popup: PopupSize) -> Result<()> {
         if self.space.visible {
             return Ok(());
         }
@@ -844,11 +854,7 @@ impl State {
             resume: false,
             confirm: false,
         };
-        let (cols, rows) = self.terminal_size();
-        let percent = |cells: u16, percent: u8| {
-            (u32::from(cells) * u32::from(percent) / 100).clamp(1, u32::from(cells.max(1))) as u16
-        };
-        let size = (percent(cols, popup.width), percent(rows, popup.height));
+        let size = popup.cells(self.terminal_size(), false);
         let content = self.pane_style.inner_area(Rect::new(0, 0, size.0, size.1));
         let id = mux.next_pane_id();
         let pane = Pane::spawn(
@@ -861,7 +867,7 @@ impl State {
         self.begin_pane_animation();
         self.multiplexer
             .as_mut()
-            .and_then(|mux| mux.open_floating(pane, size))
+            .and_then(|mux| mux.open_floating(pane, size, SplitAxis::LeftRight))
             .context("open popup")?;
         self.command_popups.push((spec.argv, id));
         self.api.record(id, "Terminal opened", &argv[0]);

@@ -733,7 +733,18 @@ fn selective_import_launches_components_at_source_and_keeps_notifications_local(
     assert_eq!(again["id"], id);
     assert_eq!(again["reloaded"], true);
     let picker = open("picker", "pane-2");
-    let processes = open("processes", picker["id"].as_str().unwrap());
+    let processes = local(&[
+        "component",
+        "run",
+        "processes",
+        "--pane",
+        picker["id"].as_str().unwrap(),
+        "--popup",
+    ]);
+    assert_eq!(
+        local(&["pane", "inspect", processes["id"].as_str().unwrap()])["floating"],
+        true
+    );
     assert_eq!(processes["remote"], "local:work");
     assert_eq!(processes["source_pane"], "pane-2");
     let notifications = open("notifications", "pane-2");

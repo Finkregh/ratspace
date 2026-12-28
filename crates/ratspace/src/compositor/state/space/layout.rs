@@ -227,6 +227,22 @@ impl State {
     /// space next to its source, even when the source has been moved by hand.
     fn place_split(&mut self, parent: PaneId, id: PaneId) {
         let (cols, rows) = self.terminal_size();
+        if let Some((width, height)) = self.multiplexer.as_ref().and_then(|mux| mux.popup_size(id))
+        {
+            if let Some(item) = self
+                .space
+                .items
+                .iter_mut()
+                .find(|p| p.target == Target::Terminal(id))
+            {
+                item.width = width.min(cols);
+                item.height = height.min(rows);
+                item.x = self.space.x.round() + f64::from((cols - item.width) / 2);
+                item.y = self.space.y.round() + f64::from((rows - item.height) / 2);
+                item.moved = true;
+            }
+            return;
+        }
         let width = WIDTH.min(cols.saturating_sub(4)).max(1);
         let height = HEIGHT.min(rows.saturating_sub(2)).max(1);
         let (w, h) = (f64::from(width), f64::from(height));

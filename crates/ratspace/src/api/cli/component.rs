@@ -49,6 +49,9 @@ pub(crate) enum ComponentCommand {
         /// Open beside this pane (defaults to RATSPACE_PANE or the active pane).
         #[arg(long)]
         pane: Option<String>,
+        /// Float the component over the workspace instead of splitting the source.
+        #[arg(long)]
+        popup: bool,
         /// File to follow in the live preview.
         #[arg(long)]
         file: Option<PathBuf>,

@@ -35,7 +35,10 @@ impl Bindings {
             "component and command shortcuts belong in multiplexer or space bindings"
         );
         anyhow::ensure!(
-            !space.keys.iter().any(|b| b.popup.is_some()),
+            !space
+                .keys
+                .iter()
+                .any(|b| b.action == MultiplexerAction::ExecPopup),
             "ExecPopup shortcuts belong in multiplexer bindings"
         );
         Ok(Self {
@@ -53,6 +56,30 @@ impl Bindings {
 pub(super) struct PopupSize {
     pub(super) width: u8,
     pub(super) height: u8,
+}
+
+impl PopupSize {
+    pub(super) const DEFAULT: Self = Self {
+        width: 80,
+        height: 80,
+    };
+
+    pub(super) fn cells(self, (cols, rows): (u16, u16), picker: bool) -> (u16, u16) {
+        let percent =
+            |cells: u16, percent: u8| (u32::from(cells) * u32::from(percent) / 100).max(1) as u16;
+        let width = percent(cols, self.width);
+        let height = percent(rows, self.height);
+        if picker {
+            // One line per entry, plus the search field, shortcuts and borders.
+            use clap::ValueEnum;
+            (
+                width.min(72),
+                height.min(crate::components::Builtin::value_variants().len() as u16 + 2),
+            )
+        } else {
+            (width, height)
+        }
+    }
 }
 
 /// A validated multiplexer key binding ready for input matching.
@@ -192,16 +219,23 @@ fn resolve_bindings(
 }
 
 fn popup_size(binding: &MultiplexerBinding) -> Result<Option<PopupSize>> {
-    if binding.action != MultiplexerAction::ExecPopup {
+    if binding.popup.is_some() && binding.action != MultiplexerAction::ToggleComponent {
+        bail!("popup is only valid for ToggleComponent");
+    }
+    let component_popup = binding.action == MultiplexerAction::ToggleComponent
+        && binding
+            .popup
+            .unwrap_or(binding.component.as_deref() == Some("picker"));
+    if !component_popup && binding.action != MultiplexerAction::ExecPopup {
         if binding.width.is_some() || binding.height.is_some() {
-            bail!("width and height are only valid for ExecPopup");
+            bail!("width and height require a popup");
         }
         return Ok(None);
     }
     let percent = |value: Option<u8>, name: &str| {
         let value = value.unwrap_or(80);
         if !(10..=100).contains(&value) {
-            bail!("ExecPopup {name} must be between 10 and 100 (percent)");
+            bail!("popup {name} must be between 10 and 100 (percent)");
         }
         Ok(value)
     };
@@ -547,6 +581,9 @@ mod tests {
             r#"{ key = "g", action = "Exec", command = ["htop"], height = 80 }"#,
             r#"{ key = "g", action = "NewPane", command = ["htop"] }"#,
             r#"{ key = "g", action = "NewPane", width = 50 }"#,
+            r#"{ key = "g", action = "NewPane", popup = true }"#,
+            r#"{ key = "g", action = "ToggleComponent", component = "diff", width = 50 }"#,
+            r#"{ key = "g", action = "ToggleComponent", component = "diff", popup = true, height = 0 }"#,
         ] {
             assert!(resolve(bad).is_err(), "{bad} should be rejected");
         }

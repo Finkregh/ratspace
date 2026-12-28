@@ -868,7 +868,7 @@ impl State {
             }
             Some(MultiplexerAction::ToggleComponent) => {
                 if let Some(name) = component
-                    && let Err(error) = self.toggle_component(&name)
+                    && let Err(error) = self.toggle_component(&name, popup)
                 {
                     eprintln!("ratspace: {error:#}");
                     self.notify(Kind::Warning, "Component unavailable", name, None);

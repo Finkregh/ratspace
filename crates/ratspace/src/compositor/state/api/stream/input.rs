@@ -42,7 +42,9 @@ impl State {
                     axis,
                 )
             }
-            "picker" => self.toggle_component("picker"),
+            "picker" => {
+                self.toggle_component("picker", Some(crate::compositor::input::PopupSize::DEFAULT))
+            }
             "layout" => self.cycle_layout(),
             _ => Ok(()),
         };
@@ -78,7 +80,7 @@ impl State {
         }
         if picker.is_some() {
             self.select_numbered_tab(number)?;
-            self.toggle_component("picker")
+            self.toggle_component("picker", Some(crate::compositor::input::PopupSize::DEFAULT))
         } else {
             self.spawn_tab(Some(number), None)
         }

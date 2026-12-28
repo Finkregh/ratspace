@@ -128,6 +128,7 @@ pub(crate) struct Launch {
     pub request: serde_json::Value,
     pub source: crate::multiplexer::PaneId,
     pub picker: Option<crate::multiplexer::PaneId>,
+    pub popup: Option<bool>,
     pub reply: mpsc::SyncSender<crate::api::Response>,
     pub deadline: std::time::Instant,
 }

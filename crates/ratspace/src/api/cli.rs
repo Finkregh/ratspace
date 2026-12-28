@@ -654,8 +654,12 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                     file,
                     pane,
                     scope,
+                    popup,
                 },
         } => {
+            if popup {
+                params["popup"] = json!(true);
+            }
             if let Some(file) = file {
                 params["file"] = json!(
                     std::path::absolute(file)?

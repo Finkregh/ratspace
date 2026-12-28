@@ -160,7 +160,7 @@ impl State {
                         position: file.position,
                         confirm: false,
                     };
-                    match self.open_component_for_pane(launch, id) {
+                    match self.open_component_for_pane(launch, id, None) {
                         Ok(_) => self.schedule_save(),
                         Err(error) => {
                             eprintln!("ratspace: open file in Explorer: {}", error.message);

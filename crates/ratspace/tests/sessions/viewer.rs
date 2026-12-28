@@ -960,6 +960,136 @@ fn sessions_component_switches_and_closes_its_own_pane() {
 }
 
 #[test]
+fn picker_floats_and_opens_tiled_or_popup_components_in_both_views() {
+    for mode in ["multiplexer", "space"] {
+        let home = Home::new();
+        home.config("compositor.animations.enabled = false");
+        let viewer = Viewer::attach(&home.run(&["open", "work"]));
+        home.run(&["mode", mode]);
+        let panes = || home.run(&["pane", "list"]);
+        let geometry = if mode == "space" { "space" } else { "geometry" };
+        let bounds =
+            |pane: &Value| ["x", "y", "width", "height"].map(|field| pane[geometry][field].clone());
+        let original = bounds(&panes()[0]);
+        let press = |key| {
+            viewer.key(key, true);
+            viewer.key(key, false);
+        };
+        for popup in [true, false] {
+            viewer.shortcut(54, false); // Super+C
+            until(|| panes()[1]["component_ready"] == true);
+            let open = panes();
+            assert_eq!(open[1]["component"], "picker");
+            assert_eq!(open[1]["floating"], true);
+            assert_eq!(open[1]["focused"], true);
+            assert_eq!(bounds(&open[0]), original);
+            press(61); // /
+            for key in [26, 53, 33] {
+                press(key);
+            } // exp
+            if popup {
+                viewer.key(50, true);
+            }
+            press(36);
+            if popup {
+                viewer.key(50, false);
+            }
+            until(|| panes()[1]["component"] == "explorer");
+            let opened = panes();
+            assert_eq!(opened[1]["floating"], popup);
+            assert_eq!(opened[1]["source_pane"], "pane-1");
+            assert_eq!(opened[1]["focused"], true);
+            if popup {
+                assert_eq!(bounds(&opened[0]), original);
+            } else if mode == "multiplexer" {
+                assert_ne!(bounds(&opened[0]), original);
+            }
+            viewer.shortcut(24, false);
+            until(|| panes().as_array().unwrap().len() == 1);
+            assert_eq!(panes()[0]["focused"], true);
+        }
+    }
+}
+
+#[test]
+fn shift_click_in_the_picker_opens_a_popup_over_a_graphical_app() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    client::exercise_with_buffer(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        (800, 480),
+        |_| {
+            let viewer = Viewer::attach(&info);
+            let panes = || home.run(&["pane", "list"]);
+            let original = panes()[0]["geometry"].clone();
+            viewer.shortcut(54, false);
+            until(|| panes()[1]["component_ready"] == true);
+            let open = panes();
+            let y = (open[1]["geometry"]["y"].as_f64().unwrap() + 2.5)
+                / original["height"].as_f64().unwrap();
+            viewer.key(50, true);
+            viewer.send(json!({"Pointer":{"Motion":{"time":1,"data":[0.5,y]}}}));
+            for pressed in [true, false] {
+                viewer.send(
+                    json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}),
+                );
+            }
+            viewer.key(50, false);
+            until(|| panes()[1]["component"] == "explorer");
+            assert_eq!(panes()[0]["geometry"], original);
+            assert_eq!(panes()[1]["floating"], true);
+            viewer.shortcut(24, false);
+            until(|| home.run(&["app", "list"])[0]["focused"] == true);
+            home.run(&["close", "pane-1"]);
+        },
+    );
+}
+
+#[test]
+fn component_popup_shortcuts_use_the_configured_size_and_toggle_closed() {
+    let home = Home::new();
+    home.config(r#"
+        compositor.animations.enabled = false
+        [bindings.multiplexer]
+        keys = [
+          {key = "e", action = "ToggleComponent", component = "explorer", popup = true, width = 60, height = 50},
+          {key = "c", action = "ToggleComponent", component = "picker"}
+        ]
+    "#);
+    let viewer = Viewer::attach(&home.run(&["open", "work"]));
+    let panes = || home.run(&["pane", "list"]);
+    let original = panes()[0]["geometry"].clone();
+    for key in [26, 54] {
+        viewer.shortcut(key, false);
+        until(|| panes()[1]["floating"] == true);
+        let open = panes();
+        assert_eq!(open[0]["geometry"], original);
+        if key == 26 {
+            assert_eq!(
+                open[1]["geometry"]["width"],
+                original["width"].as_u64().unwrap() * 60 / 100
+            );
+            assert_eq!(
+                open[1]["geometry"]["height"],
+                original["height"].as_u64().unwrap() / 2
+            );
+        }
+        viewer.shortcut(key, false);
+        until(|| panes().as_array().unwrap().len() == 1);
+        assert_eq!(panes()[0]["focused"], true);
+    }
+    let id = home.run(&["component", "run", "diff", "--popup"])["id"].clone();
+    assert_eq!(panes()[1]["floating"], true);
+    assert_eq!(panes()[0]["geometry"], original);
+    assert_eq!(
+        home.run(&["component", "run", "diff", "--pane", "pane-1"])["id"],
+        id
+    );
+    assert_eq!(panes()[1]["floating"], true);
+}
+
+#[test]
 fn exec_popup_toggles_a_floating_program_without_splitting_the_tab() {
     let home = Home::new();
     home.config(r#"

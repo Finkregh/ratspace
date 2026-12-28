@@ -374,7 +374,9 @@ pub(crate) struct MultiplexerBinding {
     pub(crate) with: String,
     /// Action to invoke when this key combination is pressed.
     pub(crate) action: MultiplexerAction,
-    /// ExecPopup dimensions in percent of the workspace.
+    /// Float this component over the workspace. Defaults to true for the picker.
+    pub(crate) popup: Option<bool>,
+    /// Popup dimensions in percent of the workspace.
     pub(crate) width: Option<u8>,
     pub(crate) height: Option<u8>,
 }

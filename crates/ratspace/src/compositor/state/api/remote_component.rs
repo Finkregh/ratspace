@@ -83,6 +83,7 @@ impl State {
         if req.params.get("file").is_some() {
             return Err(RpcError::invalid("Select the file in the remote Explorer"));
         }
+        let popup = super::component::popup_requested(req)?;
         let link = self
             .api
             .imports
@@ -119,6 +120,7 @@ impl State {
             request: req.id.clone(),
             source,
             picker,
+            popup,
             reply: reply.clone(),
             deadline,
         });
@@ -162,7 +164,7 @@ impl State {
                         file: None,
                         position: None,
                     };
-                    let opened = self.open_component_for_pane(launch, source);
+                    let opened = self.open_component_for_pane(launch, source, None);
                     if let Some((id, surface)) = restore {
                         let _ = self.api_focus_target(id, surface);
                     }
@@ -272,6 +274,9 @@ impl State {
             self.finish_close_pane(picker)?;
         }
         self.api_focus_target(id, None)?;
+        if let Some(popup) = launch.popup {
+            self.place_component(id, Some(launch.source), popup)?;
+        }
         components::remember(&launch.name);
         self.schedule_save();
         let pane = self.multiplexer.as_ref().unwrap().pane(id).unwrap();
