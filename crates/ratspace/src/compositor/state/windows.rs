@@ -214,6 +214,15 @@ impl State {
         let scale = Scale::from(output_scale);
         let mut elements = Vec::new();
         let mut windows: Vec<_> = self.desktop.elements().rev().cloned().collect();
+        if windows.is_empty() {
+            return elements;
+        }
+        // Sample animated geometry once so the app and its occluders agree.
+        let arrangement = if previous_tab || self.space.visible {
+            Vec::new()
+        } else {
+            self.pane_arrangement()
+        };
         windows.sort_by_key(|window| {
             if previous_tab {
                 let floating = window.toplevel().is_some_and(|toplevel| {
@@ -276,6 +285,7 @@ impl State {
             {
                 continue;
             }
+            let mut above = &[][..];
             let bounds_for_view = if previous_tab {
                 self.tab_transition.as_ref().and_then(|tab| {
                     tab.windows.iter().find_map(|(old_surface, bounds, _)| {
@@ -285,7 +295,11 @@ impl State {
             } else if self.space.visible {
                 self.space_app_bounds(&surface)
             } else {
-                self.pane_bounds(pane_id)
+                let Some(index) = arrangement.iter().position(|(id, _)| *id == pane_id) else {
+                    continue;
+                };
+                above = &arrangement[index + 1..];
+                self.pane_area_bounds(arrangement[index].1)
             };
             let Some((pane_location, pane_size)) = bounds_for_view else {
                 continue;
@@ -359,6 +373,26 @@ impl State {
                     if visible.is_empty() {
                         break;
                     }
+                }
+            }
+            if let Some(mux) = &self.multiplexer {
+                // Floating panes form the tail of the arrangement, in paint order.
+                for &(id, area) in above.iter().rev() {
+                    if !mux.pane_is_floating(id) || visible.is_empty() {
+                        break;
+                    }
+                    if self.focused_window_for_pane(id).is_some() {
+                        continue;
+                    }
+                    let Some((location, size)) = self.pane_area_bounds(area) else {
+                        continue;
+                    };
+                    let location = Point::<i32, Logical>::from(location);
+                    let rect = Rectangle::new(
+                        location.to_physical_precise_round(scale),
+                        size.to_physical_precise_round(scale),
+                    );
+                    visible = Rectangle::subtract_rects_many_in_place(visible, [rect]);
                 }
             }
             for region in visible {

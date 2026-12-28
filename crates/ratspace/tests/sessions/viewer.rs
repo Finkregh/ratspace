@@ -1220,6 +1220,36 @@ fn closing_float_releases_its_shell_before_the_last_frame_fades() {
 }
 
 #[test]
+fn a_floating_terminal_owns_clicks_over_a_wayland_window() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    client::exercise_with_buffer(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        (800, 480),
+        |_| {
+            let peer = Viewer::attach(&info);
+            let panes = || home.run(&["pane", "list"]);
+            peer.shortcut(57, false); // N
+            until(|| panes()[1]["focused"] == true);
+            peer.shortcut(41, false); // F
+            until(|| panes()[1]["floating"] == true);
+            let click = |x: f64| {
+                peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x,0.5]}}}));
+                for pressed in [true, false] {
+                    peer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}));
+                }
+            };
+            click(0.04);
+            until(|| home.run(&["app", "list"])[0]["focused"] == true);
+            click(0.5);
+            until(|| panes()[1]["focused"] == true);
+            home.run(&["close", "pane-1"]);
+        },
+    );
+}
+
+#[test]
 fn floating_pane_tracks_motion_before_release_without_animations() {
     use std::os::unix::fs::FileExt;
     let home = Home::new();
