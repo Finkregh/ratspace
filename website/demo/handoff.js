@@ -5,25 +5,20 @@
   const caption = section.querySelector('figcaption span')
   const toggle = section.querySelector('figcaption button')
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  // Two viewers can follow the same running terminal.
-  const desktop = find('.device').cloneNode(true)
-  desktop.classList.add('shared')
-  desktop.querySelector('.pair').replaceChildren(desktop.querySelector('.tests'))
-  desktop.querySelectorAll('.login, .disconnected, .hosts').forEach(node => node.remove())
-  demo.append(desktop)
+  // The laptop follows just the remote terminal. The desktop keeps its local panes.
+  find('.laptop .screen').append(find('.tests').cloneNode(true))
+  const results = demo.querySelectorAll('.result')
   const scenes = [
-    [0, 'desk', 'Run your desktop on a server.'],
-    [2400, 'away', 'Detach without stopping your apps.'],
-    [4500, 'login', 'Reconnect from another device.'],
-    [7400, 'attached', 'Pick up where you left off.'],
-    [9500, 'shared', 'Use the same session on multiple devices.'],
-    [11900, 'pick', 'Choose a pane from any remote session.'],
-    [14200, 'import', 'Work with local and remote panes side by side in Space.'],
-    [18200, 'mobile', 'Next up, connect from your phone.']
+    [0, 'desk', 'Run a remote pane alongside your local apps.'],
+    [2600, 'away', 'Detach without stopping your work.'],
+    [4800, 'login', 'Reconnect from another device.'],
+    [7800, 'attached', 'Pick up where you left off.'],
+    [10000, 'shared', 'Use the same pane on both computers.'],
+    [14000, 'mobile', 'Mobile access is coming soon.']
   ]
   const command = 'ratspace attach server:work'
   const finish = scenes.at(-1)[0]
-  const testsDone = finish - 1200
+  const testsDone = finish - 800
   let elapsed = 0
   let visible = false
   let paused = false
@@ -31,13 +26,10 @@
 
   function draw() {
     const [start, scene, text] = scenes.findLast(([at]) => elapsed >= at)
-    const laptop = scene !== 'desk' && scene !== 'away'
     if (demo.dataset.scene !== scene) {
       demo.dataset.scene = scene
       caption.textContent = text
-      find('.device').classList.toggle('laptop', laptop)
-      demo.classList.toggle('in-space', scene === 'pick' || scene === 'import')
-      find('.tests .strip span').textContent = scene === 'import' ? 'server · npm test' : 'npm test'
+      demo.classList.toggle('together', scene === 'shared' || scene === 'mobile')
     }
     if (scene === 'login') {
       find('.login span').textContent = command.slice(0, Math.max(0, (elapsed - start - 300) / 65))
@@ -48,7 +40,7 @@
     if (find('.count').textContent === progress) return
     demo.style.setProperty('--progress', count / 48)
     find('.count').textContent = progress
-    for (const result of demo.querySelectorAll('.result')) {
+    for (const result of results) {
       result.textContent = count === 48 ? '✓ 48 passed' : progress
     }
   }

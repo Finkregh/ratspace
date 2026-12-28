@@ -21,8 +21,8 @@
   height: 2.6cqw; background: var(--green); transform-origin: left;
   transform: scaleX(var(--progress)); transition: transform .24s linear;
 }
-.handoff .uplink, .handoff .pane-link {
-  position: absolute; top: 15.5cqw; left: 0; width: 100%; height: 8cqw;
+.handoff .uplink {
+  position: absolute; top: 15.5cqw; left: 0; width: 100%; height: 17cqw;
   stroke: #7692b4; stroke-width: .28; fill: none; transition: opacity .25s;
 }
 .handoff .packet {
@@ -31,15 +31,19 @@
 }
 @keyframes handoff-pulse { to { stroke-dashoffset: -100 } }
 .handoff:not(.playing) .packet { animation-play-state: paused; opacity: 0 }
+.handoff:is([data-scene=away],[data-scene=login]) .uplink,
+.handoff:not(.together) .shared, .handoff.together .single { opacity: 0 }
+.handoff .future { stroke-dasharray: .8 .8; opacity: 0; transition: opacity .4s }
+
 .handoff .device {
-  position: absolute; top: 23.5cqw; left: 5%; width: 90%;
-  transition: left .5s ease, width .5s ease, top .5s ease;
-  border-radius: 1.6cqw; padding: 1.2cqw; background: #445975;
-  box-shadow: inset 0 1px #98b3d5, 0 1.6cqw 3cqw #02081870;
+  position: absolute; top: 24cqw; left: 5%; width: 90%; height: 46cqw;
+  font-size: 2.8cqw; padding: 1.2cqw; border-radius: 1.6cqw;
+  background: #445975; box-shadow: inset 0 1px #98b3d5, 0 1.6cqw 3cqw #02081870;
+  transition: left .6s, width .6s, height .6s, top .6s, font-size .6s, opacity .4s, transform .6s;
 }
 .handoff .screen {
   background: #080f1c; position: relative; overflow: hidden;
-  border-radius: .7cqw; height: 44cqw; transition: height .5s ease;
+  border-radius: .7cqw; height: 100%;
 }
 .handoff .foot {
   position: absolute; background: #536987; inset: 100% 34% auto; height: 4cqw;
@@ -54,85 +58,51 @@
   content: ""; display: block; margin: auto; width: 18%; height: 42%;
   border-radius: 0 0 .6cqw .6cqw; background: #3c516f;
 }
-.handoff .pane { font-size: 2.8cqw; line-height: 1.45; overflow: hidden; white-space: nowrap }
+.handoff .pane { font-size: 1em; line-height: 1.45; overflow: hidden; white-space: nowrap }
 .handoff .pair { position: absolute; inset: 0; transition: transform .42s, opacity .28s }
-.handoff .pair .pane { inset: 4% 51% 4% 2%; transition: inset .5s ease }
-.handoff .pair .tests { inset-inline: 51% 2%; border-color: var(--gold) }
-.handoff .body { padding: .74em .68em }
-.handoff .pair .browser { bottom: 36% }
+.handoff .pair .pane { inset: 4% 51% 4% 2% }
+.handoff .pair .browser { bottom: 36%; display: grid; grid-template-rows: auto 1fr }
 .handoff .pair .shell { top: 68% }
-.handoff .shell .body { padding-block: .48em }
-.handoff .browser { display: grid; grid-template-rows: auto 1fr }
 .handoff .ticket { font-size: .99em; text-align: center; gap: .55em }
 .handoff .ticket i { width: 2.45em }
-.handoff .result { display: block; margin-top: .55em; color: var(--gold) }
-.handoff .screen strong, .handoff .editor { color: var(--blue) }
-.handoff .editor em { color: #efb6ff; font-style: normal }
+.handoff .tests { inset: 3%; border-color: var(--gold); transition: opacity .32s }
+.handoff .pair .tests { inset-inline: 51% 2% }
+.handoff .tests .strip span, .handoff .result { color: var(--gold) }
+.handoff .body { padding: .65em .55em }
+.handoff .shell .body { padding-block: .48em }
+.handoff .result { display: block; margin-top: .55em }
+.handoff .screen strong { color: var(--blue) }
 .handoff .disconnected, .handoff .login {
   position: absolute; inset: 0; padding: 3cqw; opacity: 0;
   font-size: 3.15cqw; transition: opacity .28s;
 }
 .handoff .disconnected { display: grid; place-items: center; color: var(--dim) }
-.handoff:is([data-scene=away],[data-scene=login],[data-scene=pick]) .uplink { opacity: 0 }
-.handoff:is([data-scene=away],[data-scene=login]) .pair {
-  opacity: 0; transform: scaleY(.02);
+.handoff:is([data-scene=desk],[data-scene=away]) .laptop { opacity: 0; transform: translateX(100%) }
+.handoff:is([data-scene=login],[data-scene=attached]) .device:not(.laptop) {
+  opacity: 0; transform: translateX(-100%);
 }
+.handoff[data-scene=away] .pair { opacity: 0; transform: scaleY(.02) }
+.handoff[data-scene=login] .tests { opacity: 0 }
 .handoff[data-scene=away] .disconnected, .handoff[data-scene=login] .login { opacity: 1 }
 
-@keyframes receive-pane {
-  from { opacity: 0; transform: translateY(-12%) scale(.94) }
-}
-.handoff[data-scene=import] .tests .strip span { color: var(--gold) }
-
-/* Show a single terminal on both screens. */
-.handoff:not([data-scene=shared]) .shared,
-.handoff[data-scene=shared] :is(.single, .browser, .shell) { display: none }
-.handoff[data-scene=shared] .uplink { height: 13cqw }
-.handoff[data-scene=shared] .device { top: 28.5cqw; left: 4%; width: 42% }
-.handoff[data-scene=shared] .laptop { left: 54% }
-.handoff[data-scene=shared] .screen { height: 34cqw }
-.handoff[data-scene=shared] .tests { inset: 3%; border-color: var(--line) }
-.handoff .device.shared { animation: receive-pane .35s .28s ease-out backwards }
-
-/* Zoom out to the local Space. Only the imported terminal connects to the server. */
-.handoff .pane-link { height: 11cqw }
-.handoff:not([data-scene=import]) .pane-link,
-.handoff.in-space :is(.uplink, .foot),
-.handoff:not(.in-space) .editor,
-.handoff:not([data-scene=pick]) .hosts,
-.handoff[data-scene=pick] .tests { display: none }
-.handoff.in-space .device {
-  top: 0; left: 0; width: 100%; padding: 0; background: none;
-  box-shadow: none; transition: none;
-}
-.handoff.in-space .screen {
-  background: none; height: 80cqw; transition: none; overflow: visible;
-}
-.handoff.in-space .pane { font-size: 2.65cqw }
-.handoff.in-space .pair .pane { transition: none }
-.handoff.in-space .editor { inset: 21cqw 55% 31cqw 5% }
-.handoff.in-space .browser { inset: 53cqw 53% 5cqw 8% }
-.handoff.in-space .shell { inset: 60cqw 7% 6cqw 55% }
-.handoff.in-space .tests, .handoff .hosts {
-  inset: 26.5cqw 5% 24cqw 51%; border-color: var(--gold);
-  animation: receive-pane .42s ease-out;
-}
-.handoff .hosts .body div { color: var(--gold); background: #334860 }
-
-/* The mobile client is a preview, separate from the live viewers. */
-.handoff:not([data-scene=mobile]) :is(.phone, .soon),
-.handoff[data-scene=mobile] .device { display: none }
+/* Keep each connection anchored while the displays make room for the phone. */
+.handoff.together .device { top: 30cqw; left: 3%; width: 52%; height: 35cqw; font-size: 1.8cqw }
+.handoff.together .laptop { left: 60%; width: 36%; font-size: 2.44cqw }
+.handoff[data-scene=mobile] .device { left: 2%; width: 45%; font-size: 1.57cqw; height: 32cqw }
+.handoff[data-scene=mobile] .laptop { left: 68%; width: 29%; font-size: 2.06cqw }
 .handoff .phone {
-  position: absolute; top: 23.5cqw; left: 33%; width: 34%; height: 45cqw;
-  border-radius: 3cqw; padding: 3.8cqw 1cqw 1cqw; background: #101927;
-  border: .65cqw solid #7289a7; font-size: 2.5cqw; animation: receive-pane .42s ease-out;
+  position: absolute; top: 30cqw; left: 50%; width: 14%; height: 32cqw;
+  display: grid; justify-items: center; align-content: center; gap: 1.6cqw;
+  border-radius: 2.4cqw; background: #101927; border: .65cqw solid #7289a7;
+  font-size: 2.6cqw; color: var(--gold);
+  opacity: 0; transform: translateY(28%); transition: opacity .35s, transform .45s;
 }
+.handoff .phone img { width: 77%; height: auto }
 .handoff .phone::before, .handoff .phone::after {
-  content: ""; position: absolute; inset: 1.3cqw 39% auto; height: .6cqw;
-  border-radius: .5cqw; background: #7289a7;
+  content: ""; position: absolute; inset: 1cqw 35% auto; height: .5cqw;
+  border-radius: 1em; background: #7289a7;
 }
-.handoff .phone::after { inset: auto 33% 1.2cqw }
-.handoff .phone strong { color: var(--blue) }
-.handoff .phone b { color: var(--green) }
-.handoff .soon { position: absolute; top: 71cqw; width: 100%; text-align: center; font-size: 3cqw }
-.handoff .soon strong { color: var(--gold) }
+.handoff .phone::after { inset: auto 29% 1cqw }
+.handoff[data-scene=mobile] .phone { opacity: 1; transform: none; transition-delay: .4s }
+.handoff[data-scene=mobile] .future { opacity: 1; transition-delay: .4s }
+.handoff[data-scene=mobile] .result { color: var(--green) }
