@@ -175,7 +175,7 @@ h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
 .workflow .outcome, .workflow .builder b { font-size: .94em }
 .workflow .strip a:hover, .workflow .strip a:focus-visible { color: var(--gold); text-decoration: underline }
 .workflow .command { background: #0e1624 }
-.workflow .ticket {
+.ticket {
   display: flex; align-items: center; justify-content: center; gap: 1em;
   font: bold 1.28em/1.2 "Space Grotesk", sans-serif; color: #201935;
   background: linear-gradient(115deg, #c0b9ff, #f8d7ce); height: 100%;
@@ -195,7 +195,7 @@ h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
   border-radius: .35em; color: white; font-size: .82em; background: #33265c;
   transition: width .45s ease-out;
 }
-.workflow.fixed .shop .ticket span { width: 13ch }
+.workflow.fixed .shop .ticket span, .handoff .ticket span { width: 13ch }
 .workflow .shot .body { display: grid; gap: .55em; padding: .65em .8em }
 .workflow .shot .ticket { height: 5.4em; font-size: .97em; border-radius: .24em }
 .workflow .shot .body b { font-size: .9em }

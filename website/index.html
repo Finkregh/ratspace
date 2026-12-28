@@ -27,11 +27,13 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="architecture/layers.css">
   <link rel="stylesheet" href="demo/desktop.css">
+  <link rel="stylesheet" href="demo/handoff.css">
   <script defer src="site.js"></script>
   <script defer src="demo/intro.js"></script>
   <script defer src="demo/panes.js"></script>
   <script defer src="demo/desktop.js"></script>
   <script defer src="demo/workflow.js"></script>
+  <script defer src="demo/handoff.js"></script>
   <script defer src="demo/astronaut.js"></script>
   <script defer src="architecture/layers.js"></script>
   <script defer src="https://umami.orhun.dev/script.js" data-website-id="5d2e5489-caa7-475b-92a9-470005d75c2c"></script>
@@ -299,6 +301,67 @@
         </figcaption>
       </figure>
       <a class="more" href="docs/components.html">Try the components ↗</a>
+    </section>
+    <section class="workflows wrap" id="remotes" aria-labelledby="remote-title">
+      <div>
+        <p class="eyebrow"><span class="spark">✦</span> Sessions &amp; remotes</p>
+        <h2 id="remote-title">Detach. <span>Connect anywhere.</span></h2>
+        <p>Start a test run at your desk and check the results on your laptop. Your apps keep running on the server while you're away.</p>
+        <p>Connect over SSH or P2P to open the whole desktop or bring a single pane into your local workspace.</p>
+      </div>
+      <figure>
+        <div class="handoff" data-scene="desk" role="img" aria-label="Tests keep running on the server while you detach from your desktop, reconnect from a laptop and import the test pane beside your local editor.">
+          <svg class="deck-sky" viewBox="0 0 900 540" preserveAspectRatio="none" aria-hidden="true">
+            <use href="architecture/desktop.svg#skyline"/>
+          </svg>
+          <div class="host">
+            <svg viewBox="0 0 32 28" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <rect x="1" y="1" width="30" height="11" rx="2"/>
+              <rect x="1" y="16" width="30" height="11" rx="2"/>
+              <path d="M5 6.5h3m2 0h3m-8 15h3m2 0h3"/>
+              <path d="M23 6.5h4m-4 15h4" stroke="#9fdbb1" stroke-width="3"/>
+            </svg>
+            <strong>server:work</strong>
+            <div class="meter"><div></div></div>
+            <span class="count">2/48 tests</span>
+          </div>
+          <div class="uplink"></div>
+          <div class="device">
+            <div class="screen">
+              <div class="pair">
+                <div class="pane browser">
+                  <div class="strip">● ● ● <span>localhost</span></div>
+                  <div class="ticket"><i></i><div>Moon tour<span>Book a seat</span></div></div>
+                </div>
+                <div class="pane editor">
+                  <div class="strip">⠿<span>tour.css · local</span></div>
+                  <div class="body"><strong>.book</strong> {<br>&nbsp; width: <em>auto</em>;<br>&nbsp; padding: <em>1em</em>;<br>}</div>
+                </div>
+                <div class="pane tests">
+                  <div class="strip">⠿<span>npm test</span></div>
+                  <div class="body"><strong>~/orbit</strong> ❯ npm test<br><br><b>✓</b> booking<br><b>✓</b> checkout<br><span class="result">2/48 tests</span></div>
+                </div>
+              </div>
+              <div class="disconnected">Detached</div>
+              <div class="login"><strong>laptop</strong> ❯ <span></span><i class="caret"></i></div>
+              <div class="pane hosts">
+                <div class="strip">⠿<span>Remotes</span></div>
+                <div class="body">▾ server<br>&nbsp; └─ work<br>&nbsp; &nbsp; └─ Tab 1<br>&nbsp; &nbsp; &nbsp; ├─ Browser<div>&nbsp; &nbsp; &nbsp; └─ npm test</div></div>
+              </div>
+            </div>
+            <div class="foot"></div>
+          </div>
+          <div class="machine">Desktop</div>
+        </div>
+        <figcaption>
+          <span>Start the tests in a remote session.</span>
+          <button type="button" hidden>Pause demo</button>
+        </figcaption>
+      </figure>
+      <div class="remote-links">
+        <a class="more" href="docs/sessions.html">Sessions ↗</a>
+        <a class="more" href="docs/remotes.html">Remotes ↗</a>
+      </div>
     </section>
     <section id="sponsor" class="wrap">
       <svg width="48" height="42" viewBox="0 0 13 12" fill="currentColor" aria-hidden="true">
