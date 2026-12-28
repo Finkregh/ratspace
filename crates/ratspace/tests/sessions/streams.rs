@@ -775,3 +775,35 @@ fn remote_component_connections_change_the_owner_graph() {
             && local(&["pane", "inspect", a])["destination"].is_null()
     });
 }
+
+#[test]
+fn the_active_viewer_sizes_sibling_components_even_with_a_newer_mirror() {
+    let home = Home::new();
+    let info = home.run(&["open", "streams"]);
+    let id = home.run(&["component", "run", "costs"])["id"].clone();
+    assert_eq!(id, "pane-2");
+    let viewer = |cols| {
+        let mut c =
+            Client::connect(local(Path::new(info["socket"].as_str().unwrap())).unwrap()).unwrap();
+        assert!(matches!(c.receive().unwrap(), Change::Workspace(_)));
+        c.sender.subscribe(vec![1, 2], 120, 60).unwrap();
+        c.sender.input(2, &Event::Resize(cols, 24)).unwrap();
+        c
+    };
+    let ready = |cols: u16| {
+        super::until(|| {
+            let c = home.run(&["component", "inspect", "pane-2"]);
+            c["cols"] == cols && c["rows"] == 24 && c["ready"] == true
+        });
+    };
+    let desk = viewer(100);
+    ready(100);
+    let other = viewer(60);
+    ready(60);
+    desk.sender.input(1, &Event::FocusGained).unwrap();
+    ready(100);
+    other.sender.input(2, &Event::FocusGained).unwrap();
+    ready(60);
+    other.sender.subscribe(vec![], 120, 60).unwrap();
+    ready(100);
+}

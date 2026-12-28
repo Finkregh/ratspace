@@ -85,6 +85,47 @@ fn imported_panes_keep_local_tab_and_close_controls() {
 }
 
 #[test]
+fn remote_component_tracks_its_own_visible_cells() {
+    for desktop in [true, false] {
+        let home = Home::new();
+        home.run(&["open", "server"]);
+        let id = home.run(&["-s", "server", "component", "run", "costs"])["id"].clone();
+        let viewer = project(&home, desktop);
+        let check = |previous: Option<Value>| {
+            let mut size = Value::Null;
+            until(|| {
+                let panes = home.run(&["-s", "viewer", "pane", "list"]);
+                let Some(p) = panes
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|p| p["component"] == "costs")
+                else {
+                    return false;
+                };
+                let g = &p["geometry"];
+                size = json!([
+                    g["width"].as_u64().unwrap() - 2,
+                    g["height"].as_u64().unwrap() - 2
+                ]);
+                let c = home.run(&["-s", "server", "component", "inspect", id.as_str().unwrap()]);
+                previous.as_ref() != Some(&size)
+                    && c["ready"] == true
+                    && json!([c["cols"], c["rows"]]) == size
+                    && p["component_ready"] == true
+            });
+            size
+        };
+        let small = check(None);
+        viewer.send(json!({"Resize":{"width":1450,"height":920,"scale":1.0}}));
+        // Release the previous frame before the compositor applies a new size.
+        assert!(viewer.receive().0["Frame"].is_object());
+        viewer.send(json!("Ready"));
+        check(Some(small));
+    }
+}
+
+#[test]
 fn double_click_in_an_attached_space_creates_a_remote_shell() {
     let home = Home::new();
     home.config("compositor.animations.enabled = false\nbar.command = []");

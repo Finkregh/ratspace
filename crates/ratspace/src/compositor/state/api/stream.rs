@@ -354,8 +354,8 @@ impl State {
         Some(next)
     }
 
-    // A PTY has one size. Prefer the focused viewer for each pane, breaking
-    // ties by connection order so mirrors cannot continually resize each other.
+    // A PTY or component has one grid. Prefer its focused viewer, then the
+    // viewer working in a sibling pane, then the newest connection.
     fn fit_remote_grids(&mut self, peers: &[Peer], now: Instant) {
         for peer in peers.iter().filter(|p| now >= p.draw) {
             for (&n, &(w, h)) in &peer.viewports {
@@ -376,7 +376,7 @@ impl State {
                     && peers
                         .iter()
                         .filter(|p| p.viewports.contains_key(&n))
-                        .max_by_key(|p| p.focus == Some(n))
+                        .max_by_key(|p| (p.focus == Some(n), p.focus.is_some()))
                         .is_some_and(|owner| owner.id != peer.id)
                 {
                     continue;

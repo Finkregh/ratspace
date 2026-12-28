@@ -680,6 +680,9 @@ impl State {
                     }
                 }
             }
+            // An attach window left behind by a session switch must release
+            // its grid sizes. Ordinary imports can still feed headless tools.
+            let suspended = c.desktop && self.detached();
             let visible = || {
                 mux.panes()
                     .filter_map(|(id, p)| {
@@ -687,7 +690,11 @@ impl State {
                         if &r.key != key {
                             return None;
                         }
-                        let visible = if self.space.visible {
+                        let visible = if suspended {
+                            false
+                        } else if let Some(full) = &self.fullscreen {
+                            full.pane == id
+                        } else if self.space.visible {
                             self.space_terminal_visible(id)
                         } else {
                             mux.pane_is_visible(id)
