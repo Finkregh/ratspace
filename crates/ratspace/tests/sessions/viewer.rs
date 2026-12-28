@@ -364,16 +364,18 @@ fn layout_reload_keeps_caps_and_num_lock() {
     }
     types(38, "A");
     types(79, "A7"); // Keypad 7
-    let config = home.0.path().join("ratspace");
-    std::fs::create_dir_all(&config).unwrap();
-    std::fs::write(
-        config.join("ratspace.toml"),
-        "[keyboard]\nlayout = \"fr\"\n",
-    )
-    .unwrap();
+    home.config("[keyboard]\nlayout = 'fr'\n");
     home.run(&["-s", "work", "reload"]);
     types(38, "A7Q");
     types(79, "A7Q7");
+
+    // Releasing Caps Lock must also survive a layout change independently of Num Lock.
+    viewer.key(66, true);
+    viewer.key(66, false);
+    home.config("[keyboard]\nlayout = 'us'\n");
+    home.run(&["-s", "work", "reload"]);
+    types(38, "A7Q7a");
+    types(79, "A7Q7a7");
 }
 
 #[test]
