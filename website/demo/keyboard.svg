@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 88" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="alloy">
+      <stop stop-color="#aac0db"/><stop offset=".18" stop-color="#7189aa"/><stop offset=".65" stop-color="#465b7b"/><stop offset="1" stop-color="#99b1d1"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="#92a8c6"/><stop offset="1" stop-color="#334766"/>
+    </linearGradient>
+    <pattern id="keys" width="30" height="10" patternUnits="userSpaceOnUse">
+      <rect width="27" height="8" rx="2.5" fill="#131f35"/>
+      <path d="M2 7h23" stroke="#3b5174"/>
+    </pattern>
+  </defs>
+  <path d="M2 71h676q0 15-19 15H21Q2 86 2 71" fill="url(#edge)" stroke="#7d95ba"/>
+  <path d="M47 1h586l45 70H2z" fill="url(#alloy)" stroke="#b2c7df" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M78 4h524l26 40H52z" fill="url(#keys)"/>
+  <path d="M228 40h222v8H228z" fill="#151f32"/>
+  <path d="M254 51h172l5 16H249z" fill="#627999" stroke="#344b6c"/>
+  <path d="M296 72h88l-5 5h-78z" fill="#364865"/>
+  <path d="M30 78h12" stroke="#a2ffe4" stroke-width="2"/>
+</svg>

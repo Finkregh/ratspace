@@ -182,11 +182,11 @@ h2 { font-size: clamp(36px, 3.9vw, 56px); margin-block: 21px }
 }
 .workflow .shop { display: grid; grid-template-rows: auto 1fr }
 .workflow .shop .strip { color: #938bb4; font-size: .78em }
-.ticket i {
+.ticket i, .handoff .mini-browser i {
   width: 3em; aspect-ratio: 1; border-radius: 50%; transform: rotate(-24deg);
   background: radial-gradient(circle at 30% 27%, #eed6ff, #704aee 56%, #271750);
 }
-.ticket i::before {
+.ticket i::before, .handoff .mini-browser i::before {
   content: ""; display: block; position: relative; top: 37%; left: -20%;
   width: 140%; height: 21%; border-radius: 50%; border-bottom: .15em solid white;
 }

@@ -11,10 +11,11 @@
     [5000, 'login', 'Connect to the same session from your laptop.'],
     [8100, 'attached', 'Your browser and terminal are right where you left them.'],
     [11200, 'pick', 'Back on your local desktop, select just the test pane.'],
-    [13900, 'import', 'Watch the remote tests finish beside your local editor.']
+    [13900, 'import', 'Watch the remote tests finish beside your local editor.'],
+    [17100, 'mobile', 'All 48 tests passed. Mobile access is coming soon.']
   ]
   const command = 'ratspace attach server:work'
-  const finish = 15900
+  const finish = scenes.at(-1)[0]
   let elapsed = 0
   let visible = false
   let paused = false
@@ -25,23 +26,18 @@
     const laptop = scene !== 'desk' && scene !== 'away'
     if (demo.dataset.scene !== scene) {
       demo.dataset.scene = scene
+      const local = ['pick', 'import', 'mobile'].includes(scene)
+      demo.classList.toggle('local', local)
       caption.textContent = text
-      const device = find('.device')
-      device.classList.toggle('laptop', laptop)
-      if (scene === 'login' && !reduced.matches) {
-        device.animate([
-          { transform: 'translateY(12%)', opacity: 0 },
-          { transform: 'none', opacity: 1 }
-        ], { duration: 460, easing: 'ease-out' })
-      }
+      find('.device').classList.toggle('laptop', laptop)
       find('.machine').textContent = laptop ? 'Laptop' : 'Desktop'
-      find('.tests .strip span').textContent = scene === 'import' ? 'server · npm test' : 'npm test'
+      find('.tests .strip span').textContent = local ? 'server · npm test' : 'npm test'
     }
     if (scene === 'login') {
-      find('.login span').textContent = command.slice(0, Math.max(0, (elapsed - start - 450) / 65))
+      find('.login span').textContent = command.slice(0, Math.max(0, (elapsed - start - 600) / 65))
     }
     // Both views follow one server clock, even while the viewer is detached.
-    const count = 2 + Math.floor(46 * elapsed / finish)
+    const count = 2 + Math.floor(46 * Math.min(elapsed / (finish - 1200), 1))
     const progress = count + '/48 tests'
     if (find('.count').textContent === progress) return
     demo.style.setProperty('--progress', count / 48)
