@@ -6,6 +6,7 @@ use rustc_hash::FxHashMap;
 pub(super) struct Region {
     pub id: u64,
     pub area: Rect,
+    pub viewport: Option<(u16, u16)>,
 }
 
 #[derive(Default)]
@@ -100,12 +101,17 @@ impl View {
         }
         for pane in &meta.panes {
             let r = pane.area;
+            let mut extent = None;
             let area = if self.space {
                 let [x, y, width, height] = camera.positions[&pane.id];
                 let x = (x * camera.zoom + camera.x).round();
                 let y = (y * camera.zoom + camera.y).round();
-                let right = (x + (width * camera.zoom - 1.).max(8.)).min(bounds.width as f64);
-                let bottom = (y + (height * camera.zoom - 1.).max(3.)).min(bounds.height as f64);
+                let width = (width * camera.zoom - 1.).max(8.);
+                let height = (height * camera.zoom - 1.).max(3.);
+                // Clipping at the screen edge while panning must not reflow the PTY.
+                extent = Some((width as u16, height as u16));
+                let right = (x + width).min(bounds.width as f64);
+                let bottom = (y + height).min(bounds.height as f64);
                 Rect::new(
                     x as u16,
                     y as u16,
@@ -129,7 +135,13 @@ impl View {
                 )
             };
             if area.width >= 3 && area.height >= 3 {
-                self.regions.push(Region { id: pane.id, area });
+                let (w, h) = extent.unwrap_or((area.width, area.height));
+                let viewport = (!pane.graphical).then_some((w - 2, h - 2));
+                self.regions.push(Region {
+                    id: pane.id,
+                    area,
+                    viewport,
+                });
             }
         }
         self.regions.sort_by_key(|r| r.id == self.active);

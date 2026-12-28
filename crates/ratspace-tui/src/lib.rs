@@ -34,6 +34,7 @@ enum Message {
 #[derive(Default)]
 struct Surface {
     grid: Option<Buffer>,
+    viewport: Option<(u16, u16)>,
     image: Option<Image>,
     encoded: Option<Protocol>,
     changed: Option<Instant>,
@@ -288,12 +289,24 @@ impl View {
             tx.subscribe(next.0.clone(), w, h)?;
             // Hidden panes need only their original pixels for the next visit.
             for (id, frame) in &mut self.frames {
-                if frame.encoded.is_some() && !next.0.contains(id) {
+                if !next.0.contains(id) {
                     frame.encoded = None;
+                    frame.viewport = None;
                 }
             }
             self.focus = self.focus.filter(|n| next.0.contains(n));
             self.subscribed = Some(next);
+        }
+        // The layout can change without changing the subscription's maximum
+        // image size. Only send the new inner dimensions of affected panes.
+        for region in self.regions.iter().take(128) {
+            let frame = self.frames.entry(region.id).or_default();
+            if frame.viewport != region.viewport {
+                if let Some((cols, rows)) = region.viewport {
+                    tx.input(region.id, &Event::Resize(cols, rows))?;
+                }
+                frame.viewport = region.viewport;
+            }
         }
         let focus = (!self.blurred && self.regions.iter().any(|r| r.id == self.active))
             .then_some(self.active);
@@ -311,3 +324,41 @@ impl View {
 
 #[cfg(test)]
 mod demo;
+
+#[test]
+fn report_inner_sizes_on_subscribe_resize_and_return() {
+    use ratspace_protocol::{self as wire, Kind, Packet};
+    use std::os::unix::net::UnixStream;
+    let (mut host, socket) = UnixStream::pair().unwrap();
+    host.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    wire::hello(&mut host, wire::CAPABILITIES).unwrap();
+    let client = Client::connect(socket).unwrap();
+    wire::negotiate(&mut host, wire::CAPABILITIES).unwrap();
+    let mut view = View {
+        meta: Some(
+            serde_json::from_value(serde_json::json!({
+                "host":"server","session":"work","generation":"test",
+                "tabs":[{"id":"tab-1","number":"1","layout":"split","panes":[1]}],
+                "panes":[{"id":1,"title":"Costs","component":"costs","graphical":false,
+                    "sources":[],"floating":false,"statuses":"",
+                    "area":{"x":0,"y":0,"width":80,"height":24}}]
+            }))
+            .unwrap(),
+        ),
+        ..Default::default()
+    };
+    for width in [120, 160, 1, 160] {
+        view.arrange(Rect::new(0, 0, width, 45));
+        view.subscribe(&client.sender).unwrap();
+        view.subscribe(&client.sender).unwrap(); // An identical frame sends nothing.
+        assert_eq!(Packet::read(&mut host).unwrap().kind, Kind::Subscribe);
+        if width > 1 {
+            let input = Packet::read(&mut host).unwrap();
+            assert_eq!((input.kind, input.pane), (Kind::Input, 1));
+            assert_eq!(
+                serde_json::from_slice::<Event>(&input.bytes).unwrap(),
+                Event::Resize(width - 2, 42)
+            );
+        }
+    }
+}
