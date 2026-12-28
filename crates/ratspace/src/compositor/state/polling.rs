@@ -140,6 +140,19 @@ impl State {
                     if !pane.is_open() {
                         break;
                     }
+                    if let Some(r) = pane.remote_mut()
+                        && let Some(pending) = &r.pending
+                    {
+                        if now >= pending.deadline {
+                            r.pending = None;
+                            self.notice = Some((now, "Remote scrollback timed out"));
+                            changed |= visible;
+                        } else {
+                            next = Some(next.map_or(pending.deadline, |due: Instant| {
+                                due.min(pending.deadline)
+                            }));
+                        }
+                    }
                     if !received {
                         pane.report_focus(has_focus);
                     }

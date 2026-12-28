@@ -4,6 +4,7 @@ pub(crate) mod copy;
 pub mod input;
 pub(crate) mod links;
 pub mod pty;
+pub(crate) mod remote;
 pub(crate) mod selection;
 pub(crate) mod status;
 pub(crate) mod vi;

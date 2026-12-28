@@ -295,7 +295,7 @@ impl Pane {
 
     pub(crate) fn component_frame(&self) -> Option<&Buffer> {
         match &self.content {
-            Content::Remote(r) => r.grid(),
+            Content::Remote(r) if self.terminal().is_none() => r.grid(),
             Content::Component(c) => c
                 .frame
                 .as_ref()
@@ -320,6 +320,7 @@ impl Pane {
         }
         match &self.content {
             Content::Shell { terminal, .. } => Some(terminal),
+            Content::Remote(r) => r.review.as_deref(),
             _ => None,
         }
     }
@@ -330,6 +331,7 @@ impl Pane {
         }
         match &mut self.content {
             Content::Shell { terminal, .. } => Some(terminal),
+            Content::Remote(r) => r.review.as_deref_mut(),
             _ => None,
         }
     }
@@ -480,7 +482,12 @@ impl Pane {
                 }
             }
             Content::Component(c) => c.resize(cols, rows),
-            Content::Remote(r) => r.resize(cols, rows),
+            Content::Remote(r) => {
+                if let Some(t) = &mut r.review {
+                    t.resize(cols, rows)?;
+                }
+                r.resize(cols, rows)
+            }
             Content::Window { .. } => {}
         }
         Ok(())

@@ -1,6 +1,7 @@
 //! Local host side of an authenticated session bridge. Encoding, compression
 //! and socket waits never run on the Wayland event loop.
 use super::Dispatch;
+use crate::terminal::remote::{HistoryRequest, Link, TerminalUpdate};
 use anyhow::{Context, Result, ensure};
 use ratatui::{buffer::Buffer, layout::Rect};
 use ratspace_component::protocol::{self, Encoder, Image};
@@ -25,7 +26,8 @@ pub(crate) enum Sample {
     Clipboard(std::sync::Arc<str>),
     Port(u64, std::sync::Arc<ratspace_component::ports::Message>),
     Notice(crate::notifications::remote::Notice),
-    Cells(u64, Buffer, Option<Image>),
+    Cells(u64, Buffer, Option<Image>, Vec<Link>),
+    History(u64, TerminalUpdate),
     Picture(u64, image::RgbaImage, u16, u16),
 }
 
@@ -40,6 +42,7 @@ pub(crate) enum Message {
     Subscribe(Subscription),
     Ack(u64),
     Action(u64, String),
+    History(u64, HistoryRequest),
     Component(u64, wire::model::ComponentRequest),
     Notice(crate::notifications::remote::Response),
     Input(u64, crossterm::event::Event),
@@ -107,6 +110,9 @@ fn read(mut socket: UnixStream, tx: &DispatchSender, id: u64) -> Result<()> {
                 Message::Notice(serde_json::from_slice(&packet.bytes)?)
             }
             Kind::Component => Message::Component(p, serde_json::from_slice(&packet.bytes)?),
+            Kind::Terminal if packet.bytes.len() <= 128 => {
+                Message::History(p, serde_json::from_slice(&packet.bytes)?)
+            }
             Kind::Action => Message::Action(p, serde_json::from_slice(&packet.bytes)?),
             Kind::Ack => Message::Ack(p),
             Kind::Port if packet.bytes.len() <= 16384 => {
@@ -160,8 +166,9 @@ fn write(
 ) -> Result<()> {
     let mut out = BufWriter::new(socket);
     let mut grids: FxHashMap<u64, Encoder> = FxHashMap::default();
+    let mut links = FxHashMap::default();
     for sample in rx {
-        let (pane, mut grid, image) = match sample {
+        let (pane, mut grid, image, targets) = match sample {
             Sample::Port(n, data) => {
                 Packet::new(Kind::Port, n, serde_json::to_vec(&data)?).write(&mut out)?;
                 continue;
@@ -179,14 +186,19 @@ fn write(
                 continue;
             }
             Sample::Workspace(meta) => {
+                links.retain(|p, _| meta.panes.iter().any(|e| e.id == *p && !e.graphical));
                 grids.retain(|p, _| meta.panes.iter().any(|e| e.id == *p));
                 Packet::new(Kind::Workspace, 0, serde_json::to_vec(&meta)?).write(&mut out)?;
                 continue;
             }
-            Sample::Cells(p, g, i) => (p, g, i),
+            Sample::History(n, data) => {
+                Packet::new(Kind::Terminal, n, serde_json::to_vec(&data)?).write(&mut out)?;
+                continue;
+            }
+            Sample::Cells(p, g, i, targets) => (p, g, i, targets),
             Sample::Picture(p, img, w, h) => {
                 let (g, i) = picture(img, w, h);
-                (p, g, Some(i))
+                (p, g, Some(i), Vec::new())
             }
         };
         if let Some(i) = image {
@@ -198,6 +210,21 @@ fn write(
             .or_default()
             .send(&mut bytes, &mut grid)
             .context("encode pane cells")?;
+        // Change targets atomically with the next delta. OSC 8 destinations
+        // can also change without changing any visible cells.
+        if links
+            .get(&pane)
+            .map_or(!targets.is_empty(), |old| old != &targets)
+        {
+            let update = TerminalUpdate::Links {
+                targets,
+                with_grid: !bytes.is_empty(),
+            };
+            Packet::new(Kind::Terminal, pane, serde_json::to_vec(&update)?).write(&mut out)?;
+            if let TerminalUpdate::Links { targets, .. } = update {
+                links.insert(pane, targets);
+            }
+        }
         if bytes.is_empty() {
             dispatch(tx, id, Message::Ack(pane))?
         } else {

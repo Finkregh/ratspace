@@ -16,7 +16,9 @@ pub(super) struct Completed {
 }
 
 fn capture(pane: &Pane, tail: Option<usize>) -> String {
-    if let Some(remote) = pane.remote() {
+    if let Some(remote) = pane.remote()
+        && pane.terminal().is_none()
+    {
         return remote
             .source_grid()
             .map(super::component::rendered_text)

@@ -2,6 +2,7 @@
 //! on the original host. Never re-export a projected leaf.
 mod desktop;
 mod retry;
+mod review;
 
 use super::{Kind, PaneId, State, Value, json};
 use crate::session::profiles::{self, Profiles};
@@ -252,7 +253,8 @@ impl State {
                         .find_map(|p| p.remote_mut().filter(|r| r.id == id && r.key == key))
                 });
                 // Lost credit or an invalid delta needs a new full frame on reconnect.
-                if target.is_some_and(|r| r.update(update).is_err())
+                let legacy = c.capabilities & ratspace_protocol::TERMINAL == 0;
+                if target.is_some_and(|r| r.update(update, legacy).is_err())
                     || c.sender.as_ref().is_some_and(|tx| tx.ack(id).is_err())
                 {
                     c.interrupt();
@@ -262,6 +264,15 @@ impl State {
             }
             Message::Update(Change::Other(packet)) => {
                 match packet.kind {
+                    ratspace_protocol::Kind::Terminal
+                        if c.capabilities & ratspace_protocol::TERMINAL != 0 =>
+                    {
+                        if let Some(id) = self.remote_ids(&key).get(&packet.pane)
+                            && let Ok(update) = serde_json::from_slice(&packet.bytes)
+                        {
+                            self.remote_terminal_update(*id, update);
+                        }
+                    }
                     ratspace_protocol::Kind::Clipboard if c.clipboard => {
                         if let Ok(text) = serde_json::from_slice::<String>(&packet.bytes) {
                             self.accept_clipboard(text);
@@ -332,6 +343,7 @@ impl State {
                 if let Some(mux) = &mut self.multiplexer {
                     for p in mux.panes_mut() {
                         if let Some(r) = p.remote_mut().filter(|r| r.key == key) {
+                            r.pending = None;
                             r.sender = None;
                             r.viewport.set(None);
                             r.fit();

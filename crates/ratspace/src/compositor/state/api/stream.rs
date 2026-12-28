@@ -125,6 +125,23 @@ impl State {
                     return;
                 };
                 match message {
+                    Message::History(n, request)
+                        if peer.caps & ratspace_protocol::TERMINAL != 0
+                            && peer.view.panes.contains(&n)
+                            && peer.meta.as_ref().is_some_and(|m| {
+                                m.panes
+                                    .iter()
+                                    .any(|p| p.id == n && !p.graphical && p.component.is_none())
+                            }) =>
+                    {
+                        if let Some(t) = PaneId::from_external(n)
+                            .and_then(|id| self.multiplexer.as_ref()?.pane(id))
+                            .filter(|p| p.remote().is_none())
+                            .and_then(|p| p.terminal())
+                        {
+                            let _ = peer.tx.try_send(Sample::History(n, t.history(request)));
+                        }
+                    }
                     Message::Component(n, request)
                         if peer.caps & ratspace_protocol::COMPONENTS != 0
                             && peer.caps & ratspace_protocol::INPUT != 0
@@ -495,7 +512,12 @@ impl State {
             let image = pane.component_image().cloned();
             let cost = std::mem::size_of_val(grid.content.as_slice())
                 + image.as_ref().map_or(0, |im| im.pixels.len());
-            (stamp, Sample::Cells(n, grid, image), cost)
+            let links = pane
+                .terminal()
+                .filter(|_| peer.caps & ratspace_protocol::TERMINAL != 0)
+                .map(|t| t.visible_links())
+                .unwrap_or_default();
+            (stamp, Sample::Cells(n, grid, image, links), cost)
         };
         if !peer
             .window

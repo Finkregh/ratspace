@@ -207,3 +207,117 @@ fn retry_keeps_a_full_attachment_controlling_the_restarted_server() {
         assert_eq!(p["remote"]["target"], "local:server");
     }
 }
+
+#[test]
+fn remote_review_searches_host_history_and_keeps_the_pty_live() {
+    for desktop in [false, true] {
+        let home = Home::new();
+        home.config(
+            r#"compositor.animations.enabled = false
+bar.command = []
+env.EDITOR = "sh -c 'grep -qx 502 \"$1\" && touch \"$HOME/reviewed\"; read -r line' sh""#,
+        );
+        home.run(&["open", "server"]);
+        let viewer = project(&home, desktop);
+        let capture = || {
+            home.run(&["-s", "server", "capture", "-b", "pane-1"])["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        home.run(&[
+            "-s",
+            "server",
+            "send",
+            "-b",
+            "pane-1",
+            "--submit",
+            "seq 501 650",
+        ]);
+        until(|| capture().contains("650\n"));
+        let mirror = || {
+            home.run(&["-s", "viewer", "capture", "-b", "pane-2"])["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        until(|| mirror().contains("650\n"));
+        assert!(!mirror().contains("502\n"));
+        let press = |code| {
+            viewer.key(code, true);
+            viewer.key(code, false);
+        };
+        let chord = |mod_key, code| {
+            viewer.key(37, true);
+            viewer.key(mod_key, true);
+            press(code);
+            viewer.key(mod_key, false);
+            viewer.key(37, false);
+        };
+        chord(50, 65);
+        // g /502 Enter v l l y, including keys typed before the round trip.
+        for code in [42, 61, 14, 19, 11, 36, 55, 46, 46, 29] {
+            press(code);
+        }
+        until(|| mirror().contains("502\n"));
+        assert!(!capture().contains("502\n"));
+        chord(50, 65);
+        chord(64, 55);
+        until(|| capture().trim_end().ends_with("502"));
+        assert!(!capture().contains("vll"));
+        viewer.shortcut(26, false);
+        until(|| home.0.path().join("reviewed").exists());
+        viewer.shortcut(24, false);
+        press(38); // a, back in the same shell
+        until(|| capture().trim_end().ends_with("502a"));
+    }
+}
+
+#[test]
+fn attached_web_links_use_the_viewers_opener() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let home = Home::new();
+    let dir = home.0.path();
+    let opener = dir.join("xdg-open");
+    fs::write(
+        &opener,
+        r#"#!/bin/sh
+echo "$RATSPACE_PANE $1" >> "$HOME/opened"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&opener, fs::Permissions::from_mode(0o700)).unwrap();
+    home.config(&format!(
+        "compositor.animations.enabled = false\nenv.PATH = '{0}:/usr/bin:/bin'",
+        dir.display()
+    ));
+    home.run(&["open", "server"]);
+    let viewer = project(&home, true);
+    let output = concat!(
+        r"printf '\033]8;;https://example.invalid/path\007'; ",
+        r#"i=0; while [ "$i" -lt 800 ]; do printf link; i=$((i+1)); done; "#,
+        r"printf '\033]8;;\007\nDONE\n'",
+    );
+    home.run(&["-s", "server", "send", "-b", "pane-1", "--submit", output]);
+    until(|| {
+        home.run(&["-s", "viewer", "capture", "-b", "pane-2"])["text"]
+            .as_str()
+            .unwrap()
+            .contains("\nDONE")
+    });
+    for (n, mode) in ["multiplexer", "space"].into_iter().enumerate() {
+        home.run(&["-s", "viewer", "mode", mode]);
+        viewer.send(json!({"Pointer":{"Motion":{"time":1,"data":[0.5,0.5]}}}));
+        viewer.key(50, true);
+        for pressed in [true, false] {
+            viewer.send(
+                json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}),
+            );
+        }
+        viewer.key(50, false);
+        until(|| {
+            fs::read_to_string(dir.join("opened")).unwrap_or_default()
+                == "pane-2 https://example.invalid/path\n".repeat(n + 1)
+        });
+    }
+}

@@ -21,11 +21,15 @@ impl Pane {
         self.editor.is_some()
     }
 
-    pub(crate) fn edit_scrollback(&mut self, host: &PaneHost, id: PaneId) -> Result<()> {
+    pub(crate) fn edit_scrollback(
+        &mut self,
+        host: &PaneHost,
+        id: PaneId,
+        history: Option<&str>,
+    ) -> Result<()> {
         if self.editor.is_some() {
             return Ok(());
         }
-        let terminal = self.terminal().context("select a terminal first")?;
         let command = ["EDITOR", "VISUAL"]
             .into_iter()
             .find_map(|name| {
@@ -50,7 +54,13 @@ impl Pane {
             .permissions(Permissions::from_mode(0o700))
             .tempdir()?;
         let path = directory.path().join("scrollback.txt");
-        terminal.write_scrollback(BufWriter::new(File::create(&path)?))?;
+        if let Some(history) = history {
+            std::fs::write(&path, history)?;
+        } else {
+            self.terminal()
+                .context("select a terminal first")?
+                .write_scrollback(BufWriter::new(File::create(&path)?))?;
+        }
         argv.push(
             path.to_str()
                 .context("non-UTF-8 scrollback path")?

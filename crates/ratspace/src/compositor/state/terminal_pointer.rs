@@ -47,9 +47,15 @@ enum Link {
 }
 
 fn link_at(pane: &Pane, row: u16, col: u16) -> Option<Link> {
-    let terminal = pane.terminal()?;
+    let Some(terminal) = pane.terminal() else {
+        let (id, uri) = pane.remote()?.link(row, col)?;
+        return Some(Link::Web(id, uri.into()));
+    };
     if let Some((id, uri)) = terminal.web_link(row, col) {
         return Some(Link::Web(id, uri));
+    }
+    if pane.remote().is_some() {
+        return None;
     }
     terminal
         .file_reference(row, col, pane.working_directory().as_deref())
@@ -74,27 +80,32 @@ impl State {
     // entering or leaving a link, not for each pixel crossed inside its label.
     pub(super) fn update_link_hover(&mut self, position: Option<(PaneId, u16, u16)>) -> bool {
         let next = position.and_then(|(id, row, col)| {
-            let terminal = self.multiplexer.as_ref()?.pane(id)?.terminal()?;
-            terminal.web_id(row, col).map(|key| (id, key))
+            let pane = self.multiplexer.as_ref()?.pane(id)?;
+            let key = if let Some(terminal) = pane.terminal() {
+                terminal.web_id(row, col)?
+            } else {
+                pane.remote()?.link(row, col)?.0
+            };
+            Some((id, key))
         });
         let Some(mux) = self.multiplexer.as_mut() else {
             return self.hovered_terminal.take().is_some();
         };
         if let Some(old) = self.hovered_terminal
-            && let Some(t) = mux.pane_mut(old).and_then(Pane::terminal_mut)
+            && let Some(t) = mux.pane_mut(old)
         {
-            if t.hovered_link.map(|key| (old, key)) == next {
+            if next.is_some() && t.hovered_link().map(|key| (old, key)) == next {
                 return false;
             }
-            t.hovered_link = None;
+            t.set_hovered_link(None);
         } else if next.is_none() {
             return self.hovered_terminal.take().is_some();
         }
         self.hovered_terminal = next.map(|(id, _)| id);
         if let Some((id, key)) = next
-            && let Some(t) = mux.pane_mut(id).and_then(Pane::terminal_mut)
+            && let Some(t) = mux.pane_mut(id)
         {
-            t.hovered_link = Some(key);
+            t.set_hovered_link(Some(key));
         }
         true
     }
@@ -283,6 +294,7 @@ impl State {
             .expect("keyboard was created")
             .modifier_state();
         if let Some(pane) = self.multiplexer.as_ref().and_then(|mux| mux.pane(id))
+            && pane.terminal().is_none()
             && pane.component_name().is_some()
         {
             use crossterm::event::{Event, MouseButton as Button, MouseEventKind as Kind};

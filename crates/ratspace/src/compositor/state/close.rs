@@ -12,6 +12,23 @@ use super::{State, space::Target};
 
 impl State {
     pub(super) fn close_active_pane(&mut self) -> Result<()> {
+        if let Some(id) = self.focused_pane_id()
+            && let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id))
+        {
+            if let Some(reaper) = pane.close_editor() {
+                self.pty_reapers.push(reaper);
+                self.queue_terminal_redraw();
+                return Ok(());
+            }
+            // A fast close while fetching scrollback must never kill the remote shell.
+            if let Some(r) = pane.remote_mut()
+                && (r.pending.is_some() || r.reviewing())
+            {
+                r.end_review();
+                self.queue_terminal_redraw();
+                return Ok(());
+            }
+        }
         if let Some(id) = self.multiplexer.as_ref().map(Multiplexer::active_pane_id)
             && self.close_attached_pane(id)
         {
@@ -25,14 +42,6 @@ impl State {
         {
             r.confirm = true;
             r.fit();
-            self.queue_terminal_redraw();
-            return Ok(());
-        }
-        if let Some(id) = self.focused_pane_id()
-            && let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id))
-            && let Some(reaper) = pane.close_editor()
-        {
-            self.pty_reapers.push(reaper);
             self.queue_terminal_redraw();
             return Ok(());
         }

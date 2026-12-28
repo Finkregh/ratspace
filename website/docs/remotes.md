@@ -36,6 +36,8 @@ If the server needs Ratspace, press <kbd>y</kbd> to copy your local build to `~/
 
 </details>
 
+In an imported terminal or a full remote desktop, <kbd>Shift</kbd>+click opens a web link locally. Use <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> for Vi mode or <kbd>Super</kbd>+<kbd>E</kbd> to open scrollback in your local editor. Reviewing a copy leaves the remote shell running.
+
 ### Pair devices
 
 For P2P, [install Ratspace](./#install-ratspace) on both machines. Run `ratspace pair` on the server, then run the printed `ratspace join` command on your laptop.

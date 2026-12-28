@@ -66,11 +66,21 @@ impl State {
             self.queue_terminal_redraw();
             return Ok(None);
         }
+        if let Some(r) = pane.remote_mut()
+            && r.hold_review_key(event)
+        {
+            return Ok(None);
+        }
         if let Some(terminal) = pane.terminal_mut() {
             if let Some(action) = terminal.vi_key(event) {
                 use crate::terminal::vi::Action;
                 let repeat = matches!(action, Action::Repeat);
                 match action {
+                    Action::Exit => {
+                        if let Some(r) = pane.remote_mut() {
+                            r.end_review();
+                        }
+                    }
                     Action::Copy => self.copy_selection(),
                     Action::Open(uri) => self.host.open_web_link(id, &uri),
                     _ => {}
@@ -553,8 +563,8 @@ impl State {
                         .filter(|action| match action {
                             MultiplexerAction::ToggleViMode => state
                                 .focused_pane_id()
-                                .and_then(|id| state.multiplexer.as_ref()?.pane(id)?.terminal())
-                                .is_some(),
+                                .and_then(|id| state.multiplexer.as_ref()?.pane(id))
+                                .is_some_and(|p| p.can_review()),
                             MultiplexerAction::Copy | MultiplexerAction::Paste => {
                                 state.focused_pane_id().is_some()
                             }
@@ -648,6 +658,12 @@ impl State {
             && action.is_screenshot()
         {
             self.screenshot(action);
+            return None;
+        }
+        if let Some(action @ (MultiplexerAction::ToggleViMode | MultiplexerAction::EditScrollback)) =
+            binding_action
+            && self.remote_review(action == MultiplexerAction::EditScrollback)
+        {
             return None;
         }
         if let Some(action) = binding_action
@@ -778,7 +794,7 @@ impl State {
                     && let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id))
                     && pane.terminal().is_some()
                 {
-                    if let Err(error) = pane.edit_scrollback(&self.host, id) {
+                    if let Err(error) = pane.edit_scrollback(&self.host, id, None) {
                         eprintln!("ratspace: edit scrollback: {error:#}");
                         self.notify(
                             Kind::Warning,
