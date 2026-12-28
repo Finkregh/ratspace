@@ -41,6 +41,13 @@ Hold <kbd>Super</kbd> for these shortcuts. To change it, set `leader` in each mo
 
 New panes and tabs inherit the current directory. Add <kbd>Shift</kbd> to <kbd>Super</kbd>+<kbd>N</kbd> or <kbd>Super</kbd>+<kbd>T</kbd> to start in your home directory.
 
+To choose a split direction, add these bindings to `[bindings.multiplexer].keys`. They apply to the Split layout. In Space, Super+S still selects a snapshot.
+
+```toml
+{ key = "v", action = "SplitRight" },
+{ key = "s", action = "SplitDown" },
+```
+
 <kbd>Ctrl</kbd>+click a path like `src/main.rs:42:7` to jump there in [Explorer](components.md#explorer), or an underlined URL to open it.
 
 <details id="vi-mode">

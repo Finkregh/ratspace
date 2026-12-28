@@ -963,6 +963,39 @@ fn pane_shortcuts_cross_tabs_only_in_space_and_follow_the_visible_app() {
 }
 
 #[test]
+fn explicit_split_keys_choose_the_active_panes_axis() {
+    let home = Home::new();
+    home.config(
+        r#"
+        compositor.animations.enabled = false
+        [bindings.multiplexer]
+        leader = "super"
+        keys = [
+            { key = "v", action = "SplitRight" },
+            { key = "s", action = "SplitDown" },
+        ]
+        "#,
+    );
+    let viewer = Viewer::attach(&home.run(&["open", "work"]));
+    let panes = || home.run(&["pane", "list"]);
+    viewer.shortcut(39, false); // S
+    until(|| panes()[1]["active"] == true);
+    viewer.shortcut(55, false); // V
+    until(|| panes()[2]["active"] == true);
+    let panes = panes();
+    let top = &panes[0]["geometry"];
+    let left = &panes[1]["geometry"];
+    let right = &panes[2]["geometry"];
+    assert_eq!(top["height"], left["y"]);
+    assert_eq!(left["y"], right["y"]);
+    assert_eq!(left["width"], right["x"]);
+    assert_eq!(
+        top["width"].as_u64().unwrap(),
+        left["width"].as_u64().unwrap() + right["width"].as_u64().unwrap()
+    );
+}
+
+#[test]
 fn numbered_moves_follow_the_same_live_pane_and_preserve_links() {
     let home = Home::new();
     home.config("compositor.animations.enabled = false");

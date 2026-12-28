@@ -589,6 +589,14 @@ impl State {
             }
             return vt_switch;
         }
+        // A chosen direction is a NewPane along that axis (instead of the pane's longer side).
+        let split_axis = match binding_action {
+            Some(MultiplexerAction::SplitRight) => Some(SplitAxis::LeftRight),
+            Some(MultiplexerAction::SplitDown) => Some(SplitAxis::TopBottom),
+            _ => None,
+        };
+        let binding_action =
+            split_axis.map_or(binding_action, |_| Some(MultiplexerAction::NewPane));
         // Both directory choices use the same layout, focus and camera transitions.
         let (binding_action, shell) = match binding_action {
             Some(MultiplexerAction::SpawnTerminal) => (
@@ -736,7 +744,8 @@ impl State {
                 }
             }
             Some(MultiplexerAction::NewPane) => {
-                if let Err(error) = self.split_active_pane(Split::Shell(shell.as_ref())) {
+                if let Err(error) = self.split_active_pane(Split::Shell(shell.as_ref()), split_axis)
+                {
                     self.stop_with_error(error.context("split terminal pane"));
                 }
             }

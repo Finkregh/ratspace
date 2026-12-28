@@ -217,7 +217,7 @@ impl State {
                     .map(|(surface, _)| surface.clone());
                 self.api_focus_target(target, window)?;
             }
-            self.split_active_pane(Split::Component(launch))?;
+            self.split_active_pane(Split::Component(launch), None)?;
             let id = self
                 .multiplexer
                 .as_ref()

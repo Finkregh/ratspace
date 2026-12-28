@@ -89,6 +89,10 @@ pub(crate) enum MultiplexerAction {
     NewPane,
     /// Split the active pane with a shell in the home directory.
     NewPaneHome,
+    /// Split the active pane side by side (new pane on the right), inheriting its directory.
+    SplitRight,
+    /// Split the active pane stacked (new pane below), inheriting its directory.
+    SplitDown,
     /// Close the active pane and its applications.
     ClosePane,
     /// Close every pane in the active tab.
@@ -1076,4 +1080,29 @@ fn arrange_master_stack(ids: &[PaneId], area: Rect) -> Vec<(PaneId, Rect)> {
         ));
     }
     panes
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    #[test]
+    fn a_chosen_axis_wins_over_the_longer_side() {
+        // A wide pane would split side by side; asked for TopBottom, it stacks.
+        let area = Rect::new(0, 0, 120, 40);
+        let mut tab = Tab::new(PaneId(0), 1);
+        assert!(tab.split(PaneId(0), PaneId(1), SplitAxis::TopBottom));
+        assert_eq!(
+            tab.arrange(area),
+            [
+                (PaneId(0), Rect::new(0, 0, 120, 20)),
+                (PaneId(1), Rect::new(0, 20, 120, 20))
+            ]
+        );
+        assert_eq!(tab.active_pane, PaneId(1));
+        // And a tall one goes side by side when asked.
+        assert!(tab.split(PaneId(1), PaneId(2), SplitAxis::LeftRight));
+        let right = tab.arrange(area)[2].1;
+        assert_eq!((right.x, right.y, right.height), (60, 20, 20));
+    }
 }
