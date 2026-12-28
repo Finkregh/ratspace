@@ -108,7 +108,10 @@ pane('sessions', 'list', state => {
 
 let decision
 pane('notifications', 'list', state => {
-  if (state === 'list') return [['Enter', 'Review request', 'review'], ['ArrowDown', 'Discord message', 'selected'], ['s', 'Settings', 'settings']]
+  if (state === 'list') return [['Enter', 'Review request', 'review'], ['ArrowDown', 'Discord message', 'selected'], ['f', 'Filter', 'filter'], ['s', 'Settings', 'settings']]
+  if (state === 'filter') return [['ArrowDown', 'Needs attention', 'attention'], ['Escape', 'Cancel', 'list']]
+  if (state === 'attention') return [['Enter', 'Apply', 'filtered'], ['ArrowUp', 'All notifications', 'filter'], ['Escape', 'Cancel', 'list']]
+  if (state === 'filtered') return [['Escape', 'Clear filter', 'list'], ['Enter', 'Review request', 'review']]
   if (state === 'settings' || state === 'muted') return [
     ['ArrowRight', state === 'settings' ? 'Hide banners' : 'Show banners', state === 'settings' ? 'muted' : 'settings'],
     ['Enter', 'Save', 'list'], ['Escape', 'Cancel', 'list']
@@ -128,6 +131,16 @@ pane('notifications', 'list', state => {
   }
   return [['', state === 'accepted' ? decision + ' · Try again' : 'Try again', 'list']]
 }, (lines, state, draw) => {
+  if (state === 'filter' || state === 'attention') {
+    clickable(lines[1], () => draw('list'))
+    clickable(lines[2], () => draw('filtered'))
+    return
+  }
+  if (state === 'filtered') {
+    clickable(lines[0], () => draw('list'))
+    for (const i of [1, 2]) clickable(lines[i], () => draw('review'))
+    return
+  }
   if (state !== 'list' && state !== 'selected') return
   for (const i of [1, 2]) clickable(lines[i], () => draw('review'))
   for (const i of [5, 6]) clickable(lines[i], () => draw('desktop'))

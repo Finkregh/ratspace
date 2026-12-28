@@ -10,6 +10,12 @@ In Space, banners appear beside the source pane when possible. Otherwise they ap
 
 [Imported panes](remotes.md#import-into-your-current-desktop) show alerts here. If you click an action, it runs on the server. For graphical apps, Ratspace must handle desktop notifications on that machine.
 
+## Filter the list
+
+Press <kbd>f</kbd> to see sources and notification types with counts. Choose one with <kbd>↑</kbd> or <kbd>↓</kbd> and press <kbd>Enter</kbd>. Press <kbd>Esc</kbd> to clear the filter.
+
+**Needs attention** shows approvals, blocked tasks, warnings and errors. Filtering leaves banners and history unchanged.
+
 ## Visibility
 
 Press <kbd>s</kbd> in Notifications. Use <kbd>↑</kbd> and <kbd>↓</kbd> to select a setting, <kbd>←</kbd> and <kbd>→</kbd> to change it. <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels.

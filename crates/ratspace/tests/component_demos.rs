@@ -124,6 +124,22 @@ impl Book {
             }
             if name == "notifications" {
                 assert_eq!(image.is_some(), state == "settings", "{state}: {text}");
+                if state == "filter" {
+                    assert!(
+                        text.contains("From Discord") && text.contains("Needs attention"),
+                        "{text}"
+                    );
+                }
+                if state == "filtered" {
+                    assert!(
+                        text.contains("Approval") && text.contains("Runner"),
+                        "{text}"
+                    );
+                    assert!(
+                        !text.contains("Discord") && !text.contains("Watcher"),
+                        "{text}"
+                    );
+                }
             }
             if name == "window-capture" {
                 assert!(image.is_some(), "{text}")
@@ -237,7 +253,10 @@ fn render_examples() {
             "notifications",
             17,
             &[
-                ("list", &[]),
+                ("filter", &[Char('f')]),
+                ("attention", &[Down]),
+                ("filtered", &[Enter]),
+                ("list", &[Esc]),
                 ("settings", &[Char('s')]),
                 ("muted", &[Right]),
                 ("review", &[Esc, Enter]),

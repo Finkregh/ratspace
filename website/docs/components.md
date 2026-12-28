@@ -108,7 +108,7 @@ Check the destination before sending. A connection from Prompt Builder sets the 
 
 ### Notifications
 
-Review messages and [approvals](api.md#ask-for-approval) with <kbd>Enter</kbd>. Press <kbd>s</kbd> for [banner settings](notifications.md#visibility).
+Press <kbd>f</kbd> to [filter by source or type](notifications.md#filter-the-list), <kbd>Enter</kbd> to review a message or [approval](api.md#ask-for-approval) and <kbd>s</kbd> for [banner settings](notifications.md#visibility).
 
 <div class="component-demo" data-example="notifications"></div>
 
