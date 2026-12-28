@@ -36,6 +36,10 @@ pub(crate) enum Dispatch {
         String,
         mpsc::SyncSender<Option<Arc<ratspace_client::model::Workspace>>>,
     ),
+    Retry(
+        Option<String>,
+        mpsc::SyncSender<Result<crate::session::remote::Retry>>,
+    ),
     Import(Box<crate::session::remote::Event>),
     Stream(stream::Command),
     Call(Message),
@@ -50,6 +54,11 @@ pub(crate) struct Message {
 }
 
 pub(crate) enum Transport {
+    Retry {
+        opened: Box<crate::session::remote::Opened>,
+        epoch: u64,
+        sender: channel::Sender<Dispatch>,
+    },
     Import(
         Option<Box<crate::session::remote::Opened>>,
         channel::Sender<Dispatch>,
@@ -258,7 +267,7 @@ fn dispatch(
     let deadline = Instant::now()
         + if matches!(
             request.method.as_str(),
-            "workspace.import" | "workspace.browse"
+            "workspace.import" | "workspace.browse" | "workspace.retry"
         ) {
             std::time::Duration::from_secs(29)
         } else {
@@ -268,6 +277,33 @@ fn dispatch(
     let mut capture = None;
     let delete = request.method == "session.delete";
     let transport = match request.method.as_str() {
+        "workspace.retry" => {
+            let target = match &request.params["target"] {
+                Value::Null => None,
+                Value::String(key) => Some(key.clone()),
+                _ => return Ok(Response::error(request.id, -32602, "invalid target")),
+            };
+            let (reply, rx) = mpsc::sync_channel(1);
+            sender
+                .send(Dispatch::Retry(target, reply))
+                .map_err(|_| anyhow::anyhow!("compositor unavailable"))?;
+            let retry =
+                match wait_for_reply(rx, Some(deadline)).context("remote lookup timed out")? {
+                    Ok(retry) => retry,
+                    Err(e) => return Ok(Response::error(request.id, -32000, e.to_string())),
+                };
+            // Dial off the compositor thread, using the original transport.
+            let opened =
+                match crate::session::remote::Opened::with_transport(&retry.key, retry.paired) {
+                    Ok(opened) => opened,
+                    Err(e) => return Ok(Response::error(request.id, -32000, format!("{e:#}"))),
+                };
+            Transport::Retry {
+                opened: Box::new(opened),
+                epoch: retry.epoch,
+                sender: sender.clone(),
+            }
+        }
         "workspace.import" | "workspace.browse" => {
             use crate::session::remote::{Opened, selection};
             let key = request.params["target"].as_str().unwrap_or_default();

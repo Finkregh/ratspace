@@ -53,6 +53,6 @@ The [importer](../../crates/ratspace/src/compositor/state/api/imports.rs) maps r
 
 The [notification feed](../../crates/ratspace/src/notifications/remote.rs) starts at connection time. Each viewer receives changes and action labels. The host checks the notification ID and revision before invoking an action. D-Bus action keys stay on the host.
 
-If the link drops, native imports dim and [retry](../../crates/ratspace/src/session/remote.rs) with increasing delays. The session **generation** identifies a particular run of `work`. If it matches, the viewer resubscribes and gets fresh frames. If it changed, import again. Ratspace never replays queued keystrokes into a replacement session.
+If the link drops, native imports dim and [retry](../../crates/ratspace/src/session/remote.rs) with increasing delays. The session **generation** identifies a particular run of `work`. If it matches, the viewer resubscribes and gets fresh frames. If it changed, run `ratspace retry server:work` to import the selection with fresh local pane IDs. Queued input, local connections, clipboard sharing and forwarded ports do not carry over to a replacement session.
 
 For a disconnected terminal viewer, run [attach](remotes.md#from-an-ssh-terminal) again.

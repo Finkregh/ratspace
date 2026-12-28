@@ -202,8 +202,8 @@ ratspace -s personal workspace import server:work --pane pane-2
 ratspace -s personal workspace import server:work --tab 1
 ratspace -s personal workspace import server:work
 ratspace -s personal workspace imports
-ratspace -s personal workspace reconnect server:work
+ratspace -s personal retry server:work
 ratspace -s personal workspace disconnect server:work
 ```
 
-Reconnect retries an offline workspace immediately. Disconnect removes the imported panes and keeps the original session running.
+Run `ratspace retry` when only one workspace is offline. After a server restart, Ratspace imports the selected panes again. Disconnect removes local copies and leaves remote programs running.

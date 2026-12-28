@@ -68,6 +68,13 @@ fn dial(key: &str, _paired: bool) -> Result<Client> {
     })
 }
 
+/// Pin an explicit retry to the offline connection observed before dialing.
+pub(crate) struct Retry {
+    pub key: String,
+    pub epoch: u64,
+    pub paired: bool,
+}
+
 pub(crate) struct Opened {
     pub key: String,
     pub meta: Workspace,
@@ -80,7 +87,7 @@ impl Opened {
         Self::with_transport(key, is_paired(key)?)
     }
 
-    fn with_transport(key: &str, paired: bool) -> Result<Self> {
+    pub(crate) fn with_transport(key: &str, paired: bool) -> Result<Self> {
         let mut client = dial(key, paired)?;
         client
             .socket()

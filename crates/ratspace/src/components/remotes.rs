@@ -170,16 +170,14 @@ impl Remotes {
             'd' | 'r'
                 if !current.is_null() && matches!(row.map(|r| &r.item), Some(Item::Session)) =>
             {
-                workspace::call(
-                    if key == 'd' {
-                        "workspace.disconnect"
-                    } else {
-                        "workspace.reconnect"
-                    },
-                    &json!({"target":target}),
-                )?;
                 if key == 'd' {
+                    workspace::call("workspace.disconnect", &json!({"target":target}))?;
                     self.tree.forget(&target);
+                } else {
+                    self.request(move || {
+                        workspace::call("workspace.retry", &json!({"target":target}))?;
+                        Ok(json!("Reconnected"))
+                    });
                 }
             }
             'c' if !current.is_null() => {

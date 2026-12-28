@@ -88,6 +88,18 @@ impl Selection {
         }
     }
 
+    pub fn selected_ids(&self, meta: &Workspace) -> FxHashSet<u64> {
+        meta.tabs
+            .iter()
+            .flat_map(|tab| {
+                tab.panes
+                    .iter()
+                    .copied()
+                    .filter(|&id| self.includes(tab, id))
+            })
+            .collect()
+    }
+
     pub fn whole_tab(&self, tab: &Tab) -> bool {
         self.all || self.tabs.contains(&tab.id)
     }

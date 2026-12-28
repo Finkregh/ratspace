@@ -64,6 +64,11 @@ pub(crate) enum Command {
     PortalPicker,
     /// List paired devices and SSH hosts, or sessions on HOST.
     Remotes { host: Option<String> },
+    /// Reconnect an offline workspace, even after the host restarted.
+    Retry {
+        /// HOST:SESSION. Omit when only one workspace is offline.
+        target: Option<String>,
+    },
     /// Make a one-use P2P invitation and QR code.
     #[cfg(feature = "p2p")]
     Pair,
@@ -300,7 +305,9 @@ pub(crate) enum EntityCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum WorkspaceCommand {
-    /// Retry an offline workspace immediately.
+    /// Reconnect an offline workspace, even after the host restarted.
+    Retry { target: Option<String> },
+    /// Retry the original connection without accepting a replacement session.
     Reconnect { target: String },
     /// Forward a remote loopback port to this device.
     Forward {
@@ -735,6 +742,13 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             params = json!({"target":target,"enabled":mode=="on"});
             ("workspace.clipboard".into(), None)
         }
+        Command::Retry { target }
+        | Command::Workspace {
+            command: WorkspaceCommand::Retry { target },
+        } => {
+            params = json!({"target":target});
+            ("workspace.retry".into(), None)
+        }
         Command::Workspace {
             command: WorkspaceCommand::Reconnect { target },
         } => {
@@ -850,6 +864,13 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     }
     if !json_output {
         match method.as_str() {
+            "workspace.retry" => {
+                let key = result["target"]
+                    .as_str()
+                    .context("missing workspace target")?;
+                println!("Reconnected to {key}.");
+                return Ok(());
+            }
             "workspace.import" => {
                 println!("{}", import_summary(&result)?);
                 return Ok(());

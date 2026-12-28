@@ -129,6 +129,10 @@ impl State {
                         }
                         return;
                     }
+                    if let server::Dispatch::Retry(target, reply) = dispatch {
+                        let _ = reply.send(state.retry_target(target.as_deref()));
+                        return;
+                    }
                     if let server::Dispatch::Remote(key, reply) = dispatch {
                         let _ = reply.send(state.api.imports.get(&key).map(|c| c.latest.clone()));
                         return;
@@ -155,6 +159,13 @@ impl State {
                     }
                     let mut request = message.request;
                     let result = match message.transport {
+                        server::Transport::Retry {
+                            opened,
+                            epoch,
+                            sender,
+                        } => state
+                            .retry_workspace(*opened, epoch, sender)
+                            .map_err(RpcError::from),
                         server::Transport::Import(open, tx) => state
                             .import_workspace(open.map(|o| *o), tx, &request.params)
                             .map_err(RpcError::from),
@@ -394,6 +405,7 @@ impl State {
                 {"method":"snapshot.restore","description":"Restore a fresh copy of a workflow"},
                 {"method":"workspace.browse","description":"List remote tabs and panes without importing them"},
                 {"method":"workspace.import","description":"Import HOST:SESSION with an optional tab or pane selector"},
+                {"method":"workspace.retry","description":"Reconnect an offline workspace, including a restarted host"},
                 {"method":"workspace.reconnect","description":"Retry an offline import"},
                 {"method":"workspace.forward","description":"Forward or stop a loopback port"},
                 {"method":"workspace.clipboard","description":"Opt in to clipboard sharing for the host or a named import"},

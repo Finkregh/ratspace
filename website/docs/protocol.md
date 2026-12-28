@@ -332,7 +332,8 @@ These methods operate on the local session. A `target` is a machine and session 
 | `workspace.browse` | `target` | Session generation, tabs and pane IDs, titles and kinds |
 | `workspace.import` | `target`, optional `tab` or `pane` and `generation` | Session name and imported tab and pane counts |
 | `workspace.imports` | None | Targets, transport, connection state, clipboard, forwards, followed tabs and remote-to-local pane IDs |
-| `workspace.reconnect` | `target` | Immediate retry for an offline import |
+| `workspace.reconnect` | `target` | Retry the original session in the background |
+| `workspace.retry` | Optional `target` if only one import is offline | Wait for reconnection. Returns `target` and `replaced` (the host restarted). |
 | `workspace.disconnect` | `target` | Removed target |
 | `workspace.clipboard` | `enabled`, optional `target` | Update sharing on this host or one import |
 | `workspace.forward` | `target`, `port`, `local`, `stop` | Start or stop a loopback listener |

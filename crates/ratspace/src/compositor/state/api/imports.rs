@@ -1,6 +1,7 @@
 //! Project remote resources into ordinary local layout leaves. Ownership stays
 //! on the original host. Never re-export a projected leaf.
 mod desktop;
+mod retry;
 
 use super::{Kind, PaneId, State, Value, json};
 use crate::session::profiles::{self, Profiles};
@@ -124,15 +125,7 @@ impl State {
         }
     }
 
-    fn start_import(
-        &mut self,
-        opened: Opened,
-        tx: channel::Sender<Dispatch>,
-        desktop: bool,
-    ) -> Result<()> {
-        let key = opened.key.clone();
-        ensure!(self.api.imports.len() < 16, "too many remote workspaces");
-        let meta = &opened.meta;
+    fn validate_origin(&self, meta: &Workspace) -> Result<()> {
         ensure!(
             !self
                 .api
@@ -149,6 +142,18 @@ impl State {
                 != Some(&meta.generation),
             "cannot import a session into itself"
         );
+        Ok(())
+    }
+
+    fn start_import(
+        &mut self,
+        opened: Opened,
+        tx: channel::Sender<Dispatch>,
+        desktop: bool,
+    ) -> Result<()> {
+        let key = opened.key.clone();
+        ensure!(self.api.imports.len() < 16, "too many remote workspaces");
+        self.validate_origin(&opened.meta)?;
         ensure!(
             !desktop || !self.api.imports.values().any(|c| c.desktop),
             "already attached to a desktop"
@@ -337,7 +342,7 @@ impl State {
                 self.notify(
                     Kind::Warning,
                     if matches!(message, Message::Replaced) {
-                        "Session replaced. Import again"
+                        "Session restarted. Retry in Remotes"
                     } else {
                         "Workspace offline"
                     },
@@ -362,6 +367,16 @@ impl State {
         let _ = done.send(());
     }
 
+    fn validate_workspace(meta: &Workspace) -> Result<()> {
+        ensure!(
+            meta.panes.len() <= 512
+                && meta.tabs.len() <= 512
+                && meta.tabs.iter().map(|t| t.panes.len()).sum::<usize>() <= 4096,
+            "remote workspace too large"
+        );
+        Ok(())
+    }
+
     pub(super) fn project(
         &mut self,
         key: &str,
@@ -369,12 +384,7 @@ impl State {
         pick: Option<&Pick>,
     ) -> Result<()> {
         let mut ids = self.remote_ids(key);
-        ensure!(
-            meta.panes.len() <= 512
-                && meta.tabs.len() <= 512
-                && meta.tabs.iter().map(|t| t.panes.len()).sum::<usize>() <= 4096,
-            "remote workspace too large"
-        );
+        Self::validate_workspace(&meta)?;
         let mut layout_changed = false;
         let grid = if self.space.visible {
             self.space.layout_size
@@ -391,16 +401,7 @@ impl State {
         let previous = mux.active_pane_id();
         let mut first = None;
         let mut added = vec![];
-        let selected: FxHashSet<u64> = meta
-            .tabs
-            .iter()
-            .flat_map(|t| {
-                t.panes
-                    .iter()
-                    .copied()
-                    .filter(|&n| link.selection.includes(t, n))
-            })
-            .collect();
+        let selected = link.selection.selected_ids(&meta);
         let gone: Vec<_> = ids
             .iter()
             .filter(|(n, _)| !selected.contains(n))

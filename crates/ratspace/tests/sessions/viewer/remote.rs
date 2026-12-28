@@ -182,3 +182,28 @@ fn costs_keep_updating_when_only_a_remote_viewer_sees_the_component() {
     }
     assert_eq!(host(&["workspace", "snapshot"])["tabs"][1]["focused"], true);
 }
+
+#[test]
+fn retry_keeps_a_full_attachment_controlling_the_restarted_server() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nbar.command = []");
+    home.run(&["open", "server"]);
+    let viewer = project(&home, true);
+    let local = |args: &[&str]| home.run(&[&["-s", "viewer"][..], args].concat());
+    home.run(&["session", "restart", "server"]);
+    until(|| local(&["workspace", "imports"])[0]["connected"] == false);
+    assert_eq!(local(&["retry", "local:server"])["replaced"], true);
+    assert_eq!(local(&["workspace", "snapshot"])["mode"], "multiplexer");
+    viewer.shortcut(57, false); // N
+    until(|| {
+        home.run(&["-s", "server", "pane", "list"])
+            .as_array()
+            .unwrap()
+            .len()
+            == 2
+    });
+    until(|| local(&["pane", "list"]).as_array().unwrap().len() == 2);
+    for p in local(&["pane", "list"]).as_array().unwrap() {
+        assert_eq!(p["remote"]["target"], "local:server");
+    }
+}

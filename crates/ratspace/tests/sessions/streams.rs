@@ -873,3 +873,74 @@ fn imported_costs_follow_codex_resume_all_outside_the_launch_directory() {
     report(&mut log, 5678);
     super::until(|| view().contains("5678"));
 }
+
+#[test]
+fn retry_reimports_only_selected_panes_after_a_restart() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["-s", "work", "spawn"]);
+    home.run(&["open", "desk"]);
+    let local = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    let link = || local(&["workspace", "imports"])[0].clone();
+    local(&["workspace", "import", "local:work", "--pane", "pane-1"]);
+    local(&["workspace", "clipboard", "on", "--target", "local:work"]);
+    let before = link();
+    assert_eq!(before["clipboard"], true);
+    home.fails(&["-s", "desk", "retry", "local:work"]);
+    home.run(&["session", "stop", "work"]);
+    super::until(|| link()["connected"] == false);
+    home.fails(&["-s", "desk", "retry"]);
+    assert_eq!(link()["panes"], before["panes"]);
+    let host = home.run(&["open", "work"]);
+    let result = local(&["retry"]);
+    assert_eq!(result["target"], "local:work");
+    assert_eq!(result["replaced"], true);
+    let after = link();
+    assert_eq!(after["connected"], true);
+    assert_eq!(after["clipboard"], false);
+    assert_eq!(after["panes"].as_object().unwrap().len(), 1);
+    let id = after["panes"]["pane-1"].as_str().unwrap();
+    assert_ne!(before["panes"]["pane-1"], id);
+    assert_eq!(local(&["pane", "list"]).as_array().unwrap().len(), 2);
+    assert_eq!(
+        home.run(&["session", "inspect", "work"])["pid"],
+        host["pid"]
+    );
+    home.run(&[
+        "-s",
+        "work",
+        "status",
+        "--pane",
+        "pane-1",
+        "working",
+        "Reconnected",
+    ]);
+    super::until(|| local(&["pane", "inspect", id])["statuses"][0]["message"] == "Reconnected");
+}
+
+#[test]
+fn retry_requires_a_target_when_multiple_workspaces_are_offline() {
+    let home = Home::new();
+    home.run(&["open", "desk"]);
+    let local = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    for name in ["work", "other"] {
+        home.run(&["open", name]);
+        local(&["workspace", "import", &format!("local:{name}")]);
+        home.run(&["session", "restart", name]);
+    }
+    let links = || local(&["workspace", "imports"]);
+    super::until(|| {
+        links()
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|l| l["connected"] == false)
+    });
+    home.fails(&["-s", "desk", "retry"]);
+    home.fails(&["-s", "desk", "retry", "local:unknown"]);
+    let result = local(&["workspace", "retry", "local:work"]);
+    assert_eq!(result["replaced"], true);
+    for link in links().as_array().unwrap() {
+        assert_eq!(link["connected"], link["target"] == "local:work");
+    }
+}

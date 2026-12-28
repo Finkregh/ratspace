@@ -51,7 +51,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     (
         "Remote access",
-        &["remotes", "pair", "join", "devices", "allow-port"],
+        &["remotes", "retry", "pair", "join", "devices", "allow-port"],
     ),
     ("Status and approvals", &["status", "ask", "answer", "cost"]),
     ("API and events", &["api", "events", "timeline", "ping"]),
