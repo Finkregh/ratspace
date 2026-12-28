@@ -118,6 +118,22 @@ button.window-switch { display: flex; flex-direction: column; overflow: hidden }
 .desktop .orbit-story strong { color: #fff2cd }
 .client:not(.show-app) .window-switch::after { content: 'Show Firefox ↗' }
 
+/* Import the shell where the agent will edit Orbit. */
+.desktop .remote-picker { --x: 5%; --y: 24%; --w: 38%; --h: 42% }
+.desktop:not([data-stage=remote]) .remote-picker { display: none }
+.remote-picker .body { line-height: 1.8 }
+.remote-source { white-space: pre; color: var(--gold); background: #2b3d56 }
+.desktop[data-stage=remote] .agent {
+  --x: 51%; --y: 24%; --w: 44%; --h: 42%;
+  animation: import-pane .55s cubic-bezier(.22,.74,.2,1) .6s backwards;
+}
+@keyframes import-pane {
+  from { opacity: 0; transform: translate(-40%, 50%) scale(.45) }
+}
+.desktop[data-stage=remote] .agent .body > :not(.prompt),
+.desktop[data-stage=remote] .agent .prompt span { display: none }
+.desktop[data-stage=remote] .agent .prompt::after { content: '▋'; color: var(--gold) }
+
 /* The second tab follows the edit that triggers the live preview in Orbit. */
 .desktop .agent { --x: 4%; --y: 16%; --w: 50%; --h: 61%; background: #0c1523 }
 .desktop .agent p { margin-block: 1em .45em }
@@ -174,7 +190,7 @@ button.window-switch { display: flex; flex-direction: column; overflow: hidden }
 .demo-controls button { white-space: nowrap; padding: 8px 4px; font-weight: 600 }
 .demo-controls .demo-action { color: #a2ceff }
 .demo-controls .demo-action:hover { color: var(--gold) }
-.demo[data-paused] :is(.output, .prompt span, .agent .body > *, .tty *),
+.demo[data-paused] :is(.output, .prompt span, .agent, .agent .body > *, .tty *),
 .demo[data-paused] .tty .login::after { animation-play-state: paused }
 @media (max-width: 630px) {
   .desktop { aspect-ratio: 1.28 }

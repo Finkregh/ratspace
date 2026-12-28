@@ -24,10 +24,11 @@
     ['space', 1800, 'Zoom out into endless space'],
     ['explore', 1200, 'Build your own workflows via <em>components</em>'],
     ['patch', 1500, 'Review changes as you work'],
-    ['arrange', 1500, 'Arrange your workspace'],
-    ['agent', 1900, 'Work with an agent'],
-    ['costs', 1550, 'Track session costs'],
-    ['tested', 1450, 'Follow test results'],
+    ['arrange', 1300, 'Arrange your workspace'],
+    ['remote', 1800, 'Bring in a pane over <em>SSH</em>'],
+    ['agent', 1750, 'Work with an agent'],
+    ['costs', 850, 'Track session costs'],
+    ['tested', 700, ''],
     ['return', 1650, 'See your changes live'],
     ['overview', 1800, 'Never lose sight of your work'],
     ['play', 0, 'Drag panes or pick a tab. Try it now!']
@@ -101,7 +102,7 @@
     reader.setAttribute('aria-hidden', index < startsAt('patch'))
     client.classList.toggle('can-toggle', ready)
     showBrowser(index >= startsAt('browser'))
-    tabs[1].hidden = index < startsAt('agent')
+    tabs[1].hidden = index < startsAt('remote')
     activeTab = !tabs[1].hidden && index < startsAt('return') ? 1 : 0
     overview = index >= startsAt('overview')
     meter.setAttribute('aria-hidden', index < startsAt('costs'))
@@ -112,7 +113,7 @@
     client.classList.toggle('updated', index >= startsAt('return'))
     view.hidden = !ready
     action.textContent = ready ? 'Replay ↻' : 'Try it ↗'
-    // Keep the caption while the second component opens.
+    // Keep the costs caption while the test results arrive.
     if (label) hint.innerHTML = label
     showTabs()
     remaining = duration
