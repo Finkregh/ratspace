@@ -94,7 +94,7 @@
   position: absolute; top: 30cqw; left: 50%; width: 14%; height: 32cqw;
   display: grid; justify-items: center; align-content: center; gap: 1.6cqw;
   border-radius: 2.4cqw; background: #101927; border: .65cqw solid #7289a7;
-  font-size: 2.6cqw; color: var(--gold);
+  font-size: 1.85cqw; text-align: center; color: var(--gold);
   opacity: 0; transform: translateY(28%); transition: opacity .35s, transform .45s;
 }
 .handoff .phone img { width: 77%; height: auto }
