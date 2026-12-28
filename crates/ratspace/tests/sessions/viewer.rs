@@ -343,6 +343,42 @@ fn session_pacing_respects_both_display_and_config() {
 }
 
 #[test]
+fn layout_reload_keeps_caps_and_num_lock() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let viewer = Viewer::attach(&info);
+    let types = |code, text: &str| {
+        viewer.key(code, true);
+        viewer.key(code, false);
+        until(|| {
+            home.run(&["-s", "work", "capture", "-b", "pane-1"])["text"]
+                .as_str()
+                .unwrap()
+                .trim_end()
+                .ends_with(text)
+        });
+    };
+    for lock in [66, 77] {
+        viewer.key(lock, true);
+        viewer.key(lock, false);
+    }
+    types(38, "A");
+    types(79, "A7"); // Keypad 7
+    home.config("[keyboard]\nlayout = 'fr'\n");
+    home.run(&["-s", "work", "reload"]);
+    types(38, "A7Q");
+    types(79, "A7Q7");
+
+    // Releasing Caps Lock must also survive a layout change independently of Num Lock.
+    viewer.key(66, true);
+    viewer.key(66, false);
+    home.config("[keyboard]\nlayout = 'us'\n");
+    home.run(&["-s", "work", "reload"]);
+    types(38, "A7Q7a");
+    types(79, "A7Q7a7");
+}
+
+#[test]
 fn single_viewer_backpressure_resize_and_detach() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);
@@ -846,6 +882,24 @@ fn pane_and_tab_shortcuts_inherit_the_live_directory_unless_shift_is_held() {
     home.run(&["pane", "focus", "pane-1"]);
     std::fs::remove_dir(project).unwrap();
     open(N, false, home.0.path());
+}
+
+#[test]
+fn arrows_focus_tiles_but_keep_camera_controls_in_space() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let viewer = Viewer::attach(&home.run(&["open", "work"]));
+    let active = || home.run(&["pane", "inspect"])["id"].clone();
+    viewer.shortcut(57, false); // N
+    until(|| active() == "pane-2");
+    viewer.shortcut(113, false); // Left
+    until(|| active() == "pane-1");
+    viewer.shortcut(114, false); // Right
+    until(|| active() == "pane-2");
+    home.run(&["mode", "space"]);
+    viewer.shortcut(113, false);
+    viewer.shortcut(43, false); // H still cycles in Space.
+    until(|| active() == "pane-1");
 }
 
 #[test]

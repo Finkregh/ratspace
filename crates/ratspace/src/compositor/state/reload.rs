@@ -61,7 +61,6 @@ impl State {
         } else {
             None
         };
-        // A new keymap resets Caps Lock, so skip it on unrelated edits.
         if config.keyboard.layout != self.keyboard_layout
             && let Some(keyboard) = self.seat.get_keyboard()
         {
@@ -69,10 +68,17 @@ impl State {
                 layout: &config.keyboard.layout,
                 ..Default::default()
             };
+            let locks = keyboard.modifier_state();
             keyboard
                 .set_xkb_config(self, xkb)
                 .with_context(|| format!("load keyboard layout {:?}", config.keyboard.layout))?;
             self.keyboard_layout = config.keyboard.layout;
+            // A new keymap resets the locks, but the viewer and its LEDs keep theirs.
+            let mut mods = keyboard.modifier_state();
+            mods.caps_lock = locks.caps_lock;
+            mods.num_lock = locks.num_lock;
+            keyboard.set_modifier_state(mods);
+            self.sync_client_modifiers();
         }
         if let Some(reload) = &self.tty_pointer {
             reload(&config.pointer)?;
