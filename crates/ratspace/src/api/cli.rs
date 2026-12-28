@@ -1,5 +1,6 @@
 //! Human and script friendly client for the local workspace API.
 mod component;
+mod help;
 mod picker;
 mod session;
 mod snapshots;
@@ -21,19 +22,21 @@ use std::{
 #[derive(Parser)]
 #[command(
     version,
-    after_help = "IDs are stable for this Ratspace run. Tab focus also accepts its number."
+    styles = help::STYLES,
+    defer(help::grouped),
+    after_help = "Run 'ratspace help <COMMAND>' for details."
 )]
 pub(crate) struct Cli {
-    /// Force direct TTY output even when a graphical display is set.
+    /// Use the current virtual console (TTY).
     #[arg(long)]
     pub tty: bool,
-    /// Run a local Wayland workspace without a host display or GPU.
+    /// Start a desktop without a display or GPU.
     #[arg(long, conflicts_with = "tty")]
     pub headless: bool,
-    /// Set the virtual output size in pixels (default 1920x1080).
+    /// Set the headless resolution (default 1920x1080).
     #[arg(long, requires = "headless", value_name = "WIDTHxHEIGHT")]
     pub size: Option<crate::output::headless::VirtualSize>,
-    /// Target a named session, or name a foreground --headless workspace.
+    /// Select a session or name a headless desktop.
     #[arg(
         long,
         short = 's',
@@ -45,7 +48,7 @@ pub(crate) struct Cli {
     /// Connect to a specific Ratspace API socket.
     #[arg(long, global = true, value_name = "PATH")]
     pub socket: Option<PathBuf>,
-    /// Print command results or headless startup information as JSON.
+    /// Print results or headless startup info as JSON.
     #[arg(long, global = true)]
     pub json: bool,
     #[command(subcommand)]
@@ -54,7 +57,7 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
-    /// List SSH aliases and paired devices, or sessions on HOST.
+    /// List remote machines or sessions on a host.
     Remotes { host: Option<String> },
     /// Make a one-use P2P invitation and QR code.
     #[cfg(feature = "p2p")]
@@ -71,7 +74,9 @@ pub(crate) enum Command {
     #[cfg(feature = "p2p")]
     #[command(hide = true)]
     PeerHost,
-    /// Allow a trusted device to access a localhost port until the P2P service stops.
+    /// Share a local port with a paired device.
+    ///
+    /// Access lasts until the P2P service stops or you revoke it with --remove.
     #[cfg(feature = "p2p")]
     AllowPort {
         device: String,
@@ -95,30 +100,32 @@ pub(crate) enum Command {
     },
     #[command(hide = true)]
     Host(crate::session::Host),
-    /// Create or resume a desktop. Omit NAME for the picker or an automatic name with --headless or --json.
+    /// Create or resume a session.
     Open(session::Open),
     /// Restricted stdio endpoint for remote session clients.
     #[command(hide = true)]
     Bridge { name: crate::session::Name },
-    /// Attach to NAME or HOST:NAME. Use --tui inside a terminal.
+    /// Connect to a local or remote session.
     Attach {
+        /// Local NAME or remote HOST:NAME.
         name: Option<String>,
+        /// Show the desktop inside this terminal.
         #[arg(long, conflicts_with = "tty")]
         tui: bool,
         /// Display the session on the current virtual console.
         #[arg(long)]
         tty: bool,
     },
-    /// Switch the current window or console to another running session.
+    /// Switch to another running session.
     Switch { name: crate::session::Name },
-    /// Disconnect a viewer and leave the session running.
+    /// Disconnect and keep programs running.
     Detach { name: Option<crate::session::Name> },
-    /// Manage local persistent desktops.
+    /// Manage running sessions and saved layouts.
     Session {
         #[command(subcommand)]
         command: SessionCommand,
     },
-    /// Run a command in a new pane. Pass argv after --.
+    /// Run a command in a new pane.
     Run {
         /// Group the pane with this tab, creating the tab if needed.
         #[arg(long)]
@@ -130,17 +137,18 @@ pub(crate) enum Command {
         label: Option<String>,
         #[arg(long)]
         cwd: Option<PathBuf>,
+        /// Command and arguments to run after --.
         #[arg(last = true, required = true)]
         argv: Vec<String>,
     },
-    /// Save a graphical window or terminal pane as a PNG and print its path.
+    /// Save a window or terminal as a PNG and print its path.
     Screenshot { target: String },
     /// Read the visible screen of a pane or labeled command.
     Capture {
         #[arg(short = 'b', long)]
         pane: String,
     },
-    /// Type a single line, submit it or send a key such as Ctrl+C.
+    /// Send text or a keystroke to a pane.
     Send {
         #[arg(short = 'b', long)]
         pane: String,
@@ -151,7 +159,7 @@ pub(crate) enum Command {
         #[arg(value_name = "TEXT")]
         text: Option<String>,
     },
-    /// Wait for a labeled command or pane ID and return its exit code.
+    /// Wait for a command or pane and return its exit code.
     Wait {
         id: String,
         #[arg(long)]
@@ -164,7 +172,7 @@ pub(crate) enum Command {
         #[arg(long)]
         tab: std::num::NonZeroUsize,
     },
-    /// Share a pane across selected tabs or all current and future tabs.
+    /// Show a pane on selected tabs or all tabs.
     Pin {
         id: String,
         #[arg(
@@ -181,7 +189,7 @@ pub(crate) enum Command {
     Unpin { id: String },
     /// Close a pane by ID or label.
     Close { id: String },
-    /// Change the desktop view.
+    /// Switch between tiled panes and Space.
     Mode {
         #[arg(value_parser=["space","multiplexer"])]
         mode: String,
@@ -189,7 +197,7 @@ pub(crate) enum Command {
         #[arg(long)]
         fit: bool,
     },
-    /// Create, launch and inspect native Ratatui panes.
+    /// Create, launch or inspect a component.
     #[command(
         after_help = "Try `ratspace component new my-panel`, edit my-panel/src/main.rs, then run `ratspace component run my-panel --json`. Use the returned pane ID with `ratspace component inspect ID`."
     )]
@@ -222,13 +230,15 @@ pub(crate) enum Command {
         #[arg(long)]
         pane: Option<String>,
     },
-    /// Wait for approval in Activity. Returns success only on approval.
+    /// Request approval in Notifications.
+    ///
+    /// Wait for a decision and return success only on approval.
     Ask {
         #[arg(long)]
         pane: Option<String>,
         question: String,
     },
-    /// Approve or deny one pending request by pane and request number.
+    /// Approve or deny a pending request.
     Answer {
         pane: String,
         request: u64,
@@ -246,7 +256,7 @@ pub(crate) enum Command {
         #[arg(long, num_args=1.., allow_hyphen_values=true)]
         resume: Vec<String>,
     },
-    /// Inspect the whole workspace.
+    /// Inspect the desktop or import remote panes.
     Workspace {
         #[command(subcommand)]
         command: WorkspaceCommand,
@@ -258,7 +268,7 @@ pub(crate) enum Command {
     },
     /// Stream workspace events.
     Events,
-    /// Reload the running desktop's configuration without restarting programs.
+    /// Reload settings without restarting programs.
     Reload,
     /// Check that Ratspace is responding.
     Ping,
@@ -270,7 +280,7 @@ pub(crate) enum EntityCommand {
     List,
     /// Inspect an item by ID, or use the current context.
     Inspect { id: Option<String> },
-    /// Focus an item by ID.
+    /// Focus by ID or, for tabs, by number.
     Focus { id: String },
 }
 

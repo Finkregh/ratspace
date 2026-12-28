@@ -24,6 +24,7 @@ pub(crate) struct Start {
 
 #[derive(Args)]
 pub(crate) struct Open {
+    /// Omit to open the picker or get an automatic name with --headless or --json.
     name: Option<Name>,
     /// Initial resolution before a viewer connects.
     #[arg(long, value_name = "WIDTHxHEIGHT")]
