@@ -24,6 +24,7 @@ Hold <kbd>Super</kbd> for these shortcuts. To change it, set `leader` in each mo
 | <kbd>N</kbd> or <kbd>Enter</kbd> | Open a terminal |
 | <kbd>Q</kbd> or <kbd>Shift</kbd> + <kbd>Q</kbd> | Close the pane |
 | <kbd>H</kbd> / <kbd>L</kbd> | Previous or next pane. In Space, cycle across tabs. |
+| <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Focus the pane in that direction. In Space, pan the view. |
 | <kbd>A</kbd> / <kbd>Shift</kbd> + <kbd>A</kbd> | [Jump to an alert](api.md#program-status) or return |
 | <kbd>M</kbd> / <kbd>R</kbd> | Move or resize with arrows. <kbd>Enter</kbd> finishes. |
 | <kbd>E</kbd> | Open scrollback in your editor |
@@ -39,6 +40,13 @@ Hold <kbd>Super</kbd> for these shortcuts. To change it, set `leader` in each mo
 | <kbd>D</kbd> | Detach from your [session](sessions.md) |
 
 New panes and tabs inherit the current directory. Add <kbd>Shift</kbd> to <kbd>Super</kbd>+<kbd>N</kbd> or <kbd>Super</kbd>+<kbd>T</kbd> to start in your home directory.
+
+To choose a split direction, add these bindings to `[bindings.multiplexer].keys`. They apply to the Split layout. In Space, Super+S still selects a snapshot.
+
+```toml
+{ key = "v", action = "SplitRight" },
+{ key = "s", action = "SplitDown" },
+```
 
 The focused terminal can copy text to your clipboard with OSC 52, including over SSH. Clipboard reads are ignored.
 

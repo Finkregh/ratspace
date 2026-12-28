@@ -35,11 +35,11 @@ impl Destination {
 // Use the last published value, so moving a selection or streaming logs never types by itself.
 pub(super) fn shortcut(event: &Event, keys: &[&str]) -> bool {
     let Event::Key(key) = event else { return false };
-    if key.code != KeyCode::Char('y')
-        || key.modifiers != KeyModifiers::CONTROL
-        || key.kind != crossterm::event::KeyEventKind::Press
-    {
+    if key.code != KeyCode::Char('y') || key.modifiers != KeyModifiers::CONTROL {
         return false;
+    }
+    if key.kind != crossterm::event::KeyEventKind::Press {
+        return true;
     }
     match send_latest(keys) {
         Ok(note) => super::automation::status("output", "done", &note),
