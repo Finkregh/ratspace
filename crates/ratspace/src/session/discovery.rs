@@ -181,7 +181,12 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         // Keep a system-wide Ratspace installation out of this fake SSH host.
         for tool in ["sh", "mkdir", "mktemp", "rm", "cat", "wc", "chmod", "ln"] {
-            std::os::unix::fs::symlink(format!("/bin/{tool}"), home.path().join(tool)).unwrap();
+            let path = std::env::var_os("PATH").unwrap();
+            let installed = std::env::split_paths(&path)
+                .map(|directory| directory.join(tool))
+                .find(|candidate| candidate.is_file())
+                .unwrap();
+            std::os::unix::fs::symlink(installed, home.path().join(tool)).unwrap();
         }
         let file = home.path().join("upload");
         let target = home.path().join(".local/bin/ratspace");
