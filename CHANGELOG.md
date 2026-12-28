@@ -2,6 +2,8 @@
 
 ### ratspace v0.5.0 🐀🌌
 
+Watch [Ratspace First Look](https://www.youtube.com/watch?v=bAwZyfR4qH8) for a hands-on tour of graphical apps, connected components and remote sessions.
+
 - **[Remote desktops](https://ratspace.io/docs/remotes.html#open-the-full-remote-desktop)**: Connect to Ratspace sessions over SSH or encrypted P2P.
 - **[Remotes component](https://ratspace.io/docs/components.html#remotes)**: Browse sessions in a live tree, install Ratspace over SSH or [pair devices](https://ratspace.io/docs/remotes.html#pair-devices) with a one-time invitation or QR code.
 - **[Remote workflows](https://ratspace.io/docs/remotes.html#use-components-with-remote-panes)**: Inspect remote files, processes and agent costs. Receive notifications and answer approvals locally. Opt in to [clipboard sharing or port forwarding](https://ratspace.io/docs/remotes.html#share-text-or-a-port).
