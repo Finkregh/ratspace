@@ -448,16 +448,21 @@ impl State {
                     vt_switch = Some(vt);
                     return FilterResult::Intercept(());
                 }
-                // Detach must also work on the empty-session splash and in modal tools.
+                // Keep desktop shortcuts available on the splash and in modal tools.
                 if state.attachment.is_some()
                     && let Some(key) = sym
                         .raw_latin_sym_or_raw_current_sym()
                         .and_then(compositor_input::crossterm_key)
-                    && state.bindings.multiplexer.keys.iter().any(|b| {
-                        b.action == MultiplexerAction::Detach && b.key == key && b.modifiers == held
+                    && let Some(binding) = state.bindings.multiplexer.keys.iter().find(|b| {
+                        b.key == key
+                            && b.modifiers == held
+                            && (b.action == MultiplexerAction::Detach
+                                || ((state.splash.is_some() || state.pane_mode.is_some())
+                                    && b.action.is_screenshot()))
                     })
                 {
-                    binding_action = Some(MultiplexerAction::Detach);
+                    state.shell_key_repeat = None;
+                    binding_action = Some(binding.action);
                     return FilterResult::Intercept(());
                 }
                 if state.space.snapshots.is_some() {
@@ -638,6 +643,12 @@ impl State {
                 _ => {}
             }
             return vt_switch;
+        }
+        if let Some(action) = binding_action
+            && action.is_screenshot()
+        {
+            self.screenshot(action);
+            return None;
         }
         if let Some(action) = binding_action
             && self.remote_shortcut(action)

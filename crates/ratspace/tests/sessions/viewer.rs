@@ -5,6 +5,8 @@ mod cast;
 mod notifications;
 #[path = "viewer/remote.rs"]
 mod remote;
+#[path = "viewer/screenshot.rs"]
+mod screenshot;
 use super::{Home, client, until};
 use ratspace_component::workspace::request;
 use rustix::net::{

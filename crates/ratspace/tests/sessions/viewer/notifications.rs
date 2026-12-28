@@ -76,7 +76,7 @@ fn notify(proxy: &Proxy<'_>, replaces: u32, body: &str, timeout: i32) -> u32 {
         .unwrap()
 }
 
-fn list(info: &Value) -> Value {
+pub(super) fn list(info: &Value) -> Value {
     let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
     ratspace_component::workspace::request(socket, "notification.list", &json!({}))
         .unwrap()

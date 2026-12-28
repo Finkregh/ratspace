@@ -79,6 +79,18 @@ Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> to navigate scrollback. 
 
 </details>
 
+## Screenshots
+
+Press <kbd>Print Screen</kbd> for the whole desktop, <kbd>Shift</kbd>+<kbd>Print Screen</kbd> to drag a region or <kbd>Super</kbd>+<kbd>Print Screen</kbd> for the visible part of the focused pane. Press <kbd>Esc</kbd> to cancel a selection.
+
+Ratspace copies the PNG to its clipboard and saves it in `Pictures/Screenshots`. If you customize `[bindings.multiplexer].keys`, add these entries. Use `leader = false` for shortcuts that work without the leader.
+
+```toml
+{ key = "Print", leader = false, action = "Screenshot" },
+{ key = "Print", leader = false, with = "shift", action = "ScreenshotRegion" },
+{ key = "Print", action = "ScreenshotPane" },
+```
+
 ## Run a command
 
 Add a shortcut to `[bindings.multiplexer].keys` and run `ratspace reload`. `Exec` runs in the background in the active pane's directory. Each argument is passed literally.

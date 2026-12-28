@@ -5,6 +5,7 @@ mod cursor;
 mod picker;
 mod portal;
 mod protocol;
+mod screenshot;
 mod source;
 pub(crate) use portal::choose;
 pub(super) use protocol::register;
@@ -34,6 +35,7 @@ pub(super) struct Capture {
     cursors: cursor::Theme,
     managers: Vec<(i32, protocol::Manager)>,
     picker: Option<Box<Picker>>,
+    screenshot: Option<Source>,
     grant: Option<Grant>,
     streams: Vec<Stream>,
     release: Option<u32>,
@@ -56,7 +58,7 @@ struct Stream {
 
 impl Capture {
     pub(super) fn active(&self) -> bool {
-        !self.streams.is_empty()
+        self.screenshot.is_some() || !self.streams.is_empty()
     }
 
     pub(super) fn cursor_moved(&mut self) -> bool {
@@ -79,6 +81,7 @@ impl Capture {
             }
         }
         self.picker = None;
+        self.screenshot = None;
         self.grant = None;
         self.release = None;
         self.release_button = false;
@@ -88,6 +91,9 @@ impl Capture {
 impl State {
     // Called after presentation, never while a new scene is being composed.
     pub(super) fn present_cast(&mut self, changed: bool) {
+        if let Some(source) = self.cast.screenshot.take() {
+            self.capture_screenshot(source);
+        }
         let mut streams = std::mem::take(&mut self.cast.streams);
         streams.retain_mut(|s| {
             if !s.session.is_alive() {
@@ -106,7 +112,7 @@ impl State {
                     s.session.stopped();
                     false
                 }
-                source::Bounds::Hidden => true,
+                source::Bounds::Hidden | source::Bounds::Clipped(_) => true,
                 source::Bounds::Visible(rect) => {
                     let size = (rect.size.w, rect.size.h);
                     if size != s.size {

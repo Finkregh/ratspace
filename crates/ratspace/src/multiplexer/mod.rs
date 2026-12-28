@@ -31,6 +31,9 @@ pub(crate) use pane::{Destination, Pane};
 #[serde(rename_all = "PascalCase")]
 pub(crate) enum MultiplexerAction {
     ToggleComponent,
+    Screenshot,
+    ScreenshotRegion,
+    ScreenshotPane,
     /// Run a program without creating a terminal.
     Exec,
     Copy,
@@ -146,6 +149,13 @@ pub(crate) enum MultiplexerAction {
 }
 
 impl MultiplexerAction {
+    pub(crate) fn is_screenshot(self) -> bool {
+        matches!(
+            self,
+            Self::Screenshot | Self::ScreenshotRegion | Self::ScreenshotPane
+        )
+    }
+
     pub(crate) fn tab_number(self) -> Option<usize> {
         Some(match self {
             Self::Tab1 => 1,

@@ -1,4 +1,5 @@
 //! The seat owns one clipboard shared by terminals and Wayland clients.
+mod screenshot;
 mod staged;
 mod transfer;
 mod viewer;
@@ -44,10 +45,12 @@ fn preferred_type(types: &[String]) -> Option<String> {
 #[derive(Clone)]
 pub(crate) enum Offer {
     Text(Arc<str>),
+    Png(Arc<[u8]>),
     Host,
 }
 
 enum Message {
+    Screenshot(u64, Result<screenshot::Encoded>),
     Export(u64),
     Share(u64, String),
     Paste(PaneId, String),
@@ -59,6 +62,7 @@ pub(super) struct Clipboard {
     staged: staged::Staged,
     client_type: Option<String>,
     generation: u64,
+    saving_screenshot: bool,
     sender: channel::Sender<Message>,
     worker: Worker,
     // Keep the foreign Wayland display alive until the worker has joined.
@@ -76,6 +80,9 @@ impl Clipboard {
         event_loop
             .handle()
             .insert_source(receiver, |event, _, state| match event {
+                channel::Event::Msg(Message::Screenshot(generation, result)) => {
+                    state.finish_screenshot(generation, result);
+                }
                 channel::Event::Msg(Message::Paste(id, text)) => state.paste_text(id, &text),
                 channel::Event::Msg(Message::Share(generation, text))
                     if state.clipboard.generation == generation =>
@@ -104,6 +111,7 @@ impl Clipboard {
             staged: Default::default(),
             client_type: None,
             generation: 0,
+            saving_screenshot: false,
             worker: Worker::new(sender.clone())?,
             sender,
             backend: None,
@@ -182,7 +190,10 @@ impl State {
         set_data_device_selection(
             &self.display_handle,
             &self.seat,
-            TEXT_TYPES.iter().map(|ty| ty.to_string()).collect(),
+            match &offer {
+                Offer::Png(_) => vec!["image/png".into()],
+                _ => TEXT_TYPES.iter().map(|ty| ty.to_string()).collect(),
+            },
             offer,
         );
     }
@@ -344,6 +355,7 @@ impl SelectionHandler for State {
             Offer::Host if !self.viewing_session() && self.clipboard.host_focused => Input::Host,
             Offer::Host => return,
             Offer::Text(text) => Input::Text(text.clone()),
+            Offer::Png(bytes) => Input::Bytes(bytes.clone()),
         };
         self.clipboard
             .worker

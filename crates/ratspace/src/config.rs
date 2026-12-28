@@ -367,6 +367,8 @@ pub(crate) struct MultiplexerBinding {
     pub(crate) command: Option<Vec<String>>,
     /// Key that triggers the configured action.
     pub(crate) key: String,
+    /// Set to false to match only the explicit modifiers in `with`.
+    pub(crate) leader: Option<bool>,
     /// Additional modifiers required for this binding.
     #[serde(default)]
     pub(crate) with: String,

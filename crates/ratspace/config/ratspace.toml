@@ -55,6 +55,9 @@ keys = [
 leader = "super"
 keys = [
   { key = "Shift", action = "ShowBar" },
+  { key = "Print", leader = false, action = "Screenshot" },
+  { key = "Print", leader = false, with = "shift", action = "ScreenshotRegion" },
+  { key = "Print", action = "ScreenshotPane" },
   { key = "d", action = "Detach" },
   { key = "n", action = "NewPane" },
   { key = "n", with = "shift", action = "NewPaneHome" },

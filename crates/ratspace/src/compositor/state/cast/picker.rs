@@ -32,24 +32,28 @@ enum Step {
 }
 
 pub(super) struct Picker {
+    portal: Option<Portal>,
+    step: Step,
+    point: Point,
+}
+
+struct Portal {
     tab: bool,
     client: ClientId,
     reply: Arc<UnixStream>,
     renderer: RatatuiSmithay,
     rect: Rect,
     selected: usize,
-    step: Step,
-    point: Point,
 }
 
-impl Drop for Picker {
+impl Drop for Portal {
     fn drop(&mut self) {
         // Wake the hangup watch even on cancellation or detach.
         let _ = self.reply.shutdown(Shutdown::Both);
     }
 }
 
-impl Picker {
+impl Portal {
     fn draw(&mut self, size: Point) -> anyhow::Result<()> {
         let (cw, ch) = self.renderer.cell_pixel_size();
         let cols = (size.0 as usize / cw).min(42);
@@ -94,11 +98,11 @@ impl Picker {
             .draw(&cells, &(0..rows as u16).collect::<Vec<_>>(), None)
     }
 
-    fn hit(&self) -> Option<usize> {
-        if !self.rect.contains(self.point) {
+    fn hit(&self, point: Point) -> Option<usize> {
+        if !self.rect.contains(point) {
             return None;
         }
-        let y = (self.point.1 - self.rect.loc.y) / self.renderer.cell_pixel_size().1 as i32;
+        let y = (point.1 - self.rect.loc.y) / self.renderer.cell_pixel_size().1 as i32;
         let i = usize::try_from(y - FIRST).ok()?;
         let i = i + usize::from(!self.tab && i >= 1);
         (i < ITEMS.len()).then_some(i)
@@ -121,7 +125,11 @@ impl State {
         pid: i32,
         reply: UnixStream,
     ) {
-        if self.detached() || self.cast.picker.is_some() || self.cast.streams.len() >= 4 {
+        if self.detached()
+            || self.cast.picker.is_some()
+            || self.cast.taking_screenshot()
+            || self.cast.streams.len() >= 4
+        {
             return;
         }
         let Some(client) = self
@@ -148,6 +156,7 @@ impl State {
                     .cast
                     .picker
                     .as_ref()
+                    .and_then(|p| p.portal.as_ref())
                     .is_some_and(|p| Arc::ptr_eq(&p.reply, peer))
                 {
                     state.finish_picker(None);
@@ -158,36 +167,47 @@ impl State {
         {
             return;
         }
-        let scale = self
-            .output
-            .as_ref()
-            .map_or(1., |o| o.current_scale().fractional_scale());
-        let (x, y) = self.pointer_location.unwrap_or_default();
-        let mut picker = Box::new(Picker {
+        let mut portal = Portal {
             tab: !self.space.visible && self.tab_transition.is_none() && self.multiplexer.is_some(),
             client: client.id(),
             reply,
             renderer,
             rect: Rect::default(),
             selected: 0,
-            step: Step::Menu,
-            point: ((x * scale) as i32, (y * scale) as i32),
-        });
-        if picker.draw(self.output_size).is_err() {
+        };
+        if portal.draw(self.output_size).is_err() {
             return;
         }
         self.cast.grant = None;
         for stream in &mut self.cast.streams {
             stream.preview = false;
         }
+        self.begin_picker(Some(portal), Step::Menu);
+    }
+
+    pub(super) fn pick_screenshot_region(&mut self) {
+        self.begin_picker(None, Step::Region(None));
+    }
+
+    fn begin_picker(&mut self, portal: Option<Portal>, step: Step) {
+        let scale = self
+            .output
+            .as_ref()
+            .map_or(1., |o| o.current_scale().fractional_scale());
+        let (x, y) = self.pointer_location.unwrap_or_default();
         self.shell_key_repeat = None;
-        self.cast.picker = Some(picker);
+        self.cast.picker = Some(Box::new(Picker {
+            portal,
+            step,
+            point: ((x * scale) as i32, (y * scale) as i32),
+        }));
         self.request_redraw();
     }
 
     pub(crate) fn cast_panel(&self) -> Option<(&MemoryRenderBuffer, Rect)> {
         let p = self.cast.picker.as_ref()?;
-        matches!(p.step, Step::Menu).then(|| (p.renderer.pixels(), p.rect))
+        let portal = p.portal.as_ref()?;
+        matches!(p.step, Step::Menu).then(|| (portal.renderer.pixels(), portal.rect))
     }
 
     pub(crate) fn cast_outline(&self) -> Option<Rect> {
@@ -219,16 +239,24 @@ impl State {
 
     fn finish_picker(&mut self, source: Option<Source>) {
         if let Some(picker) = self.cast.picker.take() {
-            if let Some(source) = source
-                && matches!(source.bounds(self), Bounds::Visible(_))
-                && (&*picker.reply).write_all(&[1]).is_ok()
-            {
-                self.cast.grant = Some(Grant {
-                    client: picker.client.clone(),
-                    expires: Instant::now() + std::time::Duration::from_secs(10),
-                    source,
-                    preview: self.cast.streams.is_empty(),
-                });
+            if let Some(source) = source {
+                match picker.portal {
+                    None => self.cast.screenshot = Some(source),
+                    Some(portal)
+                        if matches!(source.bounds(self), Bounds::Visible(_))
+                            && (&*portal.reply).write_all(&[1]).is_ok() =>
+                    {
+                        self.cast.grant = Some(Grant {
+                            client: portal.client.clone(),
+                            expires: Instant::now() + std::time::Duration::from_secs(10),
+                            source,
+                            preview: self.cast.streams.is_empty(),
+                        });
+                    }
+                    _ => {}
+                }
+            } else if matches!(picker.step, Step::Region(Some(_))) {
+                self.cast.release_button = true;
             }
             self.request_redraw();
         }
@@ -268,7 +296,9 @@ impl State {
             self.finish_picker(None);
             return true;
         }
-        if matches!(p.step, Step::Menu) {
+        if matches!(p.step, Step::Menu)
+            && let Some(p) = p.portal.as_mut()
+        {
             match code {
                 36 | 104 => {
                     let selected = p.selected;
@@ -317,11 +347,12 @@ impl State {
                     .map_or(1., |o| o.current_scale().fractional_scale());
                 self.pointer_location = Some((p.point.0 as f64 / scale, p.point.1 as f64 / scale));
                 if matches!(p.step, Step::Menu) {
-                    if let Some(i) = p.hit()
-                        && p.selected != i
+                    if let Some(portal) = p.portal.as_mut()
+                        && let Some(i) = portal.hit(p.point)
+                        && portal.selected != i
                     {
-                        p.selected = i;
-                        let _ = p.draw(self.output_size);
+                        portal.selected = i;
+                        let _ = portal.draw(self.output_size);
                         self.request_redraw();
                     }
                 } else {
@@ -333,7 +364,7 @@ impl State {
                 match (&p.step, b.data.pressed) {
                     (Step::Menu, true) => {
                         self.cast.release_button = true;
-                        if let Some(i) = p.hit() {
+                        if let Some(i) = p.portal.as_ref().and_then(|menu| menu.hit(point)) {
                             self.pick_item(i);
                         } else {
                             self.finish_picker(None);
@@ -348,6 +379,7 @@ impl State {
                     (Step::Region(_), true) => p.step = Step::Region(Some(point)),
                     (Step::Region(Some(a)), false) => {
                         let rect = region(*a, point);
+                        p.step = Step::Region(None);
                         self.finish_picker(
                             (rect.size.w >= 2 && rect.size.h >= 2).then_some(Source::Region(rect)),
                         );

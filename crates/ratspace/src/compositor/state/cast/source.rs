@@ -13,6 +13,7 @@ pub(super) enum Source {
 pub(super) enum Bounds {
     Gone,
     Hidden,
+    Clipped(Rect),
     Visible(Rect),
 }
 
@@ -109,6 +110,8 @@ impl Source {
                 };
                 if !rect.is_empty() && screen.contains_rect(rect) {
                     Visible(rect)
+                } else if let Some(visible) = screen.intersection(rect).filter(|r| !r.is_empty()) {
+                    Clipped(visible)
                 } else {
                     Hidden
                 }

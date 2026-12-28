@@ -140,7 +140,11 @@ fn resolve_bindings(
             parse_modifiers(&binding.with)
                 .with_context(|| format!("invalid modifiers for key {:?}", binding.key))?
         };
-        let modifiers = modifiers | additional_modifiers;
+        let modifiers = if binding.leader == Some(false) {
+            additional_modifiers
+        } else {
+            modifiers | additional_modifiers
+        };
 
         if resolved
             .iter()
@@ -273,6 +277,7 @@ pub(super) fn parse_key(key: &str) -> Option<KeyCode> {
         "pageup" | "page_up" => KeyCode::PageUp,
         "pagedown" | "page_down" => KeyCode::PageDown,
         "end" => KeyCode::End,
+        "print" | "printscreen" => KeyCode::PrintScreen,
         "insert" => KeyCode::Insert,
         "delete" => KeyCode::Delete,
         "space" => KeyCode::Char(' '),
@@ -326,6 +331,7 @@ pub(super) fn crossterm_key(sym: Keysym) -> Option<KeyCode> {
         keysyms::KEY_Page_Up | keysyms::KEY_KP_Page_Up => KeyCode::PageUp,
         keysyms::KEY_Page_Down | keysyms::KEY_KP_Page_Down => KeyCode::PageDown,
         keysyms::KEY_End | keysyms::KEY_KP_End => KeyCode::End,
+        keysyms::KEY_Print | keysyms::KEY_Sys_Req => KeyCode::PrintScreen,
         keysyms::KEY_Insert | keysyms::KEY_KP_Insert => KeyCode::Insert,
         keysyms::KEY_Delete | keysyms::KEY_KP_Delete => KeyCode::Delete,
         keysyms::KEY_F1..=keysyms::KEY_F35 => KeyCode::F((raw - keysyms::KEY_F1 + 1) as u8),

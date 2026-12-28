@@ -131,6 +131,9 @@ impl State {
     }
 
     pub(super) fn bar_opacities_at(&self, now: Instant) -> (f32, f32) {
+        if self.cast.taking_screenshot() {
+            return (0., 0.);
+        }
         let tabs = self
             .bar_animation
             .tabs
