@@ -159,6 +159,23 @@ fn session_db(home: &Path) -> Option<Connection> {
     Some(db)
 }
 
+/// Only use an explicit thread name. The index's "title" can be the first prompt.
+pub(crate) fn session_name(path: &Path) -> Option<String> {
+    let home = path
+        .ancestors()
+        .find(|p| p.ends_with("sessions"))?
+        .parent()?;
+    let name: String = session_db(home)?
+        .query_row(
+            "SELECT name FROM threads WHERE rollout_path=?1",
+            [path.to_str()?],
+            |row| row.get(0),
+        )
+        .ok()?;
+    let name = crate::notifications::clean(&name, 96);
+    (!name.is_empty()).then_some(name)
+}
+
 // Only read routing metadata. Usage and models come from the selected log.
 fn indexed(home: &Path, cwd: Option<&Path>, selector: Option<&str>) -> Option<Vec<PathBuf>> {
     let db = session_db(home)?;
@@ -333,6 +350,8 @@ mod tests {
         let home = tmp.path();
         let first = add(home, ID, "first", 1);
         let second = add(home, SECOND, "second", 2);
+        assert_eq!(session_name(&first).as_deref(), Some("first"));
+        assert_eq!(session_name(&second).as_deref(), Some("second"));
         let cwd = Some(Path::new("/work"));
         let since = SystemTime::now() + Duration::from_secs(60);
         let active = std::slice::from_ref(&first);

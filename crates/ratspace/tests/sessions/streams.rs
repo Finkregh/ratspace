@@ -842,11 +842,11 @@ fn imported_costs_follow_codex_resume_all_outside_the_launch_directory() {
     report(&mut log, 1234);
     let db = rusqlite::Connection::open(codex.join("state_5.sqlite")).unwrap();
     db.execute_batch(
-        "CREATE TABLE threads(cwd TEXT, rollout_path TEXT, archived INTEGER, updated_at INTEGER)",
+        "CREATE TABLE threads(cwd TEXT, rollout_path TEXT, archived INTEGER, updated_at INTEGER, name TEXT)",
     )
     .unwrap();
     db.execute(
-        "INSERT INTO threads VALUES(?1,?2,0,1)",
+        "INSERT INTO threads VALUES(?1,?2,0,1,'demo')",
         [
             root.join("project").to_str().unwrap(),
             path.to_str().unwrap(),
@@ -869,9 +869,9 @@ fn imported_costs_follow_codex_resume_all_outside_the_launch_directory() {
             .unwrap_or_default()
             .to_owned()
     };
-    super::until(|| view().contains("1234"));
+    super::until(|| view().contains("1.23K") && view().contains("test  demo"));
     report(&mut log, 5678);
-    super::until(|| view().contains("5678"));
+    super::until(|| view().contains("5.68K"));
 }
 
 #[test]

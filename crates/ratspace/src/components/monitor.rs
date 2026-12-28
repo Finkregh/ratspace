@@ -272,9 +272,6 @@ impl Monitor {
         {
             return false;
         }
-        if matches!(self.source, Source::Costs(_)) && error.is_none() && self.rows != rows {
-            super::costs::notify_changes(&self.rows, &rows);
-        }
         // Follow incoming desktop messages at the top. Keep a scrolled selection stable.
         self.selected = if matches!(self.source, Source::Notifications)
             && self.selected == 0
