@@ -19,11 +19,11 @@ curl -fsSLO https://ratspace.io/install.sh && sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-You can also run the program via nix
+**Nix**
 
 ```sh
 nix run github:orhun/ratspace
-````
+```
 
 <details>
 <summary>Build from source</summary>
