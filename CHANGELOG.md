@@ -2,15 +2,18 @@
 
 ### ratspace v0.5.0 🐀🌌
 
-- **[Remote desktops](https://ratspace.io/docs/remotes.html)**: Connect to a running or headless Ratspace session over SSH or encrypted P2P with `ratspace attach server:work`.
-- **[Workspace imports](https://ratspace.io/docs/remotes.html#import-into-your-current-desktop)**: Bring a remote terminal, graphical app, tab or entire workspace into your desktop. Arrange remote and local panes together in Space.
-- **[Terminal frontend](https://ratspace.io/docs/remotes.html#from-an-ssh-terminal)**: SSH into a server and run `ratspace attach work` to use Space, components and graphical apps from an ordinary terminal.
-- **[Device pairing](https://ratspace.io/docs/remotes.html#pair-devices)**: Pair trusted devices with a one-time invitation or QR code. Revoke access at any time.
-- **[Remotes component](https://ratspace.io/docs/components.html#remotes)**: Browse machines, sessions, tabs and panes in a live tree. Give each machine a name and color.
-- **[Remote components and notifications](https://ratspace.io/docs/remotes.html#use-components-with-remote-panes)**: Inspect remote files, processes and agent costs. Receive notifications and answer approval requests locally.
-- **[Clipboard and port forwarding](https://ratspace.io/docs/remotes.html#share-text-or-a-port)**: Opt in to sharing clipboard text or open a remote development server in your local browser.
-- **[Session architecture](https://ratspace.io/docs/session-architecture.html)**: Multiple viewers can share a session with independent focus, incremental updates and automatic reconnection.
-- **[API and CLI](https://ratspace.io/docs/api.html#remote-workspaces)**: Discover remote sessions, browse their contents and manage imports programmatically.
+- **[Remote desktops](https://ratspace.io/docs/remotes.html#open-the-full-remote-desktop)**: Run `ratspace attach server:work` to connect over SSH or encrypted P2P. Press `Super+D` to return to your previous desktop while remote programs keep running.
+- **[Workspace imports](https://ratspace.io/docs/remotes.html#import-into-your-current-desktop)**: Mix panes, tabs or whole workspaces from multiple local and remote sessions. Offline panes dim and reconnect automatically.
+- **[Terminal frontend](https://ratspace.io/docs/remotes.html#from-an-ssh-terminal)**: Run `ratspace attach work` over SSH to use Space, components and graphical apps in a terminal. Press `Alt+?` for shortcuts.
+- **Screen sharing**: Record or share your screen, current tab, a visible pane area or a custom region in OBS, Chromium and Firefox. TTY sessions use PipeWire and [xdg-desktop-portal-wlr](https://github.com/emersion/xdg-desktop-portal-wlr) 0.8 or newer.
+- **[Remotes component](https://ratspace.io/docs/components.html#remotes)**: Browse sessions in a live tree, color-code hosts, install Ratspace over SSH or [pair devices](https://ratspace.io/docs/remotes.html#pair-devices) with a one-time invitation or QR code.
+- **[Remote workflows](https://ratspace.io/docs/remotes.html#use-components-with-remote-panes)**: Inspect remote files, processes and agent costs. Receive notifications and answer approvals locally. Opt in to [clipboard sharing or port forwarding](https://ratspace.io/docs/remotes.html#share-text-or-a-port).
+- **[Pane controls](https://ratspace.io/docs/configuration.html#key-bindings)**: Use `Super+Z` for fullscreen or the fullscreen button in Wayland apps. In the multiplexer, focus panes with `Super+Arrow` and choose split directions with `SplitRight` and `SplitDown` bindings.
+- **[Command shortcuts](https://ratspace.io/docs/configuration.html#run-a-command)**: Bind `Exec` to run a background command or `ExecPopup` to toggle a floating program such as Lazygit.
+- **[Terminal](https://ratspace.io/docs/configuration.html#key-bindings)**: Copy and paste now default to `Ctrl+Alt+C` and `Ctrl+Alt+V`. Shift+click opens highlighted links. Programs in the focused terminal can copy text via OSC 52, even over SSH.
+- **[API and CLI](https://ratspace.io/docs/api.html#remote-workspaces)**: Script workspace imports and open a shell in an empty session with [`ratspace -s work spawn`](https://ratspace.io/docs/sessions.html#manage-sessions). CLI help groups commands by task. Lists now use tables.
+- **[Installation](https://ratspace.io/docs/#install-ratspace)**: `cargo install ratspace` now includes TTY and P2P support by default. A Nix flake is available with `nix run github:orhun/ratspace`.
+- **[Session architecture](https://ratspace.io/docs/session-architecture.html)**: Multiple viewers can share one session. The [session protocol](https://ratspace.io/docs/protocol.html#session-stream) sends changed cells and scaled app images independently to each viewer.
 
 > Remote connectivity is experimental. Feedback and bug reports are welcome!
 
