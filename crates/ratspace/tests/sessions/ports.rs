@@ -1014,3 +1014,46 @@ fn prompt_output_takes_priority_over_the_source_terminal() {
     until(|| text("pane-3").contains("work"));
     assert!(!text("pane-1").contains("work"));
 }
+
+#[test]
+fn runner_chains_require_auto_run_and_a_successful_exit() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let second = home.run(&["spawn"]);
+    let open = |pane| {
+        home.run(&["component", "run", "runner", "--pane", pane])["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let a = open("pane-1");
+    let b = open(second["id"].as_str().unwrap());
+    home.run(&["component", "connect", &a, &b]);
+    let key = |id: &str, k| home.run(&["send", "-b", id, "--key", k]);
+    let latest = |id: &str| home.run(&["component", "ports", id])["state"]["latest"].clone();
+    for k in ["s", "h", "Space", "a"] {
+        key(&a, k);
+    }
+    for k in ["s", "h", "Space", "b"] {
+        key(&b, k);
+    }
+    let dir = home.0.path();
+    fs::write(dir.join("b"), "echo ran >> log; echo done").unwrap();
+    let (_, mut exits) = watch(&info, &a, "exit");
+    exits
+        .get_ref()
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    let mut run = |cmd, expected| {
+        fs::write(dir.join("a"), cmd).unwrap();
+        key(&a, "Enter");
+        assert_eq!(next(&mut exits)["params"]["data"], expected);
+    };
+    run("echo manual", 0);
+    key(&b, "ctrl+a");
+    run("echo failed; exit 1", 1);
+    assert!(!dir.join("log").exists());
+    run("echo passed", 0);
+    until(|| latest(&b) == "done\n");
+    assert_eq!(fs::read_to_string(dir.join("log")).unwrap(), "ran\n");
+}

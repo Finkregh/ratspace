@@ -141,6 +141,7 @@ impl Runner {
         self.scroll = 0;
         match Job::spawn(&self.command, &self.root, &self.events) {
             Ok(job) => {
+                let _ = ROOT.send(&self.root.to_string_lossy().into_owned());
                 self.job = Some(job);
                 self.started = Instant::now();
                 self.stdout.clear();
@@ -222,7 +223,9 @@ impl Runner {
                 );
                 let _ = LATEST.send(&tail(&self.stdout));
                 let _ = ERRORS.send(&failure(code, cancelled, &self.stdout, &self.stderr));
-                let _ = EXIT.send(&code);
+                // A cancelled shell can have already exited successfully while
+                // a grandchild still holds its pipes. Never start the next job.
+                let _ = EXIT.send(&if cancelled { -1 } else { code });
                 if std::mem::take(&mut self.pending) {
                     self.start()
                 } else {
@@ -308,6 +311,8 @@ impl Component for Runner {
             .input(ROOT)
             .input(CHANGED)
             .input(RUN)
+            .input(EXIT)
+            .output(ROOT)
             .output(STDOUT)
             .output(STDERR)
             .output(LATEST)
@@ -328,7 +333,8 @@ impl Component for Runner {
         }
         if self.auto_run
             && (CHANGED.read(msg).ok().flatten().is_some()
-                || RUN.read(msg).ok().flatten().is_some())
+                || RUN.read(msg).ok().flatten().is_some()
+                || matches!(EXIT.read(msg), Ok(Some(0))))
         {
             self.start();
             return true;
@@ -453,7 +459,7 @@ impl Component for Runner {
         Paragraph::new(line).scroll((0, scroll)).render(cmd, buf);
         let mut info = Vec::new();
         if self.auto_run {
-            info.push(" Auto-run · on change/run ·".fg(GREEN))
+            info.push(" Auto-run · save/run/pass ·".fg(GREEN))
         }
         if self.pending {
             info.push(" Queued".fg(BLUE))

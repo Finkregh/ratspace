@@ -47,7 +47,7 @@ In Notifications, Processes and Costs, press <kbd>Tab</kbd> to switch between co
 | Component | Input | Output |
 | --- | --- | --- |
 | [Watcher](#watcher) | Directory and glob | Watched root and file changes (signal) |
-| [Runner](#runner) | Root, file changes or run signal | Logs (streams), latest output, errors and exit signal |
+| [Runner](#runner) | Root, file changes, successful exit or run signal | Directory, logs, latest output, errors and exit signal |
 | [Window Capture](#window-capture) | App, terminal, component or capture trigger | PNG screenshot |
 | [Prompt Builder](#prompt-builder) | Files, screenshots, diffs, logs or text | Reviewed prompt |
 | [Diff](#diff) | Git changes, files, text or screenshots | Patch or image comparison |
@@ -83,6 +83,8 @@ Try `**/*.rs !**/generated/**` to watch Rust files outside generated directories
 With Watcher focused, open Runner. Type `cargo test` or choose a preset with <kbd>Tab</kbd>. Press <kbd>Enter</kbd> to run once.
 
 To run on each matching save, press <kbd>Ctrl</kbd>+<kbd>A</kbd> while editing or <kbd>a</kbd> after a run. Press <kbd>Esc</kbd> to stop the command and turn off auto-run.
+
+To run `cargo test` only after `cargo check` passes, connect two Runners and enable auto-run on the second. Failed or cancelled runs stop the chain.
 
 <div class="component-demo" data-example="runner"></div>
 
