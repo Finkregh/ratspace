@@ -459,7 +459,12 @@ impl Component for Runner {
         Paragraph::new(line).scroll((0, scroll)).render(cmd, buf);
         let mut info = Vec::new();
         if self.auto_run {
-            info.push(" Auto-run · save/run/pass ·".fg(GREEN))
+            let badge = if state.width < 46 || self.pending || self.period != 0 {
+                " Auto-run ·"
+            } else {
+                " Auto-run · save/run/pass ·"
+            };
+            info.push(badge.fg(GREEN))
         }
         if self.pending {
             info.push(" Queued".fg(BLUE))
@@ -467,7 +472,16 @@ impl Component for Runner {
         if self.period != 0 {
             info.push(format!(" every {}s", PERIODS[self.period]).fg(BLUE))
         }
-        info.push(format!(" {}", self.result).fg(if self.failed { Color::LightRed } else { TEXT }));
+        let mut result = self.result.as_str();
+        if result.starts_with("Exit ") || result.starts_with("Cancelled") {
+            let used = info.iter().map(Span::width).sum::<usize>();
+            if used + 1 + result.len() > usize::from(state.width)
+                && let Some((status, _)) = result.split_once(" · ")
+            {
+                result = status;
+            }
+        }
+        info.push(format!(" {result}").fg(if self.failed { Color::LightRed } else { TEXT }));
         Line::from(info).render(state, buf);
         let mut lines = Vec::new();
         if self.show_history {

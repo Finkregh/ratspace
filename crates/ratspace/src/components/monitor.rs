@@ -635,12 +635,27 @@ impl Component for Monitor {
             } else {
                 PANEL
             };
-            let value = Line::from(format!("{} ", row.value)).fg(row.color);
-            let width = top
-                .width
-                .saturating_sub(value.width().min(top.width as usize / 2) as u16);
+            let label = Line::from(format!(" {}", row.label)).bold();
+            // Short names can leave more than half of the row for the result.
+            let room = usize::from(top.width);
+            let budget = (room / 2).max(room.saturating_sub(label.width() + 1));
+            let mut value = Line::from(format!("{} ", row.value)).fg(row.color);
+            if notifications && value.width() > budget {
+                let short = match row.value.as_str() {
+                    "Task finished" => "Done",
+                    "Task failed" => "Failed",
+                    "Needs attention" => "Attention",
+                    "Component opened" | "Terminal opened" | "Window opened" => "Opened",
+                    "Terminal closed" | "Window closed" => "Closed",
+                    "Command started" => "Started",
+                    "Command exited" => "Exited",
+                    other => other,
+                };
+                value = Line::from(format!("{short} ")).fg(row.color);
+            }
+            let width = top.width - value.width().min(budget) as u16;
             buf.set_style(top, Style::default().bg(bg));
-            Line::from(format!(" {}", row.label)).bold().render(
+            label.render(
                 Rect {
                     width: width.saturating_sub(1),
                     ..top
