@@ -386,6 +386,7 @@ mod tests {
         ui.tree.folded.clear();
         ui.rebuild();
         assert_eq!(ui.selected, 5); // Same sticky pane, still under Tab 2.
+        assert_eq!(ui.spawn_params().unwrap()["parent_tab"], "tab-2");
         ui.tree.catalogs.get_mut("alpha:work").unwrap()["tabs"][1]["panes"] = json!([]);
         ui.rebuild();
         assert_eq!(ui.selected, 4);

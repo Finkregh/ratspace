@@ -4,6 +4,7 @@ use ratatui::widgets::{Paragraph, Wrap};
 impl Remotes {
     pub(super) fn draw(&mut self, buf: &mut Buffer) {
         self.add_button = Rect::default();
+        self.new_pane_button = Rect::default();
         self.ssh_button = Rect::default();
         self.list = Rect::default();
         if buf.area.is_empty() {
@@ -150,7 +151,7 @@ impl Remotes {
         } else if self.message.is_empty() {
             let mut hints = Line::default();
             for (key, action) in actions {
-                if matches!(key, "n" | "S") {
+                if matches!(key, "n" | "S") || (key == "N" && !self.new_pane_button.is_empty()) {
                     continue;
                 }
                 let key = if key == "Enter" && footer.width < 27 {
@@ -185,24 +186,26 @@ impl Remotes {
 
     fn draw_toolbar(&mut self, buf: &mut Buffer, area: Rect) {
         let mut line = Line::default();
+        let mut button = |key, label: &'static str| {
+            let before = line.width();
+            self.theme.hint(&mut line, area.width, key, label);
+            if line.width() == before {
+                return Rect::default();
+            }
+            let width = label.len() as u16 + 2;
+            Rect::new(area.x + line.width() as u16 - width, area.y, width, 1)
+        };
         let add = if area.width < 25 { "Add" } else { "Add remote" };
-        self.theme.hint(&mut line, area.width, "n", add);
-        self.add_button = Rect::new(area.x, area.y, line.width() as u16, area.height);
-        let label = if area.width < 16 {
+        self.add_button = button("n", add);
+        if self.can_spawn() {
+            self.new_pane_button = button("N", "New pane");
+        }
+        let label = if area.width < 16 || (!self.new_pane_button.is_empty() && area.width < 38) {
             "SSH"
         } else {
             self.ssh_label()
         };
-        self.theme.hint(&mut line, area.width, "S", label);
-        if line.width() > self.add_button.width as usize {
-            let width = label.len() as u16 + 2;
-            self.ssh_button = Rect::new(
-                area.x + line.width() as u16 - width,
-                area.y,
-                width,
-                area.height,
-            );
-        }
+        self.ssh_button = button("S", label);
         line.render(area, buf);
     }
 
@@ -242,6 +245,13 @@ impl Remotes {
         }
     }
 
+    fn can_spawn(&self) -> bool {
+        self.rows.get(self.selected).is_some_and(|row| {
+            !matches!(row.item, Item::Machine(_))
+                && connection(&self.imports, &row.target)["connected"] != false
+        })
+    }
+
     fn actions(&self, current: Option<&Row>) -> Vec<(&'static str, &'static str)> {
         let link = current
             .map(|r| connection(&self.imports, &r.target))
@@ -270,6 +280,9 @@ impl Remotes {
                 keys.extend([("Enter", action), ("w", "Import workspace")]);
             }
             None => (),
+        }
+        if self.can_spawn() {
+            keys.insert(1, ("N", "New pane"));
         }
         if current.is_some() {
             keys.push(("e", "Edit"));
@@ -423,6 +436,49 @@ mod tests {
             assert_eq!(ui.editing, Some(('n', String::new())));
             ui.key(KeyCode::Esc).unwrap();
         }
+    }
+
+    #[test]
+    fn new_pane_button_tracks_live_tree_selections() {
+        let mut ui = tree();
+        render(&mut ui, 38, 16);
+        assert!(ui.new_pane_button.is_empty());
+        for selected in 1..=3 {
+            ui.selected = selected;
+            for width in [24, 38, 80] {
+                let frame = render(&mut ui, width, 16);
+                let button = ui.new_pane_button;
+                let label: String = frame
+                    .chars()
+                    .skip(usize::from(button.y * width + button.x))
+                    .take(button.width.into())
+                    .collect();
+                assert_eq!(label, "N New pane");
+                assert!(!button.intersects(ui.add_button));
+                assert!(!button.intersects(ui.ssh_button));
+            }
+        }
+        let click = |kind, x, y| {
+            Event::Mouse(MouseEvent {
+                kind,
+                column: x,
+                row: y,
+                modifiers: KeyModifiers::NONE,
+            })
+        };
+        let button = ui.new_pane_button;
+        ui.event(click(
+            MouseEventKind::Down(MouseButton::Left),
+            button.x,
+            button.y,
+        ));
+        assert!(ui.new_pane_pressed && !ui.pending);
+        ui.event(click(MouseEventKind::Up(MouseButton::Left), 0, 0));
+        assert!(!ui.new_pane_pressed && !ui.pending);
+        ui.imports[0]["connected"] = json!(false);
+        render(&mut ui, 38, 16);
+        assert!(ui.new_pane_button.is_empty());
+        assert!(ui.spawn_params().is_err());
     }
 
     #[test]

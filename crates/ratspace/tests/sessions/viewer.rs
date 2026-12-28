@@ -2921,6 +2921,50 @@ fn imported_terminal_tracks_the_viewer_size_and_yields_to_a_local_display() {
 }
 
 #[test]
+fn remotes_creates_and_focuses_a_new_remote_pane_from_the_tree() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let info = home.run(&["open", "desk"]);
+    let viewer = Viewer::attach(&info);
+    home.run(&["session", "create", "work"]);
+    let desk = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    let picker = desk(&["component", "run", "remotes"]);
+    let id = picker["id"].as_str().unwrap();
+    let shows = |label: &str| {
+        desk(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap()
+            .contains(label)
+    };
+    let press = |code| {
+        viewer.key(code, true);
+        viewer.key(code, false);
+    };
+    until(|| shows("This machine"));
+    press(36); // Open this machine.
+    until(|| shows("N New pane"));
+    press(36); // Open the session.
+    until(|| shows("Tab 1"));
+    press(36); // Select the terminal without importing it.
+    until(|| shows("Import pane"));
+    viewer.key(50, true); // Shift+N
+    press(57);
+    viewer.key(50, false);
+    until(|| shows("Opened terminal"));
+    let imports = desk(&["workspace", "imports"]);
+    let panes = &imports[0]["panes"];
+    assert_eq!(panes.as_object().unwrap().len(), 1);
+    assert_eq!(panes["pane-2"], desk(&["pane", "inspect"])["id"]);
+    assert_eq!(
+        home.run(&["-s", "work", "pane", "list"])
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
 fn remotes_browses_expands_and_focuses_a_live_import() {
     let home = Home::new();
     let info = home.run(&["open", "desk"]);
