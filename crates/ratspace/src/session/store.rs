@@ -49,6 +49,9 @@ pub(crate) struct Space {
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct SnapshotFrame {
     pub name: Name,
+    /// Only restored groups own a tab. A selection can span multiple tabs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restored_tab: Option<PaneId>,
     pub panes: Vec<PaneId>,
 }
 

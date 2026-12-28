@@ -214,3 +214,105 @@ fn stale_remote_snapshot_fails_before_creating_any_panes_or_links() {
     assert_eq!(local(&["workspace", "imports"]), json!([]));
     assert_eq!(local(&["pane", "list"]).as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn closing_the_latest_snapshot_preserves_other_copies_and_the_remote_process() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["open", "desk"]);
+    let local = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    let remote = || home.run(&["-s", "work", "pane", "inspect", "pane-1"])["pid"].clone();
+    let pid = remote();
+    assert!(pid.is_number());
+    local(&["workspace", "import", "local:work", "--pane", "pane-1"]);
+    local(&["mode", "space"]);
+    local(&["snapshot", "save", "review", "--panes", "pane-1,pane-2"]);
+    local(&["snapshot", "restore", "review"]);
+    local(&["snapshot", "close", "review"]);
+    let state = local(&["workspace", "snapshot"]);
+    assert_eq!(state["tabs"].as_array().unwrap().len(), 1);
+    assert_eq!(state["tabs"][0]["panes"], json!(["pane-1", "pane-2"]));
+    local(&["snapshot", "close", "review"]);
+    assert_eq!(local(&["pane", "list"]), json!([]));
+    assert_eq!(local(&["snapshot", "list"]), json!(["review"]));
+    home.fails(&["-s", "desk", "snapshot", "close", "review"]);
+    assert_eq!(
+        local(&["snapshot", "restore", "review"])["panes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(remote(), pid);
+}
+
+#[test]
+fn snapshot_close_leaves_unrelated_panes_and_the_saved_workflow() {
+    let home = Home::new();
+    home.run(&["open", "desk"]);
+    home.run(&["spawn"]);
+    home.run(&["component", "run", "explorer", "--pane", "pane-2"]);
+    home.run(&["mode", "space"]);
+    home.run(&["snapshot", "save", "review", "--panes", "pane-2,pane-3"]);
+    home.run(&["snapshot", "close", "review"]);
+    let panes = home.run(&["pane", "list"]);
+    assert_eq!(panes.as_array().unwrap().len(), 1);
+    assert_eq!(panes[0]["id"], "pane-1");
+    assert_eq!(
+        home.run(&["snapshot", "restore", "review"])["panes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn restored_components_receive_live_state_from_reimported_remote_panes() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["open", "desk"]);
+    let local = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    local(&["workspace", "import", "local:work", "--pane", "pane-1"]);
+    local(&[
+        "component",
+        "run",
+        "explorer",
+        "--pane",
+        "pane-1",
+        "--scope",
+        "workspace",
+    ]);
+    local(&["component", "connect", "pane-2", "pane-3"]);
+    local(&["mode", "space"]);
+    local(&["snapshot", "save", "review", "--panes", "pane-2,pane-3"]);
+    local(&["snapshot", "close", "review"]);
+    local(&["workspace", "disconnect", "local:work"]);
+    let restored = local(&["snapshot", "restore", "review"]);
+    let mirror = local(&["workspace", "imports"])[0]["panes"]["pane-1"].clone();
+    let explorer = restored["panes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|id| **id != mirror)
+        .unwrap()
+        .as_str()
+        .unwrap();
+    home.run(&[
+        "-s",
+        "work",
+        "component",
+        "state",
+        "pane-1",
+        "file",
+        "--text",
+        "after-restore",
+    ]);
+    until(|| {
+        local(&["component", "inputs", explorer])
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["id"] == mirror && i["state"]["file"] == "after-restore")
+    });
+}

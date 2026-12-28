@@ -51,6 +51,7 @@ works for `tab.focus`. Raw API calls don't read the caller's environment.
 | `snapshot.list` | None | List saved snapshot names |
 | `snapshot.select` | None | Enter Space and start drawing a snapshot |
 | `snapshot.duplicate` | `name`, optional `copy` | Save a copy and return its new name |
+| `snapshot.close` | `name` | Close the latest open group and keep the saved snapshot |
 | `snapshot.delete` | `name` | Delete the saved snapshot and leave its panes running |
 | `snapshot.save` | Optional `name` and `panes` list | Save selected pane IDs in Space. Defaults to the active tab |
 | `snapshot.restore` | `name` | Open a fresh tab and return the new pane IDs |

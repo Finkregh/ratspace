@@ -25,7 +25,10 @@ Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Snapshots**.
 | <kbd>Enter</kbd> | Open a fresh copy in a new tab |
 | <kbd>n</kbd> | Draw a new snapshot |
 | <kbd>d</kbd> | Duplicate a snapshot |
+| <kbd>x</kbd> then <kbd>y</kbd> | Close the latest open group and keep the saved snapshot |
 | <kbd>Delete</kbd> | Delete the snapshot and leave its panes open |
+
+Closing a group leaves remote programs running and keeps panes shared with other tabs open.
 
 ## What comes back?
 

@@ -312,6 +312,7 @@ impl State {
                 | "component.open"
                 | "snapshot.select"
                 | "snapshot.save"
+                | "snapshot.close"
                 | "pane.pin"
                 | "pane.unpin"
                 | "pane.move"
@@ -333,6 +334,7 @@ impl State {
                 | "pane.focus"
                 | "app.focus"
                 | "snapshot.save"
+                | "snapshot.close"
                 | "pane.pin"
                 | "pane.unpin"
                 | "pane.move"
@@ -409,6 +411,7 @@ impl State {
                 {"method":"snapshot.list","description":"List saved workflows"},
                 {"method":"snapshot.select","description":"Start selecting panes in Space"},
                 {"method":"snapshot.duplicate","description":"Copy a saved workflow"},
+                {"method":"snapshot.close","description":"Close the latest open group without deleting the snapshot"},
                 {"method":"snapshot.delete","description":"Remove a saved workflow without closing panes"},
                 {"method":"snapshot.save","description":"Save a selection of Space panes"},
                 {"method":"snapshot.restore","description":"Restore a fresh copy of a workflow"},
@@ -476,7 +479,7 @@ impl State {
                 {"method":"events.subscribe", "description":"Subscribe to workspace snapshots"}
             ])),
             "snapshot.list" | "snapshot.select" | "snapshot.save" | "snapshot.duplicate"
-            | "snapshot.delete" => self.workflow_request(request),
+            | "snapshot.delete" | "snapshot.close" => self.workflow_request(request),
             "workspace.reconnect" => {
                 let c = self
                     .api

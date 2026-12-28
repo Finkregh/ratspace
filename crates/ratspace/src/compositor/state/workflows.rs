@@ -42,6 +42,10 @@ impl State {
                 .map_err(|_| RpcError::invalid("invalid snapshot name"))?,
             None => return Err(RpcError::invalid("missing snapshot name")),
         };
+        if request.method == "snapshot.close" {
+            self.close_workflow(&name)?;
+            return Ok(json!(true));
+        }
         if request.method == "snapshot.delete" {
             snapshots::remove(&name)?;
             self.space.frames.retain(|frame| frame.name != name);
@@ -91,6 +95,48 @@ impl State {
         Ok(json!({"name":name}))
     }
 
+    fn close_workflow(&mut self, name: &Name) -> Result<()> {
+        let index = self
+            .space
+            .frames
+            .iter()
+            .rposition(|frame| &frame.name == name)
+            .with_context(|| format!("{name} is not open"))?;
+        let frame = self.space.frames.remove(index);
+        let mut changed = false;
+        // A remote pane may be shared by the original and several restored tabs.
+        // Never send a close request to its host or close other copies of the group.
+        for id in frame.panes.into_iter().rev() {
+            let Some(mux) = self.multiplexer.as_mut() else {
+                break;
+            };
+            if mux.pane(id).is_none() {
+                continue;
+            }
+            if mux.pinned(id) {
+                if let Some(tab) = frame.restored_tab {
+                    changed |= mux.release_shared(id, tab);
+                }
+                continue;
+            }
+            if !self
+                .space
+                .frames
+                .iter()
+                .any(|other| other.panes.contains(&id))
+            {
+                self.request_close_pane(id)?;
+            }
+        }
+        if changed {
+            self.refresh_membership()?;
+        }
+        self.schedule_save();
+        self.queue_terminal_redraw();
+        self.notify(Kind::Message, "Snapshot closed", name.as_str(), None);
+        Ok(())
+    }
+
     fn save_workflow(&mut self, name: &Name, workflow: &Workflow, update: bool) -> Result<()> {
         let notice = if update {
             ensure!(
@@ -103,7 +149,8 @@ impl State {
             snapshots::save(name, workflow)?;
             "Snapshot created"
         };
-        self.space.track_snapshot(name.clone(), workflow.pane_ids());
+        self.space
+            .track_snapshot(name.clone(), None, workflow.pane_ids());
         self.schedule_save();
         self.queue_terminal_redraw();
         self.notify(Kind::Success, notice, name.as_str(), None);
@@ -216,6 +263,7 @@ impl State {
             }
         }
         let active = mux.active_pane_id();
+        let tab = mux.active_tab_id();
         self.dismiss_splash();
         self.sync_space_layout();
         for p in &places {
@@ -236,7 +284,7 @@ impl State {
         self.space_focus(Some(target));
         self.update_space_placements(true)?;
         self.space
-            .track_snapshot(name.clone(), places.iter().map(|p| p.id));
+            .track_snapshot(name.clone(), Some(tab), places.iter().map(|p| p.id));
         self.frame_workflow(&places)?;
         self.queue_terminal_redraw();
         self.schedule_save();

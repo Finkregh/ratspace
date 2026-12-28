@@ -93,6 +93,7 @@ ratspace snapshot save review --panes pane-1,pane-2
 ratspace snapshot list
 ratspace snapshot duplicate review second
 ratspace snapshot restore second
+ratspace snapshot close second
 ratspace snapshot delete second
 ```
 

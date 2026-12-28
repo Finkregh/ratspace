@@ -17,6 +17,8 @@ pub(crate) enum Action {
     },
     /// Launch a fresh copy in a new tab.
     Restore { name: Name },
+    /// Close the most recently opened group without deleting the snapshot.
+    Close { name: Name },
     /// Copy an existing snapshot under a new name.
     Duplicate { name: Name, copy: Name },
     /// Import a shared JSON file without launching it.
@@ -90,7 +92,7 @@ impl Action {
                     snapshots::remove(&name)?;
                 }
             }
-            Self::Restore { .. } | Self::Save { .. } => unreachable!(),
+            Self::Restore { .. } | Self::Close { .. } | Self::Save { .. } => unreachable!(),
         }
         if json {
             println!("true");

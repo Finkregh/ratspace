@@ -427,6 +427,10 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                 }
                 ("snapshot.save".into(), None)
             }
+            snapshots::Action::Close { name } => {
+                params = json!({"name":name});
+                ("snapshot.close".into(), None)
+            }
             snapshots::Action::Restore { name } => {
                 params = json!({"name":name});
                 ("snapshot.restore".into(), None)
