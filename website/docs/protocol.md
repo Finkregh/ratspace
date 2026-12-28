@@ -351,4 +351,6 @@ Send `session.stream` on the private socket to upgrade directly to binary frames
 3. Read the workspace description, then subscribe to visible pane IDs and set an image size limit. Apply each binary grid update before acknowledging its pane. The host keeps one update in flight per pane and coalesces changes while waiting.
 4. After reconnecting, check the session generation before reusing pane IDs. Discard old grids and subscribe again. Never replay pending input.
 
+With the optional `TERMINAL` capability, the host sends changed web link targets alongside cell updates. A viewer can request a plain text copy of a subscribed terminal's history for local review. Match replies to the request token and discard pending requests on disconnect.
+
 The local graphical viewer keeps its separate shared-memory and DMA-BUF path.

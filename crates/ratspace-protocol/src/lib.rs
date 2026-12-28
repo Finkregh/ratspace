@@ -6,6 +6,7 @@ use std::io::{self, ErrorKind, Read, Write};
 
 pub mod flow;
 pub mod model;
+pub mod terminal;
 
 pub const VERSION: u16 = 1;
 pub const CELLS: u32 = 1;
@@ -15,7 +16,10 @@ pub const PORTS: u32 = 8;
 pub const COMPONENTS: u32 = 16;
 /// An attached viewer can open a numbered tab without an active pane.
 pub const NUMBERED_TABS: u32 = 32;
-pub const CAPABILITIES: u32 = CELLS | GRAPHICS | INPUT | PORTS | COMPONENTS | NUMBERED_TABS;
+/// Web link targets and on-demand terminal history for native viewers.
+pub const TERMINAL: u32 = 64;
+pub const CAPABILITIES: u32 =
+    CELLS | GRAPHICS | INPUT | PORTS | COMPONENTS | NUMBERED_TABS | TERMINAL;
 pub const MAX_FRAME: usize = 8 * 1024 * 1024 + 4;
 pub const MAX_CONTROL: usize = 1024 * 1024;
 const MAGIC: &[u8; 4] = b"RSPC";
@@ -56,6 +60,7 @@ pub enum Kind {
     Action = 10,
     Stats = 11,
     Component = 12,
+    Terminal = 13,
 }
 
 impl Kind {
@@ -74,13 +79,14 @@ impl Kind {
             10 => Action,
             11 => Stats,
             12 => Component,
+            13 => Terminal,
             _ => return Err(ErrorKind::InvalidData.into()),
         })
     }
 
     fn limit(self) -> usize {
         match self {
-            Self::Grid => MAX_FRAME,
+            Self::Grid | Self::Terminal => MAX_FRAME,
             Self::Ack | Self::Close => 0,
             Self::Subscribe | Self::Component => 4096,
             _ => MAX_CONTROL,
