@@ -166,6 +166,7 @@ impl State {
         } else {
             self.api.ports.disconnect(source, target, mux);
         }
+        self.api.links_changed(mux, &[source]);
         self.schedule_save();
         self.queue_terminal_redraw();
         Ok(true)

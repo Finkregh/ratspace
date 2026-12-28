@@ -23,6 +23,7 @@ mod worktrees;
 use clap::ValueEnum;
 pub(crate) use images::fit_image;
 pub(crate) use monitor::PANEL;
+pub(crate) use notifications::signal_notice;
 use ratspace_component::{ports::Port, workspace::Scope};
 
 const DIFF: Port<String> = Port::state("diff");

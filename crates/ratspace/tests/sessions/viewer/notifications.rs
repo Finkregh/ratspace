@@ -615,3 +615,143 @@ fn remote_graphical_actions_target_the_live_origin_and_respect_selective_imports
         },
     );
 }
+
+#[test]
+fn connected_runner_alerts_once_per_result_only_while_linked() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let runner = home.run(&["component", "run", "runner", "--pane", "pane-1"]);
+    let id = runner["id"].as_str().unwrap();
+    let key = |k| home.run(&["send", "-b", id, "--key", k]);
+    let script = home.0.path().join("job");
+    let run = |cmd, expected| {
+        std::fs::write(&script, cmd).unwrap();
+        key("Enter");
+        until(|| home.run(&["component", "ports", id])["state"]["latest"] == expected);
+    };
+    let results = || {
+        list(&info)
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|n| n["pane"] == id && n["app"] == "Runner")
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    for c in ["s", "h", "Space", "j", "o", "b"] {
+        key(c);
+    }
+    run("echo unlinked", "unlinked\n");
+    let a = home.run(&["component", "run", "notifications", "--pane", id]);
+    let b = home.run(&["component", "run", "notifications", "--pane", "pane-1"]);
+    home.run(&["component", "connect", id, b["id"].as_str().unwrap()]);
+    assert!(results().is_empty(), "old results must not replay");
+    run("echo passed", "passed\n");
+    let notices = results();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0]["kind"], "success");
+    assert!(
+        notices[0]["body"]
+            .as_str()
+            .unwrap()
+            .contains("sh job · Exit 0")
+    );
+    until(|| {
+        home.run(&["component", "inspect", a["id"].as_str().unwrap()])["text"]
+            .as_str()
+            .unwrap()
+            .contains("Task finished")
+    });
+    home.run(&["component", "disconnect", id, a["id"].as_str().unwrap()]);
+    run("echo failed; exit 7", "failed\n");
+    let notices = results();
+    assert_eq!(notices.len(), 2);
+    assert_eq!(notices[0]["kind"], "alert");
+    assert!(notices[0]["body"].as_str().unwrap().contains("Exit 7"));
+    std::fs::write(&script, "echo pending; sleep 30").unwrap();
+    key("Enter");
+    until(|| home.run(&["pane", "inspect", id])["statuses"][0]["state"] == "working");
+    key("Escape");
+    until(|| home.run(&["pane", "inspect", id])["statuses"][0]["state"] == "idle");
+    assert_eq!(results().len(), 2);
+    home.run(&["component", "disconnect", id, b["id"].as_str().unwrap()]);
+    run("echo disconnected", "disconnected\n");
+    assert_eq!(results().len(), 2);
+}
+
+#[test]
+fn connected_watcher_alerts_on_repeated_saves_of_the_same_file() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let watcher = home.run(&["component", "run", "watcher", "--pane", "pane-1"]);
+    let id = watcher["id"].as_str().unwrap();
+    home.run(&["component", "run", "notifications", "--pane", id]);
+    for c in ["*", ".", "r", "s", "Enter"] {
+        home.run(&["send", "-b", id, "--key", c]);
+    }
+    until(|| {
+        home.run(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap()
+            .contains("Watching")
+    });
+    for n in 1..=2 {
+        std::fs::write(home.0.path().join("example.rs"), n.to_string()).unwrap();
+        until(|| {
+            list(&info)
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|item| {
+                    item["pane"] == id && item["app"] == "Watcher" && item["body"] == "example.rs"
+                })
+                .count()
+                == n
+        });
+    }
+    assert_eq!(
+        list(&info)
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|n| n["app"] == "Watcher")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn imported_runner_uses_one_inbox_even_when_both_desktops_listen() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let desk = home.run(&["open", "desk"]);
+    let local = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    let remote = |args: &[&str]| home.run(&[&["-s", "work"][..], args].concat());
+    remote(&["component", "run", "runner", "--pane", "pane-1"]);
+    local(&["workspace", "import", "local:work", "--pane", "pane-2"]);
+    local(&["component", "run", "notifications", "--pane", "pane-2"]);
+    let key = |k| remote(&["send", "-b", "pane-2", "--key", k]);
+    let results = || {
+        list(&desk)
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|n| n["app"] == "Runner · local:work" && n["pane"] == "pane-2")
+            .count()
+    };
+    for k in ["t", "r", "u", "e", "Enter"] {
+        key(k);
+    }
+    until(|| results() == 1);
+    remote(&["component", "run", "notifications", "--pane", "pane-2"]);
+    until(|| {
+        remote(&["component", "ports", "pane-3"])["inputs"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty())
+    });
+    key("Enter");
+    until(|| results() >= 2);
+    key("Enter");
+    until(|| results() >= 3);
+    assert_eq!(results(), 3);
+}

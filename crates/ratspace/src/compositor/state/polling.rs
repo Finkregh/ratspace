@@ -209,7 +209,7 @@ impl State {
                             changed |= self.space.visible;
                         }
                         if !alerts.is_empty() {
-                            self.terminal_alerts(pane_id, alerts);
+                            self.pane_alerts(pane_id, alerts);
                         }
                         match copied {
                             Some(Copied::Text(text)) => self.copy_text(text),

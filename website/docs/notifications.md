@@ -2,6 +2,8 @@
 
 Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Notifications** for desktop messages, [program reports](api.md#program-status) and [approval requests](api.md#ask-for-approval).
 
+Connect a [Runner](components.md#runner) to get an alert when a command finishes or fails. Cancelling a command stays quiet.
+
 ## Where messages appear
 
 In Space, banners appear beside the source pane when possible. Otherwise they appear in your chosen corner.

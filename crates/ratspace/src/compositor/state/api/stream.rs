@@ -38,6 +38,30 @@ enum Stamp {
     App(u64, Option<usize>),
 }
 
+impl super::WorkspaceApi {
+    // A short command can finish before the periodic subscription check.
+    pub(super) fn links_changed(
+        &mut self,
+        mux: &crate::multiplexer::Multiplexer,
+        sources: &[PaneId],
+    ) {
+        if self.peers.is_empty() && self.imports.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        for peer in &mut self.peers {
+            peer.check = now;
+        }
+        for &source in sources {
+            if let Some(remote) = mux.pane(source).and_then(|p| p.remote())
+                && let Some(link) = self.imports.get_mut(&remote.key)
+            {
+                link.check = now;
+            }
+        }
+    }
+}
+
 impl State {
     pub(in crate::compositor::state) fn has_stream_viewers(&self) -> bool {
         !self.api.peers.is_empty()

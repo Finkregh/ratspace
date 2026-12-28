@@ -52,7 +52,7 @@ In Notifications, Processes and Costs, press <kbd>Tab</kbd> to switch between co
 | [Prompt Builder](#prompt-builder) | Files, screenshots, diffs, logs or text | Reviewed prompt |
 | [Diff](#diff) | Git changes, files, text or screenshots | Patch or image comparison |
 | [Explorer](#explorer) | Directory, file, screenshot, diff or refresh signal | Selected path and refresh signal |
-| [Notifications](#notifications) | Alerts, reports and requests | Dismissals and replies |
+| [Notifications](#notifications) | Runner results, Watcher saves, alerts and approvals | Dismissals and replies |
 | [Worktrees](#worktrees) | Git repository | Terminal in a worktree |
 | [Processes and ports](#processes-and-ports) | Panes or workspace | Processes and listening ports |
 | [Costs](#costs) | Usage reports | Token counts and cost estimates |
@@ -107,6 +107,8 @@ Check the destination before sending. A connection from Prompt Builder sets the 
 **<kbd>Ctrl</kbd>+<kbd>P</kbd> submits once when the inputs are ready.** A shell may execute the prompt as a command.
 
 ### Notifications
+
+Connect **Runner → Notifications** for a banner with the command, exit code and duration. Connect **Watcher → Notifications** for one alert per batch of matching file changes.
 
 Press <kbd>f</kbd> to [filter by source or type](notifications.md#filter-the-list), <kbd>Enter</kbd> to review a message or [approval](api.md#ask-for-approval) and <kbd>s</kbd> for [banner settings](notifications.md#visibility).
 

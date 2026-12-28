@@ -10,6 +10,53 @@ use ratspace_component::prelude::*;
 pub(super) use review::{Kind, Review};
 pub(super) use settings::Settings;
 
+/// Build the session inbox entry once, even when several panels follow a source.
+/// PTY alerts already have their own focus and duplicate suppression rules.
+pub(crate) fn signal_notice(
+    source: &crate::multiplexer::Pane,
+    port: &str,
+    data: &serde_json::Value,
+) -> Option<crate::notifications::Notification> {
+    use crate::notifications::{Notification, clean};
+
+    source.data_scope()?;
+    let component = source.component_name()?;
+    if port == super::automation::CHANGED.name() {
+        let files = data.as_array()?;
+        let file = std::path::Path::new(files.last()?.as_str()?)
+            .file_name()?
+            .to_str()?;
+        let body = match files.len() {
+            1 => file.to_owned(),
+            count => format!("{file} and {} more", count - 1),
+        };
+        return Some(Notification {
+            app: clean(
+                if component == "watcher" {
+                    "Watcher"
+                } else {
+                    component
+                },
+                80,
+            ),
+            summary: "Files changed".into(),
+            body: clean(&body, 1024),
+            kind: MessageKind::Message,
+            ..Default::default()
+        });
+    }
+    let report: crate::terminal::status::Report = serde::Deserialize::deserialize(data).ok()?;
+    report.validate().ok()?;
+    if !matches!(report.state, State::Done | State::Error | State::Blocked) {
+        return None;
+    }
+    // Each batch already emits changed, even on repeated saves of the same file.
+    if component == "watcher" && report.state == State::Done {
+        return None;
+    }
+    Some(Notification::program(report, component))
+}
+
 pub(super) fn rows(
     snapshot: &Snapshot,
     scope: Scope,
@@ -125,6 +172,20 @@ pub(super) fn rows(
             .app
             .as_deref()
             .or_else(|| app.and_then(|a| a.app_id.as_deref()));
+        // The last result is also retained as live state. Prefer the clickable
+        // inbox entry when it is already visible in this filter.
+        if pane.component.is_some()
+            && matches!(report.state, State::Done | State::Error | State::Blocked)
+            && rows[approvals..approvals + desktop].iter().any(|entry| {
+                entry.target == pane.id
+                    && (report.message.as_deref() == Some(&entry.detail)
+                        || (name == Some("Watcher")
+                            && report.state == State::Done
+                            && entry.label.ends_with(" · Files changed")))
+            })
+        {
+            continue;
+        }
         let attention = matches!(report.state, State::Blocked | State::Error);
         if !filter.include(Choice::Reports, name.unwrap_or(pane_title), attention) {
             continue;

@@ -48,6 +48,27 @@ impl Output {
         !self.peers.is_empty() || !self.targets.is_empty() || !self.watchers.is_empty()
     }
 
+    /// Alert once per signal, regardless of how many Notifications panes match.
+    pub(super) fn notice(
+        &self,
+        id: PaneId,
+        data: &Value,
+        mux: &Multiplexer,
+    ) -> Option<crate::notifications::Notification> {
+        if self.spec.kind != Kind::Signal
+            || !self.targets.iter().any(|&target| {
+                mux.pane(target).is_some_and(|p| {
+                    p.is_open()
+                        && p.remote().is_none()
+                        && matches!(p.component_name(), Some("notifications" | "activity"))
+                })
+            })
+        {
+            return None;
+        }
+        crate::components::signal_notice(mux.pane(id)?, &self.spec.name, data)
+    }
+
     pub(super) fn emit(
         &mut self,
         source: PaneId,

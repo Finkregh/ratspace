@@ -176,7 +176,28 @@ impl State {
             .as_mut()
             .filter(|_| self.space.visible)
             .map(|r| &mut r.transfers);
+        let notice = out.notice(id, &msg.data, mux);
         out.emit(id, msg.data, mux, renderer, &mut Receipt::default());
+        if let Some(mut notice) = notice
+            && let Some(remote) = mux.pane(id).and_then(|pane| pane.remote())
+        {
+            // If the host already has this link, its inbox mirrors the alert.
+            // Check the whole graph, even when only the source was imported.
+            if self.api.imports.get(&remote.key).is_some_and(|link| {
+                link.latest.panes.iter().any(|target| {
+                    matches!(
+                        target.component.as_deref(),
+                        Some("notifications" | "activity")
+                    ) && target.sources.contains(&remote.id)
+                })
+            }) {
+                return;
+            }
+            if let Some((_, session)) = remote.key.split_once(':') {
+                notice.app = format!("{} · {}:{session}", notice.app, remote.display_name());
+            }
+            self.pane_alerts(id, [notice]);
+        }
     }
 }
 

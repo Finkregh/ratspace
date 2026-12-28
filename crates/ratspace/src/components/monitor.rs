@@ -23,6 +23,7 @@ pub(super) struct Pane {
     #[serde(default)]
     pub title: String,
     pub id: String,
+    pub component: Option<String>,
     pub pid: Option<u32>,
     pub approval: Option<super::notifications::Approval>,
     pub statuses: Vec<Report>,
@@ -363,6 +364,20 @@ impl Monitor {
 }
 
 impl Component for Monitor {
+    fn ports(&self) -> Ports {
+        match self.source {
+            Source::Notifications(_) => Ports::new()
+                .input(PROGRAM_COMPLETED)
+                .input(PROGRAM_ATTENTION)
+                .input(super::automation::CHANGED),
+            _ => Ports::new(),
+        }
+    }
+
+    fn message(&mut self, _: &PortMessage) -> bool {
+        self.refresh()
+    }
+
     fn snapshot_config(&self) -> serde_json::Value {
         match self.source {
             Source::Processes | Source::Ports => {

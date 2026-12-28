@@ -35,10 +35,10 @@ impl State {
         self.notifications_changed();
     }
 
-    pub(in crate::compositor::state) fn terminal_alerts(
+    pub(in crate::compositor::state) fn pane_alerts(
         &mut self,
         id: PaneId,
-        alerts: Vec<Notification>,
+        alerts: impl IntoIterator<Item = Notification>,
     ) {
         for mut content in alerts {
             if content.app.is_empty() {

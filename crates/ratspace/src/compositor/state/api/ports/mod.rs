@@ -71,6 +71,7 @@ impl State {
                     return Err(RpcError::invalid("component ports already registered"));
                 }
                 router.register(id, ports, mux);
+                self.api.links_changed(mux, &pane.sources);
                 Ok(json!({"registered":true}))
             }
             _ => self.emit_port(id, &mut request.params, terminal),
@@ -142,6 +143,8 @@ impl State {
             .and_then(|ports| ports.get_mut(&name))
             .ok_or_else(|| RpcError::not_found("output"))?;
         let mut receipt = Receipt::default();
+        // Only streams can batch. Signals are always single events.
+        let notice = values.first().and_then(|data| output.notice(id, data, mux));
         for sample in values {
             let transfers = self
                 .terminal_renderer
@@ -149,6 +152,9 @@ impl State {
                 .filter(|_| animate)
                 .map(|r| &mut r.transfers);
             output.emit(id, sample, mux, transfers, &mut receipt);
+        }
+        if let Some(notice) = notice {
+            self.pane_alerts(id, [notice]);
         }
         Ok(json!(receipt))
     }
@@ -187,7 +193,11 @@ impl State {
             .as_mut()
             .filter(|_| animate)
             .map(|r| &mut r.transfers);
+        let notice = out.notice(id, &data, mux);
         out.emit(id, data, mux, transfers, &mut Receipt::default());
+        if let Some(notice) = notice {
+            self.pane_alerts(id, [notice]);
+        }
     }
 
     pub(in crate::compositor::state) fn stream_terminal(&mut self, id: PaneId, bytes: &[u8]) {

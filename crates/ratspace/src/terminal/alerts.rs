@@ -5,6 +5,30 @@ use super::{
 };
 use crate::notifications::{Notification, appearance::Kind, clean};
 
+impl Notification {
+    pub(crate) fn program(report: Report, fallback: &str) -> Self {
+        let (summary, kind) = match report.state {
+            State::Blocked => ("Needs attention", Kind::Warning),
+            State::Error => ("Task failed", Kind::Alert),
+            _ => ("Task finished", Kind::Success),
+        };
+        let mut body = report.title.unwrap_or_default();
+        if let Some(message) = report.message.filter(|s| !s.is_empty() && *s != body) {
+            if !body.is_empty() {
+                body.push_str(" · ");
+            }
+            body.push_str(&message);
+        }
+        Notification {
+            app: clean(report.app.as_deref().unwrap_or(fallback), 80),
+            summary: summary.into(),
+            body: clean(&body, 1024),
+            kind,
+            ..Default::default()
+        }
+    }
+}
+
 impl Terminal {
     /// Read only the live footer. A viewer can be scrolled into older output.
     pub(crate) fn codex_session(&self) -> Option<String> {
@@ -24,32 +48,16 @@ impl Terminal {
         None
     }
 
-    fn program_alert(&self, report: Report) -> Notification {
-        let mut app = report.app.unwrap_or_default();
-        let mut title = report.title;
-        if app.eq_ignore_ascii_case("codex") {
-            app = "Codex".into();
-            title = title.or_else(|| self.codex_session());
+    fn program_alert(&self, mut report: Report) -> Notification {
+        if report
+            .app
+            .as_deref()
+            .is_some_and(|app| app.eq_ignore_ascii_case("codex"))
+        {
+            report.app = Some("Codex".into());
+            report.title = report.title.or_else(|| self.codex_session());
         }
-        let (summary, kind) = match report.state {
-            State::Blocked => ("Needs attention", Kind::Warning),
-            State::Error => ("Task failed", Kind::Alert),
-            _ => ("Task finished", Kind::Success),
-        };
-        let mut body = title.unwrap_or_default();
-        if let Some(message) = report.message.filter(|s| !s.is_empty() && *s != body) {
-            if !body.is_empty() {
-                body.push_str(" · ");
-            }
-            body.push_str(&message);
-        }
-        Notification {
-            app,
-            summary: summary.into(),
-            body: clean(&body, 1024),
-            kind,
-            ..Default::default()
-        }
+        Notification::program(report, "")
     }
 
     pub(crate) fn take_alerts(&mut self, focused: bool, streaming: bool) -> Vec<Notification> {
