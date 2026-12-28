@@ -1,4 +1,6 @@
 pub(crate) mod buffer;
+#[expect(dead_code, reason = "not wired to the terminal yet")]
+pub(crate) mod copy;
 
 pub mod input;
 pub(crate) mod links;
