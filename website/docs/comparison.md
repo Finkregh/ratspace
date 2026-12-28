@@ -1,8 +1,10 @@
 # Comparison
 
-Ratspace manages shells and Wayland windows in the same tabs. The [FAQ](faq.md) explains how it compares to [Sway with tmux](faq.md#why-use-ratspace-instead-of-sway-and-tmux) and [EXWM](faq.md#is-it-like-exwm), and [what components can pass between apps](faq.md#what-do-the-arrows-between-panes-do).
+Ratspace manages shells and Wayland windows in the same tabs.
 
 ![Ratspace sits where terminal workspaces, coding workspaces and desktop environments overlap.](comparison.svg)
+
+What makes Ratspace different? [Read the FAQ](faq.md).
 
 ## Coding workspaces
 
