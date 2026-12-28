@@ -3,24 +3,40 @@ use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, process::Output};
 
-pub fn machines() -> Result<Value> {
-    let hosts = devices(&super::profiles::load().unwrap_or_default(), true)?;
-    Ok(Value::Array(
-        hosts
-            .into_iter()
-            .map(|(name, transport)| json!({"host":name,"transport":transport}))
-            .collect(),
-    ))
+#[derive(Default)]
+pub(crate) struct Machine {
+    pub ssh: bool,
+    pub device_id: Option<String>,
+}
+
+impl Machine {
+    pub fn transport(&self) -> &'static str {
+        if self.device_id.is_some() {
+            "p2p"
+        } else {
+            "ssh"
+        }
+    }
 }
 
 pub fn devices(
     profiles: &super::profiles::Profiles,
     show_ssh: bool,
 ) -> Result<BTreeMap<String, String>> {
-    let mut hosts = BTreeMap::new();
+    Ok(inventory(profiles, show_ssh)?
+        .into_iter()
+        .map(|(host, machine)| (host, machine.transport().into()))
+        .collect())
+}
+
+pub fn inventory(
+    profiles: &super::profiles::Profiles,
+    show_ssh: bool,
+) -> Result<BTreeMap<String, Machine>> {
+    let mut hosts = BTreeMap::<String, Machine>::new();
     for (host, profile) in profiles {
         if profile.saved_ssh && host != "local" {
-            hosts.insert(host.clone(), "ssh".into());
+            hosts.entry(host.clone()).or_default().ssh = true;
         }
     }
     if show_ssh
@@ -43,15 +59,15 @@ pub fn devices(
                             .parse::<ratspace_client::Target>()
                             .is_ok()
                     {
-                        hosts.insert(alias.to_owned(), "ssh".into());
+                        hosts.entry(alias.to_owned()).or_default().ssh = true;
                     }
                 }
             }
         }
     }
     #[cfg(feature = "p2p")]
-    for name in crate::p2p::names()? {
-        hosts.insert(name, "p2p".into());
+    for (name, id) in crate::p2p::devices()? {
+        hosts.entry(name).or_default().device_id = Some(id);
     }
     Ok(hosts)
 }

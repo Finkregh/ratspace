@@ -44,7 +44,9 @@ For P2P, [install Ratspace](./#install-ratspace) on both machines. Run `ratspace
 
 <div data-remote-demo="pair"></div>
 
-List devices with `ratspace devices`. Revoke access with `ratspace devices --revoke laptop`. Paired names take priority over SSH aliases.
+Run `ratspace remotes` to see paired devices and SSH hosts. **Paired** means this computer trusts the device, even when it's offline. If a name matches both, Ratspace uses P2P.
+
+Use `ratspace devices` for full device IDs and `ratspace devices --revoke laptop` to revoke access.
 
 ### Import into your current desktop
 

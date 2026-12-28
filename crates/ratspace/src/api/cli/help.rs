@@ -6,8 +6,8 @@ use clap::{
 use std::fmt::Write;
 
 // Use the default theme without loading a desktop config for --help.
-const YELLOW: RgbColor = RgbColor(0xf2, 0xd4, 0x9f);
-const BLUE: RgbColor = RgbColor(0xa3, 0xbc, 0xff);
+pub(super) const YELLOW: RgbColor = RgbColor(0xf2, 0xd4, 0x9f);
+pub(super) const BLUE: RgbColor = RgbColor(0xa3, 0xbc, 0xff);
 const MAGENTA: RgbColor = RgbColor(0xc7, 0x92, 0xea);
 
 pub(super) const STYLES: Styles = Styles::styled()

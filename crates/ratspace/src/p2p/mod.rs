@@ -104,23 +104,23 @@ pub fn manage(value: Value, json_output: bool) -> Result<()> {
         println!(
             "One use, expires in 5 minutes. Only share with a trusted device.\nratspace join {ticket}"
         );
-    } else if let Some(list) = result.as_array() {
-        for d in list {
-            println!(
-                "{}  {}",
-                d["name"].as_str().unwrap_or_default(),
-                d["id"].as_str().unwrap_or_default()
-            );
-        }
     } else {
         println!("{}", result.as_str().unwrap_or("Done"));
     }
     Ok(())
 }
 
-pub fn names() -> Result<Vec<String>> {
-    if !dirs::state_dir().is_some_and(|p| p.join("ratspace-p2p/devices.json").exists()) {
+/// Read locally paired identities without starting the network service.
+pub fn devices() -> Result<Vec<(String, String)>> {
+    let Some(state) = dirs::state_dir() else {
+        return Ok(vec![]);
+    };
+    if !state.join("ratspace-p2p/devices.json").try_exists()? {
         return Ok(vec![]);
     }
-    Ok(store::Devices::load()?.0.into_keys().collect())
+    Ok(store::Devices::load()?
+        .0
+        .into_iter()
+        .map(|(name, addr)| (name, addr.id.to_string()))
+        .collect())
 }

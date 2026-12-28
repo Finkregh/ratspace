@@ -274,7 +274,24 @@ fn pairing_is_single_use_and_revocation_disconnects_live_import() {
     b.run(&["join", ticket]);
     b.fails(&["join", ticket]);
     assert_eq!(a.run(&["devices"])[0]["name"], "laptop");
-    assert_eq!(b.run(&["devices"])[0]["name"], "bee");
+    let paired = b.run(&["devices"]);
+    assert_eq!(paired[0]["name"], "bee");
+    assert_eq!(b.run(&["remotes"])[0]["device_id"], paired[0]["id"]);
+
+    // Matching SSH aliases keep both transports. An SSH entry alone is not trust.
+    std::fs::create_dir_all(b.0.path().join(".ssh")).unwrap();
+    std::fs::write(b.0.path().join(".ssh/config"), "Host alpha bee *\n").unwrap();
+    let hosts = b.run(&["remotes"]);
+    assert_eq!(hosts.as_array().unwrap().len(), 2);
+    assert_eq!(hosts[0]["paired"], false);
+    assert_eq!(hosts[1]["paired"], true);
+    assert_eq!(hosts[1]["transport"], "p2p");
+    assert_eq!(hosts[1]["ssh"], true);
+    let output = b.binary().arg("remotes").output().unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("P2P + SSH"), "{text}");
+    assert!(text.find("bee").unwrap() < text.find("alpha").unwrap());
+    assert!(!text.contains('\x1b'));
     b.run(&["session", "create", "desk"]);
     b.run(&["-s", "desk", "workspace", "import", "bee:work"]);
     b.run(&[

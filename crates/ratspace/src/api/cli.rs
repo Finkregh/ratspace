@@ -2,8 +2,10 @@
 mod component;
 mod help;
 mod picker;
+mod remotes;
 mod session;
 mod snapshots;
+mod table;
 use session::SessionCommand;
 
 use component::ComponentCommand;
@@ -57,7 +59,7 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
-    /// List remote machines or sessions on a host.
+    /// List paired devices and SSH hosts, or sessions on HOST.
     Remotes { host: Option<String> },
     /// Make a one-use P2P invitation and QR code.
     #[cfg(feature = "p2p")]
@@ -371,28 +373,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     let mut params = json!({});
     let mut wait_timeout = None;
     let (method, target) = match command {
-        Command::Remotes { host } => {
-            let list = match host {
-                Some(name) => crate::session::discovery::sessions(&name)?,
-                None => crate::session::discovery::machines()?,
-            };
-            if json_output {
-                println!("{list}");
-            } else if let Some(rows) = list.as_array() {
-                for row in rows {
-                    if let Some(name) = row.as_str() {
-                        println!("{name}");
-                    } else {
-                        println!(
-                            "{}  {}",
-                            row["host"].as_str().unwrap_or_default(),
-                            row["transport"].as_str().unwrap_or_default()
-                        );
-                    }
-                }
-            }
-            return Ok(());
-        }
+        Command::Remotes { host } => return remotes::list(host.as_deref(), json_output),
         #[cfg(feature = "p2p")]
         Command::AllowPort {
             device,
@@ -413,14 +394,10 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             return crate::p2p::manage(json!({"cmd":"join","ticket":invitation}), json_output);
         }
         #[cfg(feature = "p2p")]
-        Command::Devices { revoke } => {
-            return crate::p2p::manage(
-                match revoke {
-                    Some(host) => json!({"cmd":"revoke","host":host}),
-                    None => json!({"cmd":"devices"}),
-                },
-                json_output,
-            );
+        Command::Devices { revoke: None } => return remotes::devices(json_output),
+        #[cfg(feature = "p2p")]
+        Command::Devices { revoke: Some(host) } => {
+            return crate::p2p::manage(json!({"cmd":"revoke","host":host}), json_output);
         }
         Command::Snapshot { action } => match action {
             snapshots::Action::Save { name, panes } => {
