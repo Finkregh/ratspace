@@ -18,7 +18,7 @@ use std::{
     path::PathBuf,
 };
 
-/// Your terminals and apps, together in one space.
+/// Your terminals and apps, together in one space 🐀🌌
 #[derive(Parser)]
 #[command(
     version,

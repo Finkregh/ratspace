@@ -1,18 +1,20 @@
 //! Group top-level commands while keeping their descriptions in the Clap definitions.
 use clap::{
     Command,
-    builder::{
-        Styles,
-        styling::{Ansi256Color, AnsiColor},
-    },
+    builder::{Styles, styling::RgbColor},
 };
 use std::fmt::Write;
 
+// Use the default theme without loading a desktop config for --help.
+const YELLOW: RgbColor = RgbColor(0xf2, 0xd4, 0x9f);
+const BLUE: RgbColor = RgbColor(0xa3, 0xbc, 0xff);
+const MAGENTA: RgbColor = RgbColor(0xc7, 0x92, 0xea);
+
 pub(super) const STYLES: Styles = Styles::styled()
-    .header(Ansi256Color(208).on_default().bold())
-    .usage(Ansi256Color(208).on_default().bold())
-    .literal(AnsiColor::Cyan.on_default().bold())
-    .placeholder(AnsiColor::Green.on_default());
+    .header(YELLOW.on_default().bold())
+    .usage(YELLOW.on_default().bold())
+    .literal(BLUE.on_default().bold())
+    .placeholder(MAGENTA.on_default());
 
 const GROUPS: &[(&str, &[&str])] = &[
     (
@@ -88,6 +90,7 @@ mod tests {
         let short = cmd.render_help().to_string();
         let long = cmd.render_long_help().to_string();
         for help in [short, long] {
+            assert!(help.starts_with("Your terminals and apps, together in one space 🐀🌌"));
             for (heading, _) in GROUPS {
                 assert!(help.contains(&format!("\n{heading}:\n")));
             }
