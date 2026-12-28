@@ -31,6 +31,8 @@ pub(crate) struct Desktop {
     pub font: f32,
     pub layout: Option<Layout>,
     pub space: Space,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub imports: Vec<super::remote::SavedImport>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -70,7 +72,7 @@ impl Desktop {
         }
     }
 
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         ensure!(
             self.version == VERSION,
             "unsupported checkpoint version {}",
@@ -85,6 +87,7 @@ impl Desktop {
         if let Some(layout) = &self.layout {
             layout.validate()?;
         }
+        super::remote::SavedImport::validate(&self.imports, self.layout.as_ref())?;
         let bounded = |(x, y): (f64, f64)| x.abs() < 1e10 && y.abs() < 1e10;
         if let Some(font) = self.space.grid_font {
             ensure!(

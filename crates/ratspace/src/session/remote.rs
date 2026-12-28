@@ -1,9 +1,11 @@
 //! Own the network lifecycle off the compositor thread. Each received delta
 //! waits for its consumer. Input never queues across a reconnect.
+mod saved;
 pub(crate) mod selection;
 use crate::api::server::Dispatch;
 use anyhow::{Context, Result, bail, ensure};
 use ratspace_client::{Change, Client, Sender, Target, model::Workspace};
+pub(crate) use saved::SavedImport;
 use smithay::reexports::calloop::channel;
 use std::{
     net::Shutdown,
@@ -36,6 +38,8 @@ fn dial(key: &str, _paired: bool) -> Result<Client> {
             .and_then(Client::connect)
             .with_context(|| format!("P2P connection to {key} failed"));
     }
+    #[cfg(not(feature = "p2p"))]
+    ensure!(!_paired, "P2P support is disabled");
     if target.host == "local" {
         let name = target.session.parse().map_err(anyhow::Error::msg)?;
         let socket = ratspace_client::local(
@@ -245,23 +249,55 @@ impl Connection {
     }
 
     pub fn start(opened: Opened, tx: channel::Sender<Dispatch>) -> Result<Self> {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        let epoch = NEXT.fetch_add(1, Ordering::Relaxed);
         let Opened {
             key,
             meta,
-            mut client,
+            client,
             paired,
         } = opened;
+        Self::reader(key, meta, paired, Some(client), tx)
+    }
+
+    pub fn resume(
+        key: String,
+        generation: String,
+        paired: bool,
+        tx: channel::Sender<Dispatch>,
+    ) -> Result<Self> {
+        let target: Target = key.parse()?;
+        let meta = Workspace {
+            host: target.host,
+            session: target.session,
+            generation,
+            tabs: vec![],
+            panes: vec![],
+        };
+        Self::reader(key, meta, paired, None, tx)
+    }
+
+    fn reader(
+        key: String,
+        meta: Workspace,
+        paired: bool,
+        mut client: Option<Client>,
+        tx: channel::Sender<Dispatch>,
+    ) -> Result<Self> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let epoch = NEXT.fetch_add(1, Ordering::Relaxed);
         let (stop, rx) = mpsc::sync_channel(1);
-        let socket = Arc::new(Mutex::new(Some(client.socket().try_clone()?)));
+        let socket = Arc::new(Mutex::new(
+            client
+                .as_ref()
+                .map(|c| c.socket().try_clone())
+                .transpose()?,
+        ));
         let generation = meta.generation.clone();
         let connection = Self {
-            capabilities: client.capabilities,
+            capabilities: client.as_ref().map_or(0, |c| c.capabilities),
             launches: Vec::new(),
             socket: socket.clone(),
-            sender: Some(client.sender.clone()),
+            sender: client.as_ref().map(|c| c.sender.clone()),
             generation: meta.generation.clone(),
             visible: vec![],
             focus: None,
@@ -294,24 +330,27 @@ impl Connection {
                         && wait.recv_timeout(Duration::from_secs(10)).is_ok()
                 };
                 loop {
-                    while let Ok(change) = client.receive() {
-                        if !send(Message::Update(change)) {
+                    let mut delay = Duration::ZERO;
+                    if let Some(mut active) = client.take() {
+                        while let Ok(change) = active.receive() {
+                            if !send(Message::Update(change)) {
+                                return;
+                            }
+                        }
+                        drop(active);
+                        if !send(Message::Offline) {
                             return;
                         }
+                        delay = Duration::from_secs(1);
                     }
-                    drop(client);
-                    if !send(Message::Offline) {
-                        return;
-                    }
-                    let mut delay = 1;
                     loop {
                         if !matches!(
-                            rx.recv_timeout(Duration::from_secs(delay)),
+                            rx.recv_timeout(delay),
                             Ok(true) | Err(mpsc::RecvTimeoutError::Timeout)
                         ) {
                             return;
                         }
-                        delay = (delay * 2).min(30);
+                        delay = (delay * 2).clamp(Duration::from_secs(1), Duration::from_secs(30));
                         let Ok(next) = Opened::with_transport(&key, paired) else {
                             continue;
                         };
@@ -319,18 +358,19 @@ impl Connection {
                             send(Message::Replaced);
                             return;
                         }
-                        client = next.client;
-                        let Ok(handle) = client.socket().try_clone() else {
+                        let next_client = next.client;
+                        let Ok(handle) = next_client.socket().try_clone() else {
                             return;
                         };
                         *socket.lock().unwrap() = Some(handle);
                         if !send(Message::Resumed(
-                            client.sender.clone(),
+                            next_client.sender.clone(),
                             next.meta,
-                            client.capabilities,
+                            next_client.capabilities,
                         )) {
                             return;
                         }
+                        client = Some(next_client);
                         break;
                     }
                 }

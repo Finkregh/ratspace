@@ -87,6 +87,19 @@ impl Pane {
         sender: Sender,
         profiles: &Profiles,
     ) -> Self {
+        let mut p = Self::offline(key, machine, generation, meta.id, profiles);
+        p.remote_mut().unwrap().sender = Some(sender);
+        p.remote_meta(meta);
+        p
+    }
+
+    pub(crate) fn offline(
+        key: &str,
+        machine: &str,
+        generation: &str,
+        id: u64,
+        profiles: &Profiles,
+    ) -> Self {
         let mut p = Self::window(PaneId::first(), false);
         p.sources.clear();
         p.content = Content::Remote(Box::new(RemotePane {
@@ -97,15 +110,15 @@ impl Pane {
                 .cloned()
                 .unwrap_or_default(),
             generation: generation.into(),
-            id: meta.id,
-            sender: Some(sender),
+            id,
+            sender: None,
             confirm: false,
-            component: meta.component.clone(),
-            pane_scoped: meta.pane_scoped,
+            component: None,
+            pane_scoped: false,
             viewport: Default::default(),
             approval: None,
-            graphical: meta.graphical,
-            space: meta.space,
+            graphical: false,
+            space: None,
             size: (1, 1),
             statuses: Statuses::default(),
             image: None,
@@ -122,7 +135,7 @@ impl Pane {
             reports: String::new(),
             image_bounds: Default::default(),
         }));
-        p.remote_meta(meta);
+        p.title = format!("{key} · pane-{id}");
         p
     }
 

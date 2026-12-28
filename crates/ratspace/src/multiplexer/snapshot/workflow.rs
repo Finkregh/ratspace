@@ -48,7 +48,7 @@ impl Workflow {
         mut placements: Vec<Placement>,
         apps: &FxHashMap<PaneId, PathBuf>,
     ) -> Result<Self> {
-        let mut layout = mux.capture_layout(true).context("No panes to save")?;
+        let mut layout = mux.save_layout().context("No panes to save")?;
         let ids = placements.iter().map(|p| p.id).collect::<FxHashSet<_>>();
         layout.panes.retain(|p| ids.contains(&p.id));
         ensure!(!layout.panes.is_empty(), "Drag across the center of a pane");
@@ -253,7 +253,7 @@ impl Workflow {
             tabs: vec![tab],
             panes: self.panes,
         };
-        let mut restored = layout.restore(host, grid, content)?;
+        let mut restored = layout.restore(host, grid, Default::default(), content)?;
         restored.panes.extend(mirrors);
         // Commit the new tab only after every process was successfully spawned.
         for pane in restored.panes.values_mut() {

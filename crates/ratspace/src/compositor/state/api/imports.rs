@@ -3,6 +3,7 @@
 mod desktop;
 mod retry;
 mod review;
+mod saved;
 mod snapshot;
 
 use super::{Kind, PaneId, State, Value, json};
@@ -83,6 +84,7 @@ impl State {
         }
         // A single pane can land in the current tab, and an existing import
         // may have moved. Report the actual local layout after projection.
+        self.schedule_save();
         let mut local_tabs = Vec::new();
         if let Some(mux) = &self.multiplexer {
             for tab in mux.tab_info() {
@@ -161,13 +163,7 @@ impl State {
             "already attached to a desktop"
         );
         let mut connection = Connection::start(opened, tx.clone())?;
-        if self.api.imports.is_empty() {
-            self.api.profile_watch = profiles::watch(move |profiles| {
-                let _ = tx.send(Dispatch::Profiles(profiles));
-            })
-            .ok();
-            self.api.profiles = profiles::load().unwrap_or_default();
-        }
+        self.watch_profiles(tx);
         connection.desktop = desktop;
         self.api.imports.insert(key, connection);
         Ok(())
@@ -640,10 +636,11 @@ impl State {
         let Some(c) = self.api.imports.get_mut(&r.key) else {
             return;
         };
-        if c.latest
-            .tabs
-            .iter()
-            .any(|t| t.panes.contains(&r.id) && c.selection.includes(t, r.id))
+        if c.sender.is_none()
+            || c.latest
+                .tabs
+                .iter()
+                .any(|t| t.panes.contains(&r.id) && c.selection.includes(t, r.id))
         {
             c.selection.removed.insert(r.id);
             c.layouts.retain(|name, _| {

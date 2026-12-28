@@ -50,6 +50,7 @@ pub(super) struct WorkspaceApi {
     share_clipboard: bool,
     profiles: crate::session::profiles::Profiles,
     profile_watch: Option<notify::RecommendedWatcher>,
+    dispatch: Option<channel::Sender<server::Dispatch>>,
     imports: FxHashMap<String, crate::session::remote::Connection>,
     pending_return_hint: Option<String>,
     costs: crate::api::cost::Ledger,
@@ -103,6 +104,7 @@ impl State {
     ) -> Result<()> {
         let path = &info.socket;
         let (sender, receiver) = channel::channel();
+        self.api.dispatch = Some(sender.clone());
         server::start(event_loop, path, sender)?;
         self.host
             .environment

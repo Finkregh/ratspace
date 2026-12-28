@@ -971,3 +971,30 @@ fn retry_requires_a_target_when_multiple_workspaces_are_offline() {
         assert_eq!(link["connected"], link["target"] == "local:work");
     }
 }
+
+#[test]
+fn restart_preserves_selected_imports_and_local_ids() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["-s", "work", "spawn"]);
+    home.run(&["open", "desk"]);
+    let local = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    local(&["workspace", "import", "local:work", "--pane", "pane-2"]);
+    local(&["workspace", "clipboard", "on", "--target", "local:work"]);
+    let before = local(&["workspace", "imports"])[0].clone();
+    local(&["mode", "space", "--fit"]);
+    home.run(&["session", "restart", "desk"]);
+    super::until(|| local(&["workspace", "imports"])[0]["connected"] == true);
+    let after = local(&["workspace", "imports"])[0].clone();
+    assert_eq!(before["panes"], after["panes"]);
+    assert_eq!(after["clipboard"], false);
+    assert_eq!(local(&["workspace", "snapshot"])["mode"], "space");
+    home.run(&["session", "stop", "work"]);
+    home.run(&["session", "restart", "desk"]);
+    let link = || local(&["workspace", "imports"])[0].clone();
+    assert_eq!(link()["panes"], before["panes"]);
+    assert_eq!(link()["connected"], false);
+    home.run(&["open", "work"]);
+    local(&["retry"]);
+    assert_eq!(link()["connected"], true);
+}

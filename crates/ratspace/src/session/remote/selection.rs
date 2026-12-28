@@ -49,7 +49,7 @@ impl Pick {
     }
 }
 
-#[derive(Default, Clone, PartialEq)]
+#[derive(Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Selection {
     pub all: bool,
     pub tabs: FxHashSet<String>,

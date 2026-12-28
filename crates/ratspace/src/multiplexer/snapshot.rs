@@ -54,20 +54,16 @@ struct SavedComponent {
 
 impl Multiplexer {
     pub(crate) fn save_layout(&self) -> Option<Layout> {
-        self.capture_layout(false)
-    }
-
-    fn capture_layout(&self, workflow: bool) -> Option<Layout> {
         let mut tabs = self.tabs.clone();
         let mut active_tab = self.active_tab;
         let mut panes = Vec::new();
         for (id, pane) in self.panes() {
-            if (!workflow && pane.remote().is_some())
-                || pane.is_window_only()
-                || matches!(
-                    pane.component_name(),
-                    Some("picker" | "sessions" | "snapshots" | "remotes")
-                )
+            if pane.is_window_only()
+                || pane.remote().is_none()
+                    && matches!(
+                        pane.component_name(),
+                        Some("picker" | "sessions" | "snapshots" | "remotes")
+                    )
             {
                 for tab in &mut tabs {
                     if tab.remove_from_layout(id)
@@ -136,6 +132,12 @@ impl Multiplexer {
 }
 
 impl Layout {
+    pub(crate) fn is_leaf(&self, id: PaneId) -> bool {
+        self.panes
+            .iter()
+            .any(|p| p.id == id && p.component.is_none() && p.resume.is_none())
+    }
+
     pub(crate) fn resolve(&mut self) {
         for pane in &mut self.panes {
             if pane.component.is_none()
@@ -162,6 +164,7 @@ impl Layout {
         self,
         host: &PaneHost,
         (cols, rows): (u16, u16),
+        mut existing: BTreeMap<PaneId, Pane>,
         content: impl Fn(Rect) -> Rect,
     ) -> Result<Multiplexer> {
         // Only the active tab gets a regular resize pass. Initialize the
@@ -188,7 +191,9 @@ impl Layout {
             let cwd = cwd
                 .or_else(|| dirs::home_dir().filter(|p| p.is_dir()))
                 .unwrap_or_else(|| PathBuf::from("/"));
-            let mut pane = if let Some(c) = saved.component {
+            let mut pane = if let Some(pane) = existing.remove(&id) {
+                pane
+            } else if let Some(c) = saved.component {
                 let name = match c.name.as_str() {
                     "preview" | "artifacts" => "explorer",
                     "activity" => "notifications",
