@@ -12,6 +12,11 @@ use super::{State, space::Target};
 
 impl State {
     pub(super) fn close_active_pane(&mut self) -> Result<()> {
+        if let Some(id) = self.multiplexer.as_ref().map(Multiplexer::active_pane_id)
+            && self.close_attached_pane(id)
+        {
+            return Ok(());
+        }
         if let Some(r) = self
             .multiplexer
             .as_mut()
@@ -55,7 +60,9 @@ impl State {
             }
         }
         for pane in panes {
-            self.request_close_pane(pane)?;
+            if !self.close_attached_pane(pane) {
+                self.request_close_pane(pane)?;
+            }
         }
         Ok(())
     }

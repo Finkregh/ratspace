@@ -197,6 +197,15 @@ impl State {
                             let _ = self.answer(&req);
                         }
                     }
+                    Message::Action(0, action)
+                        if peer.caps & ratspace_protocol::INPUT != 0
+                            && peer.caps & ratspace_protocol::NUMBERED_TABS != 0
+                            && peer.meta.is_some()
+                            && action.starts_with("tab-") =>
+                    {
+                        peer.check = now;
+                        self.stream_action(0, &action);
+                    }
                     // An empty viewer cannot subscribe to a pane. Recheck the live
                     // workspace so a second viewer cannot race the first shell.
                     Message::Action(0, action)

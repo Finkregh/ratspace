@@ -1,0 +1,108 @@
+use super::{Home, UnixStream, Value, Viewer, json, request, until};
+
+fn project(home: &Home, desktop: bool) -> Viewer {
+    let info = home.run(&["open", "viewer"]);
+    if desktop {
+        home.run(&["-s", "viewer", "close", "pane-1"]);
+    }
+    request(
+        UnixStream::connect(info["socket"].as_str().unwrap()).unwrap(),
+        "workspace.import",
+        &json!({"target":"local:server", "desktop":desktop}),
+    )
+    .unwrap();
+    let viewer = Viewer::attach(&info);
+    viewer.send(json!("Ready"));
+    viewer
+}
+
+#[test]
+fn attached_numbered_tab_opens_and_closes_on_its_host() {
+    for mode in ["multiplexer", "space"] {
+        let home = Home::new();
+        home.config("compositor.animations.enabled = false\nbar.command = []");
+        home.run(&["open", "server"]);
+        let viewer = project(&home, true);
+        let state = |name| home.run(&["-s", name, "workspace", "snapshot"]);
+        home.run(&["-s", "viewer", "mode", mode]);
+        viewer.shortcut(13, false); // 4
+        until(|| state("viewer")["tabs"][1]["number"] == "4");
+        assert_eq!(state("server")["panes"].as_array().unwrap().len(), 1);
+        viewer.shortcut(36, false); // Enter
+        until(|| state("viewer")["panes"].as_array().unwrap().len() == 2);
+        let local = state("viewer");
+        assert_eq!(local["panes"][1]["remote"]["target"], "local:server");
+        assert_eq!(local["tabs"][1]["number"], "4");
+        assert_eq!(local["tabs"][1]["focused"], true);
+        assert_eq!(state("server")["tabs"][1]["number"], "4");
+        viewer.shortcut(57, false); // N
+        until(|| state("viewer")["panes"].as_array().unwrap().len() == 3);
+        assert_eq!(
+            state("server")["tabs"][1]["panes"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        viewer.shortcut(24, false); // Q
+        until(|| state("viewer")["panes"].as_array().unwrap().len() == 2);
+        assert_eq!(state("server")["panes"].as_array().unwrap().len(), 2);
+        viewer.shortcut(53, false); // X
+        until(|| state("viewer")["tabs"].as_array().unwrap().len() == 1);
+        assert_eq!(state("server")["tabs"].as_array().unwrap().len(), 1);
+        viewer.shortcut(13, false); // 4
+        viewer.shortcut(54, false); // C
+        until(|| state("viewer")["panes"][1]["component"] == "picker");
+        assert_eq!(
+            state("viewer")["panes"][1]["remote"]["target"],
+            "local:server"
+        );
+        assert_eq!(state("server")["tabs"][1]["number"], "4");
+    }
+}
+
+#[test]
+fn imported_panes_keep_local_tab_and_close_controls() {
+    let home = Home::new();
+    home.run(&["open", "server"]);
+    let viewer = project(&home, false);
+    let state = || home.run(&["-s", "viewer", "workspace", "snapshot"]);
+    viewer.shortcut(24, false); // Q
+    viewer.key(27, true); // R removes only the mirror.
+    viewer.key(27, false);
+    until(|| state()["panes"].as_array().unwrap().len() == 1);
+    viewer.shortcut(13, false);
+    viewer.shortcut(36, false);
+    until(|| state()["panes"].as_array().unwrap().len() == 2);
+    assert!(state()["panes"][1]["remote"].is_null());
+    assert_eq!(
+        home.run(&["-s", "server", "pane", "list"])
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn double_click_in_an_attached_space_creates_a_remote_shell() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nbar.command = []");
+    home.run(&["open", "server"]);
+    let viewer = project(&home, true);
+    home.run(&["-s", "viewer", "mode", "space"]);
+    viewer.send(json!({"Pointer":{"Motion":{"time":1,"data":[0.01,0.01]}}}));
+    for pressed in [true, false, true, false] {
+        viewer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}));
+    }
+    let panes = || home.run(&["-s", "viewer", "pane", "list"]);
+    until(|| panes().as_array().unwrap().len() == 2);
+    assert_eq!(panes()[1]["remote"]["target"], "local:server");
+    assert_eq!(
+        home.run(&["-s", "server", "pane", "list"])
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}

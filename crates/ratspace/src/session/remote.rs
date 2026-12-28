@@ -125,6 +125,11 @@ pub(crate) struct Launch {
     pub deadline: std::time::Instant,
 }
 
+pub(crate) enum Follow {
+    Focus,
+    Place(f64, f64),
+}
+
 pub(crate) struct Connection {
     pub capabilities: u32,
     pub launches: Vec<Launch>,
@@ -135,7 +140,7 @@ pub(crate) struct Connection {
     pub focus: Option<u64>,
     pub clipboard: bool,
     pub desktop: bool,
-    pub follow_new: bool,
+    pub follow_new: Option<Follow>,
     pub layouts: rustc_hash::FxHashMap<String, LayoutStamp>,
     pub paired: bool,
     pub forwards: std::collections::BTreeMap<u16, super::forward::Forward>,
@@ -180,6 +185,50 @@ pub(crate) enum Message {
 }
 
 impl Connection {
+    /// Legacy hosts require a subscribed pane for a new tab. Subscribe before
+    /// sending the action, even when the viewer currently shows an empty tab.
+    pub fn desktop_action(
+        &mut self,
+        pane: Option<u64>,
+        number: usize,
+        command: &str,
+    ) -> Result<()> {
+        use ratspace_protocol::{Kind, NUMBERED_TABS};
+        let tx = self.sender.as_ref().context("Waiting for reconnection")?;
+        if pane.is_none() && self.capabilities & NUMBERED_TABS != 0 {
+            let prefix = if command == "picker" {
+                "tab-picker"
+            } else {
+                "tab"
+            };
+            tx.send(Kind::Action, 0, &format!("{prefix}-{number}"))?;
+        } else {
+            ensure!(
+                pane.is_some() || command != "picker",
+                "Open a terminal first on this version of the server"
+            );
+            let id = pane
+                .or_else(|| self.latest.panes.first().map(|p| p.id))
+                .unwrap_or(0);
+            if id != 0 && !self.visible.contains(&id) {
+                let mut ids = self.visible.clone();
+                ensure!(ids.len() < 128, "Too many visible panes");
+                ids.push(id);
+                tx.subscribe(ids.clone(), 1600, 960)?;
+                self.visible = ids;
+            }
+            tx.send(
+                Kind::Action,
+                id,
+                if pane.is_none() { "tab" } else { command },
+            )?;
+        }
+        if command != "layout" {
+            self.follow_new = Some(Follow::Focus);
+        }
+        Ok(())
+    }
+
     pub fn reconnect(&self) -> Result<()> {
         ensure!(self.sender.is_none(), "already connected");
         self.stop
@@ -210,7 +259,7 @@ impl Connection {
             focus: None,
             clipboard: false,
             desktop: false,
-            follow_new: false,
+            follow_new: None,
             layouts: Default::default(),
             paired,
             forwards: Default::default(),

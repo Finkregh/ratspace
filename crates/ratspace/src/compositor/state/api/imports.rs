@@ -1,11 +1,15 @@
 //! Project remote resources into ordinary local layout leaves. Ownership stays
 //! on the original host. Never re-export a projected leaf.
+mod desktop;
+
 use super::{Kind, PaneId, State, Value, json};
 use crate::session::profiles::{self, Profiles};
 use crate::{
     api::server::Dispatch,
     multiplexer::{Pane, SplitAxis},
-    session::remote::{Connection, Event, LayoutStamp, Message, Opened, Tile, selection::Pick},
+    session::remote::{
+        Connection, Event, Follow, LayoutStamp, Message, Opened, Tile, selection::Pick,
+    },
 };
 use anyhow::{Context, Result, ensure};
 use ratspace_client::{Change, model::Workspace};
@@ -144,6 +148,10 @@ impl State {
                 .and_then(|s| s.to_str())
                 != Some(&meta.generation),
             "cannot import a session into itself"
+        );
+        ensure!(
+            !desktop || !self.api.imports.values().any(|c| c.desktop),
+            "already attached to a desktop"
         );
         let mut connection = Connection::start(opened, tx.clone())?;
         if self.api.imports.is_empty() {
@@ -307,6 +315,7 @@ impl State {
             }
             Message::Offline | Message::Replaced => {
                 c.sender = None;
+                c.follow_new = None;
                 c.launches.clear();
                 c.forwards.clear();
                 c.visible.clear();
@@ -447,6 +456,18 @@ impl State {
                 .iter()
                 .find_map(|n| mux.tab_for_pane(*ids.get(n)?));
 
+            // A numbered tab is only a local reservation until its first
+            // shell arrives. Keep its identity when the host fills it.
+            if link.desktop
+                && index.is_none()
+                && mux.active_tab_empty()
+                && (tab.number.parse() == Ok(mux.active_tab_number())
+                    || (link.follow_new.is_some()
+                        && link.capabilities & ratspace_protocol::NUMBERED_TABS == 0))
+            {
+                index = Some(mux.active_tab_index());
+            }
+
             for n in &tab.panes {
                 if !link.selection.includes(tab, *n) {
                     continue;
@@ -488,7 +509,16 @@ impl State {
                     mux.split_tab(i, pane, axis)
                         .context("cannot split imported tab")?
                 } else {
-                    let id = mux.add_tab(pane);
+                    let number = if link.desktop {
+                        tab.number
+                            .parse::<usize>()
+                            .ok()
+                            .filter(|&n| n > 0 && mux.numbered_tab(n).is_none())
+                    } else {
+                        None
+                    };
+                    let id =
+                        mux.add_named_tab(pane, number.unwrap_or_else(|| mux.next_tab_number()));
                     index = mux.tab_for_pane(id);
                     id
                 };
@@ -548,10 +578,7 @@ impl State {
             }
         }
         let initial = pick.is_some();
-        let follow = link.follow_new;
-        if first.is_some() {
-            link.follow_new = false;
-        }
+        let follow = first.and_then(|_| link.follow_new.take());
         for info in &meta.panes {
             if let Some(id) = ids.get(&info.id) {
                 self.api.ports.project_ports(*id, &info.ports, mux);
@@ -560,7 +587,7 @@ impl State {
         if let Some(c) = self.api.imports.get_mut(key) {
             c.check = std::time::Instant::now();
         }
-        if (initial || follow)
+        if (initial || follow.is_some())
             && let Some(id) = first
         {
             mux.select_pane_anywhere(id);
@@ -570,8 +597,12 @@ impl State {
         if !added.is_empty() || layout_changed {
             self.dismiss_splash();
             self.refresh_membership()?;
-            if self.space.visible && (initial || follow) {
-                self.pan_space_tab();
+            if self.space.visible {
+                if let (Some(id), Some(Follow::Place(x, y))) = (first, &follow) {
+                    self.place_space_terminal(id, *x, *y, false)?;
+                } else if initial || follow.is_some() {
+                    self.pan_space_tab();
+                }
             }
         } else {
             self.queue_terminal_redraw();
@@ -701,68 +732,5 @@ impl State {
             }
         }
         self.api.imports = imports;
-    }
-}
-
-impl State {
-    pub(in crate::compositor::state) fn remote_shortcut(
-        &mut self,
-        action: crate::multiplexer::MultiplexerAction,
-    ) -> bool {
-        use crate::multiplexer::MultiplexerAction::*;
-        let command = match action {
-            SpawnTerminal | NewPane => "split",
-            SplitRight => "split-right",
-            SplitDown => "split-down",
-            NewPaneHome => "split-home",
-            NewTab => "tab",
-            NewTabHome => "tab-home",
-            ToggleComponent => "picker",
-            CycleLayout => "layout",
-            _ => return false,
-        };
-        if self.api.imports.is_empty() {
-            return false;
-        }
-        let remote = self
-            .multiplexer
-            .as_ref()
-            .and_then(|m| m.active_pane())
-            .and_then(|p| p.remote());
-        let (c, id, command) = if let Some(remote) = remote {
-            let Some(c) = self.api.imports.get_mut(&remote.key).filter(|c| c.desktop) else {
-                return false;
-            };
-            (c, remote.id, command)
-        } else if self.idle() && action == SpawnTerminal {
-            // Only a full desktop owns the empty splash. Regular imports must
-            // never redirect a new local shell to another machine.
-            let Some(c) = self
-                .api
-                .imports
-                .values_mut()
-                .find(|c| c.desktop && c.latest.panes.is_empty())
-            else {
-                return false;
-            };
-            (c, 0, "tab")
-        } else {
-            return false;
-        };
-        if let Some(tx) = &c.sender
-            && tx
-                .send(ratspace_protocol::Kind::Action, id, command)
-                .is_ok()
-        {
-            c.follow_new = command != "layout";
-        } else if id == 0 {
-            self.notify(
-                Kind::Warning,
-                "Remote workspace",
-                "Waiting for reconnection",
-                None,
-            );
-        }
-        true
     }
 }

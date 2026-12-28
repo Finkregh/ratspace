@@ -13,7 +13,9 @@ pub const GRAPHICS: u32 = 2;
 pub const INPUT: u32 = 4;
 pub const PORTS: u32 = 8;
 pub const COMPONENTS: u32 = 16;
-pub const CAPABILITIES: u32 = CELLS | GRAPHICS | INPUT | PORTS | COMPONENTS;
+/// An attached viewer can open a numbered tab without an active pane.
+pub const NUMBERED_TABS: u32 = 32;
+pub const CAPABILITIES: u32 = CELLS | GRAPHICS | INPUT | PORTS | COMPONENTS | NUMBERED_TABS;
 pub const MAX_FRAME: usize = 8 * 1024 * 1024 + 4;
 pub const MAX_CONTROL: usize = 1024 * 1024;
 const MAGIC: &[u8; 4] = b"RSPC";

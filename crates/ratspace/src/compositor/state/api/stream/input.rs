@@ -27,6 +27,7 @@ impl State {
             "r-up" => self.apply_layout_action(ResizeUp, false),
             "r-down" => self.apply_layout_action(ResizeDown, false),
             "tab" => self.spawn_tab(None, self.shell_in_active_directory().as_ref()),
+            _ if n == 0 => self.open_stream_tab(action),
             "tab-home" => self.spawn_tab(None, None),
             "split-home" => self.split_active_pane(Split::Shell(None), None),
             "split" | "split-right" | "split-down" => {
@@ -50,6 +51,36 @@ impl State {
         }
         if restore {
             let _ = self.api_focus_target(original, app);
+        }
+    }
+
+    fn open_stream_tab(&mut self, action: &str) -> anyhow::Result<()> {
+        let Some(suffix) = action.strip_prefix("tab-") else {
+            return Ok(());
+        };
+        let picker = suffix.strip_prefix("picker-");
+        let Some(number) = picker
+            .unwrap_or(suffix)
+            .parse::<usize>()
+            .ok()
+            .filter(|n| (1..=9).contains(n))
+        else {
+            return Ok(());
+        };
+        // A concurrent viewer may already have filled the reserved tab.
+        let Some(mux) = &self.multiplexer else {
+            return Ok(());
+        };
+        if mux.numbered_tab(number).is_some()
+            && !(mux.active_tab_empty() && mux.active_tab_number() == number)
+        {
+            return Ok(());
+        }
+        if picker.is_some() {
+            self.select_numbered_tab(number)?;
+            self.toggle_component("picker")
+        } else {
+            self.spawn_tab(Some(number), None)
         }
     }
 

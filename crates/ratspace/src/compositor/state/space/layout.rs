@@ -95,6 +95,12 @@ impl State {
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(id, _)| id);
+        if self.remote_space_terminal(nearest, x, y) {
+            for item in &mut self.space.items {
+                item.moved = true;
+            }
+            return Ok(());
+        }
         let pane = Pane::new(
             WIDTH,
             HEIGHT,
@@ -115,11 +121,21 @@ impl State {
         let id = mux
             .split_active(pane, SplitAxis::LeftRight)
             .context("split terminal")?;
-        let target = Target::Terminal(id);
         for item in &mut self.space.items {
             item.moved = true;
         }
         self.sync_space_layout();
+        self.place_space_terminal(id, x, y, !empty)
+    }
+
+    pub(in crate::compositor::state) fn place_space_terminal(
+        &mut self,
+        id: PaneId,
+        x: f64,
+        y: f64,
+        reorder: bool,
+    ) -> Result<()> {
+        let target = Target::Terminal(id);
         let (side, _, _, _) = self.pane_style.space_content(WIDTH, HEIGHT);
         if let Some(item) = self
             .space
@@ -133,7 +149,7 @@ impl State {
             item.height = HEIGHT + 1 + side;
             item.moved = true;
         }
-        if !empty {
+        if reorder {
             self.reorder_space_pane(&target);
         }
         self.space.selected = Some(target.clone());

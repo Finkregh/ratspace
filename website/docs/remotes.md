@@ -101,7 +101,7 @@ ratspace attach server:work
 
 <div data-remote-demo="attach"></div>
 
-Press <kbd>Super</kbd>+<kbd>D</kbd> to return to your previous Ratspace session. Remote programs keep running.
+New terminals open on the server. <kbd>Super</kbd>+<kbd>Q</kbd> closes the remote pane directly. Press <kbd>Super</kbd>+<kbd>D</kbd> to return to your previous session and leave remote programs running.
 
 ## From an SSH terminal
 

@@ -359,14 +359,14 @@ pub(super) fn remote_view(target: &str, tty: bool, current: Option<&Path>) -> Re
         |method, params| request(UnixStream::connect(&info.socket)?, method, &params).map(|r| r.0);
     let project = || -> Result<()> {
         let start = call("workspace.snapshot", serde_json::json!({}))?;
+        // Release tab 1 before projecting the server's numbered tabs.
+        if let Some(pane) = start["panes"].as_array().and_then(|a| a.first()) {
+            call("pane.close", serde_json::json!({"id":pane["id"]}))?;
+        }
         call(
             "workspace.import",
             serde_json::json!({"target":target,"desktop":true,"return_on_detach":current.is_some()}),
         )?;
-        // Never present the temporary local shell as the remote desktop.
-        if let Some(pane) = start["panes"].as_array().and_then(|a| a.first()) {
-            call("pane.close", serde_json::json!({"id":pane["id"]}))?;
-        }
         if let Some(socket) = current {
             switch(socket, &info, true)?;
         }
