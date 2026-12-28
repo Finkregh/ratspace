@@ -55,5 +55,27 @@ fn main() -> anyhow::Result<()> {
     if cli.json {
         anyhow::bail!("--json requires a command or --headless");
     }
-    Compositor::attach(&Config::load()?, None, cli.tty || output::detect_tty())
+    let tty = cli.tty || output::detect_tty();
+    if !tty && !output::has_display() {
+        return Err(no_display());
+    }
+    Compositor::attach(&Config::load()?, None, tty)
+}
+
+fn no_display() -> anyhow::Error {
+    let guidance = match session::list().as_deref() {
+        Ok([]) => concat!(
+            "Start a headless session, then attach from your terminal.\n\n",
+            "  ratspace open work --headless\n",
+            "  ratspace attach work"
+        )
+        .to_owned(),
+        Ok([info]) => format!(
+            "Open your running session in this terminal.\n\n  ratspace attach {}",
+            info.name
+        ),
+        Ok(_) => "Choose a running session in this terminal.\n\n  ratspace attach".to_owned(),
+        Err(_) => "Check for running sessions with ratspace session list.".to_owned(),
+    };
+    anyhow::anyhow!("No graphical display or Linux virtual console detected.\n\n{guidance}")
 }

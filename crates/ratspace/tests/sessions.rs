@@ -104,6 +104,34 @@ fn until(mut ready: impl FnMut() -> bool) {
 }
 
 #[test]
+fn bare_launch_without_a_display_suggests_the_next_terminal_command() {
+    let home = Home::new();
+    let guidance = || {
+        let output = home
+            .binary()
+            .env_remove("WAYLAND_SOCKET")
+            .env("SSH_TTY", "/dev/pts/3")
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        let message = String::from_utf8(output.stderr).unwrap();
+        assert!(message.contains("No graphical display"), "{message}");
+        assert!(!message.contains("Winit"));
+        message
+    };
+    let empty = guidance();
+    assert!(empty.contains("ratspace open work --headless"));
+    assert!(empty.contains("ratspace attach work"));
+    assert_eq!(home.run(&["session", "list"]), json!([]));
+
+    home.run(&["open", "orbit"]);
+    assert!(guidance().trim_end().ends_with("ratspace attach orbit"));
+    home.run(&["open", "moon"]);
+    assert!(guidance().trim_end().ends_with("ratspace attach"));
+}
+
+#[test]
 fn simultaneous_automatic_launches_create_independent_sessions() {
     let home = Home::new();
     let sessions = thread::scope(|scope| {
