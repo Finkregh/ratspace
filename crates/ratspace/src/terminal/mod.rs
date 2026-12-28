@@ -1,6 +1,7 @@
 mod alerts;
 pub(crate) mod buffer;
 pub(crate) mod copy;
+mod handoff;
 
 pub mod input;
 pub(crate) mod links;

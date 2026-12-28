@@ -53,6 +53,8 @@ pub(crate) enum SessionCommand {
     List,
     /// Print the API socket, Wayland display and virtual output size.
     Inspect { name: Name },
+    /// Replace a running host with the installed binary and keep terminal jobs alive.
+    Upgrade { name: Name },
     /// Save the layout, close programs and start a detached session with this binary.
     Restart { name: Name },
     /// End the named session and close its panes and apps.
@@ -259,6 +261,29 @@ pub(super) fn run(command: SessionCommand, json: bool) -> Result<()> {
             Ok(())
         }
         SessionCommand::Inspect { name } => describe(&existing(&name)?, json),
+        SessionCommand::Upgrade { name } => {
+            let info = existing(&name)?;
+            let (result, _) = request(
+                UnixStream::connect(&info.socket)?,
+                "session.upgrade",
+                &serde_json::json!({"name": name}),
+            ).map_err(|e| {
+                if e.to_string() == "method not found" {
+                    anyhow::anyhow!("the running host predates live upgrades. Save your work before a one-time session restart, which closes programs")
+                } else {
+                    e.into()
+                }
+            })?;
+            if json {
+                println!("{result}");
+            } else {
+                println!(
+                    "Upgraded {name}. Kept {} terminals running.",
+                    result["terminals"]
+                );
+            }
+            Ok(())
+        }
         SessionCommand::Restart { name } => {
             let previous = existing(&name)?;
             let info = session::Host {

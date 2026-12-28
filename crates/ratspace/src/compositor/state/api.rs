@@ -71,6 +71,20 @@ pub(super) struct WorkspaceApi {
 }
 
 impl WorkspaceApi {
+    pub(super) fn check_upgrade(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !self.approvals.iter().any(|a| a.live()),
+            "answer pending approval requests first"
+        );
+        anyhow::ensure!(
+            self.imports
+                .values()
+                .all(|c| c.forwards.is_empty() && c.launches.is_empty()),
+            "finish remote launches and stop port forwards first"
+        );
+        Ok(())
+    }
+
     pub(super) fn window_pid(&self, surface: &WlSurface) -> Option<u32> {
         self.apps.get(surface)?.pid
     }
@@ -125,6 +139,14 @@ impl State {
             .handle()
             .insert_source(receiver, move |event, _, state| {
                 if let channel::Event::Msg(dispatch) = event {
+                    if let server::Dispatch::Upgrade(request, mut socket) = dispatch {
+                        let error = state.upgrade(&request, &socket).unwrap_err();
+                        let _ = server::write_response(
+                            &mut socket,
+                            &Response::error(request.id, -32000, format!("{error:#}")),
+                        );
+                        return;
+                    }
                     if let server::Dispatch::PickSource(pid, stream) = dispatch {
                         if let Some(handle) = handle.upgrade() {
                             state.pick_cast_source(&handle, pid, stream);
@@ -398,6 +420,7 @@ impl State {
                 {"method":"ping", "description":"Check the API version"},
                 {"method":"api.list", "description":"List API methods"},
                 {"method":"config.reload", "description":"Reload the running desktop's configuration"},
+                {"method":"session.upgrade", "description":"Upgrade a local host without stopping shell jobs"},
                 {"method":"session.save", "description":"Save this desktop to disk"},
                 {"method":"session.saved", "description":"List saved desktop names"},
                 {"method":"session.forget", "description":"Forget a stopped desktop by name"},

@@ -5,6 +5,7 @@ mod viewer;
 
 use super::State;
 pub(super) use host::Attachment;
+pub(in crate::compositor) use host::LiveViewer;
 pub(in crate::compositor) use viewer::Viewer;
 
 pub(in crate::compositor) enum Role {

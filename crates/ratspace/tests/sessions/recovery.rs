@@ -671,3 +671,114 @@ fn restart_survives_the_calling_pane_closing() {
     home.send("pane-1", "echo restart-$((30 + 12))");
     until(|| home.captured("pane-1").contains("restart-42"));
 }
+
+#[test]
+fn upgrade_keeps_children_grids_and_an_interactive_foreground_job() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    home.send(
+        "pane-1",
+        "export X=879; echo initial-$X; read next; echo received-$next-$X",
+    );
+    until(|| home.captured("pane-1").contains("initial-879"));
+    home.run(&["spawn"]);
+    home.run(&[
+        "component",
+        "run",
+        "explorer",
+        "--pane",
+        "pane-2",
+        "--popup",
+    ]);
+    home.run(&["mode", "space", "--fit"]);
+    let snapshot = || home.run(&["workspace", "snapshot"]);
+    let before = snapshot();
+    for _ in 0..2 {
+        let reply = home.run(&["session", "upgrade", "work"]);
+        assert_eq!(reply["terminals"], 2);
+        assert_eq!(home.run(&["session", "inspect", "work"]), info);
+        let after = snapshot();
+        assert_eq!(before["tabs"], after["tabs"]);
+        for i in 0..2 {
+            assert_eq!(before["panes"][i]["pid"], after["panes"][i]["pid"]);
+        }
+        assert_eq!(after["mode"], "space");
+        assert_eq!(after["panes"][2]["source_panes"], json!(["pane-2"]));
+        assert_eq!(after["panes"][2]["floating"], true);
+        assert!(home.captured("pane-1").contains("initial-879"));
+    }
+    home.send("pane-1", "hello");
+    until(|| home.captured("pane-1").contains("received-hello-879"));
+    home.send("pane-2", "echo ping-$((40+2))");
+    until(|| home.captured("pane-2").contains("ping-42"));
+    home.run(&["session", "save", "work"]);
+    assert!(
+        !fs::read_to_string(home.checkpoint())
+            .unwrap()
+            .contains("initial-879")
+    );
+}
+
+#[test]
+fn upgrade_bad_config_resumes_the_original_reader() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let pid = home.run(&["pane", "list"])[0]["pid"].clone();
+    home.config("[font");
+    home.fails(&["session", "upgrade", "work"]);
+    home.config("bindings.multiplexer.leader = 'not-a-leader'");
+    home.fails(&["session", "upgrade", "work"]);
+    home.config("");
+    assert_eq!(pid, home.run(&["pane", "list"])[0]["pid"]);
+    home.send("pane-1", "echo still-$((30+12))");
+    until(|| home.captured("pane-1").contains("still-42"));
+}
+
+#[test]
+fn upgrade_from_inside_the_session_keeps_labeled_jobs_and_their_exit_codes() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&[
+        "run",
+        "--label",
+        "job",
+        "--",
+        "sh",
+        "-c",
+        "read x; echo got-$x; exit 17",
+    ]);
+    home.send(
+        "pane-1",
+        r#""$RATSPACE_BIN" session upgrade work && echo inside-$((40+2)) && touch upgraded"#,
+    );
+    let flag = home.0.path().join("upgraded");
+    // Avoid polling a socket while exec is replacing the listener.
+    // The calling shell writes the marker after the upgrade responds.
+    until(|| flag.exists());
+    until(|| home.captured("pane-1").contains("inside-42"));
+    home.send("job", "rat");
+    let result = home
+        .command(&["wait", "job", "--timeout", "5"])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(17));
+    assert!(home.captured("job").contains("got-rat"));
+}
+
+#[test]
+fn upgrade_empty_session_stays_on_the_splash_and_does_not_reuse_pane_ids() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["close", "pane-1"]);
+    until(|| home.run(&["workspace", "snapshot"])["mode"] == "splash");
+    until(|| {
+        home.command(&["session", "upgrade", "work"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    });
+    assert_eq!(home.run(&["workspace", "snapshot"])["mode"], "splash");
+    home.run(&["spawn"]);
+    assert_eq!(home.run(&["pane", "list"])[0]["id"], "pane-2");
+}

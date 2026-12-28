@@ -317,6 +317,18 @@ impl Writer {
             !create || saved.is_none(),
             "session '{name}' has a checkpoint, use 'ratspace open {name}' or 'ratspace session forget {name}'"
         );
+        Ok((Self::start(lock, path)?, saved))
+    }
+
+    pub(crate) fn handoff_lock(&self) -> Result<File> {
+        Ok(self.lock.try_clone()?)
+    }
+
+    pub(crate) fn adopt(name: &Name, lock: File) -> Result<Self> {
+        Self::start(lock, directory()?.join(format!("{name}.json")))
+    }
+
+    fn start(lock: File, path: PathBuf) -> Result<Self> {
         let (tx, rx) = mpsc::sync_channel::<Job>(1);
         let target = Arc::new(Mutex::new(Target {
             path,
@@ -356,15 +368,12 @@ impl Writer {
                     }
                 }
             })?;
-        Ok((
-            Self {
-                lock,
-                target,
-                tx,
-                due: Some(Instant::now()),
-            },
-            saved,
-        ))
+        Ok(Self {
+            lock,
+            target,
+            tx,
+            due: Some(Instant::now()),
+        })
     }
 
     pub fn rename(&mut self, lease: &mut super::Lease, name: Name) -> Result<()> {

@@ -98,7 +98,7 @@ fn socket() -> io::Result<OwnedFd> {
     )?)
 }
 
-fn path(info: &Info) -> io::Result<PathBuf> {
+pub(super) fn path(info: &Info) -> io::Result<PathBuf> {
     let id = info
         .socket
         .file_name()
@@ -159,7 +159,9 @@ pub fn send(
     Ok(())
 }
 
-pub fn receive<T: DeserializeOwned>(socket: &UnixStream) -> io::Result<(T, Option<OwnedFd>)> {
+pub fn receive<T: DeserializeOwned>(
+    socket: &impl std::os::fd::AsFd,
+) -> io::Result<(T, Option<OwnedFd>)> {
     let mut bytes = [0; 1024];
     let mut storage = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
     let mut ancillary = RecvAncillaryBuffer::new(&mut storage);

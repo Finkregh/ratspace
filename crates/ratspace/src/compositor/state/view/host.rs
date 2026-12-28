@@ -117,8 +117,16 @@ impl State {
             wire::send(&socket, &Reply::Busy, None)?;
             return Ok(());
         }
-        let socket = Arc::new(socket);
         wire::send(&socket, &Reply::Hello(wire::VERSION), None)?;
+        self.watch_viewer(handle, socket)
+    }
+
+    fn watch_viewer(
+        &mut self,
+        handle: &LoopHandle<'static, State>,
+        socket: UnixStream,
+    ) -> Result<()> {
+        let socket = Arc::new(socket);
         let weak = Arc::downgrade(&socket);
         handle
             .insert_source(
@@ -515,6 +523,68 @@ impl State {
             if self.cast.active() {
                 self.present_cast(pending);
             }
+        }
+        Ok(())
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(in crate::compositor) struct LiveViewer {
+    resize: Request,
+    pending: bool,
+    clipboard: Option<bool>,
+}
+
+impl State {
+    pub(in crate::compositor::state) fn live_viewer(
+        &self,
+    ) -> Result<Option<(LiveViewer, UnixStream)>> {
+        let Some(peer) = &self.attachment else {
+            return Ok(None);
+        };
+        ensure!(
+            !peer.switching && peer.surface.is_some() && peer.buttons.is_empty(),
+            "finish switching or dragging before upgrading"
+        );
+        let (width, height, scale) = peer.resize.unwrap_or((
+            self.output_size.0,
+            self.output_size.1,
+            self.output
+                .as_ref()
+                .context("missing output")?
+                .current_scale()
+                .fractional_scale(),
+        ));
+        Ok(Some((
+            LiveViewer {
+                resize: Request::Resize {
+                    width,
+                    height,
+                    scale,
+                    tty: peer.tty,
+                    render_node: peer.render_node,
+                    refresh_mhz: peer.refresh_mhz,
+                },
+                pending: peer.pending,
+                clipboard: self.host_clipboard_focus(),
+            },
+            peer.socket.try_clone()?,
+        )))
+    }
+
+    pub(in crate::compositor) fn resume_viewer(
+        &mut self,
+        event_loop: &EventLoop<'static, State>,
+        viewer: LiveViewer,
+        socket: UnixStream,
+    ) -> Result<()> {
+        self.watch_viewer(&event_loop.handle(), socket)?;
+        // An acknowledgement for the old host's final frame may still be in flight.
+        self.attachment.as_mut().unwrap().pending = viewer.pending;
+        self.handle_viewer(viewer.resize)?;
+        if let Some(focused) = viewer.clipboard {
+            self.handle_viewer(Request::Clipboard)?;
+            self.handle_viewer(Request::Focus(focused))?;
         }
         Ok(())
     }

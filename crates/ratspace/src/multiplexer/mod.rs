@@ -24,7 +24,7 @@ use crate::terminal::status::State as ProgramState;
 pub(crate) use host::{OutputSender, PaneHost};
 pub(crate) use layout::SplitAxis;
 pub(crate) use movement::PaneMove;
-pub(crate) use pane::{Destination, Pane};
+pub(crate) use pane::{Destination, LiveShell, Pane};
 
 /// Actions available to multiplexer key bindings.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -348,12 +348,29 @@ impl Multiplexer {
         self.panes.into_values()
     }
 
+    pub(crate) fn entries_mut(&mut self) -> impl Iterator<Item = (PaneId, &mut Pane)> {
+        self.panes.iter_mut().map(|(&id, pane)| (id, pane))
+    }
+
     pub(crate) fn panes_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
         self.panes.values_mut()
     }
 
     pub(crate) fn pane_ids(&self) -> impl Iterator<Item = PaneId> + '_ {
         self.panes.keys().copied()
+    }
+
+    pub(crate) fn empty(next_id: PaneId) -> Self {
+        Self {
+            panes: BTreeMap::new(),
+            next_id,
+            tabs: vec![Tab::empty(PaneId::first(), 1)],
+            active_tab: 0,
+        }
+    }
+
+    pub(crate) fn preserve_next_id(&mut self, next: PaneId) {
+        self.next_id = self.next_id.max(next);
     }
 
     pub(crate) fn next_pane_id(&self) -> PaneId {

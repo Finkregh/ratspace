@@ -32,6 +32,7 @@ use std::{
 const MAX_CONNECTIONS: usize = 16;
 
 pub(crate) enum Dispatch {
+    Upgrade(Request, UnixStream),
     PickSource(i32, UnixStream),
     Profiles(crate::session::profiles::Profiles),
     Remote(String, mpsc::SyncSender<Option<RemoteInfo>>),
@@ -187,7 +188,7 @@ fn read_request(mut stream: &UnixStream) -> Result<Request, Response> {
     Ok(request)
 }
 
-fn write_response(writer: &mut impl Write, response: &Response) -> Result<()> {
+pub(crate) fn write_response(writer: &mut impl Write, response: &Response) -> Result<()> {
     serde_json::to_writer(&mut *writer, response)?;
     writer.write_all(b"\n")?;
     writer.flush()?;
@@ -200,6 +201,10 @@ fn serve(stream: UnixStream, sender: channel::Sender<Dispatch>) -> Result<()> {
     let mut stop = false;
     let mut delete = false;
     let response = match read_request(&stream) {
+        Ok(request) if request.method == "session.upgrade" => {
+            let _ = sender.send(Dispatch::Upgrade(request, stream));
+            return Ok(());
+        }
         Ok(request) if request.method == "session.stream" => return stream::serve(stream, sender),
         Ok(request) if request.method == "portal.pick" => {
             // The chooser is exec'd by the portal. Derive its parent from

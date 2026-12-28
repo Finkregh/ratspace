@@ -1,5 +1,7 @@
 //! Smithay protocol handler implementations for compositor state.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use smithay::{
     backend::allocator::dmabuf::Dmabuf,
     delegate_compositor, delegate_cursor_shape, delegate_data_device, delegate_dmabuf,
@@ -123,17 +125,28 @@ impl smithay::wayland::tablet_manager::TabletSeatHandler for State {}
 delegate_cursor_shape!(State);
 
 /// Stores surface bookkeeping for each connected Wayland client.
-#[derive(Default)]
 pub(super) struct ClientState {
+    connected: std::sync::Arc<AtomicUsize>,
     /// Smithay state associated with the client's compositor surfaces.
     compositor_state: CompositorClientState,
 }
 
+impl ClientState {
+    pub(super) fn new(connected: std::sync::Arc<AtomicUsize>) -> Self {
+        // The system Wayland backend does not call ClientData::initialized.
+        connected.fetch_add(1, Ordering::Relaxed);
+        Self {
+            connected,
+            compositor_state: Default::default(),
+        }
+    }
+}
+
 /// Receives Wayland client connection and disconnection notifications.
 impl ClientData for ClientState {
-    fn initialized(&self, _client_id: ClientId) {}
-
-    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {
+        self.connected.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 // These macros connect the handlers above to Smithay's Wayland protocol dispatchers.

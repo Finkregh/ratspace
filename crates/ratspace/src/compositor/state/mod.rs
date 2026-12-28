@@ -74,6 +74,7 @@ mod space_input;
 mod terminal_pointer;
 mod toplevel;
 mod touchpad;
+pub(crate) mod upgrade;
 pub(in crate::compositor) mod view;
 mod windows;
 mod xdg_shell;
@@ -104,6 +105,8 @@ pub(crate) struct State {
     bar_command: Vec<String>,
     /// Handle for publishing globals and managing connected clients.
     display_handle: DisplayHandle,
+    /// Count connections rather than windows. Smithay can keep client data after disconnect.
+    wayland_clients: Arc<std::sync::atomic::AtomicUsize>,
     dispatching_clients: bool,
     pub(super) stopped: bool,
     /// Time origin used for Wayland frame callbacks.
@@ -157,6 +160,8 @@ pub(crate) struct State {
     pub(super) automatic_session: bool,
     /// Panes waiting for their graphical applications to accept a close request.
     closing_panes: HashSet<PaneId>,
+    /// Non-terminal children whose original waiters disappeared on exec.
+    inherited_helpers: Vec<rustix::process::Pid>,
     /// Background cleanup for explicitly closed shells.
     pub(super) pty_reapers: Vec<std::thread::JoinHandle<()>>,
     /// Current application keyboard focus, or none while typing into the shell.
@@ -377,9 +382,10 @@ impl State {
                     Generic::new(listener, Interest::READ, Mode::Level),
                     |_, listener, state| {
                         while let Some(stream) = listener.accept()? {
-                            state
-                                .display_handle
-                                .insert_client(stream, Arc::new(ClientState::default()))?;
+                            state.display_handle.insert_client(
+                                stream,
+                                Arc::new(ClientState::new(state.wayland_clients.clone())),
+                            )?;
                         }
                         Ok(PostAction::Continue)
                     },
@@ -420,6 +426,7 @@ impl State {
                 environment: config.env.clone(),
             },
             display_handle,
+            wayland_clients: Default::default(),
             dispatching_clients: false,
             stopped: false,
             start_time: Instant::now(),
@@ -457,6 +464,7 @@ impl State {
             lease: None,
             automatic_session: false,
             closing_panes: HashSet::new(),
+            inherited_helpers: Vec::new(),
             pty_reapers: Vec::new(),
             app_focus: None,
             fullscreen: None,

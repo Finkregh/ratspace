@@ -132,6 +132,21 @@ impl Multiplexer {
 }
 
 impl Layout {
+    pub(crate) fn prepare_upgrade(&mut self, mux: &Multiplexer) -> Result<()> {
+        for saved in &mut self.panes {
+            if let Some(component) = &mut saved.component {
+                let pane = mux.pane(saved.id).context("component unavailable")?;
+                anyhow::ensure!(
+                    Builtin::recognizes(&component.name),
+                    "close external components before upgrading"
+                );
+                component.config = pane.component_config().cloned().unwrap_or_default();
+                saved.cwd = pane.working_directory();
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn is_leaf(&self, id: PaneId) -> bool {
         self.panes
             .iter()

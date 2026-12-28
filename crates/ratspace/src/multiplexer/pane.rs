@@ -1,4 +1,6 @@
+mod handoff;
 mod remote;
+pub(crate) use handoff::LiveShell;
 pub(crate) use remote::RemotePane;
 mod editor;
 mod title;
@@ -21,6 +23,7 @@ use crate::terminal::{
 
 /// Explicit commands may change directory after launch. Keep their arguments
 /// and starting directory together until the user dismisses the recipe.
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub(crate) struct Resume {
     pub(super) argv: Vec<String>,
     pub(super) cwd: PathBuf,

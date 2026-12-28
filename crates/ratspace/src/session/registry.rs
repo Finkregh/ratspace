@@ -193,6 +193,31 @@ impl Lease {
         registry.reserve(name, size)
     }
 
+    pub(crate) fn handoff_lock(&self) -> Result<File> {
+        ensure!(self.still_owned()?, "session directory changed");
+        Ok(self.lock.try_clone()?)
+    }
+
+    /// The same process holds the original directory lock across exec. Rebind
+    /// the exact endpoints that the surviving shells inherited at launch.
+    pub(crate) fn adopt(info: Info, lock: File) -> Result<Self> {
+        let registry = Registry::open()?;
+        ensure!(
+            info.pid == std::process::id() && registry.get(&info.name)?.as_ref() == Some(&info),
+            "session changed during upgrade"
+        );
+        let path = registry.path.join(info.name.as_str());
+        let meta = fs::metadata(&path)?;
+        let held = lock.metadata()?;
+        ensure!(
+            (held.dev(), held.ino()) == (meta.dev(), meta.ino()),
+            "invalid session lock"
+        );
+        fs::remove_file(&info.socket)?;
+        fs::remove_file(super::wire::path(&info)?)?;
+        Ok(Self { path, info, lock })
+    }
+
     // A login manager can remove and recreate the runtime directory
     // while an old process is exiting. Only touch the directory we locked.
     fn still_owned(&self) -> Result<bool> {

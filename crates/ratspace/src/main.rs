@@ -17,6 +17,15 @@ use compositor::Compositor;
 use config::Config;
 
 fn main() -> anyhow::Result<()> {
+    match std::env::args_os()
+        .nth(1)
+        .as_deref()
+        .and_then(|s| s.to_str())
+    {
+        Some("__check-handoff-v1") => return compositor::state::upgrade::check(),
+        Some("__adopt-handoff-v1") => return compositor::state::upgrade::adopt(),
+        _ => {}
+    }
     let cli = api::cli::Cli::parse();
     if cli.command.is_some() {
         if cli.tty || cli.headless {

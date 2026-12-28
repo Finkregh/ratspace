@@ -158,6 +158,7 @@ pub(crate) fn stop_on_signal(event_loop: &EventLoop<'static, State>) -> Result<(
             move |_, reader, state| {
                 let mut pipe = &**reader;
                 let _ = pipe.read(&mut [0; 128]);
+                state.reap_inherited_helpers();
                 if stopping.swap(false, Ordering::Relaxed) {
                     if state.viewing_session() {
                         state.close_output();

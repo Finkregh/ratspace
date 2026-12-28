@@ -14,7 +14,7 @@ impl Config {
         Self::load_from(Self::search_dirs())
     }
 
-    pub(super) fn search_dirs() -> impl Iterator<Item = PathBuf> {
+    pub(crate) fn search_dirs() -> impl Iterator<Item = PathBuf> {
         let system = env::var_os("XDG_CONFIG_DIRS")
             .filter(|dirs| !dirs.is_empty())
             .unwrap_or_else(|| "/etc/xdg".into());
@@ -26,6 +26,14 @@ impl Config {
 
     #[optimize(size)]
     fn load_from(dirs: impl IntoIterator<Item = PathBuf>) -> Result<Self> {
+        Self::from_source(Self::read_source(dirs)?)
+    }
+
+    /// Keep the exact user overrides checked by the replacement host, even
+    /// if the config is edited between validation and exec.
+    pub(crate) fn read_source(
+        dirs: impl IntoIterator<Item = PathBuf>,
+    ) -> Result<Option<(PathBuf, String)>> {
         for dir in dirs.into_iter().filter(|dir| dir.is_absolute()) {
             let path = dir.join(CONFIG_FILE);
             let contents = match fs::read_to_string(&path) {
@@ -35,31 +43,38 @@ impl Config {
                     return Err(error).with_context(|| format!("read {}", path.display()));
                 }
             };
-            let mut settings: Table =
-                toml::from_str(DEFAULT_CONFIG).context("parse built-in config")?;
-            let overrides =
-                toml::from_str(&contents).with_context(|| format!("parse {}", path.display()))?;
-            apply_overrides(&mut settings, overrides);
-            let mut config: Self = settings
-                .try_into()
-                .with_context(|| format!("parse {}", path.display()))?;
-            config
-                .validate()
-                .with_context(|| format!("invalid config {}", path.display()))?;
-            if let Some(image) = &mut config.theme.background_image {
-                *image = if let Ok(rest) = image.strip_prefix("~") {
-                    dirs::home_dir()
-                        .context("resolve wallpaper home directory")?
-                        .join(rest)
-                } else {
-                    path.parent()
-                        .context("resolve config directory")?
-                        .join(&*image)
-                };
-            }
-            return Ok(config);
+            return Ok(Some((path, contents)));
         }
-        Self::builtin()
+        Ok(None)
+    }
+
+    pub(crate) fn from_source(source: Option<(PathBuf, String)>) -> Result<Self> {
+        let Some((path, contents)) = source else {
+            return Self::builtin();
+        };
+        let mut settings: Table =
+            toml::from_str(DEFAULT_CONFIG).context("parse built-in config")?;
+        let overrides =
+            toml::from_str(&contents).with_context(|| format!("parse {}", path.display()))?;
+        apply_overrides(&mut settings, overrides);
+        let mut config: Self = settings
+            .try_into()
+            .with_context(|| format!("parse {}", path.display()))?;
+        config
+            .validate()
+            .with_context(|| format!("invalid config {}", path.display()))?;
+        if let Some(image) = &mut config.theme.background_image {
+            *image = if let Ok(rest) = image.strip_prefix("~") {
+                dirs::home_dir()
+                    .context("resolve wallpaper home directory")?
+                    .join(rest)
+            } else {
+                path.parent()
+                    .context("resolve config directory")?
+                    .join(&*image)
+            };
+        }
+        Ok(config)
     }
 
     pub(crate) fn builtin() -> Result<Self> {

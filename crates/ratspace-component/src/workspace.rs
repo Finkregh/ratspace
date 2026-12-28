@@ -139,7 +139,11 @@ pub fn request(
     stream.set_read_timeout(Some(
         if matches!(
             method,
-            "workspace.import" | "workspace.browse" | "workspace.retry" | "snapshot.restore"
+            "workspace.import"
+                | "workspace.browse"
+                | "workspace.retry"
+                | "snapshot.restore"
+                | "session.upgrade"
         ) {
             Duration::from_secs(30)
         } else {

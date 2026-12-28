@@ -3206,3 +3206,41 @@ fn fullscreen_terminal_refits_the_pty_and_restores_it_on_focus_change() {
     until(|| home.run(&["pane", "inspect", "pane-1"])["focused"] == true);
     assert_eq!(size(), original);
 }
+
+#[test]
+fn upgrade_keeps_the_viewer_and_rejects_live_wayland_clients() {
+    let home = Home::new();
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let pid = home.run(&["pane", "list"])[0]["pid"].clone();
+    client::exercise(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        || {
+            home.fails(&["session", "upgrade", "work"]);
+            assert_eq!(home.run(&["app", "list"]).as_array().unwrap().len(), 1);
+            let viewer = Viewer::attach(&info);
+            viewer.shortcut(25, false); // Super+W closes just the window
+        },
+    );
+    until(|| home.run(&["app", "list"]) == json!([]));
+    let peer = Viewer::attach(&info);
+    home.run(&["session", "upgrade", "work"]);
+    peer.send(json!("Ready"));
+    let (frame, fd) = peer.receive();
+    assert!(frame.get("Frame").is_some() && fd.is_some(), "{frame}");
+    peer.shortcut(57, false);
+    until(|| home.run(&["pane", "list"]).as_array().unwrap().len() == 2);
+    assert_eq!(pid, home.run(&["pane", "list"])[0]["pid"]);
+
+    // A surviving shell still has its original WAYLAND_DISPLAY.
+    peer.send(json!({"Resize":{"width":1280,"height":720,"scale":1.0}}));
+    peer.send(json!("Ready"));
+    until(|| home.run(&["session", "inspect", "work"])["width"] == 1280);
+    client::exercise(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        || {
+            assert_eq!(home.run(&["app", "list"]).as_array().unwrap().len(), 1);
+            peer.shortcut(25, false);
+        },
+    );
+    until(|| home.run(&["app", "list"]) == json!([]));
+}

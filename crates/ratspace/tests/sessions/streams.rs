@@ -998,3 +998,51 @@ fn restart_preserves_selected_imports_and_local_ids() {
     local(&["retry"]);
     assert_eq!(link()["connected"], true);
 }
+
+#[test]
+fn upgrade_both_hosts_keeps_remote_shell_and_component_connected() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["-s", "work", "spawn"]);
+    home.run(&[
+        "-s",
+        "work",
+        "component",
+        "run",
+        "costs",
+        "--pane",
+        "pane-2",
+    ]);
+    home.run(&["open", "desk"]);
+    let local = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    local(&["workspace", "import", "local:work", "--pane", "pane-2"]);
+    local(&["workspace", "import", "local:work", "--pane", "pane-3"]);
+    let imports = || local(&["workspace", "imports"])[0].clone();
+    let before = imports();
+    let orig = home.run(&["-s", "work", "pane", "inspect", "pane-2"]);
+    home.run(&["session", "upgrade", "work"]);
+    home.run(&["session", "upgrade", "desk"]);
+    super::until(|| imports()["connected"] == true);
+    assert_eq!(before["panes"], imports()["panes"]);
+    let shell = before["panes"]["pane-2"].as_str().unwrap();
+    let costs = before["panes"]["pane-3"].as_str().unwrap();
+    super::until(|| {
+        local(&["pane", "inspect", costs])["source_panes"] == serde_json::json!([shell])
+    });
+    assert_eq!(
+        orig["pid"],
+        home.run(&["-s", "work", "pane", "inspect", "pane-2"])["pid"]
+    );
+    home.run(&[
+        "-s",
+        "work",
+        "status",
+        "--pane",
+        "pane-2",
+        "working",
+        "after upgrade",
+    ]);
+    super::until(|| {
+        local(&["pane", "inspect", shell])["statuses"][0]["message"] == "after upgrade"
+    });
+}
