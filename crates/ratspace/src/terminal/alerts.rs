@@ -96,6 +96,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn switching_codex_threads_updates_status_without_finishing_a_task() {
+        let mut t = Terminal::new(80, 8).unwrap();
+        for (focused, streaming) in [(false, false), (true, true)] {
+            t.process_output(b"\x1b]7501;state=working:app=codex\x1b\\")
+                .unwrap();
+            assert!(t.take_alerts(focused, streaming).is_empty());
+            t.process_output(b"\x1b]7501;state=idle:app=codex\x1b\\")
+                .unwrap();
+            assert!(t.take_alerts(focused, streaming).is_empty());
+            assert_eq!(t.statuses.current().unwrap().state, State::Idle);
+        }
+        t.process_output(b"\x1b]7501;state=error:app=codex\x07")
+            .unwrap();
+        assert_eq!(t.take_alerts(false, false)[0].summary, "Task failed");
+    }
+
+    #[test]
+    fn other_programs_can_still_signal_completion_by_returning_to_idle() {
+        let mut t = Terminal::new(80, 8).unwrap();
+        t.process_output(
+            b"\x1b]7501;app=build:state=working\x07\x1b]7501;app=build:state=idle\x07",
+        )
+        .unwrap();
+        assert_eq!(t.take_alerts(false, false)[0].summary, "Task finished");
+    }
+
+    #[test]
     fn codex_completion_uses_the_named_thread_and_suppresses_the_extra_bell() {
         let mut t = Terminal::new(100, 8).unwrap();
         t.process_output("first prompt\r\n\x1b[8;1HGPT-6 high · ~/ratspace · Ratspace development · Main [default]".as_bytes()).unwrap();
@@ -104,7 +131,7 @@ mod tests {
         assert!(t.take_alerts(false, false).is_empty());
         t.process_output(b"\x07").unwrap();
         assert!(t.take_alerts(false, false).is_empty());
-        t.process_output(b"\x1b]7501;app=codex:state=idle\x07")
+        t.process_output(b"\x1b]7501;app=codex:state=done\x07\x1b]7501;app=codex:state=idle\x07")
             .unwrap();
         let notices = t.take_alerts(false, false);
         assert_eq!(notices.len(), 1);

@@ -60,11 +60,16 @@ impl Statuses {
         if previous.is_some_and(|r| r.state == report.state) {
             return;
         }
-        let completed =
-            report.state == State::Idle && previous.is_some_and(|r| r.state == State::Working);
-        if completed || matches!(report.state, State::Blocked | State::Error | State::Done) {
+        // Codex reports the displayed thread's state. Switching to an idle
+        // /btw thread can leave the original turn running. Wait for explicit done.
+        let inferred_completion = report.state == State::Idle
+            && !self.scanner.codex_active
+            && previous.is_some_and(|r| r.state == State::Working);
+        if inferred_completion
+            || matches!(report.state, State::Blocked | State::Error | State::Done)
+        {
             let mut notice = report.clone();
-            if completed {
+            if inferred_completion {
                 notice.state = State::Done;
             }
             if notice.title.is_none() {

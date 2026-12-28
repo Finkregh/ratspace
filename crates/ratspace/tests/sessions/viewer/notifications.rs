@@ -502,8 +502,14 @@ fn remote_program_status_notifies_on_completion_and_attention_without_replaying_
             &format!("printf '{events}'"),
         ]);
     };
+    // Switching to an idle /btw thread must not mirror a completion.
+    send(r"\033]7501;app=codex:state=working\007\033]7501;app=codex:state=idle\007");
+    until(|| {
+        home.run(&["-s", "desk", "pane", "inspect", "pane-2"])["statuses"][0]["state"] == "idle"
+    });
+    assert!(list(&desk).as_array().unwrap().is_empty());
     send(
-        r"\033[999;1HGPT-6 high · ~/project · Fix search\033]7501;app=codex:state=idle\007\033]7501;app=codex:state=working\007\033]7501;app=codex:state=idle\007",
+        r"\033[999;1HGPT-6 high · ~/project · Fix search\033]7501;app=codex:state=working\007\033]7501;app=codex:state=done\007",
     );
     until(|| list(&desk)[0]["summary"] == "Task finished");
     let completed = &list(&desk)[0];
