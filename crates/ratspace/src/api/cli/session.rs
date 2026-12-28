@@ -272,6 +272,47 @@ pub(super) fn run(command: SessionCommand, json: bool) -> Result<()> {
     }
 }
 
+/// A live host may predate the installed CLI. Only retry an explicit
+/// method-not-found response, never a timeout after a possible launch.
+pub(super) fn spawn(
+    stream: UnixStream,
+    params: &serde_json::Value,
+) -> Result<(serde_json::Value, std::io::BufReader<UnixStream>)> {
+    let addr = stream.peer_addr()?;
+    match request(stream, "pane.spawn", params) {
+        Ok(response) => return Ok(response),
+        Err(e) if e.to_string() == "method not found" => {}
+        Err(e) => return Err(e.into()),
+    }
+    let mut params = params.clone();
+    let shell = portable_pty::CommandBuilder::new_default_prog().get_shell();
+    params["argv"] = serde_json::json!([shell]);
+    if params.get("cwd").is_none() {
+        params["cwd"] = serde_json::json!(dirs::home_dir().context("missing home directory")?);
+    }
+    if params.get("tab").is_none() {
+        let (tabs, _) = request(
+            UnixStream::connect_addr(&addr)?,
+            "tab.list",
+            &serde_json::json!({}),
+        )?;
+        if let Some(tab) = tabs
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|t| t["focused"] == true)
+            && let Some(number) = tab["number"].as_str().and_then(|n| n.parse::<usize>().ok())
+        {
+            params["tab"] = serde_json::json!(number);
+        }
+    }
+    Ok(request(
+        UnixStream::connect_addr(&addr)?,
+        "pane.run",
+        &params,
+    )?)
+}
+
 /// SSH runs this restricted stdio bridge as the authenticated Unix user.
 pub(super) fn bridge(name: Name) -> Result<()> {
     use std::{io, net::Shutdown};

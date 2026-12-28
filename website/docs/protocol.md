@@ -91,6 +91,7 @@ or Resize mode or wait for the drag or view transition to finish, then retry.
 
 | Method | Parameters | Result |
 | --- | --- | --- |
+| `pane.spawn` | Optional `tab` and absolute `cwd` | New shell pane ID |
 | `pane.run` | `argv`, absolute `cwd`, optional `label`, `resume` and `tab` | New pane ID and label |
 | `pane.dismiss` | Pane `id` | Clear the stored command when declining a restart |
 | `pane.send` | `id`, either `key` or `text` with optional `submit` | Queue input |
@@ -99,6 +100,9 @@ or Resize mode or wait for the drag or view transition to finish, then retry.
 | `pane.capture` | `id` | Screen text and cursor. Set `selection` to prefer selected text. |
 | `pane.wait` | `id` | Poll `done` and read `exit_code` on completion |
 | `pane.close` | `id` | Request closure |
+
+`pane.spawn` opens a shell in the active tab and inherits the focused pane's
+directory when available. It creates a tab if the session is empty.
 
 `pane.run` passes arguments directly to the executable. Set `tab` to a positive
 integer to [group panes](api.md#group-windows-by-tab) in an existing or new tab.

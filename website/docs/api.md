@@ -26,6 +26,10 @@ An asterisk marks the focused row. Use the IDs from these tables in the commands
 
 ## Drive a terminal
 
+Run `ratspace -s work spawn` to open a shell in the active tab, even after
+closing the last pane. Use `--tab 3` to pick a tab or `--cwd ~/project` to
+choose a directory.
+
 Start a command, answer its prompt and read the output.
 
 ```sh
@@ -53,7 +57,7 @@ Start two panes on tab 3, then move the server to tab 2 without restarting it.
 
 ```sh
 ratspace run --tab 3 --label server -- python3 -m http.server --bind 127.0.0.1
-ratspace run --tab 3 -- sh
+ratspace spawn --tab 3
 ratspace move server --tab 2
 ```
 

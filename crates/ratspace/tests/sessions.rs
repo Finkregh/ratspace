@@ -237,6 +237,50 @@ fn cli_lists_are_tables_and_json_stays_structured() {
 }
 
 #[test]
+fn spawn_recovers_an_empty_session_and_uses_the_active_tab() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let info = home.run(&["open", "work"]);
+    let snapshot = || home.run(&["workspace", "snapshot"]);
+    home.run(&["close", "pane-1"]);
+    until(|| snapshot()["mode"] == "splash");
+    home.fails(&["spawn", "--tab", "0"]);
+    home.fails(&["spawn", "--cwd", "missing"]);
+    assert_eq!(snapshot()["panes"], json!([]));
+
+    let project = home.0.path().join("project");
+    fs::create_dir(&project).unwrap();
+    let first = home.run(&["-s", "work", "spawn", "--cwd", "project"]);
+    let desktop = snapshot();
+    assert_eq!(desktop["mode"], "multiplexer");
+    assert_eq!(desktop["panes"][0]["id"], first["id"]);
+    assert_eq!(desktop["panes"][0]["focused"], true);
+    assert_eq!(desktop["panes"][0]["command"], Value::Null);
+
+    let cwd = |id: &Value| {
+        let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
+        request(socket, "pane.cwd", &json!({"id": id})).unwrap().0
+    };
+    until(|| cwd(&first["id"])["cwd"] == json!(project));
+    let second = home.run(&["spawn"]);
+    until(|| cwd(&second["id"])["cwd"] == json!(project));
+    let desktop = snapshot();
+    assert_eq!(desktop["tabs"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        desktop["tabs"][0]["panes"],
+        json!([first["id"], second["id"]])
+    );
+
+    home.run(&["mode", "space"]);
+    let third = home.run(&["spawn", "--tab", "4"]);
+    let desktop = snapshot();
+    assert_eq!(desktop["mode"], "space");
+    assert_eq!(desktop["tabs"][1]["number"], "4");
+    assert_eq!(desktop["tabs"][1]["panes"], json!([third["id"]]));
+    assert_eq!(desktop["tabs"][1]["focused"], true);
+}
+
+#[test]
 fn registry_api_isolates_sessions_and_validates_shutdown() {
     let home = Home::new();
     home.fails(&["--session", "work", "ping"]);

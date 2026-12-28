@@ -289,6 +289,7 @@ impl State {
                 | "pane.unpin"
                 | "pane.move"
                 | "app.move"
+                | "pane.spawn"
                 | "pane.run"
                 | "pane.close"
                 | "workspace.mode"
@@ -310,6 +311,7 @@ impl State {
                 | "pane.unpin"
                 | "pane.move"
                 | "app.move"
+                | "pane.spawn"
                 | "pane.run"
                 | "pane.close"
                 | "workspace.mode"
@@ -397,6 +399,7 @@ impl State {
                 {"method":"tab.get", "description":"Inspect a tab"},
                 {"method":"tab.focus", "description":"Focus a tab"},
                 {"method":"pane.dismiss","description":"Discard the restart command in a restored pane"},
+                {"method":"pane.spawn","description":"Open a shell in the active or specified tab"},
                 {"method":"pane.run","description":"Launch argv in a new pane, optionally in a numbered tab"},
                 {"method":"pane.pin","description":"Share a pane across tabs"},
                 {"method":"pane.unpin","description":"Keep a pane in a single tab"},
@@ -519,10 +522,9 @@ impl State {
                 self.request_redraw();
                 Ok(json!({"focused": true}))
             }
-            "pane.pin" | "pane.unpin" | "pane.move" | "app.move" | "pane.run" | "pane.dismiss"
-            | "pane.capture" | "pane.send" | "pane.wait" | "pane.close" | "workspace.mode" => {
-                self.control(request)
-            }
+            "pane.pin" | "pane.unpin" | "pane.move" | "app.move" | "pane.spawn" | "pane.run"
+            | "pane.dismiss" | "pane.capture" | "pane.send" | "pane.wait" | "pane.close"
+            | "workspace.mode" => self.control(request),
             "component.ports" | "component.register" | "component.emit" => self.api_ports(request),
             "component.connect"
             | "component.disconnect"

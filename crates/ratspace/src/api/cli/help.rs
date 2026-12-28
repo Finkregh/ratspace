@@ -37,6 +37,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     (
         "Pane controls",
         &[
+            "spawn",
             "run",
             "send",
             "wait",

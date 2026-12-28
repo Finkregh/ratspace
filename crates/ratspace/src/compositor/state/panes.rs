@@ -425,13 +425,7 @@ impl State {
         while pane.is_window_only() {
             pane = mux.pane(pane.source()?)?;
         }
-        Some(CommandSpec {
-            cwd: pane.working_directory()?,
-            argv: Vec::new(),
-            label: None,
-            resume: false,
-            confirm: false,
-        })
+        Some(CommandSpec::shell(pane.working_directory()?))
     }
 
     /// Splits the active pane along its longer pixel dimension.

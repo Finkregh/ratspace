@@ -128,6 +128,15 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: SessionCommand,
     },
+    /// Open a terminal in the active tab, even if the session is empty.
+    Spawn {
+        /// Use this numbered tab, creating it if needed.
+        #[arg(long)]
+        tab: Option<std::num::NonZeroUsize>,
+        /// Start here instead of inheriting the focused pane's directory.
+        #[arg(long)]
+        cwd: Option<PathBuf>,
+    },
     /// Run a command in a new pane.
     Run {
         /// Group the pane with this tab, creating the tab if needed.
@@ -485,6 +494,17 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             return session::run(command, json_output);
         }
         Command::Builtin { name } => return name.run(),
+        Command::Spawn { tab, cwd } => {
+            if let Some(tab) = tab {
+                params["tab"] = json!(tab);
+            }
+            if let Some(cwd) = cwd {
+                let cwd = cwd.canonicalize().context("resolve terminal directory")?;
+                anyhow::ensure!(cwd.is_dir(), "expected a terminal directory");
+                params["cwd"] = json!(cwd);
+            }
+            ("pane.spawn".into(), None)
+        }
         Command::Run {
             tab,
             argv,
@@ -762,7 +782,11 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     if let Some(id) = target {
         params["id"] = Value::String(id);
     }
-    let (mut result, mut reader) = request(stream, &method, &params)?;
+    let (mut result, mut reader) = if method == "pane.spawn" {
+        session::spawn(stream, &params)?
+    } else {
+        request(stream, &method, &params)?
+    };
     // Printing a terminal's own output back to it creates an unbounded feedback loop.
     if method == "component.watch"
         && params["name"] == "terminal.output"
@@ -839,7 +863,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                 println!("{}", result["text"].as_str().unwrap_or_default());
                 return Ok(());
             }
-            "pane.run" => {
+            "pane.run" | "pane.spawn" => {
                 println!("{}", result["id"].as_str().unwrap_or_default());
                 return Ok(());
             }

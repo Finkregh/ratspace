@@ -46,6 +46,7 @@ Press <kbd>y</kbd> then <kbd>Enter</kbd> to rerun, or <kbd>Enter</kbd> for a she
 | --- | --- |
 | List running sessions | `ratspace session list` |
 | List saved layouts | `ratspace session saved` |
+| Open a terminal, even in an empty session | `ratspace -s work spawn` |
 | Rename | `ratspace session rename work orbit` |
 | Reload settings | `ratspace -s work reload` |
 | Switch | `ratspace -s work switch docs` |

@@ -101,6 +101,35 @@ impl State {
             })
     }
 
+    fn launch_pane(
+        &mut self,
+        tab: Option<usize>,
+        spec: Option<&CommandSpec>,
+    ) -> Result<Value, RpcError> {
+        let id = self
+            .multiplexer
+            .as_ref()
+            .ok_or_else(|| RpcError::not_found("workspace"))?
+            .next_pane_id();
+        self.exit_fullscreen()?;
+        let command = spec.is_some_and(|s| !s.argv.is_empty());
+        if !command && tab.is_none() && !self.idle() {
+            self.split_active_pane(crate::compositor::state::panes::Split::Shell(spec))?;
+        } else {
+            self.spawn_tab(tab, spec)?;
+        }
+        if self.multiplexer.as_ref().and_then(|m| m.pane(id)).is_none() {
+            return Err(RpcError::invalid("not enough space"));
+        }
+        self.dismiss_splash();
+        if self.space.visible {
+            self.relocate_space_pane(id);
+            self.update_space_placements(true)?;
+            self.api_focus_target(id, None)?;
+        }
+        Ok(json!({"id":id.external(),"label":spec.and_then(|s| s.label.as_ref())}))
+    }
+
     pub(super) fn control(&mut self, req: &Request) -> Result<Value, RpcError> {
         if req.method == "workspace.mode" {
             let space = match req.params["mode"].as_str() {
@@ -174,6 +203,20 @@ impl State {
             self.move_pane_to_tab(number)?;
             return Ok(json!({"id":id.external(),"tab":number}));
         }
+        if req.method == "pane.spawn" {
+            let spec = match req.params.get("cwd") {
+                None => self.shell_in_active_directory(),
+                Some(value) => {
+                    let cwd = value
+                        .as_str()
+                        .map(std::path::PathBuf::from)
+                        .filter(|cwd| cwd.is_absolute() && cwd.is_dir())
+                        .ok_or_else(|| RpcError::invalid("expected an absolute directory"))?;
+                    Some(CommandSpec::shell(cwd))
+                }
+            };
+            return self.launch_pane(tab, spec.as_ref());
+        }
         if req.method == "pane.run" {
             let spec: CommandSpec = serde_json::from_value(req.params.clone())
                 .map_err(|_| RpcError::invalid("expected argv, absolute cwd and optional label"))?;
@@ -194,17 +237,7 @@ impl State {
             {
                 return Err(RpcError::invalid("invalid or already running pane label"));
             }
-            let id = mux.next_pane_id();
-            self.spawn_tab(tab, Some(&spec))?;
-            if self.multiplexer.as_ref().and_then(|m| m.pane(id)).is_none() {
-                return Err(RpcError::invalid("not enough space"));
-            }
-            if self.space.visible {
-                self.relocate_space_pane(id);
-                self.update_space_placements(true)?;
-                self.api_focus_target(id, None)?;
-            }
-            return Ok(json!({"id":id.external(),"label":spec.label}));
+            return self.launch_pane(tab, Some(&spec));
         }
         let id = PaneId::from_external(req.numeric_id("pane")?)
             .ok_or_else(|| RpcError::invalid("invalid pane id"))?;
