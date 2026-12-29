@@ -425,3 +425,83 @@ fn transfer_files(home: &Home) {
         "pane-2",
     ]);
 }
+
+/// End-to-end companion to the packet benchmark. No SSH keys or external
+/// relay required. Compare runs on the same machine and build profile.
+#[cfg(feature = "p2p")]
+#[test]
+#[ignore = "P2P transfer and interactive latency benchmark"]
+fn p2p_transfer_benchmark() {
+    use std::{
+        io::Read,
+        thread,
+        time::{Duration, Instant},
+    };
+    let server = Home::new();
+    let viewer = Home::new();
+    let _a = super::streams::peer(&server, "server");
+    let _b = super::streams::peer(&viewer, "viewer");
+    let invite = server.run(&["pair"]);
+    viewer.run(&["join", invite["invitation"].as_str().unwrap()]);
+    server.run(&["session", "create", "work"]);
+    let info = viewer.run(&["session", "create", "desk"]);
+    viewer.run(&["workspace", "import", "server:work"]);
+    let socket = info["socket"].as_str().unwrap();
+    let call = |method, params| {
+        request(UnixStream::connect(socket).unwrap(), method, &params)
+            .unwrap()
+            .0
+    };
+    let echo = |index| {
+        let marker = format!("input-{index:04}");
+        let start = Instant::now();
+        call(
+            "pane.send",
+            json!({"id":"pane-2","text":format!("echo {marker}"),"submit":true}),
+        );
+        loop {
+            let frame = call("pane.capture", json!({"id":"pane-2"}));
+            if frame["text"].as_str().unwrap().contains(&marker) {
+                return start.elapsed();
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "no echo for {marker}"
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
+    };
+    echo(0);
+    let measure = |name, mut samples: Vec<Duration>| {
+        samples.sort_unstable();
+        let n = samples.len();
+        println!(
+            "{name}: {n} input-to-grid samples, median {:?}, p95 {:?}",
+            samples[n / 2],
+            samples[n * 95 / 100]
+        );
+    };
+    measure("idle", (1..=20).map(echo).collect());
+    let source = viewer.0.path().join("random.bin");
+    let mut bytes = vec![0; 32 * 1024 * 1024];
+    fs::File::open("/dev/urandom")
+        .unwrap()
+        .read_exact(&mut bytes)
+        .unwrap();
+    fs::write(&source, &bytes).unwrap();
+    thread::scope(|scope| {
+        let copy = scope.spawn(|| {
+            let start = Instant::now();
+            let reply = call("workspace.send", json!({"id":"pane-2","path":source}));
+            (reply, start.elapsed())
+        });
+        let mut times = Vec::new();
+        while !copy.is_finished() || times.is_empty() {
+            times.push(echo(21 + times.len()));
+        }
+        let (reply, elapsed) = copy.join().unwrap();
+        measure("uploading", times);
+        println!("32 MiB upload: {:.1} MiB/s", 32.0 / elapsed.as_secs_f64());
+        assert!(fs::read(reply["path"].as_str().unwrap()).unwrap() == bytes);
+    });
+}
