@@ -58,6 +58,21 @@ impl Sockets {
         ))
     }
 
+    // A failed helper leaves the same connection at the front of the queue.
+    // Close waiting clients so they get an error instead of triggering a
+    // restart forever. Bound the work in this event-loop callback.
+    pub fn reject_pending(&self) {
+        for listener in &self.listeners {
+            if listener.set_nonblocking(true).is_ok() {
+                for _ in 0..32 {
+                    if listener.accept().is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     fn reserve(display: u32, path: PathBuf, lock: PathBuf) -> io::Result<Option<Self>> {
         let Some(lock) = claim_lock(lock)? else {
             return Ok(None);
@@ -237,6 +252,22 @@ mod tests {
         drop(sockets);
         assert_eq!(fs::read_to_string(&path).unwrap(), "replacement");
         assert!(!lock.exists());
+    }
+
+    #[test]
+    fn failed_activation_releases_clients_and_allows_another_attempt() {
+        use std::os::unix::net::UnixStream;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("X0");
+        let sockets = Sockets::reserve(0, path.clone(), dir.path().join("lock"))
+            .unwrap()
+            .unwrap();
+        let mut client = UnixStream::connect(&path).unwrap();
+        client.set_nonblocking(true).unwrap();
+        sockets.reject_pending();
+        assert_eq!(client.read(&mut [0]).unwrap(), 0);
+        let _retry = UnixStream::connect(path).unwrap();
+        assert!(sockets.listeners[0].accept().is_ok());
     }
 
     #[test]

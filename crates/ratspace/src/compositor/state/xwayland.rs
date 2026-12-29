@@ -35,7 +35,7 @@ pub(super) struct XWayland {
     tokens: [Option<RegistrationToken>; 2],
     child_pid: Option<u32>,
     runtime: Option<tempfile::TempDir>,
-    exited: channel::Sender<()>,
+    exited: channel::Sender<io::Result<std::process::ExitStatus>>,
     loop_handle: LoopHandle<'static, State>,
 }
 
@@ -125,8 +125,8 @@ impl State {
         if let Err(error) = event_loop
             .handle()
             .insert_source(exit_rx, |event, _, state| {
-                if matches!(event, channel::Event::Msg(())) {
-                    state.handle_xwayland_exit();
+                if let channel::Event::Msg(result) = event {
+                    state.handle_xwayland_exit(result);
                 }
             })
         {
@@ -191,6 +191,7 @@ impl State {
                 }
                 Err(error) => {
                     eprintln!("ratspace: create XWayland runtime: {error}");
+                    xw.sockets.reject_pending();
                     self.rearm_xwayland(RESPAWN_BACKOFF);
                     return;
                 }
@@ -214,29 +215,19 @@ impl State {
                 if let Err(error) = std::thread::Builder::new()
                     .name("ratspace-xwayland".into())
                     .spawn(move || {
-                        match child.wait() {
-                            Ok(status) if status.success() => {}
-                            Ok(status) => {
-                                eprintln!("ratspace: xwayland-satellite exited with {status}")
-                            }
-                            Err(error) => {
-                                eprintln!("ratspace: wait xwayland-satellite: {error}")
-                            }
-                        }
-                        let _ = exited.send(());
+                        let _ = exited.send(child.wait());
                     })
                 {
                     eprintln!("ratspace: watch xwayland-satellite: {error}");
                 }
             }
             Err(error) => {
-                eprintln!("ratspace: start xwayland-satellite: {error}");
-                self.rearm_xwayland(RESPAWN_BACKOFF);
+                self.handle_xwayland_exit(Err(error));
             }
         }
     }
 
-    fn handle_xwayland_exit(&mut self) {
+    fn handle_xwayland_exit(&mut self, result: io::Result<std::process::ExitStatus>) {
         let Some(xw) = self.xwayland.as_mut() else {
             return;
         };
@@ -244,6 +235,16 @@ impl State {
         xw.runtime = None;
         if self.stopped {
             return;
+        }
+        match result {
+            Ok(status) if status.success() => {}
+            failure => {
+                match failure {
+                    Ok(status) => eprintln!("ratspace: xwayland-satellite exited with {status}"),
+                    Err(error) => eprintln!("ratspace: xwayland-satellite: {error}"),
+                }
+                xw.sockets.reject_pending();
+            }
         }
         self.rearm_xwayland(RESPAWN_BACKOFF);
     }
