@@ -26,6 +26,12 @@ pub(in crate::compositor) struct Connection {
 }
 
 #[derive(Default)]
+struct LinkHit {
+    handle: Option<Hover>,
+    line: Option<Connection>,
+}
+
+#[derive(Default)]
 pub(in crate::compositor) struct Guides {
     pub(in crate::compositor) choices: Vec<Choice>,
     pub(in crate::compositor) hover: Option<(Connection, Point, String)>,
@@ -203,7 +209,7 @@ impl State {
         nearest
     }
 
-    fn link_hover(&self, x: f64, y: f64) -> Option<Hover> {
+    fn link_hover(&self, x: f64, y: f64) -> LinkHit {
         let over = match self
             .space
             .at(x, y, &self.window_panes, &self.terminal_visible_panes)
@@ -211,24 +217,35 @@ impl State {
             Some(Target::Terminal(pane)) if self.pane_style.space_frame(false).is_some() => {
                 Some(pane)
             }
-            Some(_) => return None,
+            Some(_) => return LinkHit::default(),
             None => None,
         };
-        let connections = &self.terminal_renderer.as_ref()?.connections;
-        if let Some((_, hover)) = connections
-            .iter()
-            .filter_map(|c| c.hit(x, y, over))
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-        {
-            return Some(hover);
+        let Some(renderer) = &self.terminal_renderer else {
+            return LinkHit::default();
+        };
+        let point = (x.floor() as i64, y.floor() as i64);
+        let mut hit = LinkHit::default();
+        let mut nearest = f64::INFINITY;
+        // Test the stroke and its ends in one pass. Never inspect strokes
+        // through a pane. At crossings, prefer the last line drawn.
+        for &c in &renderer.connections {
+            if let Some((distance, handle)) = c.hit(x, y, over)
+                && distance < nearest
+            {
+                nearest = distance;
+                hit.handle = Some(handle);
+                hit.line = Some(c);
+            } else if over.is_none() && hit.handle.is_none() && c.contains(point) {
+                hit.line = Some(c);
+            }
         }
-        if over.is_some() {
-            return None;
+        if over.is_none() && hit.handle.is_none() {
+            hit.handle = self.link_handle(x, y).map(|handle| Hover {
+                handle,
+                connection: None,
+            });
         }
-        Some(Hover {
-            handle: self.link_handle(x, y)?,
-            connection: None,
-        })
+        hit
     }
 
     fn link_destination(&self, x: f64, y: f64) -> Option<Handle> {
@@ -355,21 +372,10 @@ impl State {
             }
             return true;
         }
-        let next = self.link_hover(x, y);
-        let point = (x.floor() as i64, y.floor() as i64);
-        let connection = next.and_then(|h| h.connection).or_else(|| {
-            let lines = &self.terminal_renderer.as_ref()?.connections;
-            lines
-                .iter()
-                .rev()
-                .find(|c| c.contains(point))
-                .copied()
-                .filter(|_| {
-                    self.space
-                        .at(x, y, &self.window_panes, &self.terminal_visible_panes)
-                        .is_none()
-                })
-        });
+        let LinkHit {
+            handle: next,
+            line: connection,
+        } = self.link_hover(x, y);
         let changed = self.space.guides.hover.as_ref().map(|(c, ..)| *c) != connection;
         if changed {
             self.space.guides.hover = connection.map(|c| {
@@ -379,7 +385,7 @@ impl State {
                     .unwrap_or_else(|| "Pane context".into());
                 (
                     c,
-                    point,
+                    (x.floor() as i64, y.floor() as i64),
                     format!(
                         "{} → {} · {payload}",
                         self.notification_title(a),
@@ -424,7 +430,7 @@ impl State {
                     .space
                     .at(x, y, &self.window_panes, &self.terminal_visible_panes)
                     .is_none()
-                && self.link_hover(x, y).is_none()
+                && self.link_hover(x, y).handle.is_none()
             {
                 self.edit_connection(old, None);
             }
@@ -438,7 +444,7 @@ impl State {
             return false;
         }
         self.space.handle = None;
-        let Some(hover) = self.link_hover(x, y) else {
+        let Some(hover) = self.link_hover(x, y).handle else {
             return false;
         };
         if hover.connection.is_none() && !hover.handle.hit(x, y) {

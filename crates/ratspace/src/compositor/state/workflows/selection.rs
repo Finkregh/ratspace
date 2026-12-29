@@ -83,7 +83,7 @@ impl State {
         self.shell_key_repeat = None;
         self.pane_repeat = None;
         self.space.pending_zoom = 0.;
-        self.space.handle = None;
+        self.cancel_link();
         self.space.last_blank_click = None;
         self.notice = None;
         self.space.snapshots = Some(Selection::Select);

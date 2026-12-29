@@ -171,8 +171,7 @@ impl State {
         let group = mux.tab_for_pane(pane);
         if focused {
             self.space.drag = None;
-            self.space.handle = None;
-            self.space.wire = None;
+            self.cancel_link();
             self.space.temporary_view = None;
         }
         let target = Target::Terminal(pane);
