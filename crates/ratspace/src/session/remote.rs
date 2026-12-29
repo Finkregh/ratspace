@@ -100,6 +100,9 @@ impl Opened {
             bail!("missing remote workspace")
         };
         client.socket().set_read_timeout(None)?;
+        if !key.starts_with("local:") {
+            client.monitor()?;
+        }
         ensure!(
             !meta.generation.is_empty(),
             "missing remote session identity"

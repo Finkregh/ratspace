@@ -57,6 +57,7 @@ struct View {
     follow_new: bool,
     focus: Option<u64>,
     blurred: bool,
+    latency: Option<u64>,
     subscribed: Option<(Vec<u64>, u16, u16)>,
     regions: Vec<layout::Region>,
     bounds: Rect,
@@ -193,6 +194,7 @@ pub fn run(mut client: Client, leader: &str) -> Result<()> {
 
 impl View {
     fn update(&mut self, tx: &Sender, change: Change) -> Result<()> {
+        self.latency = tx.latency_ms();
         match change {
             Change::Workspace(meta) => {
                 if meta.panes.is_empty() {

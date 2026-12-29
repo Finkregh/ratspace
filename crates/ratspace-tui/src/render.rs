@@ -156,10 +156,13 @@ impl View {
                 .collect::<Vec<_>>()
                 .join("  ");
             format!(
-                " {tabs}   {}:{}  {}",
+                " {tabs}   {}:{}  {}{}",
                 meta.host,
                 meta.session,
-                if self.space { "Space" } else { "" }
+                if self.space { "Space  " } else { "" },
+                self.latency
+                    .map(|ms| format!("{ms} ms"))
+                    .unwrap_or_default()
             )
         };
         let (end, y) = b.set_stringn(

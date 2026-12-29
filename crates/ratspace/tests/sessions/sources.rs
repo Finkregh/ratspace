@@ -321,6 +321,7 @@ fn streamed_queries_cross_the_ssh_stdio_bridge() {
         "pane-1",
     ]);
     assert_eq!(run_probe(dir, &info, "via-bridge", "pane-2"), "ssh");
+    until(|| home.run(&["-s", "desk", "workspace", "imports"])[0]["latency_ms"].is_u64());
 }
 
 #[test]

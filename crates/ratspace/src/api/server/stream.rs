@@ -113,6 +113,12 @@ fn read(
         let packet = Packet::read(&mut socket)?;
         let p = packet.pane;
         let msg = match packet.kind {
+            Kind::Ping if caps & wire::LATENCY != 0 => {
+                samples
+                    .send(Sample::Source(packet))
+                    .map_err(|_| anyhow::anyhow!("session ended"))?;
+                continue;
+            }
             Kind::Source if caps & wire::SOURCE_READS != 0 => {
                 super::source::serve(id, packet, tx, &samples, &mut flows)?;
                 continue;
