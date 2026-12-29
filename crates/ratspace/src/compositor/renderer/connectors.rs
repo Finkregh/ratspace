@@ -7,7 +7,7 @@ use crate::config::TransferStyle;
 use route::Route;
 
 use ratatui::{
-    buffer::{Buffer, CellDiffOption},
+    buffer::{Buffer, CellDiffOption, CellWidth},
     layout::Rect,
     style::Color,
     symbols::merge::MergeStrategy,
@@ -397,19 +397,29 @@ pub(super) fn draw_space(
     ports
 }
 
-pub(super) fn draw_wire(cells: &mut Buffer, space: &Space, color: Color, muted: Color) {
-    let caption = |cells: &mut Buffer, (x, y): (i64, i64), label: &str| {
-        let width = (cells.area.width as usize).min(ratatui::text::Line::raw(label).width());
-        let x = x.clamp(0, i64::from(cells.area.width) - width as i64) as u16;
+pub(super) fn draw_wire(renderer: &mut TerminalRenderer, space: &Space) {
+    let color = renderer
+        .palette
+        .resolve_color(Color::Yellow, renderer.ui.text);
+    let muted = renderer.ui.muted;
+    let cells = &mut renderer.cells;
+    let mut caption = |cells: &mut Buffer, (x, y): (i64, i64), label: &str| {
+        let width = cells.area.width.min(label.cell_width());
+        let x = x.clamp(0, i64::from(cells.area.width - width)) as u16;
         let y = if y > 0 { y - 1 } else { y + 1 };
         if let Ok(y) = u16::try_from(y)
             && y < cells.area.height
         {
+            // Component images and scaled text are separate pixel layers above the grid.
+            renderer.pane_fonts.cover(smithay::utils::Rectangle::new(
+                (i32::from(x), i32::from(y)).into(),
+                (i32::from(width), 1).into(),
+            ));
             cells.set_stringn(
                 x,
                 y,
                 label,
-                width,
+                usize::from(width),
                 ratatui::style::Style::default().fg(Color::Black).bg(color),
             );
         }
