@@ -5,7 +5,6 @@ use crate::{compositor::input::PopupSize, multiplexer::Pane};
 use anyhow::{Context, Result};
 use ratatui::buffer::{Buffer, CellWidth};
 use serde_json::{Value, json};
-use std::{os::unix::fs::MetadataExt, path::Path};
 
 fn executable(request: &Request) -> Result<&str, RpcError> {
     let name = request.params["component"]
@@ -14,27 +13,8 @@ fn executable(request: &Request) -> Result<&str, RpcError> {
     if crate::components::Builtin::recognizes(name) {
         return Ok(name);
     }
-    let path = Path::new(name);
-    if !path.is_absolute() || name.chars().any(char::is_control) {
-        return Err(RpcError::invalid(
-            "expected a built-in component or an absolute executable path",
-        ));
-    }
-    if std::env::current_exe().is_ok_and(|bin| bin == path) {
-        return Err(RpcError::invalid(
-            "use a built-in component or a component executable, not Ratspace itself",
-        ));
-    }
-    let metadata = path
-        .metadata()
-        .map_err(|_| RpcError::not_found("executable"))?;
-    if !metadata.is_file()
-        || metadata.mode() & 0o100 == 0
-        || metadata.uid() != smithay::reexports::rustix::process::geteuid().as_raw()
-    {
-        return Err(RpcError::invalid(
-            "expected an executable owned by the Ratspace user",
-        ));
+    if crate::config::registered_id(name).is_none() {
+        crate::components::check_executable(name)?;
     }
     Ok(name)
 }

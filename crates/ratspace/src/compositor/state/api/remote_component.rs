@@ -12,7 +12,7 @@ use ratspace_protocol::{
 };
 use std::{sync::mpsc::SyncSender, time::Instant};
 
-fn runs_at_source(name: &str) -> bool {
+fn builtin_at_source(name: &str) -> bool {
     use clap::ValueEnum;
     matches!(
         Builtin::from_str(name, false),
@@ -30,15 +30,52 @@ fn runs_at_source(name: &str) -> bool {
 }
 
 impl State {
+    pub(in crate::compositor::state) fn launch_at_source(
+        &mut self,
+        name: &str,
+        popup: bool,
+    ) -> bool {
+        if self.api.imports.is_empty() {
+            return false;
+        }
+        let req = Request {
+            jsonrpc: "2.0".into(),
+            id: Value::Null,
+            method: "component.open".into(),
+            params: json!({"component": name, "popup": popup}),
+        };
+        match self.queue_remote_component(
+            &req,
+            None,
+            Instant::now() + ratspace_component::workspace::REQUEST_TIMEOUT,
+        ) {
+            Ok(queued) => queued,
+            Err(e) => {
+                self.notify(
+                    super::Kind::Warning,
+                    "Component unavailable",
+                    e.message,
+                    None,
+                );
+                true
+            }
+        }
+    }
+
     pub(super) fn queue_remote_component(
         &mut self,
         req: &Request,
-        reply: &SyncSender<Response>,
+        reply: Option<&SyncSender<Response>>,
         deadline: Instant,
     ) -> Result<bool, RpcError> {
-        let Some(name) = req.params["component"]
-            .as_str()
-            .filter(|n| runs_at_source(n))
+        let Some(name) =
+            req.params["component"].as_str().filter(|n| {
+                builtin_at_source(n)
+                    || (crate::config::registered_id(n).is_some()
+                        && self.host.components.get(n).is_none_or(|entry| {
+                            entry.placement == crate::config::Placement::Source
+                        }))
+            })
         else {
             return Ok(false);
         };
@@ -120,7 +157,7 @@ impl State {
                 popup,
             }),
             request: req.id.clone(),
-            reply: reply.clone(),
+            reply: reply.cloned(),
             deadline,
         });
         Ok(true)
@@ -161,7 +198,7 @@ impl State {
             }
             ComponentRequest::Open { token, name } => {
                 let result = if let Some(source) = local(target)
-                    && runs_at_source(&name)
+                    && (builtin_at_source(&name) || self.host.components.allows_launch(&name))
                     && !self.workspace_focus_blocked()
                 {
                     let original = self.multiplexer.as_ref()?.active_pane_id();
@@ -189,7 +226,15 @@ impl State {
                             .ok_or_else(|| "Component unavailable".into())
                     })
                 } else {
-                    Err("Remote component or source unavailable".into())
+                    if crate::config::registered_id(&name).is_some()
+                        && !self.host.components.allows_launch(&name)
+                    {
+                        Err(format!(
+                            "Register {name} with placement = \"source\" on the source host and reload Ratspace"
+                        ))
+                    } else {
+                        Err("Remote component or source unavailable".into())
+                    }
                 };
                 Some(ComponentReply { token, result })
             }
@@ -220,11 +265,22 @@ impl State {
         if result.is_err() && matches!(launch.kind, LaunchKind::Shell) {
             self.discard_unused_import(key);
         }
+        let Some(reply) = launch.reply else {
+            if let Err(e) = result {
+                self.notify(
+                    super::Kind::Warning,
+                    "Component unavailable",
+                    e.message,
+                    None,
+                );
+            }
+            return;
+        };
         let response = match result {
             Ok(value) => Response::success(launch.request, value),
             Err(e) => Response::error(launch.request, e.code, e.message),
         };
-        let _ = launch.reply.try_send(response);
+        let _ = reply.try_send(response);
     }
 
     fn finish_remote_component(

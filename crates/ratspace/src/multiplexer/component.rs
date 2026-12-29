@@ -69,6 +69,14 @@ impl Component {
                 name,
             ]);
             cmd
+        } else if name.starts_with('@') {
+            let entry = host
+                .components
+                .get(name)
+                .with_context(|| format!("Component {name} isn't registered on this host"))?;
+            crate::components::check_executable(&entry.executable)
+                .map_err(|error| anyhow::anyhow!("{name}: {}", error.message))?;
+            Command::new(&entry.executable)
         } else {
             Command::new(name)
         };

@@ -89,6 +89,7 @@ impl Layout {
                 ensure!(
                     (matches!(c.name.as_str(), "preview" | "artifacts")
                         || Builtin::recognizes(&c.name)
+                        || crate::config::registered_id(&c.name).is_some()
                         || (std::path::Path::new(&c.name).is_absolute()
                             && !c.name.chars().any(char::is_control)))
                         && c.file.as_ref().is_none_or(|file| matches!(

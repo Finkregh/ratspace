@@ -147,7 +147,7 @@ Set `visible: true` on `pane.capture` or `pane.send` to reject a hidden terminal
 {"jsonrpc":"2.0","id":1,"method":"component.open","params":{"component":"explorer","id":"pane-1"}}
 ```
 
-Use a built-in name or an absolute path to an executable you own. Explorer
+Use a built-in name, a registered `@name` or an absolute path to an executable you own. Explorer
 accepts an absolute `file` path. Reopening the same component from the same
 source in the same tab replaces its process. The API returns at launch.
 The CLI also waits for `component.get` to report the new PID and `ready: true`.

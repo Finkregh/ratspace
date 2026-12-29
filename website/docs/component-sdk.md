@@ -202,6 +202,30 @@ reject absolute paths, symlinks and `..`. Each result is limited to 512 KiB.
 Git returns complete records with repository-relative paths. If three reads
 are already running on the host, retry later.
 
+## Run a component on the source machine
+
+For a tool that needs the full repository, install its binary on the machine
+that owns the pane. Register it in that machine's [config](configuration.md).
+
+```toml
+[components.registered.git-panel]
+executable = "/home/me/.local/bin/git-panel"
+placement = "source"
+```
+
+Run `ratspace reload` there. From your desktop, use the imported pane's local ID.
+
+```sh
+ratspace component run @git-panel --pane pane-2
+```
+
+The host starts its own copy in the pane's directory. Only the name travels
+over the connection. Register only tools you trust, since connected viewers
+can launch them with your user permissions. The default placement is `"local"`.
+
+Register the same name locally to show it in the component picker. Set
+`placement = "source"` on both machines to follow the selected pane.
+
 ## Give an agent a task
 
 Try this prompt in an agent running inside Ratspace.

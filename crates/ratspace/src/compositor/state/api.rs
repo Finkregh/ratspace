@@ -271,7 +271,7 @@ impl State {
                         {
                             match state.queue_remote_component(
                                 &request,
-                                &message.reply,
+                                Some(&message.reply),
                                 message.deadline,
                             ) {
                                 Ok(true) => return,
@@ -510,7 +510,7 @@ impl State {
                 {"method":"component.title","description":"Set the caption next to a component name"},
                 {"method":"component.publish","description":"Publish a component value to downstream components"},
                 {"method":"component.snapshot","description":"Read the workspace filtered to connected sources"},
-                {"method":"component.list","description":"List available built-in components"},
+                {"method":"component.list","description":"List built-in and registered components"},
                 {"method":"component.scope","description":"Set the component lifetime when its data scope changes"},
                 {"method":"component.get", "description":"Inspect a component pane and optionally read its rendered text"},
                 {"method":"component.open", "description":"Open or reload a component beside a pane"},
@@ -636,7 +636,7 @@ impl State {
                 self.notification_request(request)
             }
             "timeline.list" => Ok(self.api.timeline.list(request.selector()?)),
-            "component.list" => Ok(json!(crate::components::Builtin::catalog())),
+            "component.list" => Ok(Value::Array(self.host.components.catalog())),
             "component.get" => self.api_get_component(request),
             "component.scope" => {
                 let id = PaneId::from_external(request.numeric_id("pane")?)

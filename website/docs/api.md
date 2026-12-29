@@ -99,7 +99,7 @@ ratspace snapshot delete second
 
 ## Native components
 
-Run `ratspace component list` to see the [built-in components](components.md). In a Git project with modified files, try connecting Explorer to Diff. Replace the example pane IDs with the ones each command prints.
+Run `ratspace component list` to see [built-in](components.md) and [registered components](component-sdk.md#run-a-component-on-the-source-machine). In a Git project with modified files, try connecting Explorer to Diff. Replace the example pane IDs with the ones each command prints.
 
 ```sh
 ratspace component run explorer --pane pane-1

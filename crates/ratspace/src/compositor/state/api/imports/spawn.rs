@@ -78,7 +78,7 @@ impl State {
             token,
             kind: LaunchKind::Shell,
             request: request.id.clone(),
-            reply: reply.clone(),
+            reply: Some(reply.clone()),
             deadline,
         });
         Ok(())

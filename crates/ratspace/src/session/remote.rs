@@ -130,7 +130,7 @@ pub(crate) struct Launch {
     pub token: u64,
     pub kind: LaunchKind,
     pub request: serde_json::Value,
-    pub reply: mpsc::SyncSender<crate::api::Response>,
+    pub reply: Option<mpsc::SyncSender<crate::api::Response>>,
     pub deadline: std::time::Instant,
 }
 

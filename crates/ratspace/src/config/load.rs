@@ -84,6 +84,7 @@ impl Config {
     #[optimize(size)]
     fn validate(&self) -> Result<()> {
         self.notifications.validate()?;
+        self.components.validate()?;
         anyhow::ensure!(
             !self.keyboard.layout.contains('\0'),
             "keyboard.layout cannot contain a NUL character"

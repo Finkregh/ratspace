@@ -46,7 +46,9 @@ fn recent(name: &str) -> Option<std::path::PathBuf> {
 }
 
 pub(crate) fn remember(name: &str) {
-    if name == "picker" || !super::Builtin::recognizes(name) {
+    if name == "picker"
+        || (!super::Builtin::recognizes(name) && crate::config::registered_id(name).is_none())
+    {
         return;
     }
     if let Some(path) = recent(name)

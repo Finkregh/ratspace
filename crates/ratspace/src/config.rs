@@ -5,6 +5,8 @@ use serde::Deserialize;
 use crate::multiplexer::MultiplexerAction;
 
 mod animations;
+mod components;
+pub(crate) use components::{Components, Placement, RemoteRead, registered_id};
 mod load;
 mod notifications;
 pub(crate) use notifications::{Corner, NotificationConfig};
@@ -381,17 +383,4 @@ pub(crate) struct MultiplexerBinding {
     /// Popup dimensions in percent of the workspace.
     pub(crate) width: Option<u8>,
     pub(crate) height: Option<u8>,
-}
-
-#[derive(Debug, Default, Deserialize, Clone)]
-pub(crate) struct Components {
-    #[serde(default)]
-    pub remote_reads: Vec<RemoteRead>,
-}
-
-#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub(crate) enum RemoteRead {
-    GitStatus,
-    ReadFile,
 }

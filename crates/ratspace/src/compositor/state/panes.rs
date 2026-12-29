@@ -422,6 +422,9 @@ impl State {
         {
             return self.request_close_pane(id);
         }
+        if self.launch_at_source(name, popup.is_some()) {
+            return Ok(());
+        }
         self.split_active_pane(
             Split::Component(
                 Launch {

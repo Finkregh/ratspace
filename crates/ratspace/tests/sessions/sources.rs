@@ -73,3 +73,63 @@ fn same_sdk_reads_local_and_imported_inputs_with_owner_permission() {
     home.run(&["-s", "work", "reload"]);
     assert_eq!(probe("remote-result", "pane-2"), "work");
 }
+
+#[test]
+fn remote_launch_requires_a_host_approved_registration_and_never_sends_a_path() {
+    let home = Home::new();
+    let dir = home.0.path();
+    home.run(&["session", "create", "work"]);
+    home.run(&["session", "create", "desk"]);
+    let local = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    let host = |args: &[&str]| home.run(&[&["-s", "work"][..], args].concat());
+    host(&[
+        "send",
+        "-b",
+        "pane-1",
+        "--submit",
+        "mkdir repo && cd repo && touch ready",
+    ]);
+    until(|| dir.join("repo/ready").is_file());
+    local(&["workspace", "import", "local:work", "--pane", "pane-1"]);
+    let script = dir.join("report");
+    fs::write(
+        &script,
+        "#!/bin/sh\npwd > where\nexec \"$RATSPACE_BIN\" builtin processes\n",
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    let config = dir.join("ratspace/ratspace.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let register = |placement: &str| {
+        fs::write(
+            &config,
+            format!(
+                "[components.registered.report]\nexecutable = '{}'\nplacement = '{placement}'\n",
+                script.display()
+            ),
+        )
+        .unwrap();
+        host(&["reload"]);
+    };
+    let args = ["component", "run", "@report", "--pane", "pane-2"];
+    register("local");
+    home.fails(&[&["-s", "desk"][..], &args].concat());
+    assert!(!dir.join("repo/where").exists());
+    register("source");
+    let opened = local(&args);
+    assert_eq!(opened["remote"], "local:work");
+    assert_eq!(opened["component"], "@report");
+    assert_eq!(opened["ready"], true);
+    assert_eq!(
+        fs::read_to_string(dir.join("repo/where")).unwrap().trim(),
+        dir.join("repo").to_str().unwrap()
+    );
+    assert!(
+        host(&["component", "list"])
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["name"] == "@report")
+    );
+    assert_eq!(local(&args)["id"], opened["id"]);
+}

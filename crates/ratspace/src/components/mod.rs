@@ -26,6 +26,34 @@ pub(crate) use monitor::PANEL;
 pub(crate) use notifications::signal_notice;
 use ratspace_component::{ports::Port, workspace::Scope};
 
+pub(crate) fn check_executable(name: &str) -> Result<(), crate::api::RpcError> {
+    use crate::api::RpcError;
+    use std::{os::unix::fs::MetadataExt, path::Path};
+    let path = Path::new(name);
+    if !path.is_absolute() || name.chars().any(char::is_control) {
+        return Err(RpcError::invalid(
+            "expected a built-in component or an absolute executable path",
+        ));
+    }
+    if std::env::current_exe().is_ok_and(|bin| bin == path) {
+        return Err(RpcError::invalid(
+            "use a built-in component or a component executable, not Ratspace itself",
+        ));
+    }
+    let metadata = path
+        .metadata()
+        .map_err(|_| RpcError::not_found("executable"))?;
+    if !metadata.is_file()
+        || metadata.mode() & 0o100 == 0
+        || metadata.uid() != smithay::reexports::rustix::process::geteuid().as_raw()
+    {
+        return Err(RpcError::invalid(
+            "expected an executable owned by the Ratspace user",
+        ));
+    }
+    Ok(())
+}
+
 const DIFF: Port<String> = Port::state("diff");
 const TEXT_INPUT: Port<String> = Port::state("text");
 const SCREENSHOT: Port<String> = Port::state("screenshot");

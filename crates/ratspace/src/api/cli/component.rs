@@ -31,7 +31,7 @@ pub(crate) enum ComponentCommand {
     },
     /// Follow an output, including any current state, as newline-delimited JSON.
     Watch { pane: String, name: String },
-    /// List built-in components.
+    /// List built-in and registered components.
     List,
     /// Choose a component interactively for the source pane.
     Pick {
@@ -40,7 +40,7 @@ pub(crate) enum ComponentCommand {
     },
     /// Build and open a project or executable. Repeating the command reloads its pane.
     Run {
-        /// Cargo project directory, Cargo.toml, built executable, or built-in name from component list.
+        /// Cargo project, executable, built-in name or registered @name.
         #[arg(default_value = ".")]
         path: PathBuf,
         /// Choose a binary in projects with several targets.
@@ -126,7 +126,8 @@ pub(super) fn new(path: PathBuf, sdk: Option<PathBuf>, json: bool) -> Result<()>
 pub(super) fn executable(path: &Path, bin: Option<&str>) -> Result<String> {
     if bin.is_none()
         && let Some(name) = path.to_str()
-        && crate::components::Builtin::recognizes(name)
+        && (crate::components::Builtin::recognizes(name)
+            || crate::config::registered_id(name).is_some())
     {
         return Ok(name.into());
     }
