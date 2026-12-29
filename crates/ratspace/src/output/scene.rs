@@ -209,7 +209,7 @@ where
             Kind::Unspecified,
         )));
     };
-    state.alignment_guides(|rect| guide(Id::new(), rect));
+    state.alignment_guides(&mut guide);
     state.selection_edges(guide);
     if let Some(rect) = state
         .cast_outline()

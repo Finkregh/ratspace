@@ -1,7 +1,10 @@
 //! Snap to visible edges and centers. All distances are measured from the grab,
 //! so snapping never changes the pointer's origin or accumulates rounding errors.
 use super::{Drag, PaneId, State, Target};
-use smithay::utils::{Physical, Rectangle};
+use smithay::{
+    backend::renderer::element::Id,
+    utils::{Physical, Rectangle},
+};
 
 type Point = (f64, f64);
 type Span = [f64; 2];
@@ -20,6 +23,8 @@ pub(in crate::compositor) struct Alignment {
     cell: [f64; 2],
     offset: Point,
     lines: [Option<Line>; 2],
+    // A guide that stays put while the pointer moves causes no new damage.
+    ids: [Option<Id>; 2],
 }
 
 impl State {
@@ -62,10 +67,11 @@ impl State {
             cell: [cw, ch],
             offset: (0., 0.),
             lines: [None; 2],
+            ids: [None, None],
         })
     }
 
-    pub(crate) fn alignment_guides(&self, mut draw: impl FnMut(Rectangle<i32, Physical>)) {
+    pub(crate) fn alignment_guides(&self, mut draw: impl FnMut(Id, Rectangle<i32, Physical>)) {
         let Some(Drag::Item { alignment, .. } | Drag::Resize { alignment, .. }) = &self.space.drag
         else {
             return;
@@ -78,7 +84,9 @@ impl State {
         let origin = [self.space.x.floor(), self.space.y.floor()];
         let extent = [self.output_size.0 as i32, self.output_size.1 as i32];
         for (axis, line) in alignment.lines.iter().enumerate() {
-            let Some(line) = line else { continue };
+            let (Some(line), Some(id)) = (line, &alignment.ids[axis]) else {
+                continue;
+            };
             let other = 1 - axis;
             let pixel = |i: usize, n: f64| ((n - origin[i]) * cells[i]).round() as i32;
             let at = pixel(axis, line.at);
@@ -92,7 +100,7 @@ impl State {
             } else {
                 ((from, at), (to - from, 1))
             };
-            draw(Rectangle::new(pos.into(), size.into()));
+            draw(id.clone(), Rectangle::new(pos.into(), size.into()));
         }
     }
 }
@@ -100,7 +108,13 @@ impl State {
 impl Alignment {
     fn snap(&self, axis: usize, delta: f64, resizing: bool) -> (f64, Option<Line>) {
         let [lo, hi] = self.bounds[axis];
-        let mut best = 6. / self.cell[axis];
+        // Pure horizontal movement must never shift a pane vertically (and
+        // vice versa), even when several grid cells fit inside the snap radius.
+        let mut best = if delta.round() == 0. {
+            0.
+        } else {
+            6. / self.cell[axis]
+        };
         let mut result = delta.round();
         let mut line = None;
         for rect in &self.peers {
@@ -152,6 +166,7 @@ impl Alignment {
             }
             for (axis, line) in lines.iter_mut().enumerate() {
                 if let Some(line) = line {
+                    self.ids[axis].get_or_insert_with(Id::new);
                     let i = 1 - axis;
                     let [lo, hi] = self.bounds[i];
                     line.span[0] = line.span[0].min(if resizing { lo } else { lo + delta[i] });
@@ -179,6 +194,7 @@ impl Alignment {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     fn grab() -> Alignment {
         Alignment {
             start: (1., 2.),
@@ -187,8 +203,10 @@ mod tests {
             cell: [6., 10.],
             offset: (0., 0.),
             lines: [None; 2],
+            ids: [None, None],
         }
     }
+
     #[test]
     fn snaps_both_axes_and_releases_without_drift() {
         let mut drag = grab();
@@ -199,6 +217,19 @@ mod tests {
         assert_eq!(drag.update((1., 2.), false, false).0, (-3., -2.));
         assert_eq!(drag.offset(), (0., 0.));
     }
+
+    #[test]
+    fn moving_along_one_axis_does_not_snap_the_other_at_minimum_zoom() {
+        let mut drag = grab();
+        drag.cell = [3., 6.];
+        drag.peers[0][0] = [1., 21.];
+        assert_eq!(drag.update((1., 4.), false, false).0, (0., 2.));
+        assert!(drag.lines[0].is_none());
+        let id = drag.ids[1].clone().unwrap();
+        drag.update((1., 5.), false, false);
+        assert_eq!(drag.ids[1].as_ref(), Some(&id));
+    }
+
     #[test]
     fn centers_respect_cell_parity_and_resizing_uses_far_edges_only() {
         let mut drag = grab();
