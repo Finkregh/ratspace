@@ -1,11 +1,26 @@
 //! Resolve pane ownership on the compositor thread. File and socket I/O stays on workers.
-use super::{PaneId, State};
+use super::{Kind, PaneId, State};
 use crate::api::server::files::{Event, Host, Request, Selection, Target};
 use anyhow::{Context, Result, ensure};
 
 impl State {
     pub(super) fn file_event(&mut self, event: Event) {
         match event {
+            Event::Finished(id, result) => match result {
+                Ok(path) => self.notify(
+                    Kind::Success,
+                    "File transferred",
+                    path.display().to_string(),
+                    Some(id),
+                ),
+                Err(error) => self.notify(
+                    Kind::Warning,
+                    "Transfer failed",
+                    error.to_string(),
+                    Some(id),
+                ),
+            },
+
             Event::Resolve(request, reply) => {
                 let _ = reply.send(self.file_target(request));
             }
@@ -41,6 +56,25 @@ impl State {
                 })();
                 let _ = reply.send(result);
             }
+        }
+    }
+
+    pub(in crate::compositor::state) fn drop_file(
+        &mut self,
+        id: PaneId,
+        payload: crate::api::server::files::Payload,
+    ) {
+        let start = || {
+            let tx = self.api.dispatch.clone().context("session unavailable")?;
+            let target = self.file_target(Request {
+                pane: id.number(),
+                generation: None,
+                selection: None,
+            })?;
+            crate::api::server::files::start(tx, id, target, payload)
+        };
+        if let Err(e) = start() {
+            self.file_event(Event::Finished(id, Err(e)));
         }
     }
 

@@ -35,6 +35,7 @@ pub(super) enum Destination {
     Host,
     Client(OwnedFd),
     Terminal(PaneId),
+    Image(PaneId, u64),
     Share(u64),
 }
 
@@ -63,6 +64,15 @@ impl Worker {
                         }
                         Job::Transfer(input, destination) => (input, destination),
                     };
+                    if let Destination::Image(id, generation) = destination {
+                        if let Input::Client(reader) = input {
+                            let data = read_bytes(reader, 16 * 1024 * 1024)
+                                .map(Arc::from)
+                                .map_err(Into::into);
+                            let _ = sender.send(Message::Image(id, generation, data));
+                        }
+                        continue;
+                    }
                     let text = match input {
                         Input::Host => host.as_mut().and_then(|host| host.get_contents().ok()),
                         Input::Client(reader) => read_client(reader).ok(),
@@ -84,6 +94,7 @@ impl Worker {
                         continue;
                     };
                     match destination {
+                        Destination::Image(..) => unreachable!(),
                         Destination::Host => {
                             if let Some(host) = host.as_mut() {
                                 let _ = host.set_contents(text);
@@ -129,7 +140,11 @@ impl Drop for Worker {
     }
 }
 
-pub(super) fn read_client(mut reader: UnixStream) -> io::Result<String> {
+pub(super) fn read_client(reader: UnixStream) -> io::Result<String> {
+    String::from_utf8(read_bytes(reader, MAX_BYTES)?).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
+fn read_bytes(mut reader: UnixStream, limit: usize) -> io::Result<Vec<u8>> {
     let deadline = Instant::now() + TIMEOUT;
     let mut bytes = Vec::new();
     let mut buf = [0; 8192];
@@ -139,12 +154,12 @@ pub(super) fn read_client(mut reader: UnixStream) -> io::Result<String> {
         if n == 0 {
             break;
         }
-        if bytes.len() + n > MAX_BYTES {
+        if bytes.len() + n > limit {
             return Err(io::ErrorKind::FileTooLarge.into());
         }
         bytes.extend_from_slice(&buf[..n]);
     }
-    String::from_utf8(bytes).map_err(|_| io::ErrorKind::InvalidData.into())
+    Ok(bytes)
 }
 
 pub(super) fn write_client(fd: OwnedFd, mut data: &[u8]) -> io::Result<()> {

@@ -54,6 +54,7 @@ enum Message {
     Export(u64),
     Share(u64, String),
     Paste(PaneId, String),
+    Image(PaneId, u64, Result<Arc<[u8]>>),
 }
 
 pub(super) struct Clipboard {
@@ -61,6 +62,7 @@ pub(super) struct Clipboard {
     ext: ext_data_control::DataControlState,
     staged: staged::Staged,
     client_type: Option<String>,
+    image_type: Option<String>,
     generation: u64,
     saving_screenshot: bool,
     sender: channel::Sender<Message>,
@@ -82,6 +84,24 @@ impl Clipboard {
             .insert_source(receiver, |event, _, state| match event {
                 channel::Event::Msg(Message::Screenshot(generation, result)) => {
                     state.finish_screenshot(generation, result);
+                }
+                channel::Event::Msg(Message::Image(id, generation, result))
+                    if state.clipboard.generation == generation
+                        && state.focused_pane_id() == Some(id)
+                        && !state.viewing_session()
+                        && state.host_clipboard_focus() != Some(false) =>
+                {
+                    match result {
+                        Ok(data) => {
+                            state.drop_file(id, crate::api::server::files::Payload::Image(data))
+                        }
+                        Err(e) => state.notify(
+                            crate::notifications::appearance::Kind::Warning,
+                            "Paste failed",
+                            e.to_string(),
+                            Some(id),
+                        ),
+                    }
                 }
                 channel::Event::Msg(Message::Paste(id, text)) => state.paste_text(id, &text),
                 channel::Event::Msg(Message::Share(generation, text))
@@ -110,6 +130,7 @@ impl Clipboard {
             ext: ext_data_control::DataControlState::new::<State, _>(display, None, |_| true),
             staged: Default::default(),
             client_type: None,
+            image_type: None,
             generation: 0,
             saving_screenshot: false,
             worker: Worker::new(sender.clone())?,
@@ -187,6 +208,7 @@ impl State {
     fn offer(&mut self, offer: Offer) {
         self.clipboard.generation = self.clipboard.generation.wrapping_add(1);
         self.clipboard.client_type = None;
+        self.clipboard.image_type = None;
         set_data_device_selection(
             &self.display_handle,
             &self.seat,
@@ -260,13 +282,23 @@ impl State {
                 .clipboard
                 .worker
                 .transfer(Input::Host, Destination::Terminal(id)),
+            Some(Offer::Png(bytes)) => {
+                self.drop_file(id, crate::api::server::files::Payload::Image(bytes))
+            }
+            None if self.clipboard.image_type.is_some() => {
+                self.read_client(Destination::Image(id, self.clipboard.generation))
+            }
             None => self.read_client(Destination::Terminal(id)),
             _ => {}
         }
     }
 
     fn read_client(&mut self, destination: Destination) {
-        let Some(mime) = self.clipboard.client_type.clone() else {
+        let mime = match destination {
+            Destination::Image(..) => &self.clipboard.image_type,
+            _ => &self.clipboard.client_type,
+        };
+        let Some(mime) = mime.clone() else {
             return;
         };
         let Ok((reader, writer)) = std::os::unix::net::UnixStream::pair() else {
@@ -327,7 +359,12 @@ impl SelectionHandler for State {
             return;
         }
         self.clipboard.generation = self.clipboard.generation.wrapping_add(1);
-        self.clipboard.client_type = source.and_then(|source| preferred_type(&source.mime_types()));
+        let types = source.map(|s| s.mime_types()).unwrap_or_default();
+        self.clipboard.client_type = preferred_type(&types);
+        self.clipboard.image_type = ["image/png", "image/jpeg", "image/webp"]
+            .iter()
+            .find_map(|m| types.iter().find(|t| t.eq_ignore_ascii_case(m)))
+            .cloned();
         if !self.viewing_session()
             && (self.clipboard.host_focused || self.sharing_clipboard())
             && self.clipboard.client_type.is_some()

@@ -52,6 +52,7 @@ pub(crate) enum Target {
 }
 
 pub(crate) enum Event {
+    Finished(PaneId, Result<PathBuf>),
     Resolve(Request, SyncSender<Result<Target>>),
     Deliver(
         PaneId,
@@ -184,6 +185,62 @@ pub(crate) fn handle(req: &crate::api::Request, tx: &Sender<Dispatch>) -> Result
         file,
         req.params["paste"] == true,
     )
+}
+
+pub(crate) enum Payload {
+    Image(std::sync::Arc<[u8]>),
+}
+
+pub(crate) fn start(
+    tx: Sender<Dispatch>,
+    pane: PaneId,
+    target: Target,
+    payload: Payload,
+) -> Result<()> {
+    let permit = slot()?;
+    std::thread::Builder::new()
+        .name("file-transfer".into())
+        .spawn(move || {
+            let _permit = permit;
+            let result = copy(&tx, target, payload);
+            let _ = tx.send(Dispatch::Files(Event::Finished(pane, result)));
+        })?;
+    Ok(())
+}
+
+fn copy(tx: &Sender<Dispatch>, target: Target, payload: Payload) -> Result<PathBuf> {
+    use std::io::Write;
+    let path = match payload {
+        Payload::Image(bytes) => {
+            ensure!(
+                bytes.len() <= 16 * 1024 * 1024,
+                "clipboard image exceeds 16 MiB"
+            );
+            let name = match image::guess_format(&bytes)? {
+                image::ImageFormat::Png => "clipboard.png",
+                image::ImageFormat::Jpeg => "clipboard.jpg",
+                image::ImageFormat::WebP => "clipboard.webp",
+                _ => anyhow::bail!("unsupported clipboard image"),
+            };
+            let size = bytes.len() as u64;
+            if let Target::Remote(host) = target {
+                return host.put(name.into(), size, &bytes[..], true);
+            }
+            let mut sink = Inbox::new(name, size)?;
+            sink.file.write_all(&bytes)?;
+            sink.finish()?
+        }
+    };
+    match target {
+        Target::Local { id, app, .. } => {
+            deliver(tx, id, app, &path)?;
+            Ok(path)
+        }
+        Target::Remote(host) => {
+            let file = open(&path)?;
+            host.put(filename(&path)?, file.metadata()?.len(), file, true)
+        }
+    }
 }
 
 #[cfg(test)]

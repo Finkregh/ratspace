@@ -133,3 +133,34 @@ fn pane_screenshot_clips_at_the_space_viewport() {
     let (w, h) = image::image_dimensions(capture(&info, &viewer)).unwrap();
     assert!(w < 600 && h < 480, "{w}x{h}");
 }
+
+#[test]
+fn pasting_a_screenshot_copies_pixels_to_the_imported_terminal_host_without_submitting() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    home.run(&["open", "work"]);
+    let info = home.run(&["open", "desk"]);
+    let desk = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    let viewer = Viewer::attach(&info);
+    desk(&["workspace", "import", "local:work"]);
+    desk(&["pane", "focus", "pane-2"]);
+    viewer.key(PRINT, true);
+    viewer.key(PRINT, false);
+    let png = capture(&info, &viewer);
+    for key in [37, 64, 55] {
+        viewer.key(key, true);
+    }
+    for key in [55, 64, 37] {
+        viewer.key(key, false);
+    }
+    let path = home.0.path().join("Downloads/Ratspace/clipboard.png");
+    until(|| path.is_file());
+    assert_eq!(std::fs::read(path).unwrap(), std::fs::read(png).unwrap());
+    until(|| {
+        home.run(&["-s", "work", "capture", "-b", "pane-1"])["text"]
+            .as_str()
+            .unwrap()
+            .trim_end()
+            .ends_with("clipboard.png")
+    });
+}
