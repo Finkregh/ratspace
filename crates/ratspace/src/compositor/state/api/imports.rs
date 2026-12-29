@@ -272,15 +272,23 @@ impl State {
             Message::Update(Change::Workspace(meta)) => self.project(&key, Arc::new(meta), None),
             Message::Update(Change::Grid(id, update)) => {
                 let target = self.multiplexer.as_mut().and_then(|mux| {
-                    mux.panes_mut()
-                        .find_map(|p| p.remote_mut().filter(|r| r.id == id && r.key == key))
+                    mux.entries_mut().find_map(|(pane, p)| {
+                        let remote = p.remote_mut().filter(|r| r.id == id && r.key == key)?;
+                        Some((pane, remote))
+                    })
                 });
+                let activity = target
+                    .as_ref()
+                    .filter(|(_, r)| r.is_terminal())
+                    .map(|(pane, _)| *pane);
                 // Lost credit or an invalid delta needs a new full frame on reconnect.
                 let legacy = c.capabilities & ratspace_protocol::TERMINAL == 0;
-                if target.is_some_and(|r| r.update(update, legacy).is_err())
+                if target.is_some_and(|(_, r)| r.update(update, legacy).is_err())
                     || c.sender.as_ref().is_some_and(|tx| tx.ack(id).is_err())
                 {
                     c.interrupt();
+                } else if let Some(pane) = activity {
+                    self.note_background_output(pane, std::time::Instant::now());
                 }
                 self.queue_terminal_redraw();
                 Ok(())

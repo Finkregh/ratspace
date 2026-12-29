@@ -127,7 +127,7 @@ Shortcuts use unshifted characters. On AZERTY, rebind the tab shortcuts to the s
 
 ## Status bar
 
-Click a tab to switch or a task to focus its pane. A pulsing dot means work is in progress, ✓ means done and ! means a pane needs attention.
+Click a tab to switch or a task to focus its pane. A green dot under a tab marks recent terminal output. A pulsing dot means work is in progress, ✓ means done and ! means a pane needs attention.
 
 Hold the leader to open the **minimap**. Click a pane to focus it. In Space, click empty space to jump there or drag the yellow viewport to pan. Remote panes use their machine colors.
 

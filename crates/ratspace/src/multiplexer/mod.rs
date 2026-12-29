@@ -507,6 +507,10 @@ impl Multiplexer {
         self.tabs.iter().any(|t| t.id == id)
     }
 
+    pub(crate) fn tab_id_for_pane(&self, pane: PaneId) -> Option<PaneId> {
+        Some(self.tabs[self.tab_for_pane(pane)?].id)
+    }
+
     pub(crate) fn active_tab_id(&self) -> PaneId {
         self.active_tab().id
     }

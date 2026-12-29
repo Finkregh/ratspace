@@ -37,7 +37,7 @@ impl State {
                 self.request_redraw();
             }
         }
-        self.sync_panel();
+        self.sync_panel(now);
         if self.fullscreen.is_none() && self.space.visible {
             self.update_space_zoom()?;
             self.animate_space()?;
@@ -194,6 +194,9 @@ impl State {
                     OutputPoll::Data(bytes) => {
                         if !received {
                             self.schedule_save();
+                            if !headless && !component && focused != Some(pane_id) {
+                                self.note_background_output(pane_id, now);
+                            }
                         }
                         received = true;
                         self.stream_terminal(pane_id, &bytes);

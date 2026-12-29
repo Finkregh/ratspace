@@ -415,6 +415,16 @@ impl Painter {
                 first = first.min(left);
                 last = last.max(right);
             }
+            if item.recent_output {
+                let size = (3 * unit).min(self.cell);
+                rect(
+                    left + (self.cell - size) / 2,
+                    h.saturating_sub(size + unit),
+                    size,
+                    size,
+                    Tone::Success,
+                );
+            }
             if item.selected {
                 rect(
                     left,
@@ -468,6 +478,26 @@ impl Painter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn background_output_marks_only_the_inactive_tab_without_shifting_labels() {
+        let cfg = Settings::default();
+        let mut model = Model::default();
+        model.update(
+            crate::Update::Workspace(serde_json::json!({
+                "tabs":[{"id":"tab-7","number":"1","focused":true},{"id":"tab-2","number":"10"}]
+            })),
+            &cfg,
+        );
+        let before = layout(120, 1, &cfg, &model);
+        model.panel.output = vec![2, 7];
+        let after = layout(120, 1, &cfg, &model);
+        assert!(!after[0].item.recent_output);
+        assert!(after[1].item.recent_output);
+        assert_eq!(span(&before), span(&after));
+        model.panel.output.clear();
+        assert!(!layout(120, 1, &cfg, &model)[1].item.recent_output);
+    }
+
     #[test]
     fn workspace_details_and_modes_leave_the_clock_in_place() {
         let cfg = Settings::default();

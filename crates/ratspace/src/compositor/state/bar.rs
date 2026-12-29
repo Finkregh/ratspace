@@ -68,6 +68,7 @@ pub(super) struct Panel {
     child: Child,
     control: Option<mpsc::SyncSender<PanelState<&'static str>>>,
     sent: PanelState<&'static str>,
+    recent: Vec<(super::PaneId, Instant)>,
 }
 
 impl Drop for Panel {
@@ -116,6 +117,7 @@ impl Source {
             child: command.process_group(0).stdout(Stdio::null()).spawn()?,
             control: None,
             sent: PanelState::default(),
+            recent: Vec::new(),
         };
         if let Some(settings) = &bar.panel {
             let mut input = panel.child.stdin.take().unwrap();
@@ -296,21 +298,60 @@ impl State {
         }
     }
 
-    pub(super) fn sync_panel(&mut self) {
-        if !self.integrated_panel() {
+    // Coalesce PTY bursts. Only the start and end of activity cross the
+    // panel control channel, never the bytes or individual output revisions.
+    pub(super) fn note_background_output(&mut self, pane: super::PaneId, now: Instant) {
+        if !self.integrated_panel()
+            || !self.bar.panel.as_ref().is_some_and(|p| p.tabs.progress)
+            || self.detached()
+        {
             return;
         }
-        let state = PanelState {
-            leader: self.leader_pressed_at.is_some(),
-            notice: self.panel_notice(),
-        };
         let Some(Source::Layer(panel)) = &mut self.status_provider else {
             return;
         };
-        if state != panel.sent
-            && let Some(control) = &panel.control
+        let Some(mux) = &self.multiplexer else { return };
+        if mux.pane_is_visible(pane) {
+            return;
+        }
+        let Some(tab) = mux.tab_id_for_pane(pane) else {
+            return;
+        };
+        let until = now + Duration::from_millis(1200);
+        if let Some((_, deadline)) = panel.recent.iter_mut().find(|(id, _)| *id == tab) {
+            *deadline = until;
+        } else {
+            panel.recent.push((tab, until));
+        }
+    }
+
+    pub(super) fn sync_panel(&mut self, now: Instant) {
+        if !self.integrated_panel() {
+            return;
+        }
+        let leader = self.leader_pressed_at.is_some();
+        let notice = self.panel_notice();
+        let Some(Source::Layer(panel)) = &mut self.status_provider else {
+            return;
+        };
+        if !panel.recent.is_empty() {
+            let active = self.multiplexer.as_ref().map(|m| m.active_tab_id());
+            panel
+                .recent
+                .retain(|(id, deadline)| *deadline > now && Some(*id) != active);
+        }
+        let recent = panel.recent.iter().map(|(tab, _)| tab.number());
+        if let Some(control) = &panel.control
+            && (leader != panel.sent.leader
+                || notice != panel.sent.notice
+                || !recent.clone().eq(panel.sent.output.iter().copied()))
         {
-            match control.try_send(state) {
+            let state = PanelState {
+                leader,
+                notice,
+                output: recent.collect(),
+            };
+            match control.try_send(state.clone()) {
                 Ok(()) => panel.sent = state,
                 Err(mpsc::TrySendError::Full(_)) => return, // Retry the latest state next tick.
                 Err(mpsc::TrySendError::Disconnected(_)) => panel.control = None,

@@ -6,7 +6,7 @@ Click a tab or scroll over the numbers to switch tabs. Tiny rectangles show how 
 
 In Ratspace, hold the leader to see a map of your panes. Click a miniature to focus it or drag across tabs to switch. In Space, the map follows your actual layout. Click open space to jump there or drag the yellow viewport to pan. Set `minimap = false` under `[spacebar.tabs]` to disable the map.
 
-A pulsing dot marks a running task. A check mark means it finished and an exclamation mark means it failed or needs attention.
+A green dot under a tab marks recent terminal output. A pulsing dot marks a running task. A check mark means it finished and an exclamation mark means it failed or needs attention.
 
 ## Inside Ratspace
 

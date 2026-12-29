@@ -53,6 +53,7 @@ struct Item {
     progress: Option<u8>,
     battery: Option<BatteryMeter>,
     marker: Option<Tone>,
+    recent_output: bool,
     limit: u16,
 }
 
@@ -72,6 +73,7 @@ impl Item {
             progress: None,
             battery: None,
             marker: None,
+            recent_output: false,
             limit: 40,
         }
     }
@@ -83,10 +85,12 @@ impl Item {
 }
 
 /// Small event-driven updates from the session host to its bundled panel.
-#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct PanelState<S = String> {
     pub leader: bool,
     pub notice: Option<S>,
+    #[serde(default)]
+    pub output: Vec<u64>,
 }
 
 enum Update {
@@ -142,6 +146,20 @@ impl Model {
             .flatten()
             .filter(|item| !item.text.is_empty())
             .cloned()
+            .map(|mut item| {
+                if !self.panel.output.is_empty()
+                    && !item.selected
+                    && item.marker.is_none()
+                    && let Action::Api("tab.focus", params) = &item.action
+                    && let Some(id) = params["id"]
+                        .as_str()
+                        .and_then(|s| s.strip_prefix("tab-"))
+                        .and_then(|s| s.parse::<u64>().ok())
+                {
+                    item.recent_output = self.panel.output.contains(&id);
+                }
+                item
+            })
             .collect()
     }
 }
