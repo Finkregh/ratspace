@@ -154,6 +154,7 @@ impl State {
                     &self.window_panes,
                     &self.terminal_visible_panes,
                 );
+                let last_header = self.space.last_header_click.take();
                 if let Some(target) = target {
                     self.raise_space_pane(&target);
                     self.space.last_blank_click = None;
@@ -166,6 +167,20 @@ impl State {
                     let corner = self.space_resize_hit(&target, world);
                     if let super::space::Target::Terminal(id) = &target {
                         self.space.terminal_entrances.remove(id);
+                    }
+                    if is_header && let super::space::Target::Terminal(id) = target {
+                        if last_header.is_some_and(|(previous, when, point)| {
+                            previous == id
+                                && when.elapsed() < std::time::Duration::from_millis(400)
+                                && (point.0 - location.0).hypot(point.1 - location.1) < 6.
+                        }) {
+                            if let Err(e) = self.fit_space_selection(id, false) {
+                                self.stop_with_error(e);
+                            }
+                            return None;
+                        }
+                        self.space.last_header_click =
+                            Some((id, std::time::Instant::now(), location));
                     }
                     if let Some((width, height)) = corner.and_then(|_| {
                         self.space
@@ -366,6 +381,7 @@ impl State {
             let delta = (after.0 - before.0, after.1 - before.1);
             if (location.0 - old.0).abs() + (location.1 - old.1).abs() > 1.0 {
                 self.space.last_blank_click = None;
+                self.space.last_header_click = None;
             }
             let changed;
             self.space.drag = Some(match drag {

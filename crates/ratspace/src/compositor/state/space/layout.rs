@@ -168,7 +168,7 @@ impl State {
             self.space.drag = None;
             self.space.handle = None;
             self.space.wire = None;
-            self.space.before_fullscreen = None;
+            self.space.temporary_view = None;
         }
         let target = Target::Terminal(pane);
         self.space.items.retain(|item| item.target != target);

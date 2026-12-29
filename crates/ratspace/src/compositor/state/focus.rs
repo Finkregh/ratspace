@@ -848,7 +848,8 @@ impl State {
             }
             Some(MultiplexerAction::ToggleFullscreen) => {
                 if self.space.visible
-                    && let Err(error) = self.toggle_space_fullscreen()
+                    && let Some(mux) = self.multiplexer.as_ref().filter(|m| !m.active_tab_empty())
+                    && let Err(error) = self.fit_space_selection(mux.active_pane_id(), true)
                 {
                     self.stop_with_error(error.context("toggle space fullscreen"));
                 }

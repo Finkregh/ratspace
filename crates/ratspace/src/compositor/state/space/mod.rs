@@ -174,7 +174,8 @@ pub(in crate::compositor) struct Space {
     pub(super) last_star_update: Option<Instant>,
     resize_anchor: Option<camera::ResizeAnchor>,
     saved_camera: Option<((f64, f64), f32)>,
-    before_fullscreen: Option<((f64, f64), f32)>,
+    temporary_view: Option<camera::TemporaryView>,
+    pub(super) last_header_click: Option<(PaneId, Instant, (f64, f64))>,
     pub(in crate::compositor) mux_font_size: f32,
     /// The world grid stays fixed even when changing all fonts in Space.
     entry_font_size: f32,
