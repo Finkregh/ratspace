@@ -268,7 +268,7 @@ impl Painter {
         self.size == (w, h, scale)
     }
 
-    fn color(&self, tone: Tone) -> [u8; 3] {
+    pub(super) fn color(&self, tone: Tone) -> [u8; 3] {
         self.palette[match tone {
             Tone::Normal => 0,
             Tone::Muted => 1,
@@ -279,12 +279,20 @@ impl Painter {
         }]
     }
 
-    pub fn hit(&self, x: f64) -> Action {
+    fn run_at(&self, x: f64) -> Option<&Run> {
         let col = (x * f64::from(self.size.2) / f64::from(self.cell)).floor() as u16;
-        self.runs
-            .iter()
-            .find(|r| (r.start..r.end).contains(&col))
+        self.runs.iter().find(|r| (r.start..r.end).contains(&col))
+    }
+
+    pub fn hit(&self, x: f64) -> Action {
+        self.run_at(x)
             .map_or(Action::None, |r| r.item.action.clone())
+    }
+
+    pub fn preview(&self, x: f64) -> Option<(i32, std::sync::Arc<super::preview::Preview>)> {
+        let r = self.run_at(x)?;
+        let mid = (u32::from(r.start) + u32::from(r.end)) * self.cell / 2;
+        Some((mid as i32 / self.size.2, r.item.preview.clone()?))
     }
 
     pub fn update(&mut self, settings: &Settings, model: &Model) -> Result<Option<(i32, i32)>> {
@@ -292,6 +300,11 @@ impl Painter {
         let gap = (u32::from(settings.appearance.spacing) * self.size.2 as u32).div_ceil(self.cell)
             as u16;
         let next = layout(cols, gap, settings, model);
+        // Preview-only changes (like a new sample at the same percentage)
+        // update the hit targets without invalidating the bar's pixels.
+        for (old, new) in self.runs.iter_mut().zip(&next) {
+            old.item.preview.clone_from(&new.item.preview);
+        }
         if next == self.runs {
             return Ok(None);
         }

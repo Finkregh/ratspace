@@ -20,7 +20,8 @@ anyhow.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dirs = "7"
 pulseaudio = "0.3.2"
-ratatui.workspace = true
+ratatui = { workspace = true, features = ["widget-calendar"] }
+time = { version = "0.3", default-features = false }
 ratatui-smithay.workspace = true
 rustix = { version = "1", features = ["fs", "process"] }
 serde = { version = "1", features = ["derive"] }

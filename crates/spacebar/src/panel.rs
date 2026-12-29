@@ -1,13 +1,15 @@
-//! A single layer-shell surface. Workers can only enqueue bounded updates.
+//! A single layer-shell surface with a non-interactive preview subsurface.
+mod hover;
 use super::{
     Action, Item, Model, Position, Settings, Tone, Update, draw::Painter, i3bar, system, workspace,
 };
 use anyhow::{Context, Result, ensure};
+use chrono::Datelike;
 use serde_json::json;
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
     delegate_compositor, delegate_layer, delegate_output, delegate_pointer, delegate_registry,
-    delegate_seat, delegate_shm,
+    delegate_seat, delegate_shm, delegate_subcompositor,
     output::{OutputHandler, OutputState},
     reexports::{
         calloop::{EventLoop, channel},
@@ -29,6 +31,7 @@ use smithay_client_toolkit::{
         },
     },
     shm::{Shm, ShmHandler, slot::SlotPool},
+    subcompositor::SubcompositorState,
 };
 use std::{
     io::BufRead,
@@ -58,6 +61,7 @@ struct Panel {
     height: u32,
     scale: i32,
     painter: Option<Painter>,
+    hover: hover::Hover,
     dirty: bool,
     pending: bool,
     twinkle: Option<Instant>,
@@ -82,6 +86,7 @@ pub(super) fn run(
     let mut event_loop = EventLoop::<Panel>::try_new()?;
     let handle = event_loop.handle();
     let compositor = CompositorState::bind(&globals, &qh)?;
+    let subs = SubcompositorState::bind(compositor.wl_compositor().clone(), &globals, &qh).ok();
     let shell =
         LayerShell::bind(&globals, &qh).context("this compositor needs wlr-layer-shell support")?;
     let shm = Shm::bind(&globals, &qh)?;
@@ -205,6 +210,7 @@ pub(super) fn run(
         blocks: vec![],
         pointer: None,
         painter: None,
+        hover: hover::Hover::new(subs),
         pressed: None,
         scroll: 0.,
         cursor: None,
@@ -236,10 +242,11 @@ pub(super) fn run(
             let fmt = &panel.settings.clock.format;
             let time = chrono::Local::now();
             let text = time.format(fmt).to_string();
-            panel
-                .model
-                .modules
-                .insert("clock".into(), vec![Item::new(text, Tone::Normal)]);
+            let mut item = Item::new(text, Tone::Normal);
+            if let Ok(date) = time::Date::from_ordinal_date(time.year(), time.ordinal() as u16) {
+                item = item.preview(super::preview::Preview::Calendar(date));
+            }
+            panel.model.modules.insert("clock".into(), vec![item]);
             let period = if matches!(fmt.as_str(), "%H:%M" | "%a %d %b  %H:%M") {
                 60000
             } else {
@@ -256,9 +263,14 @@ pub(super) fn run(
         if (panel.dirty || twinkle) && panel.width != 0 && !panel.pending {
             panel.draw(&qh, twinkle)?;
             panel.dirty = false;
+            panel.sync_hover(now);
+        }
+        if !panel.pending && panel.hover.due(now) {
+            panel.draw_hover(&qh, now)?;
         }
         let wait = clock
             .into_iter()
+            .chain(panel.hover.next.filter(|_| !panel.pending))
             .chain(panel.twinkle.filter(|_| !panel.pending))
             .min()
             .map(|t| t.saturating_duration_since(Instant::now()));
@@ -399,6 +411,8 @@ impl PointerHandler for Panel {
                 .map_or(Action::None, |p| p.hit(event.position.0));
             match event.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                    self.hover.pointer = Some(event.position.0);
+                    self.sync_hover(Instant::now());
                     let icon = if action == Action::None {
                         CursorIcon::Default
                     } else {
@@ -412,6 +426,7 @@ impl PointerHandler for Panel {
                     }
                 }
                 PointerEventKind::Press { button, .. } => {
+                    self.hover.leave();
                     let button = match button {
                         272 => 1,
                         273 => 3,
@@ -442,6 +457,7 @@ impl PointerHandler for Panel {
                     }
                 }
                 PointerEventKind::Leave { .. } => {
+                    self.hover.leave();
                     self.scroll = 0.;
                     self.cursor = None;
                     self.pressed = None;
@@ -466,6 +482,7 @@ impl CompositorHandler for Panel {
         factor: i32,
     ) {
         if surface == self.layer.wl_surface() {
+            self.hover.leave();
             self.scale = factor.clamp(1, 8);
             self.dirty = true;
         }
@@ -571,6 +588,7 @@ impl SeatHandler for Panel {
         cap: Capability,
     ) {
         if cap == Capability::Pointer {
+            self.hover.leave();
             self.pointer = None;
             self.cursor = None;
         }
@@ -586,6 +604,7 @@ impl ShmHandler for Panel {
 }
 
 delegate_compositor!(Panel);
+delegate_subcompositor!(Panel);
 delegate_output!(Panel);
 delegate_shm!(Panel);
 delegate_seat!(Panel);

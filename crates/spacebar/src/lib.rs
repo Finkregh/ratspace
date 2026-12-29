@@ -3,6 +3,7 @@ mod config;
 mod draw;
 pub mod i3bar;
 mod panel;
+mod preview;
 mod system;
 mod volume;
 mod workspace;
@@ -53,6 +54,7 @@ struct Item {
     action: Action,
     progress: Option<u8>,
     battery: Option<BatteryMeter>,
+    preview: Option<std::sync::Arc<preview::Preview>>,
     marker: Option<Tone>,
     recent_output: bool,
     urgent: bool,
@@ -74,11 +76,17 @@ impl Item {
             action: Action::None,
             progress: None,
             battery: None,
+            preview: None,
             marker: None,
             recent_output: false,
             urgent: false,
             limit: 40,
         }
+    }
+
+    fn preview(mut self, detail: preview::Preview) -> Self {
+        self.preview = Some(std::sync::Arc::new(detail));
+        self
     }
 
     fn click(mut self, action: Action) -> Self {

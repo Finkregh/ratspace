@@ -90,6 +90,8 @@ pub struct Appearance {
     pub warning: String,
     pub stars: bool,
     pub twinkle: bool,
+    pub previews: bool,
+    pub animate_previews: bool,
 }
 
 impl Default for Appearance {
@@ -107,6 +109,8 @@ impl Default for Appearance {
             warning: "#eca09a".into(),
             stars: true,
             twinkle: true,
+            previews: true,
+            animate_previews: true,
         }
     }
 }

@@ -131,6 +131,8 @@ Click a tab to switch. A green dot marks recent output, a pulsing dot means work
 
 `activity` shows task names, progress and requests for input. Click a task to focus its pane. Completion alerts go to [Notifications](notifications.md).
 
+Hover over the clock for a calendar or a system reading for more detail. Add `"cpu"` to `right` for a CPU history chart. Set `previews = false` under `[spacebar.appearance]` to disable previews.
+
 Hold the leader to open the **minimap**. Click a pane to focus it. In Space, click empty space to jump there or drag the yellow viewport to pan. Remote panes use their machine colors.
 
 Set `minimap = false` under `[spacebar.tabs]` to keep the bar compact.

@@ -1,4 +1,5 @@
 //! Slow operations run outside Wayland dispatch. Only configured modules wake up.
+use super::preview::{History, Meter, Preview};
 use super::{Action, Item, Settings, Tone, Update, workspace};
 use serde_json::json;
 use smithay_client_toolkit::reexports::calloop::channel::SyncSender;
@@ -48,12 +49,11 @@ fn battery(cfg: &Settings) -> Option<Item> {
     let status = read(&path, "status");
     let charging = status.as_deref() == Some("Charging");
 
-    let time =
-        if status.as_deref() == Some("Discharging") && cfg.battery.format.contains("{remaining}") {
-            remaining(&path)
-        } else {
-            None
-        };
+    let time = if status.as_deref() == Some("Discharging") {
+        remaining(&path)
+    } else {
+        None
+    };
     let text = cfg
         .battery
         .format
@@ -77,12 +77,33 @@ fn battery(cfg: &Settings) -> Option<Item> {
         // Reserve two cells so the gauge is independent of the installed font.
         item.text = item.text.replace("{icon}", "  ");
     }
-    Some(item)
+    let state = status.unwrap_or_else(|| "Battery".to_owned());
+    let caption = time.map_or_else(|| state.clone(), |t| format!("{state} · {t} left"));
+    let tone = if item.tone == Tone::Normal {
+        Tone::Accent
+    } else {
+        item.tone
+    };
+    Some(item.preview(Preview::Meters(vec![Meter {
+        name: "Battery".into(),
+        percent: percent.into(),
+        caption,
+        tone,
+    }])))
+}
+
+fn capacity(bytes: u64) -> String {
+    if bytes >= 1 << 30 {
+        format!("{:.1} GiB", bytes as f64 / (1u64 << 30) as f64)
+    } else {
+        format!("{:.1} MiB", bytes as f64 / (1u64 << 20) as f64)
+    }
 }
 
 fn disk(cfg: &Settings) -> Option<Item> {
     let mut low = false;
     let mut labels = Vec::new();
+    let mut meters = Vec::new();
     for path in &cfg.disk.paths {
         let Ok(stats) = rustix::fs::statvfs(path.as_str()) else {
             continue;
@@ -97,7 +118,20 @@ fn disk(cfg: &Settings) -> Option<Item> {
             format!("{}M", bytes >> 20)
         };
         let used = 100 * stats.f_blocks.saturating_sub(stats.f_bfree) / stats.f_blocks;
-        low |= stats.f_bavail < stats.f_blocks / 20;
+        let warning = stats.f_bavail < stats.f_blocks / 20;
+        low |= warning;
+        if meters.len() < 3 {
+            meters.push(Meter {
+                name: format!("Disk · {path}"),
+                percent: used.min(100) as u16,
+                caption: format!(
+                    "{} free of {}",
+                    capacity(bytes),
+                    capacity(stats.f_blocks.saturating_mul(stats.f_frsize))
+                ),
+                tone: if warning { Tone::Warning } else { Tone::Accent },
+            });
+        }
         labels.push(
             cfg.disk
                 .format
@@ -111,10 +145,19 @@ fn disk(cfg: &Settings) -> Option<Item> {
             labels.join("  "),
             if low { Tone::Warning } else { Tone::Normal },
         )
+        .preview(Preview::Meters(meters))
     })
 }
 
-fn cpu(previous: &mut Option<(u64, u64)>) -> Option<String> {
+#[derive(Default)]
+struct Samples {
+    cpu_ticks: Option<(u64, u64)>,
+    cpu: History,
+    memory: History,
+    temperature: History,
+}
+
+fn cpu(samples: &mut Samples) -> Option<Item> {
     let raw = fs::read_to_string("/proc/stat").ok()?;
     let values = raw
         .lines()
@@ -127,15 +170,17 @@ fn cpu(previous: &mut Option<(u64, u64)>) -> Option<String> {
         .ok()?;
     let idle = *values.get(3)? + values.get(4).copied().unwrap_or_default();
     let total = values.into_iter().sum::<u64>();
-    let (a, b) = previous.replace((total, idle))?;
+    let (a, b) = samples.cpu_ticks.replace((total, idle))?;
     let delta = total.saturating_sub(a).max(1);
-    Some(format!(
-        "CPU {}%",
-        100 * delta.saturating_sub(idle.saturating_sub(b)) / delta
-    ))
+    let usage = 100. * delta.saturating_sub(idle.saturating_sub(b)) as f64 / delta as f64;
+    let value = format!("{usage:.0}%");
+    Some(
+        Item::new(format!("CPU {value}"), Tone::Normal)
+            .preview(samples.cpu.record("CPU", value, usage)),
+    )
 }
 
-fn memory() -> Option<String> {
+fn memory(history: &mut History) -> Option<Item> {
     let data = fs::read_to_string("/proc/meminfo").ok()?;
     let number = |key: &str| {
         data.lines()
@@ -145,10 +190,13 @@ fn memory() -> Option<String> {
             .parse::<u64>()
             .ok()
     };
-    Some(format!(
-        "RAM {:.1}G",
-        number("MemTotal:")?.saturating_sub(number("MemAvailable:")?) as f64 / 1048576.0
-    ))
+    let total = number("MemTotal:")?;
+    let used = total.saturating_sub(number("MemAvailable:")?) as f64 / 1048576.;
+    let value = format!("{used:.1} / {:.1} GiB", total as f64 / 1048576.);
+    Some(
+        Item::new(format!("RAM {used:.1}G"), Tone::Normal)
+            .preview(history.record("Memory", value, used)),
+    )
 }
 
 // The standalone bar has no agent log reader. Reported costs and
@@ -174,7 +222,7 @@ fn reported(name: &str, socket: &Path) -> Option<String> {
 fn sample(
     name: &str,
     cfg: &Settings,
-    previous: &mut Option<(u64, u64)>,
+    samples: &mut Samples,
     socket: Option<&Path>,
     provider: &mut Option<super::SummaryProvider>,
 ) -> Option<Item> {
@@ -194,36 +242,56 @@ fn sample(
             }),
         )));
     }
-    let text = match name {
-        "cpu" => cpu(previous)?,
-        "memory" => memory()?,
-        "disk" => return disk(cfg),
-        "battery" => return battery(cfg),
+    match name {
+        "cpu" => cpu(samples),
+        "memory" => memory(&mut samples.memory),
+        "disk" => disk(cfg),
+        "battery" => battery(cfg),
         "network" => {
             let path = first_device("/sys/class/net", |p| {
                 p.file_name().is_some_and(|s| s != "lo")
                     && read(p, "operstate").as_deref() == Some("up")
             })?;
-            format!("↗ {}", path.file_name()?.to_str()?)
+            let interface = path.file_name()?.to_str()?;
+            let mut item = Item::new(format!("↗ {interface}"), Tone::Normal);
+            let mut rows = vec![];
+            for (file, label) in [("rx_bytes", "Received"), ("tx_bytes", "Sent")] {
+                if let Some(bytes) =
+                    read(&path.join("statistics"), file).and_then(|v| v.parse::<u64>().ok())
+                {
+                    rows.push(format!("{label:<10} {}", capacity(bytes)));
+                }
+            }
+            if !rows.is_empty() {
+                item = item.preview(Preview::List(format!("Network · {interface}"), rows));
+            }
+            Some(item)
         }
         "bluetooth" => {
             let path = first_device("/sys/class/rfkill", |p| {
                 read(p, "type").as_deref() == Some("bluetooth")
             })?;
-            if read(&path, "state")? == "1" {
+            let text = if read(&path, "state")? == "1" {
                 "BT on"
             } else {
                 "BT off"
-            }
-            .into()
+            };
+            Some(Item::new(text, Tone::Normal))
         }
         "temperature" => {
             let path = first_device("/sys/class/thermal", |p| p.join("temp").exists())?;
-            format!("{}°C", read(&path, "temp")?.parse::<i32>().ok()? / 1000)
+            let degrees = read(&path, "temp")?.parse::<i32>().ok()? as f64 / 1000.;
+            let value = format!("{degrees:.0}°C");
+            Some(
+                Item::new(&value, Tone::Normal).preview(samples.temperature.record(
+                    "Temperature",
+                    value,
+                    degrees,
+                )),
+            )
         }
-        _ => return None,
-    };
-    Some(Item::new(text, Tone::Normal))
+        _ => None,
+    }
 }
 
 fn custom(command: &str) -> Option<String> {
@@ -259,8 +327,7 @@ pub fn start(
     let mut jobs = std::collections::BTreeMap::new();
     for name in cfg.modules() {
         let seconds = match name {
-            "cpu" => 2,
-            "memory" => 10,
+            "cpu" | "memory" => 2,
             "network" | "temperature" | "bluetooth" => 5,
             "battery" | "disk" => 30,
             "costs" | "notifications" | "ports" | "processes" if socket.is_some() => 5,
@@ -303,14 +370,14 @@ pub fn start(
     thread::Builder::new()
         .name("spacebar-system".into())
         .spawn(move || {
-            let mut previous = None;
+            let mut samples = Samples::default();
             loop {
                 let now = Instant::now();
                 let mut next = now + Duration::from_secs(60);
                 for (name, (at, period)) in &mut jobs {
                     if *at <= now {
                         let item =
-                            sample(name, &cfg, &mut previous, socket.as_deref(), &mut provider);
+                            sample(name, &cfg, &mut samples, socket.as_deref(), &mut provider);
                         if tx.send(Update::Module(name.clone(), item)).is_err() {
                             return;
                         }

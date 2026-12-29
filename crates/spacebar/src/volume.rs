@@ -1,5 +1,8 @@
 //! Listen for default sink changes on PulseAudio or PipeWire's Pulse socket.
-use super::{Item, Tone, Update};
+use super::{
+    Item, Tone, Update,
+    preview::{Meter, Preview},
+};
 use anyhow::{Context, Result};
 use pulseaudio::protocol::{self as p, Command, SubscriptionMask};
 use smithay_client_toolkit::reexports::calloop::channel::SyncSender;
@@ -68,18 +71,37 @@ fn watch(tx: &SyncSender<Update>) -> Result<()> {
             .map(|v| v.as_u32())
             .max()
             .unwrap_or_default();
+        let percent =
+            (f64::from(volume) * 100. / f64::from(p::Volume::NORM.as_u32())).round() as u16;
         let text = if sink.muted {
             "Muted".into()
         } else {
-            format!(
-                "♪ {:.0}%",
-                f64::from(volume) * 100. / f64::from(p::Volume::NORM.as_u32())
-            )
+            format!("♪ {percent}%")
+        };
+        let meter = Meter {
+            name: if sink.muted {
+                "Volume · muted"
+            } else {
+                "Volume"
+            }
+            .into(),
+            percent,
+            caption: sink
+                .description
+                .map(|v| v.to_string_lossy().replace(char::is_control, ""))
+                .unwrap_or_else(|| "Default output".into()),
+            tone: if sink.muted {
+                Tone::Muted
+            } else if percent > 100 {
+                Tone::Warning
+            } else {
+                Tone::Accent
+            },
         };
         if tx
             .send(Update::Module(
                 "volume".into(),
-                Some(Item::new(text, Tone::Normal)),
+                Some(Item::new(text, Tone::Normal).preview(Preview::Meters(vec![meter]))),
             ))
             .is_err()
         {

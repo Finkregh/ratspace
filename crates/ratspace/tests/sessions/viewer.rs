@@ -1757,6 +1757,49 @@ fn spacebar_click_raises_the_live_component_and_pinned_costs_can_reopen() {
 }
 
 #[test]
+fn spacebar_hover_shows_a_calendar_without_resizing_the_desktop() {
+    use std::os::unix::fs::FileExt;
+    let home = Home::new();
+    home.config(
+        "compositor.animations.enabled = false
+         spacebar.appearance.stars = false
+         spacebar.appearance.accent = '#ff00ff'
+         spacebar.left = []
+         spacebar.center = ['clock']
+         spacebar.right = []",
+    );
+    let peer = Viewer::connect(&home.run(&["open", "work"]));
+    assert_eq!(peer.receive().0, json!({"Hello":1}));
+    peer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0}}));
+    let (_, file) = peer.receive();
+    let file = file.unwrap();
+    let geometry = || home.run(&["pane", "list"])[0]["geometry"].clone();
+    until(|| geometry()["y"].as_u64().unwrap() > 0);
+    let initial = geometry();
+    // Look for the day highlight in the desktop pixels below the bar.
+    let calendar = || {
+        peer.send(json!("Ready"));
+        while !peer.receive().0["Frame"].is_object() {}
+        let mut pixels = vec![0; 800 * 270 * 4];
+        file.read_exact_at(&mut pixels, 800 * 60 * 4).unwrap();
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] > 240 && p[1] < 15 && p[2] > 240)
+            .count()
+            > 50
+    };
+    peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[0.50,0.03]}}}));
+    until(calendar);
+    assert_eq!(geometry(), initial);
+    // The preview itself should never take pointer focus.
+    peer.send(json!({"Pointer":{"Motion":{"time":2,"data":[0.50,0.25]}}}));
+    until(|| !calendar());
+    assert_eq!(geometry(), initial);
+}
+
+#[test]
 fn spacebar_minimap_navigates_without_resizing_the_desktop() {
     use std::os::unix::fs::FileExt;
     let home = Home::new();

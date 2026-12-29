@@ -10,6 +10,10 @@ In Ratspace, hold the leader to see a map of your panes. Click a miniature to fo
 
 A green dot under a tab marks recent terminal output. A pulsing dot marks a running task. A check mark means it finished and an exclamation mark means it failed or needs attention.
 
+Hover over the clock for a calendar, volume for the output device or battery for the remaining charge. Disk shows usage and free space. Network shows received and sent totals. Add `"cpu"`, `"memory"` or `"temperature"` to any section to see the last minute of readings on hover.
+
+Set `previews = false` under `[spacebar.appearance]` to turn off previews, or `animate_previews = false` to skip the animation.
+
 ## Inside Ratspace
 
 Edit `~/.config/ratspace/ratspace.toml` and run `ratspace reload`.
@@ -34,6 +38,8 @@ font_size = 24.0
 spacing = 12
 stars = true
 twinkle = true
+previews = true
+animate_previews = true
 background = "#111827"
 foreground = "#d6deeb"
 accent = "#f6c453"
