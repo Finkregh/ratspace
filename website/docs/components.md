@@ -53,6 +53,7 @@ In Notifications, Processes and Costs, press <kbd>Tab</kbd> to switch between co
 | Watcher → [Runner](#runner) | Each matching save runs your command if auto-run is on. |
 | Runner → Runner | With auto-run on, the second Runner starts only if the first succeeds. |
 | Runner → [Notifications](#notifications) | Get the command, exit code and duration on success or failure. Cancelled runs stay quiet. |
+| Notifications → Runner | With auto-run on, new messages matching the [current filter](notifications.md#play-a-sound) trigger your command. |
 | Watcher → Notifications | Get one alert per batch of matching file changes. |
 | Watcher or Runner → Explorer, Diff or Worktrees | The view refreshes on file changes or command exits. |
 | Explorer → [Diff](#diff) | Select a modified file to see its patch. |
@@ -68,12 +69,12 @@ In Notifications, Processes and Costs, press <kbd>Tab</kbd> to switch between co
 | Component | Input | Output |
 | --- | --- | --- |
 | [Watcher](#watcher) | Directory and glob | Watched root and file changes (signal) |
-| [Runner](#runner) | Root, file changes, successful exit or run signal | Directory, logs, latest output, errors and exit signal |
+| [Runner](#runner) | Root, file changes, notifications, successful exit or run signal | Directory, logs, latest output, errors and exit signal |
 | [Window Capture](#window-capture) | App, terminal, component or capture trigger | PNG screenshot |
 | [Prompt Builder](#prompt-builder) | Files, screenshots, diffs, logs or text | Reviewed prompt |
 | [Diff](#diff) | Git changes, files, prompts, text or screenshots | Patch or image comparison |
 | [Explorer](#explorer) | Directory, file, screenshot, diff or refresh signal | Selected path and refresh signal |
-| [Notifications](#notifications) | Runner results, Watcher saves, alerts and approvals | Dismissals and replies |
+| [Notifications](#notifications) | Runner results, Watcher saves, alerts and approvals | New message signal, dismissals and replies |
 | [Worktrees](#worktrees) | Git repository | Terminal in a worktree |
 | [Processes and ports](#processes-and-ports) | Panes, workspace or Runner exit | Processes and listening ports |
 | [Costs](#costs) | Usage reports | Token counts and cost estimates |

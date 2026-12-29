@@ -324,6 +324,7 @@ impl Component for Runner {
             .input(ROOT)
             .input(CHANGED)
             .input(RUN)
+            .input(NOTIFICATION)
             .input(EXIT)
             .output(ROOT)
             .output(STDOUT)
@@ -347,6 +348,7 @@ impl Component for Runner {
         if self.auto_run
             && (CHANGED.read(msg).ok().flatten().is_some()
                 || RUN.read(msg).ok().flatten().is_some()
+                || NOTIFICATION.read(msg).ok().flatten().is_some()
                 || matches!(EXIT.read(msg), Ok(Some(0))))
         {
             self.start();
@@ -476,7 +478,7 @@ impl Component for Runner {
             let badge = if state.width < 46 || self.pending || self.period != 0 {
                 " Auto-run ·"
             } else {
-                " Auto-run · save/run/pass ·"
+                " Auto-run · linked events ·"
             };
             info.push(badge.fg(GREEN))
         }

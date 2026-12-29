@@ -3,6 +3,8 @@ use ratspace_component::prelude::*;
 use serde_json::json;
 use std::path::PathBuf;
 
+// Only the arrival crosses the wire. Message contents never become command input.
+pub(super) const NOTIFICATION: Port<()> = Port::signal("notification");
 pub(super) const CHANGED: Port<serde_json::Value> = Port::signal("changed");
 pub(super) const ROOT: Port<String> = Port::state("root");
 pub(super) const ERRORS: Port<String> = Port::state("errors");

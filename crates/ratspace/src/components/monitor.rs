@@ -259,7 +259,12 @@ impl Monitor {
             return Ok((context, rows));
         }
         let snapshot: Snapshot = serde_json::from_value(self.scope.snapshot()?)?;
-        self.detached = self.scope == Scope::Workspace && workspace::inputs()?.is_empty();
+        let inputs = if self.scope == Scope::Workspace {
+            workspace::inputs()?
+        } else {
+            Vec::new()
+        };
+        self.detached = self.scope == Scope::Workspace && inputs.is_empty();
         let mut context = match self.scope {
             Scope::Workspace => "Workspace".to_owned(),
             Scope::Pane if snapshot.panes.len() > 1 => format!("{} panes", snapshot.panes.len()),
@@ -278,7 +283,7 @@ impl Monitor {
                 } else {
                     "No notifications yet"
                 };
-                super::notifications::rows(&snapshot, self.scope, filter)?
+                super::notifications::rows(&snapshot, self.scope, filter, &inputs)?
             }
             Source::Processes => {
                 self.empty = "No live processes";
@@ -418,7 +423,8 @@ impl Component for Monitor {
             Source::Notifications(_) => Ports::new()
                 .input(PROGRAM_COMPLETED)
                 .input(PROGRAM_ATTENTION)
-                .input(super::automation::CHANGED),
+                .input(super::automation::CHANGED)
+                .output(super::automation::NOTIFICATION),
             Source::Costs(_) => Ports::new().input(PROGRAM_USAGE),
             Source::Project { .. } => super::automation::project_inputs(),
             Source::Processes | Source::Ports => Ports::new()

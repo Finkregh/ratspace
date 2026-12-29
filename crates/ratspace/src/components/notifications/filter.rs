@@ -33,6 +33,7 @@ impl Choice {
 #[derive(Default)]
 pub(in crate::components) struct Filter {
     active: Choice,
+    pub(super) newest_id: Option<u32>,
     counts: BTreeMap<Choice, usize>,
     sources: BTreeMap<String, usize>,
     picker: Option<Picker>,

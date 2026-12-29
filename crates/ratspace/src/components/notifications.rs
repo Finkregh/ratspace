@@ -74,6 +74,7 @@ pub(super) fn rows(
     snapshot: &Snapshot,
     scope: Scope,
     filter: &mut Filter,
+    inputs: &[workspace::Input],
 ) -> anyhow::Result<Vec<Row>> {
     filter.reset_counts();
     let today = chrono::Local::now().date_naive();
@@ -102,14 +103,20 @@ pub(super) fn rows(
     // The host keeps receiving desktop messages even with no component open.
     let notices = workspace::call("notification.list", &serde_json::json!({}))
         .ok()
-        .and_then(|v| serde_json::from_value::<Vec<crate::notifications::Notification>>(v).ok())
-        .unwrap_or_default();
-    for notice in notices {
-        let linked = snapshot
+        .and_then(|v| serde_json::from_value::<Vec<crate::notifications::Notification>>(v).ok());
+    // IDs increase on arrival and survive replacements. Advance even for
+    // hidden messages so changing filters or scope never replays history.
+    let previous = filter.newest_id;
+    if let Some(notices) = &notices {
+        let newest = notices.iter().map(|n| n.id).max().unwrap_or_default();
+        filter.newest_id = Some(previous.unwrap_or_default().max(newest));
+    }
+    for notice in notices.unwrap_or_default() {
+        let origin = snapshot
             .panes
             .iter()
-            .any(|pane| Some(&pane.id) == notice.pane.as_ref());
-        if scope == Scope::Pane && !linked {
+            .find(|pane| Some(&pane.id) == notice.pane.as_ref());
+        if scope == Scope::Pane && origin.is_none() {
             continue;
         }
         if !filter.include(
@@ -119,12 +126,24 @@ pub(super) fn rows(
         ) {
             continue;
         }
+        // A Runner's script or completion alert must not start itself.
+        // Only accept Runner messages from explicitly connected inputs.
+        if previous.is_some_and(|id| notice.id > id)
+            && !notice.expired
+            && (scope == Scope::Pane
+                || origin.is_none_or(|pane| {
+                    pane.component.as_deref() != Some("runner")
+                        || inputs.iter().any(|i| i.id == pane.id)
+                }))
+        {
+            let _ = super::automation::NOTIFICATION.send(&());
+        }
         let target = snapshot
             .apps
             .iter()
             .find(|app| Some(&app.id) == notice.window.as_ref())
             .map(|app| app.id.clone())
-            .or_else(|| notice.pane.clone().filter(|_| linked))
+            .or_else(|| notice.pane.clone().filter(|_| origin.is_some()))
             .unwrap_or_default();
         // A terminal report already has a short status. Keep it separate
         // from the program and host so the two never truncate each other.
@@ -316,7 +335,7 @@ mod tests {
             "apps":[]
         }))
         .unwrap();
-        let rows = rows(&snapshot, Scope::Workspace, &mut Filter::default()).unwrap();
+        let rows = rows(&snapshot, Scope::Workspace, &mut Filter::default(), &[]).unwrap();
         assert_eq!(rows[0].label, "bee:work · Codex · Fix search");
         assert_eq!(rows[0].detail, "Testing");
     }
@@ -330,7 +349,7 @@ mod tests {
             ],
             "apps":[{"id":"app-3","pane":"pane-2","frontmost":true,"app_id":"Firefox"}]
         })).unwrap();
-        let rows = rows(&snapshot, Scope::Workspace, &mut Filter::default()).unwrap();
+        let rows = rows(&snapshot, Scope::Workspace, &mut Filter::default(), &[]).unwrap();
         assert_eq!(rows[0].target, "app-3");
         assert_eq!(rows[0].label, "Firefox");
         assert!(rows[0].detail.contains("Approve?"));

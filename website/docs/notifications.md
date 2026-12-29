@@ -2,7 +2,7 @@
 
 Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Notifications** for desktop messages, [program reports](api.md#program-status) and [approval requests](api.md#ask-for-approval).
 
-Connect a [Runner](components.md#runner) to get an alert when a command finishes or fails. Cancelling a command stays quiet.
+Connect [Runner](components.md#runner) → Notifications to get an alert when a command finishes or fails. Reverse the connection to [play a sound](#play-a-sound) when a message arrives.
 
 ## Where messages appear
 
@@ -17,6 +17,14 @@ In Space, banners appear beside the source pane when possible. Otherwise they ap
 Press <kbd>f</kbd> to see sources and notification types with counts. Choose one with <kbd>↑</kbd> or <kbd>↓</kbd> and press <kbd>Enter</kbd>. Press <kbd>Esc</kbd> to clear the filter.
 
 **Needs attention** shows approvals, blocked tasks, warnings and errors. Filtering leaves banners and history unchanged.
+
+## Play a sound
+
+1. In Space, drag from **Notifications** to **Runner**.
+2. In Runner, type `mpv --no-video --really-quiet ~/Sounds/ping.ogg` or the path to your script.
+3. Press <kbd>Ctrl</kbd>+<kbd>A</kbd> to turn on auto-run. Press <kbd>Esc</kbd> to stop.
+
+Only new messages in the current scope and filter trigger the command. History and edits to existing messages stay quiet. Runner never receives the message text.
 
 ## Visibility
 

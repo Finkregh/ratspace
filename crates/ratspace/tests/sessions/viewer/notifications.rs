@@ -798,3 +798,67 @@ fn imported_runner_uses_one_inbox_even_when_both_desktops_listen() {
     until(|| results() >= 3);
     assert_eq!(results(), 3);
 }
+
+#[test]
+fn notifications_trigger_only_opted_in_runners_on_new_messages() {
+    let home = Home::new();
+    let Some((_bus, conn)) = bus(&home) else {
+        return;
+    };
+    home.config("font.size = 14.0");
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let _viewer = attach_tty(&info);
+    let proxy = Proxy::new(&conn, NAME, PATH, NAME).unwrap();
+    until(|| {
+        proxy
+            .call::<_, _, Vec<String>>("GetCapabilities", &())
+            .is_ok()
+    });
+    notify(&proxy, 0, "Before opening", 0);
+    let inbox = home.run(&["component", "run", "notifications"]);
+    let source = inbox["id"].as_str().unwrap();
+    let runner = home.run(&["component", "run", "runner", "--pane", source]);
+    let target = runner["id"].as_str().unwrap();
+    // A second inbox reports this Runner's own results back to the workspace.
+    // These are visible, but must never trigger the command recursively.
+    home.run(&["component", "run", "notifications", "--pane", target]);
+    let key = |k| home.run(&["send", "-b", target, "--key", k]);
+    let text = |id| {
+        home.run(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let log = home.0.path().join("played");
+    std::fs::write(home.0.path().join("job"), "echo play >> played; echo done").unwrap();
+    for k in ["s", "h", "Space", "j", "o", "b"] {
+        key(k);
+    }
+    notify(&proxy, 0, "Manual only", 0);
+    until(|| text(source).contains("Manual only"));
+    key("ctrl+a");
+    until(|| text(target).contains("Auto-run"));
+    assert!(!log.exists());
+    let filter = |k| home.run(&["send", "-b", source, "--key", k]);
+    for k in ["f", "Down", "Enter"] {
+        filter(k);
+    }
+    until(|| text(source).contains("Needs attention"));
+    home.run(&["pin", "pane-1", "--all"]);
+    until(|| list(&info)[0]["summary"] == "Pinned to all tabs");
+    filter("Escape");
+    until(|| text(source).contains("Pinned to all tabs"));
+    let first = notify(&proxy, 0, "Play once", 0);
+    until(|| text(target).contains("Exit 0"));
+    until(|| list(&info)[0]["app"] == "Runner");
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "play\n");
+    assert_eq!(notify(&proxy, first, "Updated", 0), first);
+    until(|| text(source).contains("Updated"));
+    notify(&proxy, 0, "Play twice", 0);
+    until(|| std::fs::read_to_string(&log).unwrap() == "play\nplay\n");
+    key("Escape");
+    until(|| !text(target).contains("Auto-run"));
+    notify(&proxy, 0, "Stopped", 0);
+    until(|| text(source).contains("Stopped"));
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "play\nplay\n");
+}

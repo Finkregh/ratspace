@@ -47,6 +47,7 @@ fn suggestions(input: &workspace::Input) -> &'static [&'static str] {
         return &["window-capture", "notifications", "processes"];
     }
     match input.component.as_deref() {
+        Some("notifications") => &["runner"],
         Some("watcher") => &["runner", "notifications"],
         Some("runner") => &["prompt-builder", "notifications", "diff"],
         Some("window-capture" | "diff") => &["prompt-builder", "notifications"],
