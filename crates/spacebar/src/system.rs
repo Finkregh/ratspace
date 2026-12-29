@@ -219,6 +219,50 @@ fn reported(name: &str, socket: &Path) -> Option<String> {
     }
 }
 
+// Prefer the interface with the cheapest active default route over VPNs
+// and bridges. Reading the local interface list sends no network traffic.
+fn default_interface(routes: &str) -> Option<&str> {
+    routes
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let interface = fields.next()?;
+            let destination = fields.next()?;
+            let flags = u32::from_str_radix(fields.nth(1)?, 16).ok()?;
+            let metric = fields.nth(2)?.parse::<u32>().ok()?;
+            (destination == "00000000" && flags & 1 != 0 && fields.next()? == "00000000")
+                .then_some((metric, interface))
+        })
+        .min()
+        .map(|(_, interface)| interface)
+}
+
+fn local_ipv4() -> Option<(String, std::net::Ipv4Addr)> {
+    use nix::net::if_::InterfaceFlags as Flags;
+    let routes = fs::read_to_string("/proc/net/route").unwrap_or_default();
+    let preferred = default_interface(&routes);
+    nix::ifaddrs::getifaddrs()
+        .ok()?
+        .filter_map(|entry| {
+            if !entry.flags.contains(Flags::IFF_UP) || entry.flags.contains(Flags::IFF_LOOPBACK) {
+                return None;
+            }
+            let ip = entry.address?.as_sockaddr_in()?.ip();
+            Some((entry.interface_name, ip))
+        })
+        .min_by_key(|(name, ip)| (Some(name.as_str()) != preferred, ip.is_link_local()))
+}
+
+#[test]
+fn selects_lowest_metric_active_default_route() {
+    let routes = "lo 00000000 0 0000 0 0 0 00000000
+        eth0 00000000 0 0001 0 0 1 00FFFFFF
+        wlan0 00000000 0 0003 0 0 600 00000000
+        eth1 00000000 0 0003 0 0 100 00000000";
+    assert_eq!(default_interface(routes), Some("eth1"));
+    assert_eq!(default_interface("no routes"), None);
+}
+
 fn sample(
     name: &str,
     cfg: &Settings,
@@ -248,12 +292,18 @@ fn sample(
         "disk" => disk(cfg),
         "battery" => battery(cfg),
         "network" => {
-            let path = first_device("/sys/class/net", |p| {
-                p.file_name().is_some_and(|s| s != "lo")
-                    && read(p, "operstate").as_deref() == Some("up")
-            })?;
+            let (path, label) = if let Some((interface, ip)) = local_ipv4() {
+                (Path::new("/sys/class/net").join(interface), ip.to_string())
+            } else {
+                let path = first_device("/sys/class/net", |p| {
+                    p.file_name().is_some_and(|s| s != "lo")
+                        && read(p, "operstate").as_deref() == Some("up")
+                })?;
+                let label = path.file_name()?.to_str()?.to_owned();
+                (path, label)
+            };
             let interface = path.file_name()?.to_str()?;
-            let mut item = Item::new(format!("↗ {interface}"), Tone::Normal);
+            let mut item = Item::new(format!("↗ {label}"), Tone::Normal);
             let mut rows = vec![];
             for (file, label) in [("rx_bytes", "Received"), ("tx_bytes", "Sent")] {
                 if let Some(bytes) =
