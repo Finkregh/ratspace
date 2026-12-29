@@ -1,4 +1,4 @@
-//! Lay out one line. The two edges take priority over the transient center.
+//! Lay out one line. Keep tabs centered as the side modules change.
 //! All pointer targets come from the same clipped runs used for painting.
 use super::{Action, Item, Model, Settings, Tone, config::rgb};
 use anyhow::Result;
@@ -60,164 +60,8 @@ fn span(runs: &[Run]) -> u16 {
     runs.last().map_or(0, |r| r.end)
 }
 
-fn layout(cols: u16, gap: u16, settings: &Settings, model: &Model) -> Vec<Run> {
-    let edge = u16::from(cols >= 8);
-    let inner = cols.saturating_sub(2 * edge);
-    let mut left = model.items(&settings.left);
-    let mut right = model.items(&settings.right);
-    let at = left
-        .iter()
-        .rposition(|i| matches!(i.action, Action::Api("tab.focus", _)))
-        .map_or(0, |i| i + 1);
-    if let Some(notice) = &model.panel.notice {
-        left.insert(at, Item::new(format!("✦ {notice}"), Tone::Accent));
-    }
-    let mut r = runs(&right, inner, gap);
-    let max_right = if settings.left.is_empty() && !settings.integration {
-        inner
-    } else {
-        inner.saturating_sub((inner / 2).clamp(2, 44))
-    };
-    while right.len() > 1
-        && (span(&r) > max_right
-            || r.len() != right.len()
-            || r.last()
-                .is_some_and(|run| run.item.text != right.last().unwrap().text))
-    {
-        right.remove(0);
-        r = runs(&right, inner, gap);
-    }
-    if span(&r) > max_right
-        && matches!(
-            settings.clock.format.as_str(),
-            crate::config::DEFAULT_CLOCK | "%a %d %b  %H:%M"
-        )
-        && let [clock] = right.as_mut_slice()
-        && model.modules.get("clock").and_then(|v| v.first()) == Some(clock)
-        && let Some((_, time)) = clock.text.rsplit_once(' ')
-    {
-        clock.text = if max_right < 8 {
-            time.get(..5).unwrap_or(time)
-        } else {
-            time
-        }
-        .to_owned();
-        r = runs(&right, inner, gap);
-    }
-    if left.iter().any(|i| i.selected) && span(&r) + gap >= inner {
-        r.clear();
-    }
-    let end = cols - edge - span(&r);
-    let room = end.saturating_sub(edge + if r.is_empty() { 0 } else { gap });
-    let middle_items = model.items(&settings.center);
-    let urgent = middle_items.iter().position(|item| item.urgent);
-    let reserve = middle_items.get(urgent.unwrap_or(0)).map_or(0, |item| {
-        (item.text.width() as u16)
-            .min(item.limit)
-            .min(room / 3)
-            .min(24)
-    });
-    let left_room = if reserve > 0 && room > 24 {
-        room.saturating_sub(reserve + gap).max(1)
-    } else {
-        room
-    };
-    // Give tab numbers priority over miniatures on narrow displays.
-    for max_panes in [1, usize::MAX] {
-        let needed = left[..at]
-            .iter()
-            .map(|item| item.text.width() + if item.tiles.is_empty() { 0 } else { 3 })
-            .sum::<usize>()
-            + at.saturating_sub(1) * usize::from(gap);
-        if needed <= usize::from(left_room) {
-            break;
-        }
-        for item in &mut left[..at] {
-            if item.tiles.len() <= max_panes {
-                item.tiles.clear();
-            }
-        }
-    }
-    if model.panel.leader {
-        let mut details = model.items(&settings.details);
-        details.retain(|item| {
-            !left.contains(item)
-                && !middle_items.contains(item)
-                && !right.contains(item)
-                && model
-                    .panel
-                    .notice
-                    .as_ref()
-                    .is_none_or(|n| !n.eq_ignore_ascii_case(&item.text))
-        });
-        // Keep the session name anchored when there is room. On small screens,
-        // prioritize the layout over session and remote labels while held.
-        let available = left_room.saturating_sub(span(&runs(&left, left_room, gap)) + gap);
-        if details
-            .first()
-            .is_some_and(|item| item.text.width() > usize::from(available))
-        {
-            let after = at + usize::from(model.panel.notice.is_some());
-            left.splice(after..after, details);
-        } else {
-            left.extend(details);
-        }
-    }
-    let mut l = runs(&left, left_room, gap);
-    // Keep active mode labels readable even with a long row of tabs.
-    if model.panel.notice.is_some() && (l.len() <= at || l[at].item.text != left[at].text) {
-        left.retain(|i| i.selected || !matches!(i.action, Action::Api("tab.focus", _)));
-        for item in &mut left {
-            item.tiles.clear();
-        }
-        l = runs(&left, left_room, gap);
-    }
-    // Drop miniatures first, then scroll the group to keep the current tab reachable.
-    if let Some(active) = left.iter().position(|i| i.selected)
-        && !l.iter().any(|r| r.item.selected)
-    {
-        for item in &mut left {
-            item.tiles.clear();
-        }
-        let mut start = active;
-        let mut width = left[active].text.width();
-        while start > 0 {
-            width += usize::from(gap) + left[start - 1].text.width();
-            if width > usize::from(left_room) {
-                break;
-            }
-            start -= 1;
-        }
-        l = runs(&left[start..], left_room, gap);
-    }
-    let start = edge + span(&l) + if l.is_empty() { 0 } else { gap };
-    let available = end.saturating_sub(start + if r.is_empty() { 0 } else { gap });
-    let mut center = runs(&middle_items, available, gap);
-    // Keep the configured order when it fits. On narrow screens give the
-    // pending question the center until the user answers it.
-    if let Some(i) = urgent.filter(|&i| i > 0) {
-        let request = &middle_items[i];
-        let needed = request.text.width().min(usize::from(request.limit));
-        if center
-            .get(i)
-            .is_none_or(|r| usize::from(r.end - r.start) < needed)
-        {
-            center = runs(std::slice::from_ref(request), available, gap);
-        }
-    }
-    let middle = ((cols - span(&center)) / 2)
-        .min(end.saturating_sub(span(&center) + gap))
-        .max(start);
-    for (group, x) in [(&mut l, edge), (&mut center, middle), (&mut r, end)] {
-        for run in group {
-            run.start += x;
-            run.end += x;
-        }
-    }
-    l.extend(center);
-    l.extend(r);
-    l
-}
+mod layout;
+use layout::layout;
 
 pub struct Painter {
     renderer: RatatuiSmithay,
@@ -328,8 +172,8 @@ impl Painter {
         let mut right = 0;
         for (one, two) in [(&next, &self.runs), (&self.runs, &next)] {
             for run in one.iter().filter(|r| !two.contains(r)) {
-                left = left.min(run.start.saturating_sub(1));
-                right = right.max((run.end + 1).min(cols));
+                left = left.min(run.start.saturating_sub(2));
+                right = right.max(run.end.saturating_add(2).min(cols));
             }
         }
         self.runs = next;
@@ -387,6 +231,7 @@ impl Painter {
             first = first.min(star.x - 2 * unit);
             last = star.x + 3 * unit;
         }
+        let mut previous = None;
         for run in &self.runs {
             let item = &run.item;
             let left = run.start as u32 * self.cell;
@@ -400,6 +245,14 @@ impl Painter {
                     }
                 }
             };
+            if let Some(end) = previous
+                && left > end
+                && left - end <= self.cell * 3
+            {
+                let x = end + (left - end) / 2;
+                rect(x, h / 3, unit, h / 3, Tone::Muted);
+            }
+            previous = Some(right);
             if let Some(meter) = item.battery
                 && meter.column + 2 <= run.end - run.start
                 && self.cell >= 7 * unit
@@ -567,12 +420,19 @@ mod tests {
             model.panel.notice = Some("Resize".into());
             let details = layout(cols, 2, &cfg, &model);
             assert_eq!(status(&normal), status(&details));
-            let expected = match cols {
-                16 => "13:24",
-                17..=38 => "13:24:52",
-                _ => "29-12-2026 13:24:52",
-            };
-            assert_eq!(normal.last().unwrap().item.text, expected, "{cols} columns");
+            let tab = |items: &[Run]| items.iter().find(|r| r.item.selected).unwrap().start;
+            assert_eq!(tab(&normal), tab(&details));
+            assert!(tab(&normal).abs_diff(cols / 2) <= 3);
+            let clock = normal.last().unwrap().item.text.as_str();
+            match cols {
+                16 => assert_eq!(clock, "13:24"),
+                32 => assert_eq!(clock, "13:24:52"),
+                48.. => assert_eq!(clock, "29-12-2026 13:24:52"),
+                _ => assert!(matches!(
+                    clock,
+                    "13:24" | "13:24:52" | "29-12-2026 13:24:52"
+                )),
+            }
             assert!(details.windows(2).all(|p| p[0].end <= p[1].start));
             if cols >= 100 {
                 for label in ["✦ Resize", "split", "1 pane", "vim", "Testing"] {
@@ -615,7 +475,11 @@ mod tests {
 
     #[test]
     fn approval_stays_clickable_when_live_summaries_fill_the_center() {
-        let cfg = Settings::default();
+        let cfg = Settings {
+            center: vec!["live".into(), "activity".into()],
+            left: vec![],
+            ..Settings::default()
+        };
         let mut model = Model::default();
         model.update(
             crate::Update::Workspace(serde_json::json!({

@@ -49,8 +49,8 @@ fn names(input: &str) -> Vec<String> {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            left: names("tabs session remotes"),
-            center: names("live activity"),
+            left: names("session remotes activity live"),
+            center: names("tabs"),
             right: names("network memory disk volume battery clock"),
             details: names("layout panes pane"),
             integration: true,

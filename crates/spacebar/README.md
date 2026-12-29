@@ -30,8 +30,8 @@ position = "top"      # top or bottom
 
 [spacebar]
 integration = true
-left = ["tabs", "session", "remotes"]
-center = ["live", "activity"]
+left = ["session", "remotes", "activity", "live"]
+center = ["tabs"]
 right = ["network", "memory", "disk", "volume", "battery", "clock"]
 details = ["layout", "panes", "pane"] # while holding the leader
 
