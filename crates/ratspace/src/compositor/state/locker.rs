@@ -207,6 +207,7 @@ impl State {
             return;
         }
         self.system_keys.cancel_repeat();
+        self.cancel_touches();
         let mut screen = Box::new(Screen::new(self.locker.config, self.output_size));
         screen.draw(self.output_size);
         self.locker.screen = Some(screen);

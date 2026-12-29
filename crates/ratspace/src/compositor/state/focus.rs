@@ -296,6 +296,7 @@ impl State {
         if matches!(&event, InputEvent::Keyboard { event } if event.state() == KeyState::Pressed) {
             self.sync_host_caps_lock();
         }
+        self.track_mouse(&event);
         let _ = self.process_input_event_inner(event, false);
         // Pointer events can return early from the dispatcher without a redraw.
         let _ = self.display_handle.flush_clients();
@@ -343,9 +344,28 @@ impl State {
             }
             _ => {}
         }
+        self.track_mouse(&event);
         let vt_switch = self.process_input_event_inner(event, true);
         let _ = self.display_handle.flush_clients();
         vt_switch
+    }
+
+    // Check physical input before dispatch. Touch taps synthesize pointer
+    // motion in the inner dispatcher and must keep the touch cursor.
+    fn track_mouse<I: smithay::backend::input::InputBackend>(
+        &mut self,
+        event: &smithay::backend::input::InputEvent<I>,
+    ) {
+        use smithay::backend::input::InputEvent;
+        if self.touchscreen.cursor_active
+            && matches!(
+                event,
+                InputEvent::PointerMotion { .. } | InputEvent::PointerMotionAbsolute { .. }
+            )
+        {
+            self.touchscreen.cursor_active = false;
+            self.request_redraw();
+        }
     }
 
     pub(super) fn process_input_event_inner<I: smithay::backend::input::InputBackend>(

@@ -65,6 +65,37 @@ fn taps_focus_but_cancel_and_scrolling_do_not_click() {
 }
 
 #[test]
+fn mouse_clicks_resume_at_the_last_touch_position() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nbar.command = []");
+    let peer = attach(&home.run(&["open", "work"]), true);
+    let active = || home.run(&["pane", "inspect"])["id"].clone();
+    let click = || {
+        for pressed in [true, false] {
+            peer.send(
+                json!({"Pointer":{"Button":{"time":200,"data":{"code":272,"pressed":pressed}}}}),
+            );
+        }
+    };
+    peer.shortcut(57, false);
+    until(|| active() == "pane-2");
+    peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[0.75,0.5]}}}));
+    peer.down(1, 0.25, 0.5);
+    peer.up(1);
+    until(|| active() == "pane-1");
+    home.run(&["pane", "focus", "pane-2"]);
+    click();
+    until(|| active() == "pane-1");
+
+    // A scroll doesn't click, but moves the pointer through to its final position.
+    peer.down(2, 0.25, 0.25);
+    peer.motion(2, 0.75, 0.75);
+    peer.up(2);
+    click();
+    until(|| active() == "pane-2");
+}
+
+#[test]
 fn native_multitouch_uses_surface_coordinates_and_cancels_on_focus_loss() {
     for tty in [true, false] {
         let home = Home::new();

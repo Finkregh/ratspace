@@ -21,6 +21,7 @@ const SLOP: f64 = 7.0;
 #[derive(Default)]
 pub(super) struct Touchscreen {
     pub(super) available: bool,
+    pub(super) cursor_active: bool,
     fingers: Vec<Finger>,
     gesture: Gesture,
 }
@@ -41,9 +42,7 @@ enum Gesture {
         start: Point,
         cell: Option<Cell>,
     },
-    Drag {
-        mouse: Option<Point>,
-    },
+    Drag,
     Scroll {
         cell: Cell,
         y: f64,
@@ -96,12 +95,46 @@ impl State {
                 self.touchscreen.available = true;
             }
             if viewer.touch_ready {
+                self.viewer_touch_cursor(&event);
                 self.forward(Request::Touch(event));
             }
         } else {
             self.handle_touch(event, tty);
             let _ = self.display_handle.flush_clients();
         }
+    }
+
+    // A viewer draws its own cursor. Follow the first contact locally without
+    // waiting for a session frame or forwarding a second, synthetic mouse event.
+    fn viewer_touch_cursor(&mut self, event: &Touch) {
+        match *event {
+            Touch::Down { id, at, .. } => {
+                if let Some(point) = self.touch_point(at)
+                    && self.touchscreen.insert(id, point).is_some()
+                    && self.touchscreen.fingers.len() == 1
+                {
+                    self.follow_touch(point);
+                }
+            }
+            Touch::Motion { id, at, .. } => {
+                if self.touchscreen.fingers.first().is_some_and(|f| f.id == id)
+                    && let Some(point) = self.touch_point(at)
+                {
+                    self.follow_touch(point);
+                }
+            }
+            Touch::Up { id, .. } => self.touchscreen.fingers.retain(|f| f.id != id),
+            Touch::Cancel => self.touchscreen.fingers.clear(),
+            _ => {}
+        }
+    }
+
+    fn follow_touch(&mut self, point: Point) {
+        if !self.touchscreen.cursor_active {
+            self.touchscreen.cursor_active = true;
+            self.request_redraw();
+        }
+        self.set_pointer_location(point);
     }
 
     pub(super) fn handle_touch(&mut self, event: Touch, tty: bool) {
@@ -121,6 +154,7 @@ impl State {
                     return;
                 };
                 if self.touchscreen.fingers.len() == 1 {
+                    self.follow_touch(point);
                     self.touchscreen.gesture = self.begin_touch(slot, point, time);
                 } else if let Gesture::Native(mapping) = self.touchscreen.gesture {
                     // Smithay's implicit touch grab keeps all fingers on the first surface.
@@ -146,11 +180,8 @@ impl State {
 
     fn second_finger(&mut self) {
         match self.touchscreen.gesture {
-            Gesture::Drag { mouse }
-                if matches!(self.space.drag, Some(super::space::Drag::Pan { .. })) =>
-            {
+            Gesture::Drag if matches!(self.space.drag, Some(super::space::Drag::Pan { .. })) => {
                 self.touch_button(0, false);
-                self.restore_mouse(mouse);
             }
             Gesture::Pending { .. } | Gesture::Scroll { .. } => {}
             Gesture::Splash(_) => {
@@ -189,6 +220,10 @@ impl State {
         };
         let gesture = self.touchscreen.gesture;
         let pinch = matches!(gesture, Gesture::Pinch).then(|| self.touchscreen.pinch());
+        // The drag handler computes its delta from the previous location.
+        if index == 0 && !matches!(gesture, Gesture::Drag) {
+            self.follow_touch(point);
+        }
         let finger = &mut self.touchscreen.fingers[index];
         finger.point = point;
         if let Gesture::Native(mapping) = gesture {
@@ -248,14 +283,13 @@ impl State {
                 // A drag starting near the last tap must not become a double-tap.
                 self.space.last_blank_click = None;
                 self.space.last_header_click = None;
-                let mouse = self.pointer_location;
                 self.touch_motion(start);
                 self.touch_button(time, true);
-                self.touchscreen.gesture = Gesture::Drag { mouse };
+                self.touchscreen.gesture = Gesture::Drag;
             }
         }
         match &mut self.touchscreen.gesture {
-            Gesture::Drag { .. } => self.touch_motion(point),
+            Gesture::Drag => self.touch_motion(point),
             Gesture::Scroll {
                 cell,
                 y,
@@ -306,16 +340,12 @@ impl State {
                     self.splash_action(key);
                 }
                 Gesture::Pending { start, .. } => {
-                    let mouse = self.pointer_location;
                     self.touch_motion(start);
                     self.touch_button(time, true);
                     self.touch_button(time, false);
-                    self.restore_mouse(mouse);
+                    self.set_pointer_location(finger.point);
                 }
-                Gesture::Drag { mouse } => {
-                    self.touch_button(time, false);
-                    self.restore_mouse(mouse);
-                }
+                Gesture::Drag => self.touch_button(time, false),
                 Gesture::Pinch => self.space.pinch_remainder = 0.,
                 _ => {}
             }
@@ -343,27 +373,18 @@ impl State {
                 }
                 touch.cancel(self);
             }
-            Gesture::Drag { mouse } => {
+            Gesture::Drag => {
                 self.selecting = None;
                 self.dragged_pane = None;
                 self.drag_target_pane = None;
                 self.drag_preview_area = None;
                 self.cancel_link();
                 self.touch_button(0, false);
-                self.restore_mouse(mouse);
             }
             Gesture::Pinch => self.space.pinch_remainder = 0.,
             _ => {}
         }
         self.touchscreen.fingers.clear();
-    }
-
-    fn restore_mouse(&mut self, mouse: Option<Point>) {
-        if let Some(point) = mouse {
-            self.touch_motion(point);
-        } else {
-            self.pointer_location = None;
-        }
     }
 
     fn touch_motion(&mut self, point: Point) {

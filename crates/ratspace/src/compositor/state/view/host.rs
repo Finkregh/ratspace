@@ -350,6 +350,7 @@ impl State {
                 }
                 let tty = attachment.tty;
                 self.handle_touch(event, tty);
+                self.sync_viewer_cursor()?;
                 self.display_handle.flush_clients()?;
             }
             Request::Pointer(pointer) => {

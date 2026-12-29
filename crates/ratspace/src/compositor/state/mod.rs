@@ -781,7 +781,11 @@ impl State {
             return Some(((0., 0.), smithay::input::pointer::CursorImageStatus::Hidden));
         }
         let location = self.pointer_location?;
-        let image = if let Some(viewer) = &self.viewer {
+        // A client may have hidden the mouse or supplied a custom cursor at
+        // its old position. Touch has its own focus and never enters that surface.
+        let image = if self.touchscreen.cursor_active {
+            smithay::input::pointer::CursorImageStatus::default_named()
+        } else if let Some(viewer) = &self.viewer {
             viewer.cursor.clone()
         } else if let Some(icon) = self.cast.picker_cursor() {
             smithay::input::pointer::CursorImageStatus::Named(icon)
@@ -833,6 +837,7 @@ impl State {
         self.update_bar_edge(location.1);
         if old != Some(location)
             && (self.tty_pointer.is_some()
+                || self.touchscreen.cursor_active && self.viewer.is_some()
                 || (self.cast.active() && self.cast.cursor_moved())
                 || matches!(
                     self.cursor_image,

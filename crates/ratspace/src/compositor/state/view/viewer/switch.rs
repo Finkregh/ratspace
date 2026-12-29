@@ -48,6 +48,7 @@ impl State {
         }
         next.switching = true;
         let next = next.watch()?;
+        self.cancel_touches();
         self.viewer = Some(next);
         #[cfg(feature = "tty")]
         self.activate_tty_portals();
