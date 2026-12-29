@@ -51,6 +51,7 @@
             libgbm
             libinput
             libxkbcommon
+            pam
             pixman
             seatd
             udev
