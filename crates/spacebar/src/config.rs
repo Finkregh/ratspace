@@ -101,7 +101,6 @@ pub struct Theme {
     pub previews: bool,
     pub animate_previews: bool,
     pub animate_notices: bool,
-    pub particles: bool,
 }
 
 impl Default for Theme {
@@ -122,7 +121,6 @@ impl Default for Theme {
             previews: true,
             animate_previews: true,
             animate_notices: true,
-            particles: true,
         }
     }
 }
@@ -308,6 +306,10 @@ impl Settings {
             }
         }
         merge(&mut table, inline);
+        // Keep copied configurations usable after removing the burst effect.
+        if let Some(theme) = table.get_mut("theme").and_then(toml::Value::as_table_mut) {
+            theme.remove("particles");
+        }
         let config: Self = table.try_into().context("invalid Spacebar settings")?;
         config.validate()?;
         Ok(config)

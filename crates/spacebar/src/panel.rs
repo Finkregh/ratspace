@@ -276,12 +276,7 @@ pub(super) fn run(
             panel.dirty = true;
         }
         let twinkle = panel.twinkle.is_some_and(|t| t <= now);
-        if (panel.dirty
-            || twinkle
-            || panel.notice.is_some()
-            || panel.painter.as_ref().is_some_and(Painter::animating))
-            && panel.width != 0
-            && !panel.pending
+        if (panel.dirty || twinkle || panel.notice.is_some()) && panel.width != 0 && !panel.pending
         {
             let opacity = Fade::frame(&mut panel.notice, now);
             if opacity == Some(0) && panel.notice.is_none() {
@@ -329,7 +324,7 @@ impl Panel {
         } else {
             None
         };
-        if !fresh && !twinkle && damage.is_none() && opacity.is_none() && !painter.animating() {
+        if !fresh && !twinkle && damage.is_none() && opacity.is_none() {
             return Ok(());
         }
         if twinkle {
@@ -339,7 +334,6 @@ impl Panel {
             self.pool
                 .create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888)?;
         let animated = painter.paint(canvas, self.tick);
-        let particles = painter.paint_particles(canvas);
         let notice = opacity.and_then(|a| painter.fade_notice(canvas, a));
         if animated.is_none() || !self.settings.theme.twinkle {
             self.twinkle = None;
@@ -354,7 +348,6 @@ impl Panel {
             for (x, width) in damage
                 .into_iter()
                 .chain(notice)
-                .chain(particles)
                 .chain(animated.filter(|_| twinkle))
             {
                 surface.damage_buffer(x, 0, width, h as i32);

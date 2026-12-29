@@ -84,7 +84,6 @@ struct Item {
     battery: Option<BatteryMeter>,
     preview: Option<std::sync::Arc<preview::Preview>>,
     marker: Option<Tone>,
-    quiet: bool,
     recent_output: bool,
     urgent: bool,
     limit: u16,
@@ -107,7 +106,6 @@ impl Item {
             battery: None,
             preview: None,
             marker: None,
-            quiet: false,
             recent_output: false,
             urgent: false,
             limit: 40,
@@ -154,13 +152,7 @@ impl Model {
             Update::Workspace(data) => {
                 self.workspace = Workspace::from_snapshot(&data, settings);
             }
-            Update::Module(name, mut item) => {
-                if let Some(item) = &mut item {
-                    item.quiet = matches!(
-                        name.as_str(),
-                        "memory" | "cpu" | "disk" | "temperature" | "clock"
-                    );
-                }
+            Update::Module(name, item) => {
                 self.modules.insert(name, item.into_iter().collect());
             }
             Update::Panel(state) => self.panel = state,

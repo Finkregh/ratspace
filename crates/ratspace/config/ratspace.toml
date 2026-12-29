@@ -151,7 +151,6 @@ twinkle = true
 previews = true
 animate_previews = true
 animate_notices = true
-particles = true
 
 background = "#111827"
 foreground = "#d6deeb"
