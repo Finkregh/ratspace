@@ -314,7 +314,7 @@ impl State {
             .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
     }
 
-    fn animate_space_camera(
+    pub(super) fn animate_space_camera(
         &mut self,
         bounds: (f64, f64, f64, f64),
         font: f32,

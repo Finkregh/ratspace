@@ -11,6 +11,7 @@ use std::time::Instant;
 mod camera;
 mod layout;
 pub(in crate::compositor) mod links;
+mod placement;
 mod snapshot;
 mod view;
 

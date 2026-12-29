@@ -247,7 +247,7 @@ impl State {
             if from_picker || popup.is_some() {
                 self.place_component(id, source, popup.unwrap_or(false))?;
             }
-            if visible {
+            if visible && !from_picker && popup.is_none() {
                 self.cancel_space_camera();
             }
             id
