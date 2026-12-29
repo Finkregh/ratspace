@@ -324,7 +324,16 @@ impl State {
             return;
         };
         let Some(terminal) = pane.terminal_mut() else {
-            pane.component_event(crossterm::event::Event::Paste(text.to_owned()));
+            if !pane.component_event(crossterm::event::Event::Paste(text.to_owned()))
+                && pane.remote().is_some()
+            {
+                self.notify(
+                    crate::notifications::appearance::Kind::Warning,
+                    "Paste failed",
+                    "Check the connection or send large text as a file",
+                    Some(id),
+                );
+            }
             return;
         };
         if terminal.vi_paste(text) {

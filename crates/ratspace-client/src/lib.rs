@@ -36,6 +36,12 @@ impl Sender {
     }
 
     pub fn packet(&self, packet: Packet) -> Result<()> {
+        // Reject malformed/oversized packets before they reach the writer.
+        // A failed paste must never tear down the rest of the session.
+        ensure!(
+            packet.bytes.len() <= packet.kind.limit(),
+            "session packet too large"
+        );
         self.0.try_send(packet).map_err(|error| match error {
             mpsc::TrySendError::Disconnected(_) => {
                 std::io::Error::from(std::io::ErrorKind::NotConnected).into()
@@ -183,5 +189,23 @@ fn partial_hello_reports_a_closed_handshake() {
     assert!(
         error.contains("closed before the session handshake"),
         "{error}"
+    );
+}
+
+#[test]
+fn oversized_input_does_not_break_subsequent_keys() {
+    let (stream, mut peer) = UnixStream::pair().unwrap();
+    wire::hello(&mut peer, wire::CAPABILITIES).unwrap();
+    let client = Client::connect(stream).unwrap();
+    wire::negotiate(&mut peer, wire::CAPABILITIES).unwrap();
+    peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let paste = Event::Paste("x".repeat(wire::MAX_CONTROL));
+    assert!(client.sender.input(1, &paste).is_err());
+    client.sender.input(1, &Event::Paste("ok".into())).unwrap();
+    let packet = Packet::read(&mut peer).unwrap();
+    assert_eq!(packet.kind, Kind::Input);
+    assert_eq!(
+        packet.bytes,
+        serde_json::to_vec(&Event::Paste("ok".into())).unwrap()
     );
 }

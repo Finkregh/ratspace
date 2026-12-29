@@ -158,7 +158,13 @@ impl View {
                 }
             }
             Event::Mouse(mouse) => self.mouse(tx, mouse)?,
-            Event::Key(_) | Event::Paste(_) if self.active != 0 => tx.input(self.active, &e)?,
+            Event::Paste(_) if self.active != 0 => {
+                if let Err(error) = tx.input(self.active, &e) {
+                    self.notice =
+                        Some((format!("Paste failed: {error}"), std::time::Instant::now()));
+                }
+            }
+            Event::Key(_) if self.active != 0 => tx.input(self.active, &e)?,
             _ => {}
         }
         Ok(true)

@@ -113,7 +113,8 @@ impl Kind {
         })
     }
 
-    fn limit(self) -> usize {
+    /// Maximum uncompressed payload accepted by the wire codec.
+    pub fn limit(self) -> usize {
         match self {
             Self::Grid | Self::Terminal => MAX_FRAME,
             Self::Ping | Self::Ack | Self::Close => 0,
