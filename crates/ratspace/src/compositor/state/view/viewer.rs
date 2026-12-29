@@ -156,6 +156,7 @@ impl Viewer {
             scale,
             tty,
             render_node,
+            image_paste: !tty,
             refresh_mhz: mode.map_or(0, |mode| mode.refresh.max(0) as u32),
         })?;
         Ok(())
@@ -259,6 +260,7 @@ impl State {
                 };
                 self.request_redraw();
             }
+            Reply::ReadPaste => self.transfer_viewer_paste(fd.context("missing paste stream")?),
             Reply::ReadClipboard | Reply::WriteClipboard => self.transfer_viewer_clipboard(
                 fd.context("missing clipboard stream")?,
                 matches!(reply, Reply::ReadClipboard),

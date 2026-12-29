@@ -53,7 +53,7 @@ enum Message {
     Screenshot(u64, Result<screenshot::Encoded>),
     Export(u64),
     Share(u64, String),
-    Paste(PaneId, String),
+    Paste(PaneId, u64, String),
     Image(PaneId, u64, Result<Arc<[u8]>>),
 }
 
@@ -103,7 +103,11 @@ impl Clipboard {
                         ),
                     }
                 }
-                channel::Event::Msg(Message::Paste(id, text)) => state.paste_text(id, &text),
+                channel::Event::Msg(Message::Paste(id, generation, text))
+                    if state.clipboard.generation == generation =>
+                {
+                    state.paste_text(id, &text)
+                }
                 channel::Event::Msg(Message::Share(generation, text))
                     if state.clipboard.generation == generation =>
                 {
@@ -278,17 +282,26 @@ impl State {
         let offer = current_data_device_selection_userdata(&self.seat).map(|offer| offer.clone());
         match offer {
             Some(Offer::Text(text)) => self.paste_text(id, &text),
-            Some(Offer::Host) if self.clipboard.host_focused => self
-                .clipboard
-                .worker
-                .transfer(Input::Host, Destination::Terminal(id)),
+            Some(Offer::Host) if self.clipboard.host_focused => {
+                if let Some(reader) = self.viewer_paste() {
+                    self.clipboard.worker.transfer(
+                        Input::Client(reader),
+                        Destination::Paste(id, self.clipboard.generation),
+                    );
+                } else {
+                    self.clipboard.worker.transfer(
+                        Input::Host,
+                        Destination::Terminal(id, self.clipboard.generation),
+                    );
+                }
+            }
             Some(Offer::Png(bytes)) => {
                 self.drop_file(id, crate::api::server::files::Payload::Image(bytes))
             }
             None if self.clipboard.image_type.is_some() => {
                 self.read_client(Destination::Image(id, self.clipboard.generation))
             }
-            None => self.read_client(Destination::Terminal(id)),
+            None => self.read_client(Destination::Terminal(id, self.clipboard.generation)),
             _ => {}
         }
     }
@@ -316,7 +329,8 @@ impl State {
         if text.is_empty()
             || self.viewing_session()
             || self.focused_pane_id() != Some(id)
-            || (self.clipboard.backend.is_some() && !self.clipboard.host_focused)
+            || ((self.clipboard.backend.is_some() || self.clipboard.viewer)
+                && !self.clipboard.host_focused)
         {
             return;
         }
