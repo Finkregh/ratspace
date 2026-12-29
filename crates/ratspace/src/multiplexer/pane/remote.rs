@@ -22,6 +22,7 @@ pub(crate) struct RemotePane {
     pub generation: String,
     pub id: u64,
     pub sender: Option<Sender>,
+    pub(crate) deliveries: crate::multiplexer::delivery::Backlog,
     restarted: bool,
     retry_key: Option<String>,
     pub confirm: bool,
@@ -114,6 +115,7 @@ impl Pane {
             generation: generation.into(),
             id,
             sender: None,
+            deliveries: Default::default(),
             restarted: false,
             retry_key: None,
             confirm: false,
@@ -216,6 +218,7 @@ impl RemotePane {
     pub fn disconnect(&mut self, restarted: bool, shortcut: Option<&str>) {
         self.pending = None;
         self.sender = None;
+        self.deliveries = Default::default();
         self.viewport.set(None);
         self.restarted = restarted;
         self.retry_key = shortcut.map(str::to_owned);

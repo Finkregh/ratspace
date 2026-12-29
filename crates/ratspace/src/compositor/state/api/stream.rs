@@ -15,6 +15,7 @@ use std::{
 pub(super) struct Peer {
     id: u64,
     pub(super) tx: SyncSender<Sample>,
+    ports: std::rc::Rc<super::ports::PortWriter>,
     pub(super) clipboard: bool,
     caps: u32,
     meta: Option<Workspace>,
@@ -103,6 +104,7 @@ impl State {
             Message::Open(tx, caps) => self.api.peers.push(Peer {
                 id: cmd.id,
                 clipboard: false,
+                ports: std::rc::Rc::new(super::ports::PortWriter::new(tx.clone())),
                 tx,
                 caps,
                 meta: None,
@@ -201,7 +203,7 @@ impl State {
                         {
                             self.api
                                 .ports
-                                .watch_remote(cmd.id, id, names, &peer.tx, mux);
+                                .watch_remote(cmd.id, id, names, &peer.ports, mux);
                         }
                     }
                     Message::Deliver(n, value) if peer.caps & ratspace_protocol::PORTS != 0 => {
@@ -380,6 +382,9 @@ impl State {
                     } else {
                         250
                     });
+            }
+            if !peer.ports.flush() {
+                next = next.min(now + Duration::from_millis(16));
             }
             next = next.min(peer.check);
             if now >= peer.draw {

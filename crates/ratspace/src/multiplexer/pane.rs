@@ -251,10 +251,11 @@ impl Pane {
     pub(crate) fn deliver(&self, update: ratspace_component::ports::Update) -> bool {
         match &self.content {
             Content::Component(c) => c.deliver(update),
-            Content::Remote(r) => r
-                .sender
-                .as_ref()
-                .is_some_and(|s| s.send(ratspace_protocol::Kind::Port, r.id, &update).is_ok()),
+            Content::Remote(r) => r.sender.as_ref().is_some_and(|s| {
+                r.deliveries.send(r.id, update, |id, item| {
+                    s.send(ratspace_protocol::Kind::Port, id, item).is_ok()
+                })
+            }),
             _ => false,
         }
     }

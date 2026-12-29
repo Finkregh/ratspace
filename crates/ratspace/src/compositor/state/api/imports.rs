@@ -700,6 +700,11 @@ impl State {
                     let Some(r) = p.remote().filter(|r| &r.key == key) else {
                         continue;
                     };
+                    if !r.deliveries.flush(|n, item| {
+                        sender.send(ratspace_protocol::Kind::Port, n, item).is_ok()
+                    }) {
+                        c.check = now + std::time::Duration::from_millis(16);
+                    }
                     let names = self.api.ports.subscriptions(id);
                     if c.ports.get(&r.id) != Some(&names)
                         && sender

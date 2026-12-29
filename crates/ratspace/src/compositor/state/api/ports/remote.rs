@@ -5,6 +5,40 @@ use crate::{api::server::stream::Sample, multiplexer::Multiplexer};
 use ratspace_component::ports::{Kind, PortSpec, Update};
 use std::sync::{Arc, mpsc::SyncSender};
 
+pub(in crate::compositor::state::api) struct PortWriter {
+    tx: SyncSender<Sample>,
+    pending: crate::multiplexer::delivery::Backlog,
+}
+
+impl PortWriter {
+    pub fn new(tx: SyncSender<Sample>) -> Self {
+        Self {
+            tx,
+            pending: Default::default(),
+        }
+    }
+
+    fn send(&self, id: u64, item: &Update) -> bool {
+        let Update::Data(m) = item else {
+            unreachable!()
+        };
+        self.tx.try_send(Sample::Port(id, m.clone())).is_ok()
+    }
+
+    pub fn deliver(&self, id: u64, m: Arc<Message>) -> bool {
+        self.pending
+            .send(id, Update::Data(m), |id, item| self.send(id, item))
+    }
+
+    pub fn flush(&self) -> bool {
+        self.pending.flush(|id, item| self.send(id, item))
+    }
+
+    pub fn forget(&self, id: u64, name: &str) {
+        self.pending.forget(id, name);
+    }
+}
+
 impl Router {
     pub(in crate::compositor::state::api) fn project_ports(
         &mut self,
@@ -66,7 +100,7 @@ impl Router {
         peer: u64,
         id: PaneId,
         names: Vec<String>,
-        tx: &SyncSender<Sample>,
+        tx: &std::rc::Rc<PortWriter>,
         mux: &Multiplexer,
     ) {
         if names.len() > 40 || !mux.pane(id).is_some_and(|p| p.remote().is_none()) {
@@ -88,10 +122,10 @@ impl Router {
                     if out.peers.insert(peer, tx.clone()).is_none()
                         && let Some(data) = &out.latest
                     {
-                        let _ = tx.try_send(Sample::Port(id.number(), data.clone()));
+                        tx.deliver(id.number(), data.clone());
                     }
-                } else {
-                    out.peers.remove(&peer);
+                } else if out.peers.remove(&peer).is_some() {
+                    tx.forget(id.number(), &out.spec.name);
                 }
             }
         }
@@ -177,6 +211,7 @@ impl State {
             .filter(|_| self.space.visible)
             .map(|r| &mut r.transfers);
         let notice = out.notice(id, &msg.data, mux);
+        out.track_sequence(msg.sequence);
         out.emit(id, msg.data, mux, renderer, &mut Receipt::default());
         if let Some(mut notice) = notice
             && let Some(remote) = mux.pane(id).and_then(|pane| pane.remote())

@@ -9,6 +9,7 @@ use ratspace_component::ports::{
     Kind, Message, PROGRAM_ATTENTION, PROGRAM_COMPLETED, PROGRAM_STATUS, PROGRAM_USAGE, Port,
     PortSpec, Ports, Receipt,
 };
+pub(super) use remote::PortWriter;
 pub(super) use router::Router;
 
 const PROGRAM_PORTS: [Port<Value>; 4] = [
