@@ -1152,7 +1152,8 @@ fn shift_click_in_the_picker_opens_a_popup_over_a_graphical_app() {
                 );
             }
             viewer.key(50, false);
-            until(|| panes()[1]["component"] == "explorer");
+            // The picker recommends Capture first when launched from an app.
+            until(|| panes()[1]["component"] == "window-capture");
             assert_eq!(panes()[0]["geometry"], original);
             assert_eq!(panes()[1]["floating"], true);
             viewer.shortcut(24, false);
