@@ -960,6 +960,95 @@ fn sessions_component_switches_and_closes_its_own_pane() {
 }
 
 #[test]
+fn marquee_moves_selected_panes_together_and_escape_cancels_the_drag() {
+    use std::os::unix::fs::FileExt;
+    let home = Home::new();
+    home.config("compositor.animations.enabled=false\nnotifications.enabled=false\nfont.size=18.0");
+    let peer = Viewer::connect(&home.run(&["open", "work", "--size", "920x540"]));
+    assert_eq!(peer.receive().0, json!({"Hello":1}));
+    peer.send(json!({"Resize":{"width":920,"height":540,"scale":1.0}}));
+    let frame = peer.receive().1.unwrap();
+    home.run(&["component", "run", "window-capture", "--pane", "pane-1"]);
+    home.run(&["run", "--tab", "1", "--", "cat"]);
+    home.run(&["mode", "space", "--fit"]);
+    let panes = || home.run(&["pane", "list"]);
+    until(|| panes()[1]["component_ready"] == true);
+    let initial = panes();
+    let motion =
+        |x: f64, y: f64| peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x/920.,y/540.]}}}));
+    let button = |pressed: bool| {
+        peer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}))
+    };
+    // Sweep from the bottom right toward the middle, across a shell and Capture.
+    peer.key(50, true);
+    motion(910., 528.);
+    button(true);
+    motion(635., 166.);
+    button(false);
+    peer.key(50, false);
+    until(|| {
+        let p = panes();
+        p[0]["space"]["selected"] == false
+            && p[1]["space"]["selected"] == true
+            && p[2]["space"]["selected"] == true
+    });
+    let border = || {
+        peer.send(json!("Ready"));
+        while !peer.receive().0["Frame"].is_object() {}
+        let mut pixels = vec![0; 920 * 540 * 4];
+        frame.read_exact_at(&mut pixels, 0).unwrap();
+        pixels
+            .as_chunks::<4>()
+            .0
+            .as_chunks::<920>()
+            .0
+            .iter()
+            .position(|row| {
+                row.iter()
+                    .filter(|p| {
+                        (122..=127).contains(&p[0]) && (196..=202).contains(&p[1]) && p[2] == 255
+                    })
+                    .count()
+                    > 150
+            })
+    };
+    // Use the rendered outline to find the header across fonts.
+    let mut y = None;
+    until(|| {
+        y = border();
+        y.is_some()
+    });
+    let y = y.unwrap() as f64 + 4.;
+    let drag = |x: f64| {
+        motion(605., y);
+        button(true);
+        motion(x, y);
+    };
+    drag(564.);
+    button(false);
+    until(|| panes()[1]["space"]["x"] != initial[1]["space"]["x"]);
+    let moved = panes();
+    let shift = |i: usize| {
+        moved[i]["space"]["x"].as_f64().unwrap() - initial[i]["space"]["x"].as_f64().unwrap()
+    };
+    assert_eq!(shift(0), 0.);
+    assert_eq!(shift(1), shift(2));
+    assert_eq!(moved[1]["tab"], initial[1]["tab"]);
+    drag(660.);
+    until(|| panes()[1]["space"]["x"] != moved[1]["space"]["x"]);
+    peer.key(9, true);
+    peer.key(9, false);
+    button(false);
+    until(|| panes()[1]["space"]["selected"] == false);
+    let final_panes = panes();
+    for i in 0..3 {
+        assert_eq!(final_panes[i]["space"]["x"], moved[i]["space"]["x"]);
+        assert_eq!(final_panes[i]["space"]["y"], moved[i]["space"]["y"]);
+    }
+    until(|| border().is_none());
+}
+
+#[test]
 fn component_fold_reclaims_tiles_and_round_trips_through_space() {
     let home = Home::new();
     home.config("compositor.animations.enabled = false");

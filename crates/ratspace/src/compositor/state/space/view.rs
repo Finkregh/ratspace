@@ -16,6 +16,7 @@ impl State {
         self.floating_exit = None;
         self.tab_transition = None;
         self.space.drag = None;
+        self.space.marquee = Default::default();
         self.space.handle = None;
         self.space.wire = None;
         self.space.guides = Default::default();

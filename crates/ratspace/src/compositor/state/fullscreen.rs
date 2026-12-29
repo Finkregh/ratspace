@@ -81,6 +81,7 @@ impl State {
         self.resize_drag = None;
         self.dragged_pane = None;
         self.space.drag = None;
+        self.space.marquee = Default::default();
         self.floating_exit = None;
         self.tab_transition = None;
         self.window_fade = None;

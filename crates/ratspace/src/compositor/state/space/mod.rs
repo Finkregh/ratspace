@@ -12,6 +12,7 @@ mod alignment;
 mod camera;
 mod layout;
 pub(in crate::compositor) mod links;
+mod marquee;
 mod placement;
 mod snapshot;
 mod view;
@@ -136,8 +137,13 @@ pub(in crate::compositor) enum Drag {
     Pan {
         button: u32,
     },
+    Marquee {
+        start: (f64, f64),
+        end: (f64, f64),
+    },
     Item {
         target: Target,
+        group: Vec<PaneId>,
         alignment: Box<alignment::Alignment>,
     },
     Resize {
@@ -190,6 +196,7 @@ pub(in crate::compositor) struct Space {
     pub(in crate::compositor) focus: Option<Target>,
     pub(in crate::compositor) selected: Option<Target>,
     pub(in crate::compositor) drag: Option<Drag>,
+    pub(super) marquee: marquee::Marquee,
     pub(in crate::compositor) last_blank_click: Option<(Instant, (f64, f64))>,
     pub(in crate::compositor) pointer_to_app: rustc_hash::FxHashSet<u32>,
     pub(super) pending_zoom: f32,
@@ -245,6 +252,7 @@ impl Space {
         self.items.retain(|item| &item.target != target);
         if let Target::Terminal(id) = target {
             self.saved.remove(id);
+            self.marquee.panes.retain(|p| p != id);
             if let Some(super::workflows::selection::Selection::Name(editor)) = &self.snapshots
                 && editor.workflow.pane_ids().any(|pane| pane == *id)
             {
@@ -574,6 +582,9 @@ impl State {
     pub(super) fn space_focus(&mut self, target: Option<Target>) {
         self.shell_key_repeat = None;
         let changed = self.space.focus != target;
+        if target.is_some() {
+            self.clear_marquee();
+        }
         self.space.focus = target.clone();
         match target {
             Some(Target::Terminal(id)) => {

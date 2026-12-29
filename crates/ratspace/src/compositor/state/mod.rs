@@ -756,6 +756,10 @@ impl State {
             } else {
                 CursorIcon::Default
             })
+        } else if matches!(self.space.drag, Some(space::Drag::Marquee { .. })) {
+            smithay::input::pointer::CursorImageStatus::Named(
+                smithay::input::pointer::CursorIcon::Crosshair,
+            )
         } else if self.over_minimap(location) {
             use smithay::input::pointer::{CursorIcon, CursorImageStatus};
             CursorImageStatus::Named(if self.overlay_pointer_buttons.contains(&0x110) {

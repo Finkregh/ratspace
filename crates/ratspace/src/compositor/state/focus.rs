@@ -490,7 +490,8 @@ impl State {
                     };
                 }
                 if (held.is_empty() && state.wire_key(symbol))
-                    || (symbol == smithay::input::keyboard::Keysym::Escape && state.cancel_link())
+                    || (symbol == smithay::input::keyboard::Keysym::Escape
+                        && (state.cancel_link() || state.clear_marquee()))
                     || (held.is_empty()
                         && symbol == smithay::input::keyboard::Keysym::Delete
                         && state.delete_link())

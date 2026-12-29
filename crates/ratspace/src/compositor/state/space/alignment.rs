@@ -171,8 +171,8 @@ impl Alignment {
         (change, redraw)
     }
 
-    pub(in crate::compositor::state) fn moved(&self) -> bool {
-        self.offset != (0., 0.)
+    pub(in crate::compositor::state) fn offset(&self) -> Point {
+        self.offset
     }
 }
 
@@ -197,7 +197,7 @@ mod tests {
         assert_eq!(drag.update((4.1, 3.55), false, true).0, (-1., 0.));
         assert!(drag.lines.iter().all(Option::is_none));
         assert_eq!(drag.update((1., 2.), false, false).0, (-3., -2.));
-        assert!(!drag.moved());
+        assert_eq!(drag.offset(), (0., 0.));
     }
     #[test]
     fn centers_respect_cell_parity_and_resizing_uses_far_edges_only() {

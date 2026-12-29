@@ -80,9 +80,17 @@ impl State {
         let mut space_apps = FxHashMap::default();
         if self.space.visible {
             for (z, item) in self.space.items.iter().enumerate() {
+                let selected = self.space.selected.as_ref() == Some(&item.target)
+                    || (!self.space.marquee.panes.is_empty()
+                        && match &item.target {
+                            Target::Terminal(id) => self.space.in_marquee(*id),
+                            Target::App(surface) => self
+                                .window_pane_id(surface)
+                                .is_some_and(|id| self.space.in_marquee(id)),
+                        });
                 let placement = json!({
                     "x": item.x, "y": item.y, "width": item.width, "height": item.height,
-                    "z": z, "selected": self.space.selected.as_ref() == Some(&item.target)
+                    "z": z, "selected": selected
                 });
                 match &item.target {
                     Target::Terminal(pane) => {

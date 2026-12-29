@@ -420,6 +420,7 @@ impl State {
         self.tab_swipe = Default::default();
         self.terminal_scroll = Default::default();
         self.space.drag = None;
+        self.space.marquee = Default::default();
         self.space.last_blank_click = None;
         self.space.pointer_to_app.clear();
         self.space.pinch_scale = None;

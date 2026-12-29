@@ -84,6 +84,7 @@ impl State {
         self.pane_repeat = None;
         self.space.pending_zoom = 0.;
         self.cancel_link();
+        self.clear_marquee();
         self.space.last_blank_click = None;
         self.notice = None;
         self.space.snapshots = Some(Selection::Select);

@@ -5,12 +5,14 @@ use smithay::{
     backend::renderer::{
         ImportAll, ImportDma, ImportMem, Renderer, RendererSuper,
         element::{
-            Kind,
+            Id, Kind,
             memory::MemoryRenderBufferRenderElement,
+            solid::SolidColorRenderElement,
             surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
             texture::TextureRenderElement,
             utils::{Relocate, RelocateRenderElement, RescaleRenderElement},
         },
+        utils::CommitCounter,
     },
     input::pointer::{CursorImageStatus, CursorImageSurfaceData},
     output::Output,
@@ -60,10 +62,6 @@ where
         let mut position = (f64::from(incoming_offset), 0.0);
         let mut opacity = state.session_opacity();
         if let Some(t) = state.detach_progress() {
-            use smithay::backend::renderer::{
-                element::{Id, solid::SolidColorRenderElement},
-                utils::CommitCounter,
-            };
             let (width, height, glow) = collapse(t);
             size.w = (f64::from(size.w) * width).round().max(1.) as i32;
             size.h = (f64::from(size.h) * height).round().max(1.) as i32;
@@ -202,28 +200,23 @@ where
             ));
         }
     }
-    state.alignment_guides(|rect| {
-        use smithay::backend::renderer::{
-            element::{Id, solid::SolidColorRenderElement},
-            utils::CommitCounter,
-        };
+    let mut guide = |id: Id, rect| {
         elements.push(OutputElement::Beam(SolidColorRenderElement::new(
-            Id::new(),
+            id,
             rect,
             CommitCounter::default(),
             [0.49, 0.78, 1., 1.],
             Kind::Unspecified,
         )));
-    });
+    };
+    state.alignment_guides(|rect| guide(Id::new(), rect));
+    state.selection_edges(guide);
     if let Some(rect) = state
         .cast_outline()
+        .or_else(|| state.marquee_outline(scale))
         .or_else(|| state.snapshot_outline(scale))
         .or_else(|| state.minimap_outline())
     {
-        use smithay::backend::renderer::{
-            element::{Id, solid::SolidColorRenderElement},
-            utils::CommitCounter,
-        };
         let (x, y) = (rect.loc.x, rect.loc.y);
         let (w, h) = (rect.size.w, rect.size.h);
         let t = (2. * scale).round().max(1.) as i32;
