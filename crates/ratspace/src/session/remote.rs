@@ -31,7 +31,9 @@ pub(crate) fn terminal(key: &str, leader: &str) -> Result<()> {
     let target = key.to_owned();
     ratspace_tui::run_reconnecting(leader, move || {
         let client = dial(&target, paired)?;
-        client.monitor()?;
+        if !target.starts_with("local:") {
+            client.monitor()?;
+        }
         Ok(client)
     })
 }
@@ -381,6 +383,13 @@ impl Connection {
                     if let Some(mut active) = client.take() {
                         while let Ok(change) = active.receive() {
                             let change = match change {
+                                // The client has already updated the latency sample.
+                                // An idle desktop doesn't need a compositor wakeup.
+                                Change::Other(packet)
+                                    if packet.kind == ratspace_protocol::Kind::Ping =>
+                                {
+                                    continue;
+                                }
                                 Change::Other(packet)
                                     if packet.kind == ratspace_protocol::Kind::SourceReply =>
                                 {

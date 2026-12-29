@@ -282,6 +282,7 @@ fn paired_component_can_read_a_bounded_file_then_keep_using_the_session() {
     viewer.run(&["workspace", "import", "server:work", "--pane", "pane-1"]);
     assert_eq!(run_probe(viewer.0.path(), &info, "paired", "pane-2"), "p2p");
     transfer_files(&viewer);
+    until(|| viewer.run(&["workspace", "imports"])[0]["latency_ms"].is_u64());
 }
 
 #[test]
