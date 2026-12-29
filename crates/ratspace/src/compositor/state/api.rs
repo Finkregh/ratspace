@@ -21,6 +21,7 @@ mod capture;
 mod component;
 mod control;
 mod events;
+mod files;
 mod imports;
 mod links;
 mod paste;
@@ -177,6 +178,10 @@ impl State {
                     }
                     if let server::Dispatch::Import(event) = dispatch {
                         state.import_event(*event);
+                        return;
+                    }
+                    if let server::Dispatch::Files(event) = dispatch {
+                        state.file_event(event);
                         return;
                     }
                     if let server::Dispatch::Source(lookup) = dispatch {
@@ -465,6 +470,8 @@ impl State {
                 {"method":"workspace.import","description":"Import HOST:SESSION with an optional tab or pane selector"},
                 {"method":"workspace.retry","description":"Reconnect an offline workspace, including a restarted host"},
                 {"method":"workspace.reconnect","description":"Retry an offline import"},
+                {"method":"workspace.send","description":"Send a local file to an imported pane's host"},
+                {"method":"workspace.receive","description":"Download a file relative to an imported pane"},
                 {"method":"workspace.forward","description":"Forward or stop a loopback port"},
                 {"method":"workspace.clipboard","description":"Opt in to clipboard sharing for the host or a named import"},
                 {"method":"workspace.imports","description":"List imported workspaces"},

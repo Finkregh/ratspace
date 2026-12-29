@@ -24,6 +24,8 @@ pub const SPAWN: u32 = 128;
 pub const SOURCE_READS: u32 = 256;
 /// Extended directory reads, streaming operations and per-request credits.
 pub const SOURCE_STREAMS: u32 = 512;
+/// Negotiated exclusively on short-lived, authenticated file sockets.
+pub const FILE_STREAM: u32 = 2048;
 pub const LATENCY: u32 = 1024;
 pub const CAPABILITIES: u32 = CELLS
     | GRAPHICS
@@ -82,6 +84,7 @@ pub enum Kind {
     SourceReply = 15,
     SourceCredit = 16,
     Ping = 17,
+    File = 18,
 }
 
 impl Kind {
@@ -105,6 +108,7 @@ impl Kind {
             15 => SourceReply,
             16 => SourceCredit,
             17 => Ping,
+            18 => File,
             _ => return Err(ErrorKind::InvalidData.into()),
         })
     }
@@ -114,6 +118,7 @@ impl Kind {
             Self::Grid | Self::Terminal => MAX_FRAME,
             Self::Ping | Self::Ack | Self::Close => 0,
             Self::Subscribe | Self::Component | Self::Source => 4096,
+            Self::File => 128 * 1024,
             Self::SourceCredit => 1,
             Self::SourceReply => MAX_SOURCE + 1,
             _ => MAX_CONTROL,
@@ -182,7 +187,7 @@ impl Packet {
 // Bulk reads often carry PNGs or archives. Sample three windows before
 // allocating a second full block. Keep compressing mixed and small frames.
 fn worth_compressing(kind: Kind, data: &[u8]) -> bool {
-    if kind != Kind::SourceReply || data.len() < 128 * 1024 {
+    if !matches!(kind, Kind::SourceReply | Kind::File) || data.len() < 128 * 1024 {
         return true;
     }
     const N: usize = 1024;

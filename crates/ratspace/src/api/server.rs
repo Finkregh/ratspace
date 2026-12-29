@@ -1,4 +1,5 @@
 //! Local socket transport. Workspace calls run on the compositor loop.
+pub(crate) mod files;
 mod paste;
 pub(crate) mod source;
 pub(crate) mod stream;
@@ -73,6 +74,7 @@ pub(crate) enum Dispatch {
     Import(Box<crate::session::remote::Event>),
     Stream(stream::Command),
     Source(source::Lookup),
+    Files(files::Event),
     Call(Message),
     Stop,
 }
@@ -252,6 +254,17 @@ fn serve(stream: UnixStream, sender: channel::Sender<Dispatch>) -> Result<()> {
         None
     };
     let response = match request {
+        Ok(request)
+            if matches!(
+                request.method.as_str(),
+                "workspace.send" | "workspace.receive"
+            ) =>
+        {
+            match files::handle(&request, &sender) {
+                Ok(path) => Response::success(request.id, serde_json::json!({"path":path})),
+                Err(error) => Response::error(request.id, -32000, format!("{error:#}")),
+            }
+        }
         Ok(request) if request.method == "component.source" => {
             if let Some(_slot) = Slot::acquire(&READS, MAX_READS) {
                 let pid = rustix::net::sockopt::socket_peercred(&stream)?.pid;

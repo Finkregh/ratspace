@@ -78,7 +78,12 @@ impl State {
         Ok(json!({"staged": true, "paste_requested": requested}))
     }
 
-    fn try_paste_app(&mut self, pane: PaneId, surface: WlSurface, handoff: bool) -> bool {
+    pub(super) fn try_paste_app(
+        &mut self,
+        pane: PaneId,
+        surface: WlSurface,
+        handoff: bool,
+    ) -> bool {
         if self.detached()
             || self.workspace_focus_blocked()
             || self.splash.is_some()

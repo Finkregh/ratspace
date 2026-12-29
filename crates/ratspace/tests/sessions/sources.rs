@@ -281,6 +281,7 @@ fn paired_component_can_read_a_bounded_file_then_keep_using_the_session() {
     let info = viewer.run(&["session", "create", "desk"]);
     viewer.run(&["workspace", "import", "server:work", "--pane", "pane-1"]);
     assert_eq!(run_probe(viewer.0.path(), &info, "paired", "pane-2"), "p2p");
+    transfer_files(&viewer);
 }
 
 #[test]
@@ -321,6 +322,7 @@ fn streamed_queries_cross_the_ssh_stdio_bridge() {
         "pane-1",
     ]);
     assert_eq!(run_probe(dir, &info, "via-bridge", "pane-2"), "ssh");
+    transfer_files(&home);
     until(|| home.run(&["-s", "desk", "workspace", "imports"])[0]["latency_ms"].is_u64());
 }
 
@@ -366,4 +368,42 @@ fn every_builtin_draws_for_local_and_imported_terminals_without_sdk_grants() {
             until(|| desk(&["pane", "list"]).as_array().unwrap().len() == 2);
         }
     }
+}
+
+fn transfer_files(home: &Home) {
+    let source = home.0.path().join("photo 1.png");
+    let bytes = (0..1_000_123).map(|i| (i % 251) as u8).collect::<Vec<_>>();
+    fs::write(&source, &bytes).unwrap();
+    let send = home.run(&[
+        "-s",
+        "desk",
+        "workspace",
+        "send",
+        source.to_str().unwrap(),
+        "--pane",
+        "pane-2",
+    ]);
+    assert_eq!(fs::read(send["path"].as_str().unwrap()).unwrap(), bytes);
+    let received = home.run(&[
+        "-s",
+        "desk",
+        "workspace",
+        "receive",
+        "large",
+        "--pane",
+        "pane-2",
+    ]);
+    assert_eq!(
+        fs::read(received["path"].as_str().unwrap()).unwrap(),
+        vec![7; ratspace_protocol::MAX_SOURCE + 10]
+    );
+    home.fails(&[
+        "-s",
+        "desk",
+        "workspace",
+        "receive",
+        "../outside",
+        "--pane",
+        "pane-2",
+    ]);
 }

@@ -44,7 +44,7 @@ fn beneath(dir: &Path, path: &str, directory: bool) -> Result<File> {
     Ok(fd)
 }
 
-pub(super) fn open_file(dir: &Path, path: &str) -> Result<File> {
+pub(in crate::api::server) fn open_file(dir: &Path, path: &str) -> Result<File> {
     let fd = beneath(dir, path, false)?;
     Ok(File::open(format!("/proc/self/fd/{}", fd.as_raw_fd()))?)
 }

@@ -1,0 +1,209 @@
+//! Explicit file copies, independent of automatic clipboard text sharing.
+mod wire;
+use super::{Dispatch, Paste, Slot};
+use crate::multiplexer::PaneId;
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use smithay::reexports::calloop::channel::Sender;
+use std::{
+    fs::{self, File, OpenOptions},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::AtomicUsize,
+        mpsc::{self, SyncSender},
+    },
+    time::Duration,
+};
+pub(crate) use wire::serve;
+
+static COPIES: AtomicUsize = AtomicUsize::new(0);
+
+fn slot() -> Result<Slot> {
+    Slot::acquire(&COPIES, 4).context("Too many active file transfers")
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) enum Selection {
+    Relative(String),
+    Explorer,
+}
+
+pub(crate) struct Request {
+    pub pane: u64,
+    pub generation: Option<String>,
+    pub selection: Option<Selection>,
+}
+
+pub(crate) struct Host {
+    pub key: String,
+    pub generation: String,
+    pub pane: u64,
+    pub paired: bool,
+}
+
+pub(crate) enum Target {
+    Remote(Host),
+    Local {
+        id: PaneId,
+        source: Option<PathBuf>,
+        app: Option<u64>,
+    },
+}
+
+pub(crate) enum Event {
+    Resolve(Request, SyncSender<Result<Target>>),
+    Deliver(
+        PaneId,
+        Option<u64>,
+        String,
+        Option<Paste>,
+        SyncSender<Result<()>>,
+    ),
+}
+
+fn ask<T>(tx: &Sender<Dispatch>, action: impl FnOnce(SyncSender<Result<T>>) -> Event) -> Result<T> {
+    let (answer, rx) = mpsc::sync_channel(1);
+    tx.send(Dispatch::Files(action(answer)))
+        .map_err(|_| anyhow::anyhow!("workspace unavailable"))?;
+    rx.recv_timeout(Duration::from_secs(5))?
+}
+
+fn filename(path: &Path) -> Result<String> {
+    Ok(path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("missing UTF-8 filename")?
+        .to_owned())
+}
+
+fn open(path: &Path) -> Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags((rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::NOFOLLOW).bits() as i32)
+        .open(path)?;
+    ensure!(file.metadata()?.is_file(), "expected a regular file");
+    Ok(file)
+}
+
+struct Inbox {
+    file: tempfile::NamedTempFile,
+    path: PathBuf,
+}
+
+impl Inbox {
+    fn new(name: &str, size: u64) -> Result<Self> {
+        let root = dirs::download_dir()
+            .or_else(|| dirs::home_dir().map(|p| p.join("Downloads")))
+            .context("missing downloads directory")?;
+        Self::in_dir(&root.join("Ratspace"), name, size)
+    }
+
+    fn in_dir(dir: &Path, name: &str, size: u64) -> Result<Self> {
+        ensure!(size <= 256 * 1024 * 1024, "file exceeds 256 MiB");
+        ensure!(
+            !name.is_empty()
+                && !name.starts_with('.')
+                && name.len() <= 255
+                && !name.contains(['/', '\\'])
+                && !name.chars().any(char::is_control),
+            "unsafe filename"
+        );
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
+        ensure!(
+            dir.symlink_metadata()?.is_dir(),
+            "invalid transfer directory"
+        );
+        Ok(Self {
+            file: tempfile::NamedTempFile::new_in(dir)?,
+            path: dir.join(name),
+        })
+    }
+
+    fn finish(self) -> Result<PathBuf> {
+        let mut path = self.path;
+        let mut file = self.file;
+        loop {
+            match file.persist_noclobber(&path) {
+                Ok(_) => return Ok(path),
+                Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    file = e.file;
+                    let prefix = file.path().file_name().unwrap().to_string_lossy();
+                    let name = filename(&path)?;
+                    ensure!(name.len() < 235, "file already exists");
+                    path.set_file_name(format!("{}-{name}", prefix.trim_start_matches('.')));
+                }
+                Err(e) => return Err(e.error.into()),
+            }
+        }
+    }
+}
+
+fn deliver(tx: &Sender<Dispatch>, id: PaneId, app: Option<u64>, path: &Path) -> Result<()> {
+    let path = path.to_str().context("non-UTF-8 path")?;
+    ensure!(!path.chars().any(char::is_control), "invalid path");
+    let offer = app
+        .map(|_| Paste::prepare(&serde_json::json!({"path":path})))
+        .transpose()?;
+    ask(tx, |reply| {
+        Event::Deliver(id, app, shell_words::quote(path).into_owned(), offer, reply)
+    })
+}
+
+pub(crate) fn handle(req: &crate::api::Request, tx: &Sender<Dispatch>) -> Result<PathBuf> {
+    let _slot = slot()?;
+    let pane = req
+        .numeric_id("pane")
+        .map_err(|e| anyhow::anyhow!(e.message))?;
+    let target = ask(tx, |reply| {
+        Event::Resolve(
+            Request {
+                pane,
+                generation: None,
+                selection: None,
+            },
+            reply,
+        )
+    })?;
+    let Target::Remote(host) = target else {
+        anyhow::bail!("select an imported pane")
+    };
+    let path = req.params["path"].as_str().context("missing file path")?;
+    if req.method == "workspace.receive" {
+        return host.get(Selection::Relative(path.into()));
+    }
+    let path = Path::new(path);
+    ensure!(path.is_absolute(), "use an absolute source path");
+    let file = open(path)?;
+    host.put(
+        filename(path)?,
+        file.metadata()?.len(),
+        file,
+        req.params["paste"] == true,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    #[test]
+    fn inbox_never_overwrites_or_publishes_partial_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let create = |name| Inbox::in_dir(dir.path(), name, 3);
+        for name in ["..", "../a", "/etc/passwd", "a/b", "a\nb", ".profile", ""] {
+            assert!(create(name).is_err());
+        }
+        drop(create("incomplete").unwrap());
+        assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+        let mut first = create("photo.png").unwrap();
+        first.file.write_all(b"one").unwrap();
+        let a = first.finish().unwrap();
+        let b = create("photo.png").unwrap().finish().unwrap();
+        assert_ne!(a, b);
+        assert_eq!(fs::read(a).unwrap(), b"one");
+    }
+}
