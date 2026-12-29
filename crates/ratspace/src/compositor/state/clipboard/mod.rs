@@ -58,7 +58,7 @@ pub(crate) enum Offer {
 
 enum Message {
     Copied(u64),
-    Share(u64, String),
+    Share(u64, Arc<str>),
     Paste(PaneId, String),
     NotSaved(String),
 }
@@ -101,16 +101,17 @@ impl Clipboard {
                 channel::Event::Msg(Message::Share(generation, text))
                     if state.clipboard.generation == generation =>
                 {
-                    state.publish_clipboard(text.into())
+                    state.publish_clipboard(text)
                 }
                 channel::Event::Msg(Message::Copied(generation))
                     if state.clipboard.generation == generation =>
                 {
-                    if !state.viewing_session() && state.sharing_clipboard() {
-                        state.read_client(Destination::Share(generation));
-                    }
+                    let share = (!state.viewing_session() && state.sharing_clipboard())
+                        .then_some(generation);
                     let export = state.exports_copies();
-                    state.read_client(Destination::Capture { export });
+                    if export || share.is_some() || state.clipboard.history.is_some() {
+                        state.read_client(Destination::Capture { export, share });
+                    }
                 }
                 _ => {}
             })
@@ -233,9 +234,13 @@ impl State {
 
     pub(super) fn offer_text(&mut self, text: Arc<str>) {
         let export = self.exports_copies();
-        self.clipboard
-            .worker
-            .transfer(Input::Text(text.clone()), Destination::Capture { export });
+        self.clipboard.worker.transfer(
+            Input::Text(text.clone()),
+            Destination::Capture {
+                export,
+                share: None,
+            },
+        );
         self.offer(Offer::Text(text));
     }
 
