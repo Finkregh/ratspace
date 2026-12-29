@@ -39,7 +39,7 @@ struct TabLabel {
     status: Option<ProgramState>,
 }
 
-fn draw_pane(pane: &Pane, area: Rect, cells: &mut RatatuiBuffer) {
+fn draw_pane(pane: &Pane, area: Rect, cells: &mut RatatuiBuffer, ui: &UiPalette) {
     if let Some(terminal) = pane.terminal() {
         buffer::render_clipped(
             terminal,
@@ -53,6 +53,7 @@ fn draw_pane(pane: &Pane, area: Rect, cells: &mut RatatuiBuffer) {
             (area.x.into(), area.y.into()),
             (area.width, area.height),
             cells,
+            ui,
         );
     }
 }
@@ -63,11 +64,28 @@ fn draw_component(
     (x, y): (i32, i32),
     (width, height): (u16, u16),
     cells: &mut RatatuiBuffer,
+    ui: &UiPalette,
 ) {
     let Some(frame) = pane.component_frame() else {
         return;
     };
-    draw_frame(frame, (x, y), (width, height), cells);
+    let Some(visible) = draw_frame(frame, (x, y), (width, height), cells) else {
+        return;
+    };
+    // These two pickers already draw their own animated starfields. Leave
+    // mirrored shells and third-party component frames entirely untouched.
+    if let Some(name) = pane.component_name()
+        && !matches!(name, "remote" | "sessions" | "remotes")
+        && !name.starts_with(['/', '@'])
+    {
+        // Vary the sky by component instance, keeping it fixed as the pane moves.
+        let seed = pane.process_id().unwrap_or_default() as u16;
+        let origin = (
+            i32::from(visible.x) - x + i32::from(seed) * 13,
+            i32::from(visible.y) - y + i32::from(seed) * 7,
+        );
+        ui.component_sky(cells, visible, origin);
+    }
 }
 
 fn draw_frame(
@@ -75,19 +93,29 @@ fn draw_frame(
     (x, y): (i32, i32),
     (width, height): (u16, u16),
     cells: &mut RatatuiBuffer,
-) {
+) -> Option<Rect> {
     let left = x.max(0);
     let right = (x + i32::from(width.min(frame.area.width))).min(i32::from(cells.area.width));
     if right <= left {
-        return;
+        return None;
     }
     let bottom = (y + i32::from(height.min(frame.area.height))).min(i32::from(cells.area.height));
+    let top = y.max(0);
+    if top >= bottom {
+        return None;
+    }
     let len = (right - left) as usize;
-    for row in y.max(0)..bottom {
+    for row in top..bottom {
         let src = frame.index_of((left - x) as u16, (row - y) as u16);
         let dst = cells.index_of(left as u16, row as u16);
         cells.content[dst..dst + len].clone_from_slice(&frame.content[src..src + len]);
     }
+    Some(Rect::new(
+        left as u16,
+        top as u16,
+        len as u16,
+        (bottom - top) as u16,
+    ))
 }
 
 /// Only the last cells remain during exit. The PTY and input target are gone.
@@ -98,27 +126,30 @@ pub(super) struct PaneExit {
     title: String,
 }
 
-impl PaneExit {
-    pub(super) fn capture(
+impl TerminalRenderer {
+    pub(super) fn pane_exit(
+        &self,
         pane: &Pane,
         (x, y, width, height): (f64, f64, u16, u16),
         style: PaneStyle,
         duration: std::time::Duration,
-    ) -> Option<Self> {
+    ) -> Option<PaneExit> {
         if usize::from(width) * usize::from(height) > 131072 {
             return None;
         }
         let mut frame = RatatuiBuffer::empty(Rect::new(0, 0, width, height));
         let (ix, iy, w, h) = style.space_content(width, height);
-        draw_pane(pane, Rect::new(ix, iy, w, h), &mut frame);
-        Some(Self {
+        draw_pane(pane, Rect::new(ix, iy, w, h), &mut frame, &self.ui);
+        Some(PaneExit {
             clock: super::animation::Animation::new(std::time::Instant::now(), duration),
             origin: (x, y),
             title: pane.title().to_owned(),
             frame,
         })
     }
+}
 
+impl PaneExit {
     pub(super) fn scale(&self, now: std::time::Instant) -> f64 {
         let t = self.clock.progress(now);
         1.0 - t * t * (3.0 - 2.0 * t)
@@ -559,6 +590,7 @@ impl TerminalRenderer {
                     (x + i32::from(inset_x), y + i32::from(inset_y)),
                     (content_width, content_height),
                     &mut self.cells,
+                    &self.ui,
                 );
                 continue;
             };
@@ -718,7 +750,7 @@ impl TerminalRenderer {
     pub(super) fn pane_frame(&self, pane: &Pane, size: f32) -> crate::api::server::Frame {
         let (w, h) = pane.size();
         let mut cells = RatatuiBuffer::empty(Rect::new(0, 0, w, h));
-        draw_pane(pane, cells.area, &mut cells);
+        draw_pane(pane, cells.area, &mut cells, &self.ui);
         self.palette
             .resolve_rows(&mut cells, &(0..h).collect::<Vec<_>>());
         crate::api::server::Frame::Pane {

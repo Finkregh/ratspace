@@ -255,7 +255,8 @@ impl State {
             && let Some(item) = self.space.item(&target)
             && let Some(pane) = self.multiplexer.as_ref().and_then(|mux| mux.pane(id))
             && !pane.is_window_only()
-            && let Some(exit) = super::super::renderer::PaneExit::capture(
+            && let Some(renderer) = &self.terminal_renderer
+            && let Some(exit) = renderer.pane_exit(
                 pane,
                 self.space.geometry(item),
                 self.pane_style,
