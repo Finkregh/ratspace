@@ -101,8 +101,17 @@ fn remote_color(remote: &Value) -> Option<[u8; 3]> {
     Some([channel(r)?, channel(g)?, channel(b)?])
 }
 
-fn blend(accent: [u8; 3], remote: [u8; 3]) -> [u8; 3] {
-    std::array::from_fn(|i| accent[i].midpoint(remote[i]))
+// Mirrored pane titles include their host and session for the window chrome.
+// Spacebar already lists those beside the local session.
+fn pane_title(pane: &Value) -> Option<&str> {
+    let title = pane["title"].as_str()?;
+    if pane["remote"].is_object()
+        && pane["label"].is_null()
+        && let Some((_, title)) = title.split_once(" · ")
+    {
+        return Some(title);
+    }
+    Some(title)
 }
 
 fn priority(s: &Value) -> u8 {
@@ -149,10 +158,7 @@ fn summaries(panes: &[Value], config: &Settings) -> HashMap<String, Vec<Item>> {
             _ => continue,
         };
         let mut item = Item::new(summary, Tone::Normal).click(action("component.popup", id));
-        if let Some(target) = remote["target"].as_str() {
-            item.text.push_str(" · ");
-            item.text
-                .push_str(&remote_label(target, remote["name"].as_str()));
+        if remote.is_object() {
             item.tone = remote_color(remote).map_or(Tone::Muted, Tone::Color);
         }
         if config.theme.previews && text.is_some() {
@@ -274,7 +280,6 @@ impl Workspace {
             );
         }
         let mut tabs = vec![];
-        let accent = super::config::rgb(&config.theme.accent).expect("validated color");
         for tab in list(&v["tabs"]) {
             let Some(id) = tab["id"].as_str() else {
                 continue;
@@ -306,36 +311,20 @@ impl Workspace {
             )
             .click(action("tab.focus", id));
             item.selected = focused;
-            // Keep the tab compact. Show its machine name in the hover title.
-            let source = if config.tabs.remote_colors {
-                ids.iter()
+            if config.tabs.remote_colors
+                && let Some(color) = ids
+                    .iter()
                     .filter_map(|id| index.get(id.as_str()?))
-                    .copied()
                     .filter(|pane| pane["remote"].is_object())
                     .min_by_key(|pane| pane["active"] != true)
-                    .map(|pane| &pane["remote"])
-            } else {
-                None
-            };
-            if let Some(info) = source {
-                if let Some(color) = remote_color(info) {
-                    item.tone = Tone::Color(if focused { blend(accent, color) } else { color });
-                }
-                if let Some(planet) = info["planet"].as_str() {
-                    item.text.push(' ');
-                    item.text.push_str(planet);
-                }
+                    .and_then(|pane| remote_color(&pane["remote"]))
+            {
+                item.tone = Tone::Color(color);
             }
             if previews {
-                let mut name = format!("Tab {}", item.text);
+                let name = format!("Tab {}", item.text);
                 let unit = if ids.len() == 1 { "pane" } else { "panes" };
                 session.push(&format!("{name}    {} {unit}", ids.len()));
-                if let Some(info) = source
-                    && let Some(target) = info["target"].as_str()
-                {
-                    name.push(' ');
-                    name.push_str(&remote_label(target, info["name"].as_str()));
-                }
                 let layout = tab["layout"].as_str().unwrap_or_default().replace('-', " ");
                 let mut overview = Overview::default();
                 for id in ids.iter().filter_map(Value::as_str) {
@@ -420,7 +409,7 @@ impl Workspace {
         m.insert(
             "mode".into(),
             vec![
-                Item::new(if space { "✦ Space" } else { "✦ Tiles" }, Tone::Normal).click(
+                Item::new(if space { "Space ✦" } else { "Tiles ✦" }, Tone::Normal).click(
                     Action::Api(
                         "workspace.mode",
                         json!({"mode":if space {"multiplexer"} else {"space"}}),
@@ -440,9 +429,10 @@ impl Workspace {
                 .as_str()
                 .and_then(|id| apps.get(id).copied())
                 .or_else(|| pane["component"].as_str())
-                .or_else(|| pane["title"].as_str());
+                .or_else(|| pane_title(pane));
             if let Some(title) = title {
-                m.insert("pane".into(), vec![Item::new(title, Tone::Muted)]);
+                let tone = remote_color(&pane["remote"]).map_or(Tone::Muted, Tone::Color);
+                m.insert("pane".into(), vec![Item::new(title, tone)]);
             }
         }
         if components > 0 {
@@ -531,7 +521,7 @@ mod tests {
         let live = &w.modules["live"];
         assert_eq!(live.len(), 3);
         assert_eq!(live[0].text, "$3.14");
-        assert_eq!(live[1].text, "≈ $100.00 · Dev:work");
+        assert_eq!(live[1].text, "≈ $100.00");
         assert!(
             matches!(live[1].preview.as_deref(), Some(Preview::Detail(title, _)) if title == "Costs")
         );
@@ -556,21 +546,22 @@ mod tests {
     }
 
     #[test]
-    fn remote_tabs_blend_the_selected_host_with_the_accent() {
+    fn only_the_remote_item_shows_the_planet_and_host() {
         let v = json!({
             "mode":"multiplexer",
             "tabs":[{"id":"a","number":"1","focused":true,"panes":["1","2"]},
                     {"id":"b","number":"2","panes":["2"]}],
             "panes":[{"id":"1","remote":{"target":"other:work","color":[90,150,240]}},
-                     {"id":"2","active":true,"remote":{"target":"server:work","name":"Dev","planet":"♂","color":[244,100,101]}}]
+                     {"id":"2","active":true,"remote":{"target":"server:work","name":"Dev","planet":"◉","color":[244,100,101]}}]
         });
         let mut settings = Settings::default();
         let w = Workspace::from_snapshot(&v, &settings);
-        assert_eq!(w.modules["tabs"][0].tone, Tone::Color([245, 148, 92]));
+        assert_eq!(w.modules["tabs"][0].tone, Tone::Color([244, 100, 101]));
         assert_eq!(w.modules["tabs"][1].tone, Tone::Color([244, 100, 101]));
-        assert_eq!(w.modules["remotes"][1].text, "♂ Dev:work");
-        assert_eq!(w.modules["tabs"][0].text, "1 ♂");
-        assert_eq!(w.modules["tabs"][1].text, "2 ♂");
+        assert_eq!(w.modules["remotes"][1].text, "◉ Dev:work");
+        assert_eq!(w.modules["remotes"][1].tone, Tone::Color([244, 100, 101]));
+        assert_eq!(w.modules["tabs"][0].text, "1");
+        assert_eq!(w.modules["tabs"][1].text, "2");
         assert_eq!(w.modules["panes"][0].text, "2 panes");
         settings.tabs.remote_colors = false;
         let w = Workspace::from_snapshot(&v, &settings);
@@ -622,7 +613,7 @@ mod tests {
         v["panes"][0]["title"] = json!("bee:work · Codex · Fix search");
         let w = snapshot(&v);
         let job = &w.modules["activity"][0];
-        assert_eq!(job.text, "bee:work · Fix search");
+        assert_eq!(job.text, "Fix search");
         assert_eq!(job.tone, Tone::Color([90, 150, 240]));
         assert_eq!(job.action, action("pane.focus", "p"));
 

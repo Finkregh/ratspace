@@ -46,7 +46,9 @@ impl<'a> From<&'a Pane> for Title<'a> {
         if let Some(remote) = pane.remote() {
             title.accent = Some(remote.profile.color.fg());
             title.symbol = remote.profile.color.planet().symbol;
-            title.name_width = remote.display_name().cell_width();
+            if let Some((prefix, _)) = title.text.split_once(" · ") {
+                title.name_width = prefix.cell_width();
+            }
         }
         title
     }
@@ -262,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn remote_accent_stops_after_the_name_when_panned() {
+    fn remote_accent_covers_the_host_and_session_when_panned() {
         let mut cells = Buffer::with_lines(["          "]);
         draw(
             &mut cells,
@@ -271,16 +273,17 @@ mod tests {
             Caps::None,
             Style::default().fg(Color::White),
             Title {
-                text: "文lab · bash",
+                text: "文lab:dev · bash",
                 accent: Some(Color::Cyan),
                 symbol: "♄",
-                name_width: 5,
+                name_width: 9,
             },
             None,
         );
         assert_eq!(cells[(0, 0)].symbol(), "l");
         assert_eq!(cells[(2, 0)].fg, Color::Cyan);
-        assert_eq!(cells[(3, 0)].fg, Color::White);
+        assert_eq!(cells[(6, 0)].fg, Color::Cyan);
+        assert_eq!(cells[(7, 0)].fg, Color::White);
     }
 
     #[test]

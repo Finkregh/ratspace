@@ -49,7 +49,7 @@ impl Overview {
         let label = [
             app,
             pane["label"].as_str(),
-            pane["title"].as_str(),
+            super::pane_title(pane),
             pane["component"].as_str(),
         ]
         .into_iter()

@@ -1,6 +1,6 @@
 //! Activity answers "what is happening now?". Tabs retain the outcome,
 //! and Notifications owns the history and completion alerts.
-use super::{Item, Tone, Value, action, list, remote_color, remote_label};
+use super::{Item, Tone, Value, action, list, remote_color};
 
 fn text(value: &Value) -> Option<&str> {
     value.as_str().map(str::trim).filter(|s| !s.is_empty())
@@ -124,10 +124,6 @@ impl Activity {
             line.push_str(&format!("{percent}%  "));
         }
         let remote = &pane["remote"];
-        if let Some(target) = remote["target"].as_str() {
-            line.push_str(&remote_label(target, remote["name"].as_str()));
-            line.push_str(" · ");
-        }
         line.push_str(label);
         let tone = if rank >= Priority::Blocked {
             Tone::Accent

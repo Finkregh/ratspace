@@ -34,7 +34,7 @@ impl Accent {
             Self::Mint => ("Earth", "⊕"),
             Self::Gold => ("Saturn", "♄"),
             Self::Lilac => ("Mercury", "☿"),
-            Self::Coral => ("Mars", "♂"),
+            Self::Coral => ("Mars", "◉"),
             Self::Teal => ("Uranus", "♅"),
         };
         Planet { name, symbol }
