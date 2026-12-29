@@ -7,6 +7,8 @@ mod notifications;
 mod remote;
 #[path = "viewer/screenshot.rs"]
 mod screenshot;
+#[path = "viewer/xwayland.rs"]
+mod xwayland;
 use super::{Home, client, until};
 use ratspace_component::workspace::request;
 use rustix::net::{
@@ -20,6 +22,7 @@ use std::{
     mem::MaybeUninit,
     os::unix::{fs::PermissionsExt, net::UnixStream},
     path::Path,
+    thread,
     time::Duration,
 };
 
@@ -121,6 +124,204 @@ impl Viewer {
         self.key(50, false);
         self.key(SUPER_L, false);
     }
+}
+
+#[test]
+fn attaching_does_not_change_the_saved_clipboard_limit() {
+    let home = Home::new();
+    home.config("clipboard.history_entries = 5");
+    home.run(&["open", "work"]);
+    home.config("clipboard.history_entries = 0");
+    let output = home
+        .binary()
+        .args(["attach", "work"])
+        .env("WAYLAND_DISPLAY", "missing")
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("initialize nested Winit output"), "{error}");
+
+    let path = home.0.path().join("ratspace/clipboard.db");
+    let limit: i64 = rusqlite::Connection::open(path)
+        .unwrap()
+        .query_row("SELECT max_entries FROM settings", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(limit, 5);
+}
+
+#[test]
+fn clipboard_history_is_saved_to_disk_only_when_configured() {
+    let home = Home::new();
+    let on_disk = home.0.path().join("state/ratspace/clipboard.db");
+    home.run(&["open", "work"]);
+    assert!(home.0.path().join("ratspace/clipboard.db").exists());
+    assert!(!on_disk.exists());
+
+    home.config("clipboard.persist = true");
+    home.run(&["open", "saved"]);
+    assert!(on_disk.exists());
+
+    // A temporary session must leave another session's active transaction intact.
+    let saved = rusqlite::Connection::open(&on_disk).unwrap();
+    saved
+        .execute_batch(
+            "BEGIN IMMEDIATE; INSERT INTO entries (text, lines, position) VALUES ('saved', 1, 1)",
+        )
+        .unwrap();
+    home.config("clipboard.persist = false");
+    home.run(&["open", "unsaved"]);
+    saved.execute_batch("COMMIT").unwrap();
+
+    let count = |path| {
+        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap()
+            .query_row("SELECT count(*) FROM entries", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap()
+    };
+    assert_eq!(count(on_disk), 1);
+    assert_eq!(count(home.0.path().join("ratspace/clipboard.db")), 0);
+}
+
+#[test]
+fn a_locked_clipboard_history_does_not_block_other_requests() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let call = |method: &str, params: Value| {
+        let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
+        request(socket, method, &params).map(|(result, _)| result)
+    };
+    let ids = || {
+        let entries = call("clipboard.list", json!({})).unwrap();
+        let entries = entries.as_array().unwrap().iter();
+        entries.map(|entry| entry["id"].clone()).collect::<Vec<_>>()
+    };
+    let path = home.0.path().join("ratspace/clipboard.db");
+    let database = rusqlite::Connection::open(path).unwrap();
+    database
+        .execute_batch(
+            "INSERT INTO entries (text, lines, position) VALUES ('one', 1, 1), ('two', 1, 2)",
+        )
+        .unwrap();
+    assert_eq!(ids(), ["clip-2", "clip-1"]);
+    call("clipboard.select", json!({"id": "clip-1"})).unwrap();
+    until(|| ids() == ["clip-1", "clip-2"]);
+
+    database.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    thread::scope(|scope| {
+        for method in ["clipboard.list", "clipboard.select", "clipboard.delete"] {
+            let blocked = scope.spawn(move || call(method, json!({"id": "clip-1"})));
+            thread::sleep(Duration::from_millis(100));
+            call("ping", json!({})).unwrap();
+            assert!(!blocked.is_finished(), "{method} did not wait");
+            assert!(blocked.join().unwrap().is_err(), "{method} hid the error");
+        }
+    });
+    database.execute_batch("COMMIT").unwrap();
+
+    call("clipboard.delete", json!({"id": "clip-1"})).unwrap();
+    assert_eq!(ids(), ["clip-2"]);
+    assert!(call("clipboard.delete", json!({"id": "clip-1"})).is_err());
+    assert!(call("clipboard.select", json!({"id": "clip-1"})).is_err());
+}
+
+#[test]
+fn holding_delete_removes_one_clipboard_entry() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let path = home.0.path().join("ratspace/clipboard.db");
+    let database = rusqlite::Connection::open(path).unwrap();
+    database
+        .execute_batch(
+            "INSERT INTO entries (text, lines, position)
+             VALUES ('one', 1, 1), ('two', 1, 2), ('three', 1, 3)",
+        )
+        .unwrap();
+    let count = || -> i64 {
+        database
+            .query_row("SELECT count(*) FROM entries", [], |row| row.get(0))
+            .unwrap()
+    };
+    let viewer = Viewer::attach(&info);
+    home.run(&["component", "run", "clipboard", "--pane", "pane-1"]);
+    until(|| home.run(&["pane", "inspect", "pane-2"])["component_ready"] == true);
+    viewer.key(119, true); // Delete
+    until(|| count() == 2);
+    thread::sleep(Duration::from_millis(600));
+    viewer.key(119, false);
+    assert_eq!(count(), 2);
+    viewer.key(119, true);
+    viewer.key(119, false);
+    until(|| count() == 1);
+}
+
+#[test]
+fn deleting_a_clipboard_entry_that_is_already_gone_removes_its_row() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let path = home.0.path().join("ratspace/clipboard.db");
+    let database = rusqlite::Connection::open(path).unwrap();
+    database
+        .execute_batch(
+            "INSERT INTO entries (text, lines, position)
+             VALUES ('one', 1, 1), ('two', 1, 2), ('three', 1, 3)",
+        )
+        .unwrap();
+    let texts = || -> Vec<String> {
+        let mut query = database.prepare("SELECT text FROM entries").unwrap();
+        let rows = query.query_map([], |row| row.get(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    };
+    let viewer = Viewer::attach(&info);
+    home.run(&["component", "run", "clipboard", "--pane", "pane-1"]);
+    until(|| home.run(&["pane", "inspect", "pane-2"])["component_ready"] == true);
+    database
+        .execute_batch("DELETE FROM entries WHERE text = 'three'")
+        .unwrap();
+    for _ in 0..2 {
+        viewer.key(119, true); // Delete
+        viewer.key(119, false);
+    }
+    until(|| texts() == ["one"]);
+}
+
+#[test]
+fn reload_changes_the_clipboard_history_only_when_the_config_is_accepted() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let path = home.0.path().join("ratspace/clipboard.db");
+    let database = rusqlite::Connection::open(path).unwrap();
+    database
+        .execute_batch("INSERT INTO entries (text, lines, position) VALUES ('one', 1, 1)")
+        .unwrap();
+    let saved = || -> (i64, i64) {
+        database
+            .query_row(
+                "SELECT max_entries, (SELECT count(*) FROM entries) FROM settings",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+    };
+    let disabled = "clipboard.history_entries = 0";
+    home.config(&format!(
+        "{disabled}\n[bindings.multiplexer]\nleader = 'bogus'"
+    ));
+    home.fails(&["-s", "work", "reload"]);
+    assert_eq!(saved(), (100, 1));
+
+    home.config(disabled);
+    database.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let output = home.command(&["-s", "work", "reload"]).output().unwrap();
+    database.execute_batch("COMMIT").unwrap();
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("limit was not saved"), "{error}");
+    assert_eq!(saved(), (100, 1));
+
+    home.run(&["-s", "work", "reload"]);
+    assert_eq!(saved(), (0, 0));
 }
 
 #[test]
@@ -2732,7 +2933,7 @@ fn only_the_focused_terminal_can_replace_the_clipboard_with_osc52() {
         home.run(&["capture", "-b", "pane-2"])["text"]
             .as_str()
             .unwrap()
-            .trim_end()
+            .replace('\n', "")
             .ends_with("focused")
     });
 }

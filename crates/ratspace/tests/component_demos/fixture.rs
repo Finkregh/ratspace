@@ -269,6 +269,12 @@ fi
                         session("stardust", &["Firefox"])
                     ]),
                     "session.saved" => json!(["milky-way"]),
+                    "clipboard.list" => json!([
+                        {"id":"clip-4","text":"cargo test expired","lines":1},
+                        {"id":"clip-3","text":"https://ratatui.rs/","lines":1},
+                        {"id":"clip-2","text":"pub fn valid(now: u64, expiry: u64) -> bool {\n    now < expiry\n}\n","lines":3},
+                        {"id":"clip-1","text":"cargo build --release","lines":1}
+                    ]),
                     "component.emit" => json!({"delivered":1,"dropped":0,"sequence":1}),
                     "app.capture" => json!({"path":"../orbit.png"}),
                     "workspace.browse" => catalog.clone(),

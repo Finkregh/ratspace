@@ -580,6 +580,19 @@ fn snapshot_frames_survive_restart_and_follow_distinct_restored_panes() {
 }
 
 #[test]
+fn clipboard_menu_is_not_saved_with_the_session() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["component", "run", "clipboard", "--pane", "pane-1"]);
+    let panes = || home.run(&["pane", "list"]).as_array().unwrap().len();
+    assert_eq!(panes(), 2);
+    home.run(&["session", "save", "work"]);
+    home.run(&["session", "stop", "work"]);
+    home.run(&["open", "work"]);
+    assert_eq!(panes(), 1);
+}
+
+#[test]
 fn program_resume_is_private_and_requires_confirmation() {
     let home = Home::new();
     home.run(&["open", "work"]);

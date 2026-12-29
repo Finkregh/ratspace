@@ -5,7 +5,9 @@ mod transfer;
 mod viewer;
 
 use super::State;
-use crate::multiplexer::PaneId;
+use crate::{
+    clipboard_history::SharedHistory, multiplexer::PaneId, notifications::appearance::Kind,
+};
 use anyhow::Result;
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use smithay::{
@@ -34,12 +36,19 @@ const TEXT_TYPES: &[&str] = &[
     "TEXT",
     "STRING",
 ];
+const PASSWORD_MANAGER_HINT: &str = "x-kde-passwordManagerHint";
 
 fn preferred_type(types: &[String]) -> Option<String> {
     TEXT_TYPES
         .iter()
         .find_map(|preferred| types.iter().find(|ty| ty.eq_ignore_ascii_case(preferred)))
         .cloned()
+}
+
+fn is_sensitive(types: &[String]) -> bool {
+    types
+        .iter()
+        .any(|ty| ty.eq_ignore_ascii_case(PASSWORD_MANAGER_HINT))
 }
 
 #[derive(Clone)]
@@ -51,10 +60,11 @@ pub(crate) enum Offer {
 
 enum Message {
     Screenshot(u64, Result<screenshot::Encoded>),
-    Export(u64),
-    Share(u64, String),
     Paste(PaneId, u64, String),
     Image(PaneId, u64, Result<Arc<[u8]>>),
+    Copied(u64),
+    Share(u64, Arc<str>),
+    NotSaved(String),
 }
 
 pub(super) struct Clipboard {
@@ -67,6 +77,8 @@ pub(super) struct Clipboard {
     saving_screenshot: bool,
     sender: channel::Sender<Message>,
     worker: Worker,
+    pub(super) history: Option<SharedHistory>,
+    history_open_error: Option<String>,
     // Keep the foreign Wayland display alive until the worker has joined.
     backend: Option<Rc<RefCell<WinitGraphicsBackend<GlesRenderer>>>>,
     host_focused: bool,
@@ -77,6 +89,7 @@ impl Clipboard {
     pub(super) fn new(
         event_loop: &mut EventLoop<'static, State>,
         display: &DisplayHandle,
+        history: Option<SharedHistory>,
     ) -> Result<Self> {
         let (sender, receiver) = channel::channel();
         event_loop
@@ -106,27 +119,35 @@ impl Clipboard {
                 {
                     state.paste_text(id, &text)
                 }
+                channel::Event::Msg(Message::NotSaved(reason)) => {
+                    state.notify(
+                        Kind::Warning,
+                        "Copy not saved to clipboard history",
+                        reason,
+                        None,
+                    );
+                }
                 channel::Event::Msg(Message::Share(generation, text))
                     if state.clipboard.generation == generation =>
                 {
-                    state.publish_clipboard(text.into())
+                    state.publish_clipboard(text)
                 }
-                channel::Event::Msg(Message::Export(generation))
-                    if state.clipboard.generation == generation && state.sharing_clipboard() =>
+                channel::Event::Msg(Message::Copied(generation))
+                    if state.clipboard.generation == generation =>
                 {
-                    state.read_client(Destination::Share(generation));
-                    if state.clipboard.host_focused {
-                        state.read_client(Destination::Host);
+                    let share = (!state.viewing_session() && state.sharing_clipboard())
+                        .then_some(generation);
+                    let export = state.exports_copies();
+                    if export || share.is_some() || state.clipboard.history.is_some() {
+                        state.read_client(Destination::Capture { export, share });
                     }
-                }
-                channel::Event::Msg(Message::Export(generation))
-                    if state.exports_copies() && state.clipboard.generation == generation =>
-                {
-                    state.read_client(Destination::Host)
                 }
                 _ => {}
             })
             .map_err(|error| anyhow::anyhow!("register clipboard listener: {error:?}"))?;
+        let history_open_error = history
+            .as_ref()
+            .and_then(|history| history.lock().unwrap().open_error.take());
         Ok(Self {
             wlr: wlr_data_control::DataControlState::new::<State, _>(display, None, |_| true),
             ext: ext_data_control::DataControlState::new::<State, _>(display, None, |_| true),
@@ -135,7 +156,9 @@ impl Clipboard {
             image_type: None,
             generation: 0,
             saving_screenshot: false,
-            worker: Worker::new(sender.clone())?,
+            worker: Worker::new(sender.clone(), history.clone())?,
+            history,
+            history_open_error,
             sender,
             backend: None,
             host_focused: false,
@@ -186,6 +209,17 @@ impl State {
         }
     }
 
+    pub(super) fn notify_history_open_error(&mut self) {
+        if let Some(error) = self.clipboard.history_open_error.take() {
+            self.notify(
+                Kind::Warning,
+                "Clipboard history is kept only in memory",
+                error,
+                None,
+            );
+        }
+    }
+
     pub(super) fn host_clipboard_focus(&self) -> Option<bool> {
         self.clipboard
             .backend
@@ -233,12 +267,15 @@ impl State {
         self.clipboard.host_focused && !self.viewing_session()
     }
 
-    fn offer_text(&mut self, text: Arc<str>) {
-        if self.exports_copies() {
-            self.clipboard
-                .worker
-                .transfer(Input::Text(text.clone()), Destination::Host);
-        }
+    pub(super) fn offer_text(&mut self, text: Arc<str>) {
+        let export = self.exports_copies();
+        self.clipboard.worker.transfer(
+            Input::Text(text.clone()),
+            Destination::Capture {
+                export,
+                share: None,
+            },
+        );
         self.offer(Offer::Text(text));
     }
 
@@ -383,21 +420,18 @@ impl SelectionHandler for State {
             return;
         }
         self.clipboard.generation = self.clipboard.generation.wrapping_add(1);
-        let types = source.map(|s| s.mime_types()).unwrap_or_default();
+        let types = source.map_or_else(Vec::new, |source| source.mime_types());
         self.clipboard.client_type = preferred_type(&types);
         self.clipboard.image_type = ["image/png", "image/jpeg", "image/webp"]
             .iter()
             .find_map(|m| types.iter().find(|t| t.eq_ignore_ascii_case(m)))
             .cloned();
-        if !self.viewing_session()
-            && (self.clipboard.host_focused || self.sharing_clipboard())
-            && self.clipboard.client_type.is_some()
-        {
+        if self.clipboard.client_type.is_some() && !is_sensitive(&types) {
             // Smithay installs the new selection after returning from this callback.
             let _ = self
                 .clipboard
                 .sender
-                .send(Message::Export(self.clipboard.generation));
+                .send(Message::Copied(self.clipboard.generation));
         }
     }
 
@@ -451,5 +485,12 @@ mod tests {
             Some("text/plain;charset=UTF-8")
         );
         assert_eq!(preferred_type(&types[..1]), None);
+    }
+
+    #[test]
+    fn password_manager_hint_marks_a_copy_as_sensitive() {
+        let types = ["text/plain", "x-kde-passwordManagerHint"].map(String::from);
+        assert!(is_sensitive(&types));
+        assert!(!is_sensitive(&types[..1]));
     }
 }

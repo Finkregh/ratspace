@@ -1,4 +1,5 @@
 //! Local socket transport. Workspace calls run on the compositor loop.
+mod clipboard;
 pub(crate) mod files;
 mod paste;
 pub(crate) mod source;
@@ -13,6 +14,7 @@ mod subscription;
 pub(crate) use subscription::Subscriber;
 
 use super::{MAX_REQUEST, REQUEST_TIMEOUT, Request, Response};
+use crate::clipboard_history::SharedHistory;
 use anyhow::{Context, Result};
 use serde_json::Value;
 use smithay::reexports::calloop::{
@@ -99,6 +101,7 @@ pub(crate) enum Transport {
     ),
     Request,
     Paste(Paste),
+    Copy(Arc<str>),
     Capture(CaptureReply),
     Subscribe(Subscriber),
     Switch(UnixStream),
@@ -111,6 +114,7 @@ pub(crate) fn start<D: 'static>(
     event_loop: &EventLoop<'static, D>,
     path: &Path,
     sender: channel::Sender<Dispatch>,
+    history: SharedHistory,
 ) -> Result<()> {
     let listener = UnixListener::bind(path).context("bind API socket")?;
     fs::set_permissions(path, Permissions::from_mode(0o600)).context("protect API socket")?;
@@ -126,10 +130,11 @@ pub(crate) fn start<D: 'static>(
                     Ok((stream, _)) if Arc::strong_count(&clients) <= MAX_CONNECTIONS => {
                         let client = clients.clone();
                         let sender = sender.clone();
+                        let history = history.clone();
                         if let Err(error) = thread::Builder::new()
                             .name("ratspace-api-client".into())
                             .spawn(move || {
-                                let _ = serve(stream, sender);
+                                let _ = serve(stream, sender, &history);
                                 drop(client);
                             })
                         {
@@ -228,7 +233,11 @@ pub(crate) fn write_response(writer: &mut impl Write, response: &Response) -> Re
     Ok(())
 }
 
-fn serve(stream: UnixStream, sender: channel::Sender<Dispatch>) -> Result<()> {
+fn serve(
+    stream: UnixStream,
+    sender: channel::Sender<Dispatch>,
+    history: &SharedHistory,
+) -> Result<()> {
     stream.set_write_timeout(Some(REQUEST_TIMEOUT))?;
     let mut events = None;
     let mut stop = false;
@@ -304,10 +313,18 @@ fn serve(stream: UnixStream, sender: channel::Sender<Dispatch>) -> Result<()> {
         {
             session::handle(request)
         }
+        Ok(request)
+            if matches!(
+                request.method.as_str(),
+                "clipboard.list" | "clipboard.delete"
+            ) =>
+        {
+            clipboard::handle(request, history)
+        }
         Ok(request) => {
             stop = request.method == "session.stop";
             delete = request.method == "session.delete";
-            dispatch(request, &sender, &mut events)?
+            dispatch(request, &sender, history, &mut events)?
         }
         Err(response) => response,
     };
@@ -339,6 +356,7 @@ fn wait_for_reply<T>(rx: mpsc::Receiver<T>, deadline: Option<Instant>) -> Option
 fn dispatch(
     request: Request,
     sender: &channel::Sender<Dispatch>,
+    history: &SharedHistory,
     events: &mut Option<subscription::Events>,
 ) -> Result<Response> {
     let deadline = Instant::now()
@@ -356,6 +374,7 @@ fn dispatch(
         };
     let mut checkpoint = None;
     let mut capture = None;
+    let mut history_entries = None;
     let delete = request.method == "session.delete";
     let transport = match request.method.as_str() {
         "snapshot.restore" => {
@@ -431,6 +450,10 @@ fn dispatch(
             Ok(paste) => Transport::Paste(paste),
             Err(error) => return Ok(Response::error(request.id, -32602, error.to_string())),
         },
+        "clipboard.select" => match clipboard::text(&request, history) {
+            Ok(text) => Transport::Copy(text),
+            Err(error) => return Ok(Response::error(request.id, error.code, error.message)),
+        },
         "pane.screenshot" | "app.capture" => {
             let (reply, result) = mpsc::sync_channel(1);
             capture = Some(result);
@@ -467,7 +490,10 @@ fn dispatch(
         // Read the host's XDG config off the compositor thread. The caller
         // can request a reload but cannot supply a path or remote settings.
         "config.reload" => match crate::compositor::state::Reload::load() {
-            Ok(config) => Transport::Reload(Box::new(config)),
+            Ok(config) => {
+                history_entries = Some(config.history_entries());
+                Transport::Reload(Box::new(config))
+            }
             Err(error) => return Ok(Response::error(request.id, -32000, format!("{error:#}"))),
         },
         "session.switch" => match session::connect(&request) {
@@ -499,6 +525,12 @@ fn dispatch(
             Ok(value) => Response::success(response.id, value),
             Err(error) => Response::error(response.id, -32000, format!("{error:#}")),
         });
+    }
+    if response.error.is_none()
+        && let Some(max_entries) = history_entries
+        && let Err(error) = clipboard::set_limit(history, max_entries)
+    {
+        return Ok(Response::error(response.id, error.code, error.message));
     }
     // Only the calling client waits for the durable write. A timeout or write
     // error must never turn a stop request into an unacknowledged shutdown.

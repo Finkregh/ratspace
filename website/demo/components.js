@@ -106,6 +106,18 @@ pane('sessions', 'list', state => {
   clickable(lines[first + sessions.length], () => draw('new'))
 })
 
+const clips = ['test', 'url', 'code', 'build']
+pane('clipboard', 'test', state => {
+  if (state === 'copied') return [['', 'Try again', 'test']]
+  if (state === 'deleted') return [['', 'Clear search', 'test']]
+  const actions = [['Enter', 'Copy', 'copied']]
+  if (state === 'search') return [...actions, ['Delete', 'Remove', 'deleted'], ['', 'Clear search', 'test']]
+  return [...navigate(clips, state), ...actions, ['', 'Search build cargo', 'search']]
+}, (lines, state, draw) => {
+  if (state === 'copied') lines.at(-1).firstChild.textContent = ' Copied'
+  if (clips.includes(state)) clips.forEach((clip, i) => clickable(lines[i + 1], () => draw(clip)))
+}, { copied: 'test' })
+
 let decision
 pane('notifications', 'list', state => {
   if (state === 'list') return [['Enter', 'Review request', 'review'], ['ArrowDown', 'Discord message', 'selected'], ['f', 'Filter', 'filter'], ['s', 'Settings', 'settings']]
@@ -150,7 +162,7 @@ pane('diff', 'patch', state => {
   if (state === 'tree' || state === 'second') return [
     ...navigate(['tree', 'second'], state), ['d', 'Show patch', state === 'tree' ? 'patch' : 'next']
   ]
-  return [['c', 'Files', state === 'patch' ? 'tree' : 'second'],
+  return [['C', 'Files', state === 'patch' ? 'tree' : 'second'],
     state === 'patch' ? [']', 'Next file', 'next'] : ['[', 'Previous file', 'patch']]
 }, (lines, state, draw) => {
   if (state === 'tree' || state === 'second') {

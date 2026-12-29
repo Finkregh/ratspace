@@ -4566,6 +4566,7 @@ dependencies = [
  "tui-piechart",
  "wayland-client",
  "wayland-protocols",
+ "x11rb",
  "xcursor",
  "zbus",
 ]

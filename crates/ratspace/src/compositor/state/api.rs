@@ -126,7 +126,9 @@ impl State {
         let path = &info.socket;
         let (sender, receiver) = channel::channel();
         self.api.dispatch = Some(sender.clone());
-        server::start(event_loop, path, sender)?;
+        let history = self.clipboard.history.clone();
+        let history = history.context("missing clipboard history")?;
+        server::start(event_loop, path, sender, history)?;
         self.host
             .environment
             .insert("RATSPACE_SESSION".into(), info.name.to_string());
@@ -232,6 +234,10 @@ impl State {
                             .import_workspace(open.map(|o| *o), tx, &request.params)
                             .map_err(RpcError::from),
                         server::Transport::Paste(paste) => state.api_stage_paste(&request, paste),
+                        server::Transport::Copy(text) => {
+                            state.offer_text(text);
+                            Ok(json!({"selected": true}))
+                        }
                         server::Transport::Capture(reply) => state.queue_capture(&request, reply),
                         server::Transport::Subscribe(subscription) => {
                             let _ = message
@@ -509,6 +515,9 @@ impl State {
                 {"method":"notification.dismiss","description":"Dismiss a desktop notification by id and revision"},
                 {"method":"notification.invoke","description":"Invoke an action by id, revision and zero-based action index"},
                 {"method":"timeline.list","description":"Read recent events, optionally filtered by pane"},
+                {"method":"clipboard.list","description":"List clipboard history previews, newest first"},
+                {"method":"clipboard.select","description":"Make a history entry the current clipboard"},
+                {"method":"clipboard.delete","description":"Remove an entry from the clipboard history"},
                 {"method":"component.ports","description":"Inspect typed inputs, outputs and retained state"},
                 {"method":"component.register","description":"Declare component ports on startup"},
                 {"method":"component.emit","description":"Publish state, a signal or a stream batch"},

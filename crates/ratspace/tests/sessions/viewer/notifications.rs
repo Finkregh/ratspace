@@ -103,6 +103,47 @@ fn pinning_tracks_the_pane_and_only_reports_changes() {
 }
 
 #[test]
+fn a_history_kept_only_in_memory_is_reported_once_a_viewer_attaches() {
+    let home = Home::new();
+    let directory = home.0.path().join("ratspace");
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("clipboard.db"), "not a database".repeat(100)).unwrap();
+    let info = home.run(&["open", "work"]);
+    assert_eq!(list(&info), json!([]));
+
+    let viewer = Viewer::attach(&info);
+    let notices = list(&info);
+    assert_eq!(
+        notices[0]["summary"],
+        "Clipboard history is kept only in memory"
+    );
+    assert_eq!(notices[0]["kind"], "warning");
+    drop(viewer);
+    until(|| home.run(&["session", "inspect", "work"])["attached"] == false);
+    let _next = Viewer::attach(&info);
+    assert_eq!(list(&info).as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_copy_that_cannot_be_saved_is_reported() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let path = home.0.path().join("ratspace/clipboard.db");
+    let database = rusqlite::Connection::open(path).unwrap();
+    database
+        .execute_batch(
+            "INSERT INTO entries (text, lines, position) VALUES ('one', 1, 1);
+            BEGIN IMMEDIATE",
+        )
+        .unwrap();
+    let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
+    let id = json!({"id": "clip-1"});
+    ratspace_component::workspace::request(socket, "clipboard.select", &id).unwrap();
+    until(|| list(&info)[0]["summary"] == "Copy not saved to clipboard history");
+    assert_eq!(list(&info)[0]["kind"], "warning");
+}
+
+#[test]
 fn snapshot_notifications_follow_successful_operations_only() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);

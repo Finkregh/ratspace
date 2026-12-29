@@ -39,6 +39,7 @@ The [terminal viewer](remotes.md#from-an-ssh-terminal) uses <kbd>Alt</kbd> by de
 | <kbd>Shift</kbd> + <kbd>Enter</kbd> | Switch between an app and its shell |
 | <kbd>W</kbd> | Close the app |
 | <kbd>C</kbd> | Open the [component picker](components.md#open-a-component) |
+| <kbd>Y</kbd> | Open the [clipboard history](components.md#clipboard) |
 | <kbd>Space</kbd> | Toggle Space |
 | <kbd>S</kbd> in Space | [Draw a snapshot](snapshots.md) |
 | <kbd>Shift</kbd> + <kbd>D</kbd> | Detach from your [session](sessions.md) |
@@ -114,13 +115,14 @@ To toggle a [component](components.md#open-a-component) as a popup in either vie
 { key = "e", with = "shift", action = "ToggleComponent", component = "explorer", popup = true, width = 70, height = 80 },
 ```
 
-## Keyboard layout
+## Keyboard layout and options
 
-Set an XKB layout and run `ratspace reload`. Omit `layout` to use the XKB default.
+Set an XKB layout or options and run `ratspace reload`. Omit them to use the XKB defaults.
 
 ```toml
 [keyboard]
 layout = "fr" # or "de", "us(dvorak)"
+options = "caps:escape" # map Caps Lock to Escape, or e.g. "ctrl:nocaps,compose:ralt"
 ```
 
 Shortcuts use unshifted characters. On AZERTY, rebind the tab shortcuts to the symbols on the number row.
@@ -157,6 +159,19 @@ Choose `always` to reserve space, `auto` to reveal the bar at the screen edge, `
 
 Add `command = ["waybar"]` or `command = ["i3status"]` under `[bar]` to replace Spacebar. See [Spacebar settings](https://github.com/orhun/ratspace/tree/main/crates/spacebar) for modules, colors and standalone use.
 
+## Clipboard history
+
+Sessions share clipboard history until logout by default.
+
+```toml
+[clipboard]
+history_entries = 100 # 0 disables the history
+persist = false       # true stores the history unencrypted in ~/.local/state/ratspace/clipboard.db
+```
+
+Restart the session after changing `persist`. Turning it off leaves saved entries on disk.
+To clear them first, set `history_entries = 0` with `persist = true` and run `ratspace reload`.
+
 ## Animations
 
 Under `[compositor.animations]`, set durations in milliseconds, such as `tab_ms = 140`. Use `0` to skip one animation or `enabled = false` to disable all.
@@ -176,3 +191,11 @@ pane_opacity = 0.8
 ```
 
 `pane_opacity` ranges from `0.0` (transparent) to `1.0` (opaque). Relative paths start at the config directory.
+
+## X11 applications
+
+Install `xwayland-satellite` with `-listenfd` support and restart your session. Each session gets its own X11 display, including `ratspace --headless`. XWayland starts when the first X11 app connects.
+
+Apps that pass a launch token open in the pane that started them. Other X11 apps use the focused pane. For GPU acceleration, attach a graphical viewer before starting your first X11 app.
+
+Set `DISPLAY` in `[env]` to use an existing X server instead. Restart the session after changing this setting.

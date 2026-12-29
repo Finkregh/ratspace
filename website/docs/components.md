@@ -177,6 +177,16 @@ Track Codex and Claude Code token usage, estimated costs and [reported totals](a
 
 <div class="component-demo" data-example="sessions"></div>
 
+## Clipboard
+
+Press <kbd>Super</kbd>+<kbd>Y</kbd> to search [text you copied](configuration.md#clipboard-history). <kbd>Enter</kbd> copies an entry again and <kbd>Delete</kbd> removes it.
+
+<div class="component-demo" data-example="clipboard"></div>
+
+Type words in any order to filter. Search covers the first 1 KiB of each entry.
+
+Copies marked as sensitive by a password manager stay inside Ratspace and aren't saved.
+
 ## Remotes
 
 Press <kbd>n</kbd> to add a [remote machine](remotes.md) or <kbd>S</kbd> to show SSH aliases. Select a pane and press <kbd>Enter</kbd> to import or focus it.

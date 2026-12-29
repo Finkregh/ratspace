@@ -1,6 +1,7 @@
 //! Run clipboard I/O off the compositor thread. A client can take time to
 //! respond and may itself need the Wayland event loop to make progress.
 use super::{Message, PaneId};
+use crate::clipboard_history::SharedHistory;
 use copypasta::ClipboardProvider;
 use smithay::reexports::{
     calloop::channel,
@@ -38,7 +39,7 @@ pub(super) enum Destination {
     PasteClient(OwnedFd),
     Paste(PaneId, u64),
     Image(PaneId, u64),
-    Share(u64),
+    Capture { export: bool, share: Option<u64> },
 }
 
 enum Job {
@@ -47,13 +48,18 @@ enum Job {
 }
 
 pub(super) struct Worker {
+    sender: channel::Sender<Message>,
     jobs: Option<SyncSender<Job>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Worker {
-    pub(super) fn new(sender: channel::Sender<Message>) -> io::Result<Self> {
+    pub(super) fn new(
+        sender: channel::Sender<Message>,
+        history: Option<SharedHistory>,
+    ) -> io::Result<Self> {
         let (jobs, receiver) = mpsc::sync_channel(16);
+        let messages = sender.clone();
         let thread = thread::Builder::new()
             .name("ratspace-clipboard".into())
             .spawn(move || {
@@ -83,7 +89,7 @@ impl Worker {
                         destination
                     {
                         if let Input::Client(reader) = input {
-                            let _ = sender.send(read_paste(
+                            let _ = messages.send(read_paste(
                                 reader,
                                 id,
                                 generation,
@@ -121,11 +127,23 @@ impl Worker {
                                 let _ = host.set_contents(text);
                             }
                         }
-                        Destination::Share(g) => {
-                            let _ = sender.send(Message::Share(g, text));
+                        Destination::Capture { export, share } => {
+                            if let Some(generation) = share {
+                                let _ = messages
+                                    .send(Message::Share(generation, Arc::from(text.as_str())));
+                            }
+                            if let Some(host) = host.as_mut().filter(|_| export) {
+                                let _ = host.set_contents(text.clone());
+                            }
+                            if let Some(history) = &history
+                                && let Err(error) = history.lock().unwrap().record(&text)
+                            {
+                                eprintln!("ratspace: cannot save clipboard history: {error}");
+                                let _ = messages.send(Message::NotSaved(error.to_string()));
+                            }
                         }
                         Destination::Terminal(id, generation) => {
-                            let _ = sender.send(Message::Paste(id, generation, text));
+                            let _ = messages.send(Message::Paste(id, generation, text));
                         }
                         Destination::Client(fd) => {
                             let _ = write_client(fd, text.as_bytes());
@@ -134,6 +152,7 @@ impl Worker {
                 }
             })?;
         Ok(Self {
+            sender,
             jobs: Some(jobs),
             thread: Some(thread),
         })
@@ -144,11 +163,15 @@ impl Worker {
     }
 
     pub(super) fn transfer(&self, input: Input, destination: Destination) {
-        let _ = self
-            .jobs
-            .as_ref()
-            .unwrap()
-            .try_send(Job::Transfer(input, destination));
+        let jobs = self.jobs.as_ref().unwrap();
+        let is_copy = matches!(destination, Destination::Capture { .. });
+        if let Err(error) = jobs.try_send(Job::Transfer(input, destination)) {
+            eprintln!("ratspace: clipboard copy or paste was dropped: {error}");
+            if is_copy {
+                let reason = "Too many copies and pastes at once";
+                let _ = self.sender.send(Message::NotSaved(reason.into()));
+            }
+        }
     }
 }
 
@@ -261,6 +284,56 @@ pub(super) fn write_client(fd: OwnedFd, mut data: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clipboard_history::History;
+    use std::{error::Error, sync::Mutex};
+
+    struct FakeHost(mpsc::Sender<String>);
+
+    impl ClipboardProvider for FakeHost {
+        fn get_contents(&mut self) -> Result<String, Box<dyn Error + Send + Sync>> {
+            Ok(String::new())
+        }
+
+        fn set_contents(&mut self, text: String) -> Result<(), Box<dyn Error + Send + Sync>> {
+            Ok(self.0.send(text)?)
+        }
+    }
+
+    #[test]
+    fn capture_records_every_text_but_exports_only_when_asked() {
+        let root = tempfile::tempdir().unwrap();
+        let history = History::open(Some(&root.path().join("clipboard.db")), 100).unwrap();
+        let history = Arc::new(Mutex::new(history));
+        let (sender, messages) = channel::channel();
+        let (host, exported) = mpsc::channel();
+        let worker = Worker::new(sender, Some(history.clone())).unwrap();
+        worker.install(Box::new(FakeHost(host)));
+        for (text, export) in [("private", false), ("shared", true)] {
+            let (reader, writer) = UnixStream::pair().unwrap();
+            write_client(writer.into(), text.as_bytes()).unwrap();
+            worker.transfer(
+                Input::Client(reader),
+                Destination::Capture {
+                    export,
+                    share: export.then_some(42),
+                },
+            );
+        }
+        worker.transfer(
+            Input::Text("terminal".into()),
+            Destination::Capture {
+                export: true,
+                share: None,
+            },
+        );
+        drop(worker);
+        assert!(matches!(messages.try_recv(), Ok(Message::Share(42, text)) if &*text == "shared"));
+        assert!(messages.try_recv().is_err());
+        let recorded = history.lock().unwrap().list().unwrap();
+        let recorded: Vec<_> = recorded.iter().map(|entry| entry.text.as_str()).collect();
+        assert_eq!(recorded, ["terminal", "shared", "private"]);
+        assert_eq!(exported.iter().collect::<Vec<_>>(), ["shared", "terminal"]);
+    }
 
     #[test]
     fn client_transfer_preserves_unicode_across_chunks() {

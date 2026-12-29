@@ -117,10 +117,15 @@ impl Config {
     fn validate(&self) -> Result<()> {
         self.notifications.validate()?;
         self.components.validate()?;
-        anyhow::ensure!(
-            !self.keyboard.layout.contains('\0'),
-            "keyboard.layout cannot contain a NUL character"
-        );
+        for (name, value) in [
+            ("layout", &self.keyboard.layout),
+            ("options", &self.keyboard.options),
+        ] {
+            anyhow::ensure!(
+                !value.contains('\0'),
+                "keyboard.{name} cannot contain a NUL character"
+            );
+        }
         if let Some(opacity) = self.theme.pane_opacity {
             anyhow::ensure!(
                 (0.0..=1.0).contains(&opacity),
@@ -250,6 +255,37 @@ mod tests {
     }
 
     #[test]
+    fn clipboard_history_defaults_to_100_unsaved_entries_and_can_be_disabled() {
+        let root = tempfile::tempdir().unwrap();
+        let load = || Config::load_from([root.path().to_owned()]).unwrap();
+        assert_eq!(load().clipboard.history_entries, 100);
+        assert!(!load().clipboard.persist);
+        fs::create_dir_all(root.path().join("ratspace")).unwrap();
+        fs::write(
+            root.path().join(CONFIG_FILE),
+            "[clipboard]\nhistory_entries = 0",
+        )
+        .unwrap();
+        assert_eq!(load().clipboard.history_entries, 0);
+    }
+
+    #[test]
+    fn clipboard_history_over_the_limit_is_an_error() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join(CONFIG_FILE);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let load = |entries: usize| {
+            fs::write(&path, format!("clipboard.history_entries = {entries}")).unwrap();
+            Config::load_from([root.path().to_owned()])
+        };
+        assert_eq!(load(1000).unwrap().clipboard.history_entries, 1000);
+        let error = format!("{:#}", load(1001).unwrap_err());
+        assert!(error.contains(path.to_str().unwrap()));
+        assert!(error.contains("history_entries"));
+        assert!(error.contains("must be between 0 and 1000, got 1001"));
+    }
+
+    #[test]
     fn output_scale_accepts_fractional_values_in_range() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join(CONFIG_FILE);
@@ -268,6 +304,17 @@ mod tests {
     }
 
     #[test]
+    fn keyboard_options_default_empty_and_parse_from_toml() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join(CONFIG_FILE);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let load = || Config::load_from([root.path().to_owned()]);
+        assert_eq!(load().unwrap().keyboard.options, "");
+        fs::write(&path, "[keyboard]\noptions = \"caps:escape\"").unwrap();
+        assert_eq!(load().unwrap().keyboard.options, "caps:escape");
+    }
+
+    #[test]
     fn invalid_config_reports_its_path_instead_of_falling_back() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join(CONFIG_FILE);
@@ -277,6 +324,7 @@ mod tests {
             "font.size = false",
             r#"compositor.animations.transfer_style = "unknown""#,
             r#"keyboard.layout = "fr\u0000""#,
+            r#"keyboard.options = "caps:escape\u0000""#,
         ] {
             fs::write(&path, contents).unwrap();
             let error = Config::load_from([root.path().to_owned()]).unwrap_err();

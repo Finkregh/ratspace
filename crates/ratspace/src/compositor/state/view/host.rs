@@ -504,6 +504,7 @@ impl State {
                 }
                 self.set_output_size(width, height, scale)?;
                 if first {
+                    self.notify_history_open_error();
                     self.show_return_hint();
                 }
                 if first

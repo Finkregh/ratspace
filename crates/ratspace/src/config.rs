@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de::Error};
 
 use crate::multiplexer::MultiplexerAction;
 
@@ -15,6 +15,7 @@ pub(crate) use animations::{Animations, TransferStyle};
 
 /// Name of the Wayland display environment variable.
 pub(crate) const WAYLAND_DISPLAY: &str = "WAYLAND_DISPLAY";
+const MAX_HISTORY_ENTRIES: usize = 1000;
 
 /// Application settings loaded from the TOML configuration file.
 #[derive(Debug, Deserialize)]
@@ -51,8 +52,40 @@ pub(crate) struct Config {
     /// A managed layer panel or a command providing i3bar blocks.
     #[serde(default)]
     pub(crate) bar: BarConfig,
+    /// Clipboard history settings.
+    #[serde(default)]
+    pub(crate) clipboard: ClipboardConfig,
     #[serde(default)]
     pub(crate) notifications: NotificationConfig,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct ClipboardConfig {
+    /// Number of recent copies to keep; zero disables the history.
+    #[serde(deserialize_with = "parse_history_entries")]
+    pub(crate) history_entries: usize,
+    /// Keep the history on disk instead of in the runtime directory.
+    pub(crate) persist: bool,
+}
+
+impl Default for ClipboardConfig {
+    fn default() -> Self {
+        Self {
+            history_entries: 100,
+            persist: false,
+        }
+    }
+}
+
+fn parse_history_entries<'de, D: Deserializer<'de>>(deserializer: D) -> Result<usize, D::Error> {
+    let entries = usize::deserialize(deserializer)?;
+    if entries > MAX_HISTORY_ENTRIES {
+        return Err(D::Error::custom(format!(
+            "must be between 0 and {MAX_HISTORY_ENTRIES}, got {entries}"
+        )));
+    }
+    Ok(entries)
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -214,13 +247,15 @@ pub(crate) struct FontConfig {
     pub(crate) size: f32,
 }
 
-/// Keyboard key-repeat settings.
+/// Keyboard layout, options, and key-repeat settings.
 #[derive(Debug, Deserialize)]
 #[serde(default)]
 pub(crate) struct KeyboardConfig {
     pub(crate) tui_leader: String,
     /// XKB layout; if empty, defaults to XKB_DEFAULT_LAYOUT or the system default.
     pub(crate) layout: String,
+    /// XKB options; if empty, defaults to XKB_DEFAULT_OPTIONS or the system default.
+    pub(crate) options: String,
     /// Delay in milliseconds before a held key begins repeating.
     pub(crate) repeat_delay: i32,
     /// Repeated key events per second; zero disables key repeat.
@@ -231,6 +266,7 @@ impl Default for KeyboardConfig {
     fn default() -> Self {
         Self {
             layout: String::new(),
+            options: String::new(),
             tui_leader: "alt".into(),
             repeat_delay: 200,
             repeat_rate: 25,

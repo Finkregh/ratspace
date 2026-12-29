@@ -5,6 +5,7 @@ size = 32.0
 [keyboard]
 tui_leader = "alt"
 # layout = "fr" # XKB layout, e.g. "de" or "us(dvorak)"
+# options = "caps:escape" # XKB options, e.g. "caps:escape"
 repeat_delay = 180
 repeat_rate = 80
 
@@ -83,6 +84,10 @@ format = "%d-%m-%Y %H:%M:%S"
 [spacebar.i3status]
 command = ["i3status"]
 
+[clipboard]
+history_entries = 100 # set to 0 to disable
+persist = false # set to true to keep the history after a reboot, needs a session restart
+
 [notifications]
 enabled = true
 position = "top-right" # top-left, top-right, bottom-left or bottom-right
@@ -113,6 +118,7 @@ keys = [
   { key = "p", action = "TogglePin" },
   { key = "e", action = "EditScrollback" },
   { key = "c", action = "ToggleComponent", component = "picker", popup = true },
+  { key = "y", action = "ToggleComponent", component = "clipboard" },
   { key = "q", action = "ClosePane" },
   { key = "q", with = "shift", action = "ClosePane" },
   { key = "w", action = "CloseWindow" },

@@ -362,7 +362,7 @@ fn every_builtin_draws_for_local_and_imported_terminals_without_sdk_grants() {
             assert_eq!(opened["source_pane"], source, "{name}");
             let local_tool = matches!(
                 name,
-                "picker" | "notifications" | "sessions" | "remotes" | "snapshots"
+                "picker" | "clipboard" | "notifications" | "sessions" | "remotes" | "snapshots"
             );
             let remote = source == "pane-2" && !local_tool;
             assert_eq!(opened["remote"] == "local:work", remote, "{name}");

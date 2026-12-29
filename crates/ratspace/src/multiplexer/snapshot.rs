@@ -62,7 +62,7 @@ impl Multiplexer {
                 || pane.remote().is_none()
                     && matches!(
                         pane.component_name(),
-                        Some("picker" | "sessions" | "snapshots" | "remotes")
+                        Some("clipboard" | "picker" | "sessions" | "snapshots" | "remotes")
                     )
             {
                 for tab in &mut tabs {

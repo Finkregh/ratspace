@@ -1,5 +1,6 @@
 //! Native components bundled with Ratspace.
 mod automation;
+mod clipboard;
 mod compare;
 mod costs;
 mod document;
@@ -125,6 +126,8 @@ pub(crate) enum Builtin {
     Worktrees,
     /// Track spend and tokens
     Costs,
+    /// Search and reuse recent copies
+    Clipboard,
     /// Switch or create sessions
     Sessions,
     /// Connect to SSH and P2P desktops
@@ -164,6 +167,7 @@ impl Builtin {
             Self::Processes => monitor::system(false),
             Self::Worktrees => monitor::project("No worktrees", worktrees::rows, worktrees::open),
             Self::Costs => monitor::costs(),
+            Self::Clipboard => clipboard::run(),
             Self::Sessions => sessions::run(),
             Self::Remotes => remotes::run(),
             Self::Snapshots => snapshots::run(),
