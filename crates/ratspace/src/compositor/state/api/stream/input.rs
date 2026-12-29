@@ -68,7 +68,7 @@ impl State {
         let Some(number) = number
             .parse::<usize>()
             .ok()
-            .filter(|n| (1..=10).contains(n))
+            .filter(|n| (1..=20).contains(n))
         else {
             return Ok(());
         };

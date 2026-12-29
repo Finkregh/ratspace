@@ -35,7 +35,9 @@ The [terminal viewer](remotes.md#from-an-ssh-terminal) uses <kbd>Alt</kbd> by de
 | <kbd>P</kbd> | [Pin or unpin a pane across tabs](api.md#sticky-panes) |
 | <kbd>T</kbd> / <kbd>X</kbd> | Open or close a tab |
 | <kbd>1</kbd> to <kbd>9</kbd>, <kbd>0</kbd> | Switch to tabs 1 through 10 or create an empty tab |
+| <kbd>Ctrl</kbd> + <kbd>1</kbd> to <kbd>9</kbd>, <kbd>0</kbd> | Switch to tabs 11 through 20 or create an empty tab |
 | <kbd>Shift</kbd> + <kbd>1</kbd> to <kbd>9</kbd>, <kbd>0</kbd> | Move the pane to a tab and follow it |
+| <kbd>Ctrl</kbd> + <kbd>Home</kbd> in Space | Reset the view to the focused pane |
 | <kbd>Home</kbd> | Reset the focused pane font size. Add <kbd>Shift</kbd> to reset all panes. |
 | <kbd>Shift</kbd> + <kbd>Enter</kbd> | Switch between an app and its shell |
 | <kbd>W</kbd> | Close the app |

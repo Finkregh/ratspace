@@ -121,6 +121,18 @@ fn attached_numbered_tab_opens_and_closes_on_its_host() {
             "local:server"
         );
         assert_eq!(state("server")["tabs"][1]["number"], "4");
+
+        viewer.key(37, true); // Ctrl
+        viewer.shortcut(19, false); // 0 selects tab 20.
+        viewer.key(37, false);
+        until(|| state("viewer")["tabs"][2]["number"] == "20");
+        viewer.shortcut(36, false); // Enter
+        until(|| state("server")["tabs"][2]["number"] == "20");
+        until(|| {
+            state("viewer")["tabs"][2]["panes"]
+                .as_array()
+                .is_some_and(|p| p.len() == 1)
+        });
     }
 }
 

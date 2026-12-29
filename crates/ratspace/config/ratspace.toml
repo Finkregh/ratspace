@@ -279,6 +279,18 @@ keys = [
   { key = "9", action = "Tab9" },
   { key = "0", action = "Tab10" },
 
+  # Switch to tabs 11 through 20
+  { key = "1", with = "ctrl", action = "Tab11" },
+  { key = "2", with = "ctrl", action = "Tab12" },
+  { key = "3", with = "ctrl", action = "Tab13" },
+  { key = "4", with = "ctrl", action = "Tab14" },
+  { key = "5", with = "ctrl", action = "Tab15" },
+  { key = "6", with = "ctrl", action = "Tab16" },
+  { key = "7", with = "ctrl", action = "Tab17" },
+  { key = "8", with = "ctrl", action = "Tab18" },
+  { key = "9", with = "ctrl", action = "Tab19" },
+  { key = "0", with = "ctrl", action = "Tab20" },
+
   # Move the focused pane to a tab
   { key = "1", with = "shift", action = "MovePaneToTab1" },
   { key = "2", with = "shift", action = "MovePaneToTab2" },
@@ -321,7 +333,7 @@ keys = [
   { key = "Down", action = "PanDown" },
   { key = "=", with = "ctrl", action = "ZoomIn" },
   { key = "-", with = "ctrl", action = "ZoomOut" },
-  { key = "0", with = "ctrl", action = "ResetView" },
+  { key = "Home", with = "ctrl", action = "ResetView" },
   { key = "f", with = "shift", action = "ToggleFullscreen" },
 
   # Move panes

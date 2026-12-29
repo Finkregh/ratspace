@@ -748,6 +748,28 @@ mod tests {
     }
 
     #[test]
+    fn numbered_tabs_are_reachable_in_both_views() {
+        let config = Config::builtin().unwrap();
+        let bindings = super::Bindings::resolve(&config.bindings).unwrap();
+        let mux = &bindings.multiplexer;
+        for n in 1..=20 {
+            let key = KeyCode::Char(char::from_digit(n % 10, 10).unwrap());
+            let mut mods = mux.leader;
+            if n > 10 {
+                mods |= KeyModifiers::CONTROL;
+            }
+            let matches = |b: &&super::KeyBinding| b.key == key && b.modifiers == mods;
+            let mut actions = mux.keys.iter().filter(matches);
+            assert_eq!(
+                actions.next().unwrap().action.tab_number(),
+                Some(n as usize)
+            );
+            assert!(actions.next().is_none());
+            assert!(bindings.space.keys.iter().all(|b| !matches(&b)));
+        }
+    }
+
+    #[test]
     fn pane_fonts_workspace_fonts_and_camera_have_distinct_shortcuts() {
         use MultiplexerAction::*;
         let config: Config = toml::from_str(include_str!("../../config/ratspace.toml")).unwrap();
@@ -778,7 +800,7 @@ mod tests {
                 DecreaseFontSize,
                 ZoomOut,
             ),
-            (KeyCode::Char('0'), Tab10, MovePaneToTab10, ResetView),
+            (KeyCode::Home, ResetPaneFontSize, ResetFontSize, ResetView),
         ] {
             let actions = |extra| {
                 space
