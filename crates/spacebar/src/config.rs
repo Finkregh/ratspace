@@ -93,6 +93,7 @@ pub struct Theme {
     pub previews: bool,
     pub animate_previews: bool,
     pub animate_notices: bool,
+    pub particles: bool,
 }
 
 impl Default for Theme {
@@ -113,6 +114,7 @@ impl Default for Theme {
             previews: true,
             animate_previews: true,
             animate_notices: true,
+            particles: true,
         }
     }
 }
