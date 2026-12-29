@@ -13,33 +13,72 @@ use std::{
     time::{Duration, Instant},
 };
 
+// Resolve once beneath the pane, then reopen that inode only after
+// checking its type. Opening a FIFO or device can block or have effects.
+fn beneath(dir: &Path, path: &str, directory: bool) -> Result<File> {
+    ensure!(
+        (directory && path == ".")
+            || (!path.is_empty()
+                && Path::new(path)
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_)))),
+        "expected a relative path without '..'"
+    );
+    let fd = openat2(
+        File::open(dir)?,
+        path,
+        OFlags::PATH | OFlags::CLOEXEC,
+        Mode::empty(),
+        ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_XDEV,
+    )?;
+    let fd = File::from(fd);
+    let meta = fd.metadata()?;
+    ensure!(
+        if directory {
+            meta.is_dir()
+        } else {
+            meta.is_file()
+        },
+        "wrong source file type"
+    );
+    Ok(fd)
+}
+
+pub(super) fn open_file(dir: &Path, path: &str) -> Result<File> {
+    let fd = beneath(dir, path, false)?;
+    Ok(File::open(format!("/proc/self/fd/{}", fd.as_raw_fd()))?)
+}
+
 pub(super) fn run(dir: &Path, query: &Query) -> Result<Reply> {
     let mut bytes = vec![0]; // First byte is the result code.
     match query {
         Query::ReadFile { path } => {
-            ensure!(
-                !path.is_empty()
-                    && Path::new(path)
-                        .components()
-                        .all(|c| matches!(c, std::path::Component::Normal(_))),
-                "expected a relative file path without '..'"
-            );
-            // Resolve once beneath the pane, then reopen that inode only after
-            // checking its type. Opening a FIFO or device can block or have effects.
-            let fd = openat2(
-                File::open(dir)?,
-                path.as_str(),
-                OFlags::PATH | OFlags::CLOEXEC,
-                Mode::empty(),
-                ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_XDEV,
-            )?;
-            let fd = File::from(fd);
-            ensure!(fd.metadata()?.is_file(), "expected a regular file");
-            File::open(format!("/proc/self/fd/{}", fd.as_raw_fd()))?
+            open_file(dir, path)?
                 .take(MAX_SOURCE as u64 + 1)
                 .read_to_end(&mut bytes)?;
         }
+        Query::ReadDir { path } => {
+            use std::os::unix::ffi::OsStrExt;
+            let fd = beneath(dir, path, true)?;
+            for entry in std::fs::read_dir(format!("/proc/self/fd/{}", fd.as_raw_fd()))? {
+                let entry = entry?;
+                let kind = entry.file_type()?;
+                bytes.push(if kind.is_dir() {
+                    b'd'
+                } else if kind.is_file() {
+                    b'f'
+                } else {
+                    b'?'
+                });
+                bytes.extend_from_slice(entry.file_name().as_bytes());
+                bytes.push(0);
+                if bytes.len() > MAX_SOURCE + 1 {
+                    break;
+                }
+            }
+        }
         Query::GitStatus => status(dir, &mut bytes)?,
+        _ => anyhow::bail!("operation requires a stream"),
     }
     if bytes.len() > MAX_SOURCE + 1 {
         bytes.truncate(MAX_SOURCE + 1);

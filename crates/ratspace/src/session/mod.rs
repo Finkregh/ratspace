@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) const SOURCE_LIMIT: usize = 3;
 
 pub(crate) use launch::Host;
-pub(crate) use registry::{Lease, list, lookup, source_slot};
+pub(crate) use registry::{Lease, command_slot, list, lookup, source_slot};
 pub(crate) use target::Target;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

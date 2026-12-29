@@ -1,12 +1,9 @@
 //! Authorize the requesting component and route only its current inputs.
 use super::{PaneId, State};
-use crate::{
-    api::server::source::{Lookup, Pending, Route},
-    config::RemoteRead,
-};
+use crate::api::server::source::{Approved, Lookup, Query, Route};
 use anyhow::{Context, Result, ensure};
-use ratspace_protocol::{COMPONENTS, INPUT, Kind, SOURCE_READS};
-use std::{path::PathBuf, time::Instant};
+use ratspace_protocol::{COMPONENTS, INPUT, SOURCE_READS};
+use std::time::Instant;
 
 const REQUIRED: u32 = SOURCE_READS | INPUT | COMPONENTS;
 
@@ -41,7 +38,11 @@ impl State {
                 .context("source directory unavailable")?;
             let _ = lookup
                 .answer
-                .try_send(Ok(Route::Local(dir, lookup.read.query)));
+                .try_send(Ok(Route::Local(lookup.read.query.approve(
+                    dir,
+                    &self.host.components,
+                    false,
+                )?)));
             return Ok(());
         };
         ensure!(!remote.dimmed(), "source is offline");
@@ -53,37 +54,28 @@ impl State {
             .get_mut(&remote.key)
             .context("source unavailable")?;
         ensure!(
-            link.capabilities & REQUIRED == REQUIRED,
+            link.capabilities & REQUIRED == REQUIRED
+                && (!lookup.read.query.extended()
+                    || link.capabilities & ratspace_protocol::SOURCE_STREAMS != 0),
             "update Ratspace on the source host to read component inputs"
         );
-        link.sender.as_ref().context("source is offline")?.send(
-            Kind::Source,
-            remote.id,
-            &lookup.read,
-        )?;
-        link.reads.push(Pending {
-            token: lookup.read.token,
-            deadline: lookup.deadline,
-            answer: lookup.answer,
-        });
-        Ok(())
+        let sender = link.sender.as_ref().context("source is offline")?;
+        link.reads.start(sender, remote.id, lookup)
     }
 
-    pub(super) fn authorize_read(
-        &self,
-        caps: u32,
-        id: u64,
-        permission: RemoteRead,
-    ) -> Result<PathBuf> {
+    pub(super) fn authorize_read(&self, caps: u32, id: u64, query: Query) -> Result<Approved> {
         ensure!(
-            caps & REQUIRED == REQUIRED && self.host.components.remote_reads.contains(&permission),
-            "source host has not enabled this operation in components.remote_reads"
+            caps & REQUIRED == REQUIRED
+                && (!query.extended() || caps & ratspace_protocol::SOURCE_STREAMS != 0),
+            "unsupported source operation"
         );
         let pane = PaneId::from_external(id)
             .and_then(|id| self.multiplexer.as_ref()?.pane(id))
             .filter(|p| p.remote().is_none() && p.is_open())
             .context("source pane unavailable")?;
-        pane.working_directory()
-            .context("source directory unavailable")
+        let dir = pane
+            .working_directory()
+            .context("source directory unavailable")?;
+        query.approve(dir, &self.host.components, true)
     }
 }

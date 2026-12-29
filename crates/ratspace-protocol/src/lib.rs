@@ -22,8 +22,18 @@ pub const TERMINAL: u32 = 64;
 pub const SPAWN: u32 = 128;
 /// Bounded source-pane file and Git reads, subject to host policy.
 pub const SOURCE_READS: u32 = 256;
-pub const CAPABILITIES: u32 =
-    CELLS | GRAPHICS | INPUT | PORTS | COMPONENTS | NUMBERED_TABS | TERMINAL | SPAWN | SOURCE_READS;
+/// Extended directory reads, streaming operations and per-request credits.
+pub const SOURCE_STREAMS: u32 = 512;
+pub const CAPABILITIES: u32 = CELLS
+    | GRAPHICS
+    | INPUT
+    | PORTS
+    | COMPONENTS
+    | NUMBERED_TABS
+    | TERMINAL
+    | SPAWN
+    | SOURCE_READS
+    | SOURCE_STREAMS;
 pub const MAX_FRAME: usize = 8 * 1024 * 1024 + 4;
 pub const MAX_SOURCE: usize = 512 * 1024;
 pub const MAX_CONTROL: usize = 1024 * 1024;
@@ -68,6 +78,7 @@ pub enum Kind {
     Terminal = 13,
     Source = 14,
     SourceReply = 15,
+    SourceCredit = 16,
 }
 
 impl Kind {
@@ -89,6 +100,7 @@ impl Kind {
             13 => Terminal,
             14 => Source,
             15 => SourceReply,
+            16 => SourceCredit,
             _ => return Err(ErrorKind::InvalidData.into()),
         })
     }
@@ -98,6 +110,7 @@ impl Kind {
             Self::Grid | Self::Terminal => MAX_FRAME,
             Self::Ack | Self::Close => 0,
             Self::Subscribe | Self::Component | Self::Source => 4096,
+            Self::SourceCredit => 1,
             Self::SourceReply => MAX_SOURCE + 1,
             _ => MAX_CONTROL,
         }

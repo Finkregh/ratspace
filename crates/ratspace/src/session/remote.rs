@@ -162,7 +162,7 @@ pub(crate) enum Follow {
 pub(crate) struct Connection {
     pub capabilities: u32,
     pub launches: Vec<Launch>,
-    pub reads: Vec<crate::api::server::source::Pending>,
+    pub reads: crate::api::server::source::PendingReads,
     socket: Arc<Mutex<Option<UnixStream>>>,
     pub sender: Option<Sender>,
     pub refreshing: bool,
@@ -328,10 +328,11 @@ impl Connection {
                 .transpose()?,
         ));
         let generation = meta.generation.clone();
+        let reads = crate::api::server::source::PendingReads::default();
         let connection = Self {
             capabilities: client.as_ref().map_or(0, |c| c.capabilities),
             launches: Vec::new(),
-            reads: Vec::new(),
+            reads: reads.clone(),
             socket: socket.clone(),
             sender: client.as_ref().map(|c| c.sender.clone()),
             refreshing: false,
@@ -370,6 +371,15 @@ impl Connection {
                     let mut delay = Duration::ZERO;
                     if let Some(mut active) = client.take() {
                         while let Ok(change) = active.receive() {
+                            let change = match change {
+                                Change::Other(packet)
+                                    if packet.kind == ratspace_protocol::Kind::SourceReply =>
+                                {
+                                    reads.deliver(packet);
+                                    continue;
+                                }
+                                other => other,
+                            };
                             if !send(Message::Update(change)) {
                                 return;
                             }

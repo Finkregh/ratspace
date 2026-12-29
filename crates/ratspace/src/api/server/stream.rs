@@ -47,8 +47,8 @@ pub(crate) enum Message {
     Component(u64, wire::model::ComponentRequest),
     Source(
         u64,
-        crate::config::RemoteRead,
-        mpsc::SyncSender<Result<std::path::PathBuf>>,
+        super::source::Query,
+        mpsc::SyncSender<Result<super::source::Approved>>,
     ),
     Notice(crate::notifications::remote::Response),
     Input(u64, crossterm::event::Event),
@@ -108,12 +108,17 @@ fn read(
     samples: mpsc::SyncSender<Sample>,
     caps: u32,
 ) -> Result<()> {
+    let mut flows = super::source::Flows::default();
     loop {
         let packet = Packet::read(&mut socket)?;
         let p = packet.pane;
         let msg = match packet.kind {
             Kind::Source if caps & wire::SOURCE_READS != 0 => {
-                super::source::serve(id, packet, tx, &samples)?;
+                super::source::serve(id, packet, tx, &samples, &mut flows)?;
+                continue;
+            }
+            Kind::SourceCredit if caps & wire::SOURCE_STREAMS != 0 => {
+                flows.credit(packet);
                 continue;
             }
             Kind::Input => Message::Input(p, serde_json::from_slice(&packet.bytes)?),

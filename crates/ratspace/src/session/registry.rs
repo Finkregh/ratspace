@@ -327,9 +327,18 @@ pub(crate) fn source_slot(deadline: std::time::Instant) -> Result<File> {
     }
 }
 
+pub(crate) fn command_slot() -> Result<File> {
+    let path = runtime_root().join(format!("ratspace-commands.{}", geteuid().as_raw()));
+    acquire_slot(&path, 2)?.context("source command slots busy")
+}
+
 fn acquire_read_slot(path: &Path) -> Result<Option<File>> {
+    acquire_slot(path, super::SOURCE_LIMIT)
+}
+
+fn acquire_slot(path: &Path, limit: usize) -> Result<Option<File>> {
     private_dir(path)?;
-    for n in 0..super::SOURCE_LIMIT {
+    for n in 0..limit {
         let file = File::options()
             .create(true)
             .append(true)

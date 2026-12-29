@@ -36,8 +36,7 @@ impl super::WorkspaceApi {
                 continue;
             }
             if matches!(operation, Operation::Read) {
-                link.reads.retain(|p| p.deadline > now);
-                active += link.reads.len();
+                active += link.reads.active(now);
             } else {
                 active += link.launches.iter().filter(|p| p.deadline > now).count();
             }
@@ -307,17 +306,6 @@ impl State {
                             && let Ok(msg) = serde_json::from_slice(&packet.bytes)
                         {
                             self.imported_output(*id, msg);
-                        }
-                    }
-                    ratspace_protocol::Kind::SourceReply => {
-                        use crate::api::server::source::{Reply, Route};
-                        if let Some(index) = c.reads.iter().position(|q| q.token == packet.pane) {
-                            let pending = c.reads.swap_remove(index);
-                            if pending.deadline > std::time::Instant::now() {
-                                let _ = pending
-                                    .answer
-                                    .try_send(Ok(Route::Remote(Reply(packet.bytes))));
-                            }
                         }
                     }
                     ratspace_protocol::Kind::Component => {

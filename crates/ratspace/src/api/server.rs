@@ -255,7 +255,7 @@ fn serve(stream: UnixStream, sender: channel::Sender<Dispatch>) -> Result<()> {
         Ok(request) if request.method == "component.source" => {
             if let Some(_slot) = Slot::acquire(&READS, MAX_READS) {
                 let pid = rustix::net::sockopt::socket_peercred(&stream)?.pid;
-                source::handle(request, pid.as_raw_nonzero().get() as u32, &sender)
+                return source::handle(request, pid.as_raw_nonzero().get() as u32, &sender, stream);
             } else {
                 Response::error(request.id, -32000, "Component reads busy, retry shortly")
             }

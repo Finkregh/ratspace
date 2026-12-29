@@ -505,7 +505,7 @@ impl State {
                 {"method":"component.connect","description":"Connect a component input or paste destination"},
                 {"method":"component.disconnect","description":"Remove a component input or paste destination"},
                 {"method":"component.received","description":"Animate connected inputs updated outside the port stream"},
-                {"method":"component.source","description":"Read Git status or a file from a linked input (component process only)"},
+                {"method":"component.source","description":"Inspect files and Git or stream an approved command on a linked pane (component process only)"},
                 {"method":"component.inputs","description":"Read connected pane directories and published data"},
                 {"method":"component.title","description":"Set the caption next to a component name"},
                 {"method":"component.publish","description":"Publish a component value to downstream components"},
