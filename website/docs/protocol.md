@@ -127,7 +127,7 @@ Set `visible: true` on `pane.capture` or `pane.send` to reject a hidden terminal
 
 | Method | Parameters | Result |
 | --- | --- | --- |
-| `component.list` | None | Built-in names and descriptions |
+| `component.list` | None | Built-in and registered names and descriptions |
 | `component.open` | `component`, optional source `id`, `scope`, `file`, `popup` | Launch or reload a pane. Set `popup` to `true` to float it |
 | `component.get` | `id`, optional `text` | Metadata, readiness and up to 64 KiB of text |
 | `component.scope` | `id`, `scope` | Set the component's lifetime |
@@ -137,7 +137,7 @@ Set `visible: true` on `pane.capture` or `pane.send` to reject a hidden terminal
 | `component.ports` | Source `id` | Inputs, outputs, retained state and optional paste `destination` |
 | `component.register` | Component `id`, `pid`, `ports` | Declare ports once per process |
 | `component.emit` | Source `id`, `name`, `kind`, `data`, optional `type`, `pid`, `batch` | Last sequence, accepted and dropped pane deliveries |
-| `component.source` | Component `id`, linked `source`, `query` with `op` of `git-status` or `read-file` and relative `path` for files | Base64 `bytes` and `truncated`. Only the component process can call this method. |
+| `component.source` | Component `id`, linked `source` and [query](#source-queries) | Bounded data or a binary stream. Only the component process can call this method. |
 | `component.watch` | Source `id`, output `name` | Port, latest state and live notifications |
 | `component.title` | `id`, `title` | Set a one-line caption next to the component name. Use an empty string to clear it. |
 | `component.publish` | `id`, JSON `data` | Replace output, up to 8 KiB |
@@ -158,6 +158,22 @@ component open with its current scope. Closing the last connected source
 also closes a `pane`-scoped component. A `workspace` component stays open.
 
 A component can also send to one terminal or app. Its `destination` holds the pane ID and the visible app ID, if any. This live link is separate from `source_panes` and is not restored from snapshots.
+
+### Source queries
+
+| Query `op` | Fields | Result |
+| --- | --- | --- |
+| `read-file`, `read-dir` | Relative `path` | Base64 `bytes` and `truncated` |
+| `git-status` | None | Same format, Git porcelain v1 with NUL separators |
+| `stream-file` | Relative `path` | File stream |
+| `git-diff` | None | Unstaged patch stream |
+| `exec` | `program` and `args` array | [Approved command](component-sdk.md#run-an-approved-command) output |
+
+Directory records start with `d`, `f` or `?`, followed by the name and a NUL byte.
+Ignore incomplete trailing records. For streams, the JSON result `{"stream":true}`
+switches the socket to binary frames. Each starts with a little-endian u32 length
+followed by that many bytes of [source reply](#session-stream) data, including the tag.
+Close the socket to cancel.
 
 ### Component ports
 
@@ -359,6 +375,12 @@ Send `session.stream` on the private socket to upgrade directly to binary frames
 With `SPAWN`, `COMPONENTS` and `INPUT`, a viewer can request a new shell. The host publishes the workspace update before replying with the new pane ID.
 
 With `SOURCE_READS`, `COMPONENTS` and `INPUT`, the owner checks [read permissions](component-sdk.md#read-local-and-remote-inputs) for each request. A `Source` packet targets a pane and carries a JSON token and query. The `SourceReply` channel is the request token. Its first byte indicates success (0), truncation (1) or error (2). The remaining bytes contain file contents, NUL-delimited Git porcelain v1 records or a UTF-8 error.
+
+`SOURCE_STREAMS` adds directories and streaming queries. Each stream sends stdout
+or file bytes (3) and stderr (4) in blocks up to 32 KiB. It ends with an error (2)
+or JSON (5) with `code`, `stdout_truncated` and `stderr_truncated`. A signal sets
+`code` to null. The host can send eight blocks before waiting for credit. Send
+an empty `SourceCredit` on the same token per consumed block or one byte (1) to cancel.
 
 With the optional `TERMINAL` capability, the host sends changed web link targets alongside cell updates. A viewer can request a plain text copy of a subscribed terminal's history for local review. Match replies to the request token and discard pending requests on disconnect.
 

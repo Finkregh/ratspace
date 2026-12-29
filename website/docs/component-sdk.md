@@ -175,32 +175,76 @@ See the [CLI examples](api.md#component-ports) and [wire format](protocol.md#com
 
 ## Read local and remote inputs
 
-The same code works for a local pane and an [imported pane](remotes.md#import-into-your-current-desktop).
-Run reads on a worker so the UI stays responsive.
+Use the same calls for local and [imported panes](remotes.md#import-into-your-current-desktop).
+Ratspace runs them in the linked pane's directory on its machine. Call them
+from a worker so the UI stays responsive.
 
 ```rust
 for input in ratspace_component::workspace::inputs()? {
+    let files = input.read_dir(".")?;
+    let manifest = input.read_file("Cargo.toml")?;
     let status = input.git().status()?;
-    let file = input.read_file("Cargo.toml")?;
-    if !status.truncated && !file.truncated {
-        // Use status.changes and file.bytes.
-    }
+    let patch = input.git().diff()?; // Unstaged changes
 }
 ```
 
-Local tools linked to an import start in your local home directory. To allow
-trusted viewers to read from panes on another machine, enable the operations
-you need in **that machine's** config and run `ratspace reload`.
+On the source machine, enable only the remote reads you need and run
+`ratspace reload`. All four are off by default.
 
 ```toml
 [components]
-remote_reads = ["git-status", "read-file"]
+remote_reads = ["git-status", "git-diff", "read-file", "read-dir"]
 ```
 
-Both are off by default. File reads start in the pane's current directory and
-reject absolute paths, symlinks and `..`. Each result is limited to 512 KiB.
-Git returns complete records with repository-relative paths. If three reads
-are already running on the host, retry later.
+File and directory paths must be relative. Symlinks and `..` are rejected.
+Check `truncated` on files, directory listings and Git status over 512 KiB.
+Up to three reads run at once per host. Extra reads wait in a bounded queue.
+Overlapping requests for the same listing, status or file share a read within a session.
+To follow edits, connect [Watcher](components.md#watcher) to your component
+and listen for its `changed` signal.
+
+## Run an approved command
+
+Commands are disabled by default, even for local inputs. On the machine
+that owns the pane, add an exact command to `ratspace.toml` and run `ratspace reload`.
+
+```toml
+[[components.commands]]
+name = "cargo"
+executable = "/usr/bin/cargo"
+args = ["test"]
+```
+
+Use the actual path to Cargo on that machine. Only approve commands you
+trust connected viewers to run as your user. For example, `cargo test` can
+execute code from the project. Changing the arguments requires a separate rule.
+
+```rust
+let tests = input.exec("cargo", ["test"])?;
+if !tests.status.success() {
+    eprintln!("{}", String::from_utf8_lossy(&tests.stderr));
+}
+```
+
+To save a local log as the tests run, handle each block as it arrives.
+Return an error to cancel.
+
+```rust
+use ratspace_component::workspace::Chunk;
+use std::io::Write;
+
+let mut log = std::fs::File::create("test.log")?;
+let status = input.exec_stream("cargo", ["test"], |block| match block {
+    Chunk::Stdout(bytes) => log.write_all(bytes),
+    Chunk::Stderr(bytes) => std::io::stderr().write_all(bytes),
+})?;
+```
+
+Use `input.git().diff_stream(callback)` for patches and
+`input.read_file_stream(path, callback)` for larger files. Blocks can split a UTF-8 character.
+Commands run for up to 60 seconds, two at a time per host. Check
+`status.stdout_truncated` (8 MiB) and `status.stderr_truncated` (1 MiB).
+File streams return `true` if the file exceeds 8 MiB.
 
 ## Run a component on the source machine
 

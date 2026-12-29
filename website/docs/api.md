@@ -109,6 +109,8 @@ ratspace component connect pane-2 pane-3
 
 Select a modified file in Explorer to see its patch in Diff. Replace `connect` with `disconnect` to unlink them.
 
+Custom components can [read files and run approved commands](component-sdk.md#read-local-and-remote-inputs) on a linked pane, including a remote one.
+
 Use `ratspace component run costs --popup` to float Costs over the focused pane.
 
 To [paste output](components.md#paste-into-a-terminal-or-app), use the same order. For example, `ratspace component connect pane-2 pane-1` sends Explorer's selection to the original terminal when you press <kbd>Ctrl</kbd>+<kbd>Y</kbd>.
