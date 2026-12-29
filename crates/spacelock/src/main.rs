@@ -17,7 +17,7 @@ use smithay_client_toolkit::{
     },
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
-use spacelock::{Animation, FRAME_INTERVAL, Lock, Scene};
+use spacelock::{Animation, FRAME_INTERVAL, Lock, Scene, Shader};
 use std::time::Instant;
 use wayland_client::{
     Connection, QueueHandle,
@@ -37,6 +37,9 @@ use zeroize::Zeroize;
 struct Options {
     #[arg(long, value_enum, default_value = "random")]
     animation: Animation,
+    /// Animated colour effect applied to the ratspace lettering.
+    #[arg(long, value_enum, default_value = "random")]
+    shader: Shader,
 }
 
 struct Screen {
@@ -126,7 +129,7 @@ fn main() -> Result<()> {
             .lock(&qh)
             .context("this compositor does not support ext-session-lock-v1")?,
         screens: vec![],
-        lock: Lock::new(opts.animation),
+        lock: Lock::with_shader(opts.animation, opts.shader),
         finished: false,
     };
     for output in app.outputs.outputs().collect::<Vec<_>>() {
@@ -179,7 +182,11 @@ impl SessionLockHandler for App {
                 return;
             }
             screen.size = (w as i32, h as i32);
-            screen.image = Some(Scene::new(w as i32, h as i32));
+            if let Some(image) = &mut screen.image {
+                image.resize(w as i32, h as i32);
+            } else {
+                screen.image = Some(Scene::new(w as i32, h as i32));
+            }
             screen.ready = true;
         }
     }

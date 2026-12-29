@@ -49,7 +49,7 @@ impl Screen {
         Self {
             compose,
             after_lock: None,
-            lock: Lock::new(config.animation),
+            lock: Lock::with_shader(config.animation, config.shader),
             scene,
             pixels,
             size,
@@ -60,7 +60,7 @@ impl Screen {
     fn draw(&mut self, size: (i32, i32)) {
         if self.size != size {
             self.size = size;
-            self.scene = Scene::new(size.0, size.1);
+            self.scene.resize(size.0, size.1);
             self.pixels.render().resize(self.scene.size());
         }
         self.lock.draw(&mut self.scene);
@@ -339,6 +339,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(chord, [MultiplexerAction::LockScreen]);
         assert_eq!(config.spacelock.idle_seconds, 300);
+        assert_eq!(config.spacelock.shader, spacelock::Shader::Random);
         assert_eq!(config.spacelock.animation, spacelock::Animation::Random);
     }
 

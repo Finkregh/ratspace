@@ -10,27 +10,10 @@ pub const LOGO: [&str; 6] = [
 use super::Prompt;
 use font8x8::{BASIC_FONTS, UnicodeFonts};
 
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "wayland", derive(clap::ValueEnum))]
-#[serde(rename_all = "lowercase")]
-pub enum Animation {
-    #[default]
-    Random,
-    Warp,
-    Aurora,
-    Rain,
-}
-
-impl Animation {
-    pub(super) fn choose(self) -> Self {
-        match self {
-            Self::Random => {
-                *fastrand::choice([Self::Warp, Self::Aurora, Self::Rain].iter()).unwrap()
-            }
-            other => other,
-        }
-    }
-}
+mod gpu;
+mod show;
+pub use show::{Animation, Shader};
+pub(crate) use show::{Frame, Show};
 
 const NIGHT: u32 = 0xff080e20;
 const GOLD: u32 = 0xffffcc62;
@@ -41,6 +24,7 @@ pub struct Scene {
     w: i32,
     h: i32,
     pixels: Vec<u32>,
+    worker: Option<gpu::Worker>,
 }
 
 fn mix(a: u32, b: u32, t: f32) -> u32 {
@@ -58,13 +42,26 @@ fn noise(mut n: u32) -> f32 {
 
 impl Scene {
     pub fn new(width: i32, height: i32) -> Self {
-        let w = 720;
-        let h = (i64::from(height.max(1)) * 720 / i64::from(width.max(1))).clamp(168, 1440) as i32;
-        Self {
-            w,
-            h,
-            pixels: vec![NIGHT; (w * h) as usize],
-        }
+        let mut scene = Self::software(width, height);
+        scene.worker = gpu::Worker::new();
+        scene
+    }
+
+    fn software(width: i32, height: i32) -> Self {
+        let mut scene = Self {
+            w: gpu::WIDTH as i32 * 2,
+            h: 0,
+            pixels: Vec::new(),
+            worker: None,
+        };
+        scene.resize(width, height);
+        scene
+    }
+
+    pub fn resize(&mut self, width: i32, height: i32) {
+        self.h = (i64::from(height.max(1)) * i64::from(self.w) / i64::from(width.max(1)))
+            .clamp(168, i64::from(gpu::MAX_HEIGHT) * 2) as i32;
+        self.pixels.resize((self.w * self.h) as usize, NIGHT);
     }
 
     pub fn size(&self) -> (i32, i32) {
@@ -86,11 +83,32 @@ impl Scene {
     }
 
     fn glyph(&mut self, ch: char, x: i32, y: i32, s: i32, color: u32) {
+        self.paint_glyph(ch, x, y, s, |_, _, _| color);
+    }
+
+    fn ink(&self, x: usize, y: usize) -> Option<u32> {
+        self.worker
+            .as_ref()?
+            .layers()?
+            .1
+            .get(y * gpu::WIDTH as usize + x)
+            .copied()
+    }
+
+    fn paint_glyph(
+        &mut self,
+        ch: char,
+        x: i32,
+        y: i32,
+        s: i32,
+        tint: impl Fn(&Self, usize, usize) -> u32,
+    ) {
         if let Some(bitmap) = BASIC_FONTS.get(ch) {
             for (row, mut bits) in bitmap.into_iter().enumerate() {
                 while bits != 0 {
                     let col = bits.trailing_zeros() as i32;
                     bits &= bits - 1;
+                    let color = tint(self, col as usize, row);
                     for dy in 0..s {
                         for dx in 0..s {
                             self.dot(x + col * s + dx, y + row as i32 * s + dy, color);
@@ -162,7 +180,7 @@ impl Scene {
         }
     }
 
-    fn rain(&mut self, t: f32) {
+    fn rain(&mut self, t: f32, fade: f32) {
         let letters = b"ratspace01+.:";
         for i in 0..72 {
             let y =
@@ -176,19 +194,21 @@ impl Scene {
                     i as i32 * 10,
                     y - k as i32 * 10,
                     1,
-                    mix(NIGHT, tint, 1. - k as f32 / 18.),
+                    mix(NIGHT, tint, (1. - k as f32 / 18.) * fade),
                 );
             }
         }
     }
 
-    fn wordmark(&mut self, mode: Animation, t: f32, shift: i32) {
+    fn wordmark(&mut self, frame: Frame, shift: i32) {
+        let mode = frame.scene;
+        let t = frame.time;
         let (a, b) = match mode {
             Animation::Rain => (0xff4cefc3, 0xffe6ffd5),
             Animation::Aurora => (0xffb899ff, 0xff88ffff),
             _ => (GOLD, 0xfffff6cb),
         };
-        let y0 = self.h / 2 - 48 + shift + ((t * 1.2).sin() * 4.) as i32;
+        let y0 = self.h / 2 - 48 + shift;
         for (row, line) in LOGO.iter().enumerate() {
             for (i, c) in line.chars().enumerate() {
                 if c == ' ' {
@@ -198,25 +218,67 @@ impl Scene {
                 let seed = noise(row as u32 * 100 + i as u32);
                 // Assemble the lettering from individual glyphs at different depths.
                 let fly = (1.0 - (t - 0.18 - seed * 0.34) * 1.6).clamp(0., 1.).powi(3);
-                let x = self.w / 2 + ((i as f32 - 22.) * 15. * (1. + fly * 2.)) as i32;
-                let wave = if mode == Animation::Aurora {
-                    ((f * 8. - t * 1.4).sin() * 5.) as i32
-                } else {
-                    0
-                };
-                let y = y0 + row as i32 * 16 + wave + ((seed - 0.5) * fly * 450.) as i32;
+                let (dx, dy) = frame.motion(f);
+                let x = self.w / 2 + ((i as f32 - 22.) * 15. * (1. + fly * 2.) + dx) as i32;
+                let y = y0 + row as i32 * 16 + (dy + (seed - 0.5) * fly * 450.) as i32;
                 let glint = (1. - (f - (t * 0.32 % 2. - 0.5)).abs() * 6.).max(0.);
                 let color = mix(mix(a, b, 0.5 + 0.5 * (f * 6. - t).sin()), 0xffffffff, glint);
                 self.glyph(c, x + 2, y + 3, 2, 0xff141833);
-                self.glyph(c, x, y, 2, mix(NIGHT, color, 1. - fly));
+                self.paint_glyph(c, x, y, 2, |scene, dx, dy| {
+                    let tint = scene.ink(i * 8 + dx, row * 8 + dy).unwrap_or(color);
+                    mix(NIGHT, tint, 1. - fly)
+                });
             }
         }
     }
 
-    pub(super) fn draw(&mut self, mode: Animation, t: f32, prompt: Prompt) {
+    fn fallback(&mut self, mode: Animation, t: f32, fade: f32) {
         self.pixels.fill(NIGHT);
+        match mode.software() {
+            Animation::Aurora => {
+                self.aurora(t);
+                self.stars(t, false);
+            }
+            Animation::Rain => self.rain(t, fade),
+            mode => self.stars(t, mode == Animation::Warp),
+        }
+    }
+
+    fn update(&mut self, frame: Frame) {
+        if let Some(worker) = &mut self.worker
+            && !worker.update(frame, (self.h as u32).div_ceil(2))
+        {
+            self.worker = None;
+        }
+    }
+
+    fn background(&mut self, frame: Frame) {
+        let mode = frame.scene;
+        if mode != Animation::Rain
+            && let Some((background, _)) = self.worker.as_ref().and_then(gpu::Worker::layers)
+        {
+            for (row, dst) in self.pixels.chunks_exact_mut(self.w as usize).enumerate() {
+                let start = (row / 2) * (self.w as usize / 2);
+                for (pair, &pixel) in dst
+                    .as_chunks_mut::<2>()
+                    .0
+                    .iter_mut()
+                    .zip(&background[start..])
+                {
+                    pair.fill(pixel);
+                }
+            }
+        } else {
+            self.fallback(mode, frame.time, frame.fade);
+        }
+    }
+
+    pub(super) fn draw(&mut self, frame: Frame, prompt: Prompt) {
+        let t = frame.time;
+        self.update(frame);
         let mid = self.h / 2;
         if t < 0.24 && prompt == Prompt::Hidden {
+            self.pixels.fill(NIGHT);
             // Collapse to a phosphor line without sampling the unlocked desktop.
             let p = t / 0.24;
             let half = ((1. - p.powi(4)) * self.w as f32 * 0.5) as i32;
@@ -229,20 +291,13 @@ impl Scene {
             }
             return;
         }
-        match mode {
-            Animation::Rain => self.rain(t),
-            Animation::Aurora => {
-                self.aurora(t);
-                self.stars(t, false);
-            }
-            _ => self.stars(t, true),
-        }
+        self.background(frame);
         if prompt == Prompt::Hidden {
-            self.wordmark(mode, t, 0);
+            self.wordmark(frame, 0);
             return;
         }
         if self.h > 300 {
-            self.wordmark(mode, t, -91);
+            self.wordmark(frame, -91);
         }
         let (label, color) = match prompt {
             Prompt::Checking => ("Checking...", ICE),
@@ -292,10 +347,11 @@ mod tests {
     #[test]
     fn scenes_are_opaque_and_animated() {
         for mode in [Animation::Aurora, Animation::Warp, Animation::Rain] {
-            let mut scene = Scene::new(1280, 720);
-            scene.draw(mode, 2., Prompt::Hidden);
+            let mut scene = Scene::software(1280, 720);
+            let show = Show::new(mode, Shader::Flow);
+            scene.draw(show.frame(2.), Prompt::Hidden);
             let first = scene.pixels.clone();
-            scene.draw(mode, 3., Prompt::Hidden);
+            scene.draw(show.frame(3.), Prompt::Hidden);
             assert_ne!(first, scene.pixels);
             assert!(scene.pixels.iter().all(|p| p >> 24 == 255));
         }

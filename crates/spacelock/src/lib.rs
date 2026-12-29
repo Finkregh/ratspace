@@ -3,7 +3,7 @@
 mod auth;
 mod scene;
 
-pub use scene::{Animation, LOGO, Scene};
+pub use scene::{Animation, LOGO, Scene, Shader};
 use std::time::{Duration, Instant};
 use xkeysym::Keysym;
 
@@ -14,6 +14,7 @@ pub const FRAME_INTERVAL: Duration = Duration::from_millis(40);
 pub struct Config {
     pub idle_seconds: u32,
     pub animation: Animation,
+    pub shader: Shader,
 }
 
 impl Default for Config {
@@ -21,6 +22,7 @@ impl Default for Config {
         Self {
             idle_seconds: 300,
             animation: Animation::Random,
+            shader: Shader::Random,
         }
     }
 }
@@ -36,7 +38,7 @@ enum Prompt {
 
 pub struct Lock {
     started: Instant,
-    animation: Animation,
+    show: scene::Show,
     prompt: Prompt,
     changed: Instant,
     password: auth::Password,
@@ -45,11 +47,15 @@ pub struct Lock {
 
 impl Lock {
     pub fn new(animation: Animation) -> Self {
+        Self::with_shader(animation, Shader::Random)
+    }
+
+    pub fn with_shader(animation: Animation, shader: Shader) -> Self {
         let started = Instant::now();
         Self {
             started,
             changed: started,
-            animation: animation.choose(),
+            show: scene::Show::new(animation, shader),
             prompt: Prompt::Hidden,
             password: auth::Password::new(),
             pending: None,
@@ -130,8 +136,7 @@ impl Lock {
 
     pub fn draw(&self, scene: &mut Scene) {
         scene.draw(
-            self.animation,
-            self.started.elapsed().as_secs_f32(),
+            self.show.frame(self.started.elapsed().as_secs_f32()),
             self.prompt,
         );
     }

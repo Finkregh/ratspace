@@ -18,6 +18,8 @@ required-features = ["wayland"]
 [dependencies]
 anyhow = { workspace = true, optional = true }
 bytemuck = "1"
+pollster = "0.4"
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "vulkan", "wgsl"] }
 wayland-protocols = { version = "0.32", features = ["client"], optional = true }
 clap = { version = "4.6", features = ["derive"], optional = true }
 fastrand = "2"

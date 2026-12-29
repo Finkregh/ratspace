@@ -74,7 +74,8 @@ persist = false # set to true to keep the history after a reboot, needs a sessio
 
 [spacelock]
 idle_seconds = 300 # 0 disables automatic locking
-animation = "random" # random, warp, aurora or rain
+animation = "random" # background, e.g. tunnel, grid or mandelbulb
+shader = "random" # lettering, e.g. chrome, fire or plasma
 
 [notifications]
 enabled = true
