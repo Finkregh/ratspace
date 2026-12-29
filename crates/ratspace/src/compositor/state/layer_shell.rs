@@ -276,7 +276,11 @@ impl State {
         let point = Point::<f64, Logical>::from(point);
         for kind in [Layer::Overlay, Layer::Top] {
             for layer in map.layers_on(kind).rev() {
-                if !self.layer_visible(layer) {
+                // Spacebar displays the Snapshot mode label, but the drag owns the whole canvas.
+                if !self.layer_visible(layer)
+                    || (self.space.snapshots.is_some()
+                        && Self::managed_layer(layer.layer_surface()))
+                {
                     continue;
                 }
                 let Some(geometry) = map.layer_geometry(layer) else {
