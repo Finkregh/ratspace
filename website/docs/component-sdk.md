@@ -173,6 +173,35 @@ and tabs. Call `Scope::Workspace.activate()?` or `Scope::Pane.activate()?` to ch
 
 See the [CLI examples](api.md#component-ports) and [wire format](protocol.md#component-ports).
 
+## Read local and remote inputs
+
+The same code works for a local pane and an [imported pane](remotes.md#import-into-your-current-desktop).
+Run reads on a worker so the UI stays responsive.
+
+```rust
+for input in ratspace_component::workspace::inputs()? {
+    let status = input.git().status()?;
+    let file = input.read_file("Cargo.toml")?;
+    if !status.truncated && !file.truncated {
+        // Use status.changes and file.bytes.
+    }
+}
+```
+
+Local tools linked to an import start in your local home directory. To allow
+trusted viewers to read from panes on another machine, enable the operations
+you need in **that machine's** config and run `ratspace reload`.
+
+```toml
+[components]
+remote_reads = ["git-status", "read-file"]
+```
+
+Both are off by default. File reads start in the pane's current directory and
+reject absolute paths, symlinks and `..`. Each result is limited to 512 KiB.
+Git returns complete records with repository-relative paths. If three reads
+are already running on the host, retry later.
+
 ## Give an agent a task
 
 Try this prompt in an agent running inside Ratspace.

@@ -137,6 +137,7 @@ Set `visible: true` on `pane.capture` or `pane.send` to reject a hidden terminal
 | `component.ports` | Source `id` | Inputs, outputs, retained state and optional paste `destination` |
 | `component.register` | Component `id`, `pid`, `ports` | Declare ports once per process |
 | `component.emit` | Source `id`, `name`, `kind`, `data`, optional `type`, `pid`, `batch` | Last sequence, accepted and dropped pane deliveries |
+| `component.source` | Component `id`, linked `source`, `query` with `op` of `git-status` or `read-file` and relative `path` for files | Base64 `bytes` and `truncated`. Only the component process can call this method. |
 | `component.watch` | Source `id`, output `name` | Port, latest state and live notifications |
 | `component.title` | `id`, `title` | Set a one-line caption next to the component name. Use an empty string to clear it. |
 | `component.publish` | `id`, JSON `data` | Replace output, up to 8 KiB |
@@ -183,9 +184,10 @@ uses `bytes` with base64-encoded PTY chunks. Read-only JSON outputs include
 
 `component.watch` returns `id`, `port` and `latest` (a message or `null`).
 Each `component.message` notification has `source`, `port`, `sequence` and `data`
-in `params`. Sequences are per output. A slow component may miss samples or
-signals. Check `dropped` in the emit receipt. It counts rejected pane deliveries,
-while `delivered` counts queued deliveries, independent of external watchers.
+in `params`. Sequences are per output. Gaps indicate missed stream samples.
+Ratspace retries queued state and signals in order while connected. Check
+`dropped` for rejected pane deliveries or a full remote queue. `delivered`
+counts queued pane deliveries, independent of external watchers.
 
 Slow socket readers disconnect. Up to eight watchers and event subscribers
 can share a workspace. Closing or replacing a source ends its subscriptions
@@ -355,6 +357,8 @@ Send `session.stream` on the private socket to upgrade directly to binary frames
 4. After reconnecting, check the session generation before reusing pane IDs. Discard old grids and subscribe again. Never replay pending input.
 
 With `SPAWN`, `COMPONENTS` and `INPUT`, a viewer can request a new shell. The host publishes the workspace update before replying with the new pane ID.
+
+With `SOURCE_READS`, `COMPONENTS` and `INPUT`, the owner checks [read permissions](component-sdk.md#read-local-and-remote-inputs) for each request. A `Source` packet targets a pane and carries a JSON token and query. The `SourceReply` channel is the request token. Its first byte indicates success (0), truncation (1) or error (2). The remaining bytes contain file contents, NUL-delimited Git porcelain v1 records or a UTF-8 error.
 
 With the optional `TERMINAL` capability, the host sends changed web link targets alongside cell updates. A viewer can request a plain text copy of a subscribed terminal's history for local review. Match replies to the request token and discard pending requests on disconnect.
 

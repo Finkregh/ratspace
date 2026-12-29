@@ -29,6 +29,7 @@ mod program;
 mod remote_component;
 mod sharing;
 mod snapshot;
+mod source;
 mod stream;
 mod timeline;
 
@@ -176,6 +177,10 @@ impl State {
                     }
                     if let server::Dispatch::Import(event) = dispatch {
                         state.import_event(*event);
+                        return;
+                    }
+                    if let server::Dispatch::Source(lookup) = dispatch {
+                        state.resolve_input(lookup);
                         return;
                     }
                     if let server::Dispatch::Stream(command) = dispatch {
@@ -500,6 +505,7 @@ impl State {
                 {"method":"component.connect","description":"Connect a component input or paste destination"},
                 {"method":"component.disconnect","description":"Remove a component input or paste destination"},
                 {"method":"component.received","description":"Animate connected inputs updated outside the port stream"},
+                {"method":"component.source","description":"Read Git status or a file from a linked input (component process only)"},
                 {"method":"component.inputs","description":"Read connected pane directories and published data"},
                 {"method":"component.title","description":"Set the caption next to a component name"},
                 {"method":"component.publish","description":"Publish a component value to downstream components"},

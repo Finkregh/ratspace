@@ -151,6 +151,10 @@ impl State {
                     return;
                 };
                 match message {
+                    Message::Source(n, permission, reply) => {
+                        let caps = peer.caps;
+                        let _ = reply.try_send(self.authorize_read(caps, n, permission));
+                    }
                     Message::History(n, request)
                         if peer.caps & ratspace_protocol::TERMINAL != 0
                             && peer.view.panes.contains(&n)

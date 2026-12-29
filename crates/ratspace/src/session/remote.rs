@@ -162,6 +162,7 @@ pub(crate) enum Follow {
 pub(crate) struct Connection {
     pub capabilities: u32,
     pub launches: Vec<Launch>,
+    pub reads: Vec<crate::api::server::source::Pending>,
     socket: Arc<Mutex<Option<UnixStream>>>,
     pub sender: Option<Sender>,
     pub refreshing: bool,
@@ -330,6 +331,7 @@ impl Connection {
         let connection = Self {
             capabilities: client.as_ref().map_or(0, |c| c.capabilities),
             launches: Vec::new(),
+            reads: Vec::new(),
             socket: socket.clone(),
             sender: client.as_ref().map(|c| c.sender.clone()),
             refreshing: false,

@@ -7,6 +7,8 @@ mod ports;
 mod recovery;
 #[path = "sessions/snapshots.rs"]
 mod snapshots;
+#[path = "sessions/sources.rs"]
+mod sources;
 #[path = "sessions/streams.rs"]
 mod streams;
 #[path = "sessions/viewer.rs"]

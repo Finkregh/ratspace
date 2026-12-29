@@ -17,6 +17,8 @@ pub(crate) const WAYLAND_DISPLAY: &str = "WAYLAND_DISPLAY";
 /// Application settings loaded from the TOML configuration file.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Config {
+    #[serde(default)]
+    pub(crate) components: Components,
     /// Font settings for the terminal renderer.
     pub(crate) font: FontConfig,
     /// Keyboard repeat behavior.
@@ -379,4 +381,17 @@ pub(crate) struct MultiplexerBinding {
     /// Popup dimensions in percent of the workspace.
     pub(crate) width: Option<u8>,
     pub(crate) height: Option<u8>,
+}
+
+#[derive(Debug, Default, Deserialize, Clone)]
+pub(crate) struct Components {
+    #[serde(default)]
+    pub remote_reads: Vec<RemoteRead>,
+}
+
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum RemoteRead {
+    GitStatus,
+    ReadFile,
 }

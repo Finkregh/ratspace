@@ -275,6 +275,17 @@ impl State {
                             self.imported_output(*id, msg);
                         }
                     }
+                    ratspace_protocol::Kind::SourceReply => {
+                        use crate::api::server::source::{Reply, Route};
+                        if let Some(index) = c.reads.iter().position(|q| q.token == packet.pane) {
+                            let pending = c.reads.swap_remove(index);
+                            if pending.deadline > std::time::Instant::now() {
+                                let _ = pending
+                                    .answer
+                                    .try_send(Ok(Route::Remote(Reply(packet.bytes))));
+                            }
+                        }
+                    }
                     ratspace_protocol::Kind::Component => {
                         if let Ok(reply) = serde_json::from_slice(&packet.bytes) {
                             self.remote_component_reply(&key, reply);
@@ -326,6 +337,7 @@ impl State {
                 c.follow_new = None;
                 let pending = !c.launches.is_empty();
                 c.launches.clear();
+                c.reads.clear();
                 if !refreshing {
                     c.forwards.clear();
                 }

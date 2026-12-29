@@ -1,5 +1,6 @@
 //! Local socket transport. Workspace calls run on the compositor loop.
 mod paste;
+pub(crate) mod source;
 pub(crate) mod stream;
 pub(crate) use paste::Paste;
 mod screenshot;
@@ -35,26 +36,28 @@ use std::{
 
 // Preserve the full viewer budget, with separate room for short RPCs.
 const MAX_PERSISTENT: usize = 16;
-const MAX_CONNECTIONS: usize = MAX_PERSISTENT + 4;
+const MAX_READS: usize = 6;
+const MAX_CONNECTIONS: usize = MAX_PERSISTENT + MAX_READS + 4;
 
-struct SubscriptionSlot;
+struct Slot(&'static AtomicUsize);
 
+static READS: AtomicUsize = AtomicUsize::new(0);
 static PERSISTENT: AtomicUsize = AtomicUsize::new(0);
 
-impl SubscriptionSlot {
-    fn acquire() -> Option<Self> {
-        PERSISTENT
+impl Slot {
+    fn acquire(count: &'static AtomicUsize, limit: usize) -> Option<Self> {
+        count
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
-                (n < MAX_PERSISTENT).then_some(n + 1)
+                (n < limit).then_some(n + 1)
             })
             .ok()
-            .map(|_| Self)
+            .map(|_| Self(count))
     }
 }
 
-impl Drop for SubscriptionSlot {
+impl Drop for Slot {
     fn drop(&mut self) {
-        PERSISTENT.fetch_sub(1, Ordering::Relaxed);
+        self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -69,6 +72,7 @@ pub(crate) enum Dispatch {
     ),
     Import(Box<crate::session::remote::Event>),
     Stream(stream::Command),
+    Source(source::Lookup),
     Call(Message),
     Stop,
 }
@@ -233,7 +237,7 @@ fn serve(stream: UnixStream, sender: channel::Sender<Dispatch>) -> Result<()> {
             req.method.as_str(),
             "session.stream" | "events.subscribe" | "component.watch" | "approval.request"
         ) {
-        let Some(slot) = SubscriptionSlot::acquire() else {
+        let Some(slot) = Slot::acquire(&PERSISTENT, MAX_PERSISTENT) else {
             return write_response(
                 &mut &stream,
                 &Response::error(
@@ -248,6 +252,14 @@ fn serve(stream: UnixStream, sender: channel::Sender<Dispatch>) -> Result<()> {
         None
     };
     let response = match request {
+        Ok(request) if request.method == "component.source" => {
+            if let Some(_slot) = Slot::acquire(&READS, MAX_READS) {
+                let pid = rustix::net::sockopt::socket_peercred(&stream)?.pid;
+                source::handle(request, pid.as_raw_nonzero().get() as u32, &sender)
+            } else {
+                Response::error(request.id, -32000, "Component reads busy, retry shortly")
+            }
+        }
         Ok(request) if request.method == "session.upgrade" => {
             let _ = sender.send(Dispatch::Upgrade(request, stream));
             return Ok(());

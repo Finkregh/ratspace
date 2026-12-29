@@ -515,8 +515,15 @@ impl State {
         let id = multiplexer.next_pane_id();
         let pane = match split {
             Split::Component(launch, _) => {
-                let cwd = launch
-                    .directory(multiplexer.active_pane().and_then(Pane::working_directory))?;
+                // Local tools linked to an import use the SDK to inspect its
+                // source. Never use a remote path as the local process cwd.
+                let cwd = launch.directory(multiplexer.active_pane().and_then(|pane| {
+                    if pane.remote().is_some() {
+                        dirs::home_dir()
+                    } else {
+                        pane.working_directory()
+                    }
+                }))?;
                 Pane::component(launch, &cwd, &self.host, id, (!empty).then_some(active_id))?
             }
             Split::Shell(spec) => Pane::spawn(

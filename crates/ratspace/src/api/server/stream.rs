@@ -22,6 +22,7 @@ use std::{
 
 pub(crate) enum Sample {
     Workspace(Workspace),
+    Source(Packet),
     Component(wire::model::ComponentReply),
     Clipboard(std::sync::Arc<str>),
     Port(u64, std::sync::Arc<ratspace_component::ports::Message>),
@@ -44,6 +45,11 @@ pub(crate) enum Message {
     Action(u64, String),
     History(u64, HistoryRequest),
     Component(u64, wire::model::ComponentRequest),
+    Source(
+        u64,
+        crate::config::RemoteRead,
+        mpsc::SyncSender<Result<std::path::PathBuf>>,
+    ),
     Notice(crate::notifications::remote::Response),
     Input(u64, crossterm::event::Event),
     Watch(u64, Vec<String>),
@@ -55,7 +61,7 @@ pub(crate) enum Message {
 
 type DispatchSender = Sender<Dispatch>;
 
-fn dispatch(tx: &DispatchSender, id: u64, message: Message) -> Result<()> {
+pub(super) fn dispatch(tx: &DispatchSender, id: u64, message: Message) -> Result<()> {
     // One outstanding input per reader bounds the otherwise unbounded calloop queue.
     let (done, wait) = mpsc::sync_channel(1);
     tx.send(Dispatch::Stream(Command {
@@ -78,11 +84,11 @@ pub(super) fn serve(mut socket: UnixStream, tx: DispatchSender) -> Result<()> {
     let (samples, rx) = mpsc::sync_channel(64);
     let reader = socket.try_clone()?;
     let events = tx.clone();
-    dispatch(&tx, id, Message::Open(samples, caps))?;
+    dispatch(&tx, id, Message::Open(samples.clone(), caps))?;
     let worker = thread::Builder::new()
         .name("session-reader".into())
         .spawn(move || {
-            let _ = read(reader, &events, id);
+            let _ = read(reader, &events, id, samples, caps);
             let _ = events.send(Dispatch::Stream(Command {
                 id,
                 message: Message::End,
@@ -95,11 +101,21 @@ pub(super) fn serve(mut socket: UnixStream, tx: DispatchSender) -> Result<()> {
     result
 }
 
-fn read(mut socket: UnixStream, tx: &DispatchSender, id: u64) -> Result<()> {
+fn read(
+    mut socket: UnixStream,
+    tx: &DispatchSender,
+    id: u64,
+    samples: mpsc::SyncSender<Sample>,
+    caps: u32,
+) -> Result<()> {
     loop {
         let packet = Packet::read(&mut socket)?;
         let p = packet.pane;
         let msg = match packet.kind {
+            Kind::Source if caps & wire::SOURCE_READS != 0 => {
+                super::source::serve(id, packet, tx, &samples)?;
+                continue;
+            }
             Kind::Input => Message::Input(p, serde_json::from_slice(&packet.bytes)?),
             Kind::Subscribe => {
                 let s: Subscription = serde_json::from_slice(&packet.bytes)?;
@@ -169,6 +185,10 @@ fn write(
     let mut links = FxHashMap::default();
     for sample in rx {
         let (pane, mut grid, image, targets) = match sample {
+            Sample::Source(packet) => {
+                packet.write(&mut out)?;
+                continue;
+            }
             Sample::Port(n, data) => {
                 Packet::new(Kind::Port, n, serde_json::to_vec(&data)?).write(&mut out)?;
                 continue;

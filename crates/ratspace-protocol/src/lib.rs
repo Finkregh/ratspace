@@ -20,9 +20,12 @@ pub const NUMBERED_TABS: u32 = 32;
 pub const TERMINAL: u32 = 64;
 /// Open a remote shell and reply with the exact ID after publishing its workspace.
 pub const SPAWN: u32 = 128;
+/// Bounded source-pane file and Git reads, subject to host policy.
+pub const SOURCE_READS: u32 = 256;
 pub const CAPABILITIES: u32 =
-    CELLS | GRAPHICS | INPUT | PORTS | COMPONENTS | NUMBERED_TABS | TERMINAL | SPAWN;
+    CELLS | GRAPHICS | INPUT | PORTS | COMPONENTS | NUMBERED_TABS | TERMINAL | SPAWN | SOURCE_READS;
 pub const MAX_FRAME: usize = 8 * 1024 * 1024 + 4;
+pub const MAX_SOURCE: usize = 512 * 1024;
 pub const MAX_CONTROL: usize = 1024 * 1024;
 const MAGIC: &[u8; 4] = b"RSPC";
 
@@ -63,6 +66,8 @@ pub enum Kind {
     Stats = 11,
     Component = 12,
     Terminal = 13,
+    Source = 14,
+    SourceReply = 15,
 }
 
 impl Kind {
@@ -82,6 +87,8 @@ impl Kind {
             11 => Stats,
             12 => Component,
             13 => Terminal,
+            14 => Source,
+            15 => SourceReply,
             _ => return Err(ErrorKind::InvalidData.into()),
         })
     }
@@ -90,7 +97,8 @@ impl Kind {
         match self {
             Self::Grid | Self::Terminal => MAX_FRAME,
             Self::Ack | Self::Close => 0,
-            Self::Subscribe | Self::Component => 4096,
+            Self::Subscribe | Self::Component | Self::Source => 4096,
+            Self::SourceReply => MAX_SOURCE + 1,
             _ => MAX_CONTROL,
         }
     }
@@ -191,6 +199,22 @@ mod tests {
             assert_eq!(p.bytes, vec![42; n]);
         }
         assert!(input.is_empty());
+    }
+
+    #[test]
+    fn source_reply_has_room_for_the_result_code() {
+        let mut buf = vec![];
+        Packet::new(Kind::SourceReply, 11, vec![1; MAX_SOURCE + 1])
+            .write(&mut buf)
+            .unwrap();
+        let reply = Packet::read(&mut &buf[..]).unwrap();
+        assert_eq!(reply.pane, 11);
+        assert_eq!(reply.bytes.len(), MAX_SOURCE + 1);
+        assert!(
+            Packet::new(Kind::SourceReply, 11, vec![1; MAX_SOURCE + 2])
+                .write(&mut buf)
+                .is_err()
+        );
     }
 
     #[test]

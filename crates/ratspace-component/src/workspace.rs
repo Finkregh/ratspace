@@ -1,6 +1,8 @@
 //! Read the launching pane or opt into the whole Ratspace workspace.
+mod source;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+pub use source::{Change, FileContents, Git, GitStatus};
 use std::{
     io::{self, BufRead, BufReader, Write},
     os::unix::net::UnixStream,

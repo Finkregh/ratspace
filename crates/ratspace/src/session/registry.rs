@@ -311,10 +311,44 @@ pub(crate) fn list() -> Result<Vec<Info>> {
     Ok(sessions)
 }
 
+/// Three source workers per user and host, shared by every session. Kernel
+/// locks are released even if the session exits in the middle of a read.
+pub(crate) fn source_slot() -> Result<File> {
+    let path = runtime_root().join(format!("ratspace-reads.{}", geteuid().as_raw()));
+    acquire_read_slot(&path)
+}
+
+fn acquire_read_slot(path: &Path) -> Result<File> {
+    private_dir(path)?;
+    for n in 0..super::SOURCE_LIMIT {
+        let file = File::options()
+            .create(true)
+            .append(true)
+            .open(path.join(n.to_string()))?;
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) => continue,
+            Err(TryLockError::Error(e)) => return Err(e.into()),
+        }
+    }
+    bail!("Source host busy, retry shortly")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::{fs::symlink, net::UnixListener};
+
+    #[test]
+    fn source_capacity_is_shared_only_within_the_same_runtime() {
+        let home = tempfile::tempdir().unwrap();
+        let host = home.path().join("host");
+        let mut slots: Vec<_> = (0..3).map(|_| acquire_read_slot(&host).unwrap()).collect();
+        assert!(acquire_read_slot(&host).is_err());
+        assert!(acquire_read_slot(&home.path().join("other")).is_ok());
+        slots.pop();
+        assert!(acquire_read_slot(&host).is_ok());
+    }
 
     #[test]
     fn failed_checkpoint_move_restores_the_original_registration() {

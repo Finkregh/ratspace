@@ -424,6 +424,7 @@ impl State {
                 signal,
                 display: socket_name,
                 environment: config.env.clone(),
+                components: config.components.clone(),
             },
             display_handle,
             wayland_clients: Default::default(),
