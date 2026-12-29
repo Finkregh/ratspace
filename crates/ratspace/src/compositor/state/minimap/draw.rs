@@ -9,6 +9,10 @@ struct Canvas<'a> {
 
 impl Canvas<'_> {
     fn fill(&mut self, x: i32, y: i32, w: i32, h: i32, [r, g, b]: Color) {
+        self.paint_rect(x, y, w, h, [r, g, b, 255]);
+    }
+
+    fn paint_rect(&mut self, x: i32, y: i32, w: i32, h: i32, pixel: [u8; 4]) {
         let start = x.max(0);
         let end = (x + w).min(self.width);
         if start >= end {
@@ -19,7 +23,7 @@ impl Canvas<'_> {
             self.bytes[at..at + 4 * (end - start) as usize]
                 .as_chunks_mut::<4>()
                 .0
-                .fill([r, g, b, 255]);
+                .fill(pixel);
         }
     }
 
@@ -85,40 +89,30 @@ impl Minimap {
         let muted = spacebar::rgb(&a.muted).expect("validated panel color");
         let accent = spacebar::rgb(&a.accent).expect("validated panel color");
         let _ = self.pixels.render().draw(|bytes| {
-            bytes
-                .as_chunks_mut::<4>()
-                .0
-                .fill([bg[0], bg[1], bg[2], 255]);
+            bytes.fill(0);
             let mut canvas = Canvas {
                 bytes,
                 width,
                 height,
             };
-            if a.stars {
-                let mut seed = 1931_u32;
-                let mut random = || {
-                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-                    seed >> 8
-                };
-                for i in 0..width / (12 * unit) {
-                    let x = random() as i32 % width;
-                    let y = random() as i32 % (height - 10 * unit);
-                    let color = blend(bg, muted, 25 + (random() % 55) as u16);
-                    canvas.fill(x, y, unit, unit, color);
-                    if i % 13 == 0 {
-                        canvas.fill(x - 2 * unit, y, 5 * unit, unit, color);
-                        canvas.fill(x, y - 2 * unit, unit, 5 * unit, color);
-                    }
-                }
-            }
             for tile in &scene.tiles {
                 let r = tile.rect;
-                let fill = blend(bg, tile.color, if tile.active { 42 } else { 16 });
-                canvas.fill(r.loc.x, r.loc.y, r.size.w, r.size.h, fill);
+                // Smithay expects premultiplied RGBA. Keep the gaps transparent.
+                let alpha = if tile.active { 196 } else { 168 };
+                let [red, g, b] = blend(bg, tile.color, if tile.active { 36 } else { 12 })
+                    .map(|c| (u16::from(c) * alpha / 255) as u8);
+                canvas.paint_rect(
+                    r.loc.x,
+                    r.loc.y,
+                    r.size.w,
+                    r.size.h,
+                    [red, g, b, alpha as u8],
+                );
                 canvas.outline(r, unit, tile.color);
             }
             for (i, tab) in scene.tabs.iter().enumerate() {
                 let Some(x) = tab.center else { continue };
+                canvas.label(tab.number, x + 1, unit + 1, bg);
                 canvas.label(
                     tab.number,
                     x,

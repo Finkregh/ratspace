@@ -103,20 +103,19 @@ impl State {
         }
         let cfg = self.bar.panel.as_ref()?;
         let mux = self.multiplexer.as_ref()?;
-        let (width, height) = self.output_size;
+        let (screen, height) = self.output_size;
         let bar = self.panel_height();
-        let h = (bar * 4).min(height / 4);
+        let space = self.space.visible;
+        let h = (bar * if space { 4 } else { 3 }).min(height / 4);
         let unit = ((bar + 8) / 16).max(1);
-        if width < unit * 24 || h < unit * 24 {
+        if screen < unit * 24 || h < unit * 24 {
             return None;
         }
         let y = match self.bar.position {
             BarPosition::Top => bar,
             BarPosition::Bottom => height - bar - h,
         };
-        let frame = Pixels::new((0, y).into(), (width, h).into());
         let (cw, ch) = self.space_cell_size()?;
-        let space = self.space.visible;
         let active = mux.active_tab_index();
         let mut tabs: Vec<_> = mux
             .tabs()
@@ -125,6 +124,24 @@ impl State {
                 center: None,
             })
             .collect();
+        // Keep the overlay and its pointer target close to the tab strip.
+        // Leave extra panning room in Space even for a single tab.
+        let width = if space {
+            (screen * 2 / 3).max(5 * h)
+        } else {
+            h * 2 * tabs.len().max(1) as i32
+        }
+        .min(screen);
+        let x = if cfg.center.iter().any(|name| name == "tabs") {
+            (screen - width) / 2
+        } else if cfg.left.iter().any(|name| name == "tabs") {
+            0
+        } else if cfg.right.iter().any(|name| name == "tabs") {
+            screen - width
+        } else {
+            (screen - width) / 2
+        };
+        let frame = Pixels::new((x, y).into(), (width, h).into());
         let mut panes = Vec::new();
         let mut groups = vec![None; tabs.len()];
         let viewport;
@@ -133,7 +150,7 @@ impl State {
             viewport = World {
                 x: self.space.x,
                 y: self.space.y,
-                w: f64::from(width) / cell_w as f64,
+                w: f64::from(screen) / cell_w as f64,
                 h: f64::from(height) / cell_h as f64,
             };
             for item in &self.space.items {

@@ -26,11 +26,14 @@ impl State {
         let scale = self.output.as_ref()?.current_scale().fractional_scale();
         let frame = map.scene.frame;
         let point = (
-            location.0 * scale,
+            location.0 * scale - f64::from(frame.loc.x),
             location.1 * scale - f64::from(frame.loc.y),
         );
-        (map.drag.is_some() || (point.1 >= 0. && point.1 < f64::from(frame.size.h)))
-            .then_some(point)
+        (map.drag.is_some()
+            || super::Pixels::from_size(frame.size)
+                .to_f64()
+                .contains(point))
+        .then_some(point)
     }
 
     pub(in crate::compositor::state) fn over_minimap(&self, location: Point) -> bool {

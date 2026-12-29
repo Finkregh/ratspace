@@ -122,7 +122,7 @@ impl State {
         let scene = &self.minimap.as_ref()?.scene;
         let mut r = scene.viewport;
         let pad = 2 * scene.unit;
-        r.loc.x -= pad;
+        r.loc.x += scene.frame.loc.x - pad;
         r.loc.y += scene.frame.loc.y - pad;
         r.size.w += 2 * pad - scene.unit;
         r.size.h += 2 * pad - scene.unit;

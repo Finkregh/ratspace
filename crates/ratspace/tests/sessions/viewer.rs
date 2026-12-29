@@ -2162,6 +2162,11 @@ fn spacebar_minimap_navigates_without_resizing_the_desktop() {
         viewport().1 > 400
     });
     assert_eq!(geometry(), initial);
+    let (left, right, _, _) = viewport();
+    assert!(
+        left > 400 && right < 600,
+        "map should sit beneath the centered tabs"
+    );
     motion(320., 85.);
     button(true);
     button(false);
