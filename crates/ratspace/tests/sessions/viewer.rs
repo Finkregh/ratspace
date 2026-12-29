@@ -4062,3 +4062,42 @@ fn upgrade_keeps_the_viewer_and_rejects_live_wayland_clients() {
     );
     until(|| home.run(&["app", "list"]) == json!([]));
 }
+
+#[test]
+fn organize_space_keeps_pane_sizes_focus_tabs_and_connections() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nbar.command = []");
+    let peer = Viewer::attach(&home.run(&["open", "work", "--size", "800x480"]));
+    let panes = || home.run(&["pane", "list"]);
+    home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
+    peer.shortcut(28, false); // Super+T
+    until(|| panes().as_array().unwrap().len() == 3);
+    home.run(&["mode", "space"]);
+    let initial = panes();
+    peer.shortcut(43, true); // Move the new pane left.
+    until(|| panes()[2]["space"]["x"] != initial[2]["space"]["x"]);
+    let moved = panes();
+    peer.shortcut(32, false); // Super+O
+    until(|| panes()[2]["space"] != moved[2]["space"]);
+    let arranged = panes();
+    for i in 0..3 {
+        for field in ["id", "tab", "focused", "source_panes"] {
+            assert_eq!(arranged[i][field], moved[i][field]);
+        }
+        for field in ["width", "height"] {
+            assert!(arranged[i]["space"][field].is_number(), "{arranged}");
+            assert_eq!(arranged[i]["space"][field], moved[i]["space"][field]);
+        }
+    }
+    let a = &arranged[0]["space"];
+    let b = &arranged[1]["space"];
+    assert_eq!(arranged[1]["source_pane"], "pane-1");
+    assert!(a["x"].as_f64().unwrap() + a["width"].as_f64().unwrap() < b["x"].as_f64().unwrap());
+    peer.shortcut(32, false);
+    home.run(&["mode", "multiplexer"]);
+    home.run(&["mode", "space"]);
+    let reopened = panes();
+    for i in 0..3 {
+        assert_eq!(reopened[i]["space"], arranged[i]["space"]);
+    }
+}

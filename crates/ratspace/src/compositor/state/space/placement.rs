@@ -26,7 +26,7 @@ pub(super) fn workflow(mux: &super::Multiplexer, tab: usize, panes: &mut [(PaneI
     columns(panes, &edges)
 }
 
-fn columns(panes: &mut [(PaneId, Rect)], edges: &[(PaneId, PaneId)]) -> bool {
+pub(super) fn columns(panes: &mut [(PaneId, Rect)], edges: &[(PaneId, PaneId)]) -> bool {
     if edges.is_empty() {
         return false;
     }

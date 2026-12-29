@@ -149,7 +149,10 @@ impl State {
         let Some(mux) = self.multiplexer.as_ref() else {
             return Ok(());
         };
-        let Some(bounds) = self.space_bounds(Some(mux.active_tab_index())) else {
+        let Some(bounds) = self
+            .space_bounds(Some(mux.active_tab_index()))
+            .or_else(|| self.space_bounds(None))
+        else {
             return Ok(());
         };
         let pane = self

@@ -384,9 +384,11 @@ impl State {
             if !finished {
                 self.space.camera_animation = Some(animation);
             }
-            if finished
-                || font_changed
-                || old_position != (self.space.x.floor(), self.space.y.floor())
+            // A simultaneous pane transition updates all placements below.
+            if self.space.transition.is_none()
+                && (finished
+                    || font_changed
+                    || old_position != (self.space.x.floor(), self.space.y.floor()))
             {
                 self.update_space_placements(false)?;
                 self.request_redraw();

@@ -13,6 +13,7 @@ mod camera;
 mod layout;
 pub(in crate::compositor) mod links;
 mod marquee;
+mod organize;
 mod placement;
 mod snapshot;
 mod view;

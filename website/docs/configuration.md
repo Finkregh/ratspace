@@ -47,6 +47,7 @@ The [terminal viewer](remotes.md#from-an-ssh-terminal) uses <kbd>Alt</kbd> by de
 | <kbd>Space</kbd> | Toggle Space |
 | <kbd>Shift</kbd> + <kbd>C</kbd> in Space | [Connect or disconnect panes](components.md#connect-panes) with the keyboard |
 | <kbd>Shift</kbd> + <kbd>F</kbd> in Space | Fit the connected workflow or restore the previous view |
+| <kbd>O</kbd> in Space | Arrange panes by tab and workflow, keeping their sizes and connections |
 | <kbd>S</kbd> in Space | [Draw a snapshot](snapshots.md) |
 | <kbd>Shift</kbd> + <kbd>L</kbd> | [Lock the screen](#screen-lock) |
 | <kbd>Shift</kbd> + <kbd>S</kbd> | Lock Ratspace and suspend the local machine |

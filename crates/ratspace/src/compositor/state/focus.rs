@@ -916,6 +916,11 @@ impl State {
                     }
                 }
             }
+            Some(MultiplexerAction::OrganizeSpace) => {
+                if let Err(error) = self.organize_space() {
+                    self.stop_with_error(error.context("organize space"));
+                }
+            }
             Some(MultiplexerAction::ResetView) => {
                 if self.space.visible
                     && let Err(error) = self.reset_space_camera(false)

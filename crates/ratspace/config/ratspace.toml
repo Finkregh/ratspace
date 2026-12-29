@@ -337,6 +337,7 @@ keys = [
   { key = "f", with = "shift", action = "ToggleFullscreen" },
 
   # Move panes
+  { key = "o", action = "OrganizeSpace" },
   { key = "h", with = "shift", action = "MoveLeft" },
   { key = "Right", with = "shift", action = "MoveRight" },
   { key = "k", with = "shift", action = "MoveUp" },
