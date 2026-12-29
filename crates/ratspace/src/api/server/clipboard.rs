@@ -44,7 +44,11 @@ fn list(history: &SharedHistory, since: Option<&Value>) -> Result<Value, RpcErro
     drop(history);
     let entries: Value = previews.iter().map(entry).collect();
     Ok(match revision {
-        Some(revision) => json!({"revision": revision, "entries": entries}),
+        Some(revision) => {
+            let mut result = json!({"revision": revision});
+            result["entries"] = entries;
+            result
+        }
         None => entries,
     })
 }

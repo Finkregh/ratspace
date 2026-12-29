@@ -11,6 +11,7 @@ use smithay::reexports::{
     },
 };
 use std::{
+    borrow::Cow,
     fs::File,
     io::{self, Read, Write},
     os::{fd::OwnedFd, unix::net::UnixStream},
@@ -99,20 +100,23 @@ impl Worker {
                         continue;
                     }
                     let text = match input {
-                        Input::Host => host.as_mut().and_then(|host| host.get_contents().ok()),
-                        Input::Client(reader) => read_client(reader).ok(),
+                        Input::Host => host
+                            .as_mut()
+                            .and_then(|host| host.get_contents().ok())
+                            .map(Cow::Owned),
+                        Input::Client(reader) => read_client(reader).ok().map(Cow::Owned),
                         Input::Bytes(bytes) => {
                             if let Destination::Client(fd) = destination {
                                 let _ = write_client(fd, &bytes);
                             }
                             continue;
                         }
-                        Input::Text(text) => {
+                        Input::Text(ref text) => {
                             if let Destination::Client(fd) = destination {
                                 let _ = write_client(fd, text.as_bytes());
                                 continue;
                             }
-                            Some(text.to_string())
+                            Some(Cow::Borrowed(text.as_ref()))
                         }
                     };
                     let Some(text) = text.filter(|text| text.len() <= MAX_BYTES) else {
@@ -124,16 +128,16 @@ impl Worker {
                         | Destination::PasteClient(_) => unreachable!(),
                         Destination::Host => {
                             if let Some(host) = host.as_mut() {
-                                let _ = host.set_contents(text);
+                                let _ = host.set_contents(text.into_owned());
                             }
                         }
                         Destination::Capture { export, share } => {
                             if let Some(generation) = share {
                                 let _ = messages
-                                    .send(Message::Share(generation, Arc::from(text.as_str())));
+                                    .send(Message::Share(generation, Arc::from(text.as_ref())));
                             }
                             if let Some(host) = host.as_mut().filter(|_| export) {
-                                let _ = host.set_contents(text.clone());
+                                let _ = host.set_contents(text.to_string());
                             }
                             if let Some(history) = &history
                                 && let Err(error) = history.lock().unwrap().record(&text)
@@ -143,7 +147,8 @@ impl Worker {
                             }
                         }
                         Destination::Terminal(id, generation) => {
-                            let _ = messages.send(Message::Paste(id, generation, text));
+                            let _ =
+                                messages.send(Message::Paste(id, generation, text.into_owned()));
                         }
                         Destination::Client(fd) => {
                             let _ = write_client(fd, text.as_bytes());
