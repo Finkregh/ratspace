@@ -63,4 +63,4 @@ Change to a project directory. The default [shortcuts](configuration.md#key-bind
 
 </div>
 
-**To leave programs running**, press <kbd>Super</kbd>+<kbd>D</kbd>. Run `ratspace attach` to return to your [session](sessions.md). Closing the window stops it by default.
+**To leave programs running**, press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>. Run `ratspace attach` to return to your [session](sessions.md). Closing the window stops it by default.

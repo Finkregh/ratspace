@@ -27,7 +27,7 @@ const BINDINGS: &[(&str, &str)] = &[
     ("-", "Zoom out (Space)"),
     ("0", "Fit panes (Space)"),
     ("Q", "Close pane"),
-    ("D", "Detach"),
+    ("Shift+D", "Detach"),
     ("?", "Toggle key bindings"),
 ];
 

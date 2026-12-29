@@ -109,7 +109,7 @@ ratspace attach server:work
 
 <div data-remote-demo="attach"></div>
 
-New terminals open on the server. <kbd>Super</kbd>+<kbd>Q</kbd> closes the remote pane directly. Press <kbd>Super</kbd>+<kbd>D</kbd> to return to your previous session and leave remote programs running.
+New terminals open on the server. <kbd>Super</kbd>+<kbd>Q</kbd> closes the remote pane directly. Press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> to return to your previous session and leave remote programs running.
 
 ## From an SSH terminal
 
@@ -123,7 +123,7 @@ ratspace attach work
 
 <div data-remote-demo="ssh"></div>
 
-Use <kbd>Alt</kbd>+<kbd>Space</kbd> to arrange panes and <kbd>Alt</kbd>+<kbd>D</kbd> to detach. Your programs keep running.
+Use <kbd>Alt</kbd>+<kbd>Space</kbd> to arrange panes and <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> to detach. Your programs keep running.
 
 To keep the terminal viewer running through a network outage, run `ratspace attach --tui server:work` **locally**. It reconnects to the same session and discards input while offline. If you ran the viewer inside SSH and lost that shell, SSH in and attach again.
 

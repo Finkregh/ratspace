@@ -3,7 +3,7 @@
 A session is a running desktop, including its tabs, shells, apps and components.
 
 - **Start or return** with `ratspace open work`. Here `work` is the session name.
-- **Detach** with <kbd>Super</kbd>+<kbd>D</kbd> to leave programs running. Return with `ratspace attach work`.
+- **Detach** with <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> to leave programs running. Return with `ratspace attach work`.
 - **Choose a session** with <kbd>o</kbd> on the welcome screen or `ratspace open` in a shell.
 
 Closing the window stops your programs. To detach instead, set `detach_on_close = true` under `[compositor]` in your [config](configuration.md).

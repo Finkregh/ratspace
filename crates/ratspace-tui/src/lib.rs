@@ -187,14 +187,6 @@ fn run_inner(client: Client, leader: &str, dial: Option<reconnect::Dial>) -> Res
                     }
                     Message::Input(Event::FocusGained) => view.blurred = false,
                     Message::Input(Event::FocusLost) => view.blurred = true,
-                    Message::Input(event) if view.offline => {
-                        if let Event::Key(key) = event
-                            && key.modifiers.contains(leader)
-                            && key.code == event::KeyCode::Char('d')
-                        {
-                            return Ok(());
-                        }
-                    }
                     Message::Input(event) => {
                         if !view
                             .input(&sender, event)

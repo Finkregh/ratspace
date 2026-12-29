@@ -40,7 +40,7 @@ The [terminal viewer](remotes.md#from-an-ssh-terminal) uses <kbd>Alt</kbd> by de
 | <kbd>C</kbd> | Open the [component picker](components.md#open-a-component) |
 | <kbd>Space</kbd> | Toggle Space |
 | <kbd>S</kbd> in Space | [Draw a snapshot](snapshots.md) |
-| <kbd>D</kbd> | Detach from your [session](sessions.md) |
+| <kbd>Shift</kbd> + <kbd>D</kbd> | Detach from your [session](sessions.md) |
 | <kbd>Shift</kbd> + <kbd>R</kbd> | Reconnect the focused pane's [remote session](remotes.md) (`ReconnectRemote`) |
 
 New panes and tabs inherit the current directory. Add <kbd>Shift</kbd> to <kbd>Super</kbd>+<kbd>N</kbd> or <kbd>Super</kbd>+<kbd>T</kbd> to start in your home directory.

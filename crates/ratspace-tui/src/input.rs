@@ -36,19 +36,25 @@ impl View {
     }
 
     pub(super) fn input(&mut self, tx: &Sender, e: Event) -> Result<bool> {
-        if self.help_input(&e) {
+        if !self.offline && self.help_input(&e) {
+            return Ok(true);
+        }
+        let leader = self.leader.unwrap_or(KeyModifiers::ALT);
+        if let Event::Key(k) = &e
+            && k.kind == KeyEventKind::Press
+            && k.modifiers == (leader | KeyModifiers::SHIFT)
+            && matches!(k.code, K::Char('d' | 'D'))
+        {
+            return Ok(false);
+        }
+        if self.offline {
             return Ok(true);
         }
         if let Event::Key(k) = &e
             && k.kind != KeyEventKind::Release
         {
-            let leader = k
-                .modifiers
-                .contains(self.leader.unwrap_or(KeyModifiers::ALT));
+            let leader = k.modifiers.contains(leader);
             if self.meta.as_ref().is_some_and(|m| m.panes.is_empty()) {
-                if leader && k.code == K::Char('d') {
-                    return Ok(false);
-                }
                 if k.kind == KeyEventKind::Press
                     && ((k.modifiers.is_empty() && k.code == K::Enter)
                         || (leader && matches!(k.code, K::Enter | K::Char('n' | 't'))))
@@ -93,17 +99,13 @@ impl View {
         }
         match e {
             Event::Key(k) if k.kind == KeyEventKind::Release => {}
-            Event::Key(k)
-                if k.modifiers
-                    .contains(self.leader.unwrap_or(KeyModifiers::ALT)) =>
-            {
+            Event::Key(k) if k.modifiers.contains(leader) => {
                 let Some(meta) = &self.meta else {
-                    return Ok(k.code != K::Char('d'));
+                    return Ok(true);
                 };
                 let n = meta.tabs.len().max(1);
                 self.follow_new = matches!(k.code, K::Char('n' | 'c' | 't') | K::Enter);
                 match k.code {
-                    K::Char('d') => return Ok(false),
                     K::Char(' ') => {
                         self.space = !self.space;
                         self.drag = None;

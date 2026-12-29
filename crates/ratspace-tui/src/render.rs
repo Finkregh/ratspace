@@ -138,7 +138,7 @@ impl View {
             for cell in &mut b.content {
                 cell.modifier.insert(Modifier::DIM);
             }
-            format!(" Reconnecting…  {}+D detach", self.leader_name())
+            format!(" Reconnecting…  {}+Shift+D detach", self.leader_name())
         } else if let Some(mode) = self.mode {
             format!(
                 " {} · arrows or hjkl · Esc to finish",

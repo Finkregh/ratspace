@@ -64,7 +64,7 @@ keys = [
   { key = "Print", leader = false, action = "Screenshot" },
   { key = "Print", leader = false, with = "shift", action = "ScreenshotRegion" },
   { key = "Print", action = "ScreenshotPane" },
-  { key = "d", action = "Detach" },
+  { key = "d", with = "shift", action = "Detach" },
   { key = "r", with = "shift", action = "ReconnectRemote" },
   { key = "n", action = "NewPane" },
   { key = "n", with = "shift", action = "NewPaneHome" },
