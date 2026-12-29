@@ -175,6 +175,18 @@ and native images inside Ratspace.
 
 </details>
 
+### Show a Spacebar summary
+
+Add this method to the `Progress` implementation above. Spacebar shows it while the pane is open. Clicking the percentage opens the same pane as a popup.
+
+```rust
+fn compact(&self) -> Option<String> {
+    Some(format!("Build {}%", self.0 * 25))
+}
+```
+
+Return `None` to clear the summary. Use data you already have. Ratspace calls this after rendering and sends only changes. Keep it to one line, up to 160 UTF-8 bytes. Workspace viewers and API clients can read the text.
+
 ### Mouse, titles and images
 
 - Mouse coordinates start at `(0, 0)` inside the pane. For clickable controls,

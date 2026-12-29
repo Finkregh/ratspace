@@ -129,7 +129,8 @@ Set `visible: true` on `pane.capture` or `pane.send` to reject a hidden terminal
 | --- | --- | --- |
 | `component.list` | None | Built-in and registered names and descriptions |
 | `component.open` | `component`, optional source `id`, `scope`, `file`, `popup` | Launch or reload a pane. Set `popup` to `true` to float it |
-| `component.get` | `id`, optional `text` | Metadata, readiness and up to 64 KiB of text |
+| `component.popup` | `id` | Float a running component without reloading it |
+| `component.get` | `id`, optional `text` | Metadata, optional `compact` summary, readiness and up to 64 KiB of text |
 | `component.scope` | `id`, `scope` | Set the component's lifetime |
 | `component.received` | Destination `id`, array of `sources` | Animate updates read outside the port stream |
 | `component.connect`, `component.disconnect` | Destination `id`, `source` | Link or unlink an input or paste destination |

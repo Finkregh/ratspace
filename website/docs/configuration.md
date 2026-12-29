@@ -140,10 +140,14 @@ position = "top"
 
 [spacebar]
 left = ["tabs", "session", "remotes"]
-center = ["activity"]
+center = ["live", "activity"]
 right = ["network", "memory", "disk", "volume", "battery", "clock"]
 details = ["layout", "panes", "pane"]
 ```
+
+The `live` module shows one-line summaries from open components across tabs. Open Costs to see its total. Click the total to float that pane. Close it to remove the summary. Imported panes show their machine color and session.
+
+Set `center = ["costs"]` to keep Costs in the bar even when closed. Use `["costs", "live", "activity"]` to keep other summaries and task updates too.
 
 Choose `always` to reserve space, `auto` to reveal the bar at the screen edge, `leader` to show it while holding the leader or `hidden` to disable it. Fullscreen hides the bar.
 

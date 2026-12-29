@@ -21,7 +21,7 @@ position = "top"      # top or bottom
 [spacebar]
 integration = true
 left = ["tabs", "session", "remotes"]
-center = ["activity"]
+center = ["live", "activity"]
 right = ["network", "memory", "disk", "volume", "battery", "clock"]
 details = ["layout", "panes", "pane"] # while holding the leader
 
@@ -70,6 +70,14 @@ With `always`, tiled panes leave room for the bar. With `auto`, move the pointer
 
 To replace Spacebar, set `command = ["waybar"]` or use another panel with `backend = "layer-shell"` under `[bar]`. External panels control their own placement. Existing [i3bar providers](https://i3wm.org/docs/i3bar-protocol.html) such as `command = ["i3status"]` still use Ratspace's built-in status renderer.
 
+## Component summaries
+
+`live` follows open components across tabs. Each local or imported instance gets its own entry. Click it to float that pane with its connections intact. Close the pane to clear its entry.
+
+Pin a component by name in any module list. For example, `center = ["costs", "live"]` keeps Costs first without repeating it in `live`. When no pane is open, bundled Spacebar shows workspace totals for Costs, Notifications, Ports and Processes. Other pinned components show a launcher. Click to open a popup.
+
+Registered components use `@name`. Implement [`Component::compact`](https://ratspace.io/docs/component-sdk.html#show-a-spacebar-summary) to supply the text.
+
 ## Standalone
 
 From the repository root, run `cargo install --path crates/spacebar`. Start `spacebar` from your compositor's startup configuration. Use `spacebar -c PATH` for another file or `spacebar --no-ratspace` to skip workspace integration.
@@ -92,7 +100,8 @@ format = "%d-%m-%Y %H:%M:%S"
 | Group | Names |
 | --- | --- |
 | Workspace | `tabs`, `session`, `remotes`, `layout`, `mode`, `pane`, `panes`, `components` |
-| Reports | `activity`, `attention`, `notifications`, `costs` |
+| Reports | `activity`, `attention`, `live` |
+| Components | `costs`, `notifications`, `ports`, `processes`, `worktrees`, `diff`, `runner`, `watcher`, `@name` |
 | System | `network`, `volume`, `battery`, `clock`, `cpu`, `memory`, `temperature`, `disk`, `bluetooth` |
 | External | `i3status`, `custom.NAME` |
 
