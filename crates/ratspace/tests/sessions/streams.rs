@@ -1119,3 +1119,14 @@ fn remote_spawn_recovers_an_empty_session() {
     assert_eq!(host.as_array().unwrap().len(), 1);
     assert_eq!(host[0]["id"], created["remote_pane"]);
 }
+
+#[test]
+fn persistent_viewers_leave_room_for_control_calls() {
+    let home = Home::new();
+    let info = home.run(&["open", "streams"]);
+    let viewers: Vec<_> = (0..16).map(|_| connect(&info)).collect();
+    let socket = Path::new(info["socket"].as_str().unwrap());
+    assert!(Client::connect(local(socket).unwrap()).is_err());
+    assert_eq!(home.run(&["pane", "list"])[0]["id"], "pane-1");
+    drop(viewers);
+}

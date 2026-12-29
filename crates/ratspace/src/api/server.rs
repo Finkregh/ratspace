@@ -24,12 +24,39 @@ use std::{
         net::{UnixListener, UnixStream},
     },
     path::Path,
-    sync::{Arc, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
     thread,
     time::Instant,
 };
 
-const MAX_CONNECTIONS: usize = 16;
+// Preserve the full viewer budget, with separate room for short RPCs.
+const MAX_PERSISTENT: usize = 16;
+const MAX_CONNECTIONS: usize = MAX_PERSISTENT + 4;
+
+struct SubscriptionSlot;
+
+static PERSISTENT: AtomicUsize = AtomicUsize::new(0);
+
+impl SubscriptionSlot {
+    fn acquire() -> Option<Self> {
+        PERSISTENT
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                (n < MAX_PERSISTENT).then_some(n + 1)
+            })
+            .ok()
+            .map(|_| Self)
+    }
+}
+
+impl Drop for SubscriptionSlot {
+    fn drop(&mut self) {
+        PERSISTENT.fetch_sub(1, Ordering::Relaxed);
+    }
+}
 
 pub(crate) enum Dispatch {
     Upgrade(Request, UnixStream),
@@ -200,7 +227,27 @@ fn serve(stream: UnixStream, sender: channel::Sender<Dispatch>) -> Result<()> {
     let mut events = None;
     let mut stop = false;
     let mut delete = false;
-    let response = match read_request(&stream) {
+    let request = read_request(&stream);
+    let _slot = if let Ok(req) = &request
+        && matches!(
+            req.method.as_str(),
+            "session.stream" | "events.subscribe" | "component.watch" | "approval.request"
+        ) {
+        let Some(slot) = SubscriptionSlot::acquire() else {
+            return write_response(
+                &mut &stream,
+                &Response::error(
+                    req.id.clone(),
+                    -32000,
+                    "too many viewers or subscriptions, disconnect one and retry",
+                ),
+            );
+        };
+        Some(slot)
+    } else {
+        None
+    };
+    let response = match request {
         Ok(request) if request.method == "session.upgrade" => {
             let _ = sender.send(Dispatch::Upgrade(request, stream));
             return Ok(());
