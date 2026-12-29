@@ -384,3 +384,92 @@ echo "$RATSPACE_PANE $1" >> "$HOME/opened"
         });
     }
 }
+
+#[test]
+fn explorer_drop_copies_the_pressed_file_between_hosts_in_either_direction() {
+    use std::fs;
+    for reverse in [false, true] {
+        let home = Home::new();
+        home.config("compositor.animations.enabled = false\nfont.size = 16.0\n[components]\nremote_reads = [\"read-file\"]");
+        let dir = home.0.path();
+        fs::create_dir(dir.join("drop")).unwrap();
+        fs::write(dir.join("drop/a.txt"), b"selected").unwrap();
+        fs::write(dir.join("drop/b.txt"), b"other").unwrap();
+        home.run(&["open", "work"]);
+        let info = home.run(&["open", "desk"]);
+        let viewer = Viewer::attach(&info);
+        viewer.send(json!("Ready"));
+        let session = |name: &str, args: &[&str]| home.run(&[&["-s", name][..], args].concat());
+        let desk = |args: &[&str]| session("desk", args);
+        let source = if reverse { "work" } else { "desk" };
+        session(
+            source,
+            &[
+                "send",
+                "-b",
+                "pane-1",
+                "--submit",
+                "cd drop && touch ../ready",
+            ],
+        );
+        until(|| dir.join("ready").is_file());
+        session(
+            source,
+            &["component", "run", "explorer", "--pane", "pane-1"],
+        );
+        desk(&[
+            "workspace",
+            "import",
+            "local:work",
+            "--pane",
+            if reverse { "pane-2" } else { "pane-1" },
+        ]);
+        until(|| {
+            desk(&["component", "inspect", "pane-2"])["text"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("a.txt")
+        });
+        let snapshot = desk(&["workspace", "snapshot"]);
+        let panes = snapshot["panes"].as_array().unwrap();
+        let geometry = |id: &str| &panes.iter().find(|p| p["id"] == id).unwrap()["geometry"];
+        let end = |origin: &str, size: &str| {
+            panes
+                .iter()
+                .map(|p| {
+                    let g = &p["geometry"];
+                    g[origin].as_u64().unwrap() + g[size].as_u64().unwrap()
+                })
+                .max()
+                .unwrap() as f64
+        };
+        let pointer = |id: &str, pressed: bool| {
+            let g = geometry(id);
+            let x = (g["x"].as_f64().unwrap() + 4.5) / end("x", "width");
+            let y = (g["y"].as_f64().unwrap() + 2.5) / end("y", "height");
+            viewer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x,y]}}}));
+            viewer.send(
+                json!({"Pointer":{"Button":{"time":2,"data":{"pressed":pressed,"code":272}}}}),
+            );
+        };
+        pointer("pane-2", true);
+        until(|| {
+            session(source, &["component", "ports", "pane-2"])["state"]["drag-file"]["path"]
+                == json!(dir.join("drop/a.txt"))
+        });
+        pointer(if reverse { "pane-1" } else { "pane-3" }, false);
+        let copy = dir.join("Downloads/Ratspace/a.txt");
+        until(|| copy.is_file());
+        assert_eq!(fs::read(copy).unwrap(), b"selected");
+        until(|| {
+            session(
+                if reverse { "desk" } else { "work" },
+                &["capture", "-b", "pane-1"],
+            )["text"]
+                .as_str()
+                .unwrap()
+                .trim_end()
+                .ends_with("a.txt")
+        });
+    }
+}

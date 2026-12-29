@@ -26,7 +26,7 @@ fn slot() -> Result<Slot> {
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) enum Selection {
     Relative(String),
-    Explorer,
+    Explorer { row: u16 },
 }
 
 pub(crate) struct Request {
@@ -188,6 +188,8 @@ pub(crate) fn handle(req: &crate::api::Request, tx: &Sender<Dispatch>) -> Result
 }
 
 pub(crate) enum Payload {
+    Path(PathBuf),
+    Explorer(Host, u16),
     Image(std::sync::Arc<[u8]>),
 }
 
@@ -211,6 +213,8 @@ pub(crate) fn start(
 fn copy(tx: &Sender<Dispatch>, target: Target, payload: Payload) -> Result<PathBuf> {
     use std::io::Write;
     let path = match payload {
+        Payload::Path(path) => path,
+        Payload::Explorer(host, row) => host.get(Selection::Explorer { row })?,
         Payload::Image(bytes) => {
             ensure!(
                 bytes.len() <= 16 * 1024 * 1024,

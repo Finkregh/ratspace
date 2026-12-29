@@ -78,6 +78,28 @@ impl State {
         }
     }
 
+    pub(in crate::compositor::state) fn drop_explorer(
+        &mut self,
+        source: PaneId,
+        row: u16,
+        destination: PaneId,
+    ) {
+        use crate::api::server::files::Payload;
+        let result = self.file_target(Request {
+            pane: source.number(),
+            generation: None,
+            selection: Some(Selection::Explorer { row }),
+        });
+        match result {
+            Ok(Target::Remote(host)) => self.drop_file(destination, Payload::Explorer(host, row)),
+            Ok(Target::Local {
+                source: Some(path), ..
+            }) => self.drop_file(destination, Payload::Path(path)),
+            Ok(_) => {}
+            Err(e) => self.file_event(Event::Finished(source, Err(e))),
+        }
+    }
+
     fn file_target(&self, request: Request) -> Result<Target> {
         let id = PaneId::from_external(request.pane).context("invalid pane")?;
         let inbound = request.generation.is_some();
@@ -122,13 +144,19 @@ impl State {
                 pane.working_directory()
                     .context("pane has no working directory")?,
             ),
-            Some(Selection::Explorer) => {
+            Some(Selection::Explorer { row }) => {
                 ensure!(
                     pane.component_name() == Some("explorer"),
                     "select a file in Explorer"
                 );
+                let state = self.api.ports.state(id);
+                let drag = &state["drag-file"];
+                ensure!(
+                    drag["row"] == row,
+                    "Press a file in Explorer before dragging"
+                );
                 Some(
-                    self.api.ports.state(id)["file"]
+                    drag["path"]
                         .as_str()
                         .filter(|s| !s.is_empty())
                         .context("select a file in Explorer")?

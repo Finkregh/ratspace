@@ -351,6 +351,40 @@ impl State {
         true
     }
 
+    pub(super) fn file_drop_target(&self) -> Option<PaneId> {
+        let location = self.pointer_location?;
+        if self.space.visible && self.fullscreen.is_none() {
+            let (x, y) = self.space_point(location);
+            match self
+                .space
+                .at(x, y, &self.window_panes, &self.terminal_visible_panes)?
+            {
+                Target::Terminal(id) => Some(id),
+                Target::App(surface) => self
+                    .window_panes
+                    .iter()
+                    .find(|(s, _)| s == &surface)
+                    .map(|(_, id)| *id),
+            }
+        } else {
+            self.pane_at_pointer(location).map(|h| h.id)
+        }
+    }
+
+    fn explorer_drag(&self) -> Option<(PaneId, u16)> {
+        let (id, MouseButton::Left, row, _) = self.terminal_mouse_button? else {
+            return None;
+        };
+        let pane = self.multiplexer.as_ref()?.pane(id)?;
+        let row = pane.remote().map_or(row, |remote| remote.source_row(row));
+        (row > 0 && pane.component_name() == Some("explorer")).then_some((id, row))
+    }
+
+    pub(super) fn dragging_file(&self) -> bool {
+        self.explorer_drag()
+            .is_some_and(|(id, _)| self.file_drop_target().is_some_and(|dest| dest != id))
+    }
+
     pub(super) fn terminal_pointer_button(&mut self, button: u32, pressed: bool) -> bool {
         let button = match button {
             0x110 => MouseButton::Left,
@@ -362,6 +396,14 @@ impl State {
             && let Some((id, held, row, col)) = self.terminal_mouse_button
             && held == button
         {
+            if let Some((_, source_row)) = self.explorer_drag()
+                && let Some(dest) = self.file_drop_target().filter(|dest| *dest != id)
+            {
+                self.terminal_mouse_button = None;
+                self.drop_explorer(id, source_row, dest);
+                self.request_redraw();
+                return true;
+            }
             self.terminal_mouse_button = None;
             self.terminal_mouse_event(id, row, col, MouseAction::Release(Some(button)));
             return true;
@@ -424,6 +466,10 @@ impl State {
             return;
         }
         if let Some((id, button, old_row, old_col)) = self.terminal_mouse_button {
+            if self.explorer_drag().is_some() {
+                // Keep the grab anchored on the original file, including its row.
+                return;
+            }
             let (row, col) = position
                 .filter(|(pane, _, _)| *pane == id)
                 .map(|(_, row, col)| (row, col))

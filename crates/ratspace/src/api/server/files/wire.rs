@@ -234,7 +234,16 @@ fn serve_one(socket: &mut UnixStream, tx: &Sender<Dispatch>) -> Result<()> {
                     super::super::source::open_file(&source, &path)?,
                     super::filename(Path::new(&path))?,
                 ),
-                Selection::Explorer => (super::open(&source)?, super::filename(&source)?),
+                Selection::Explorer { .. } => {
+                    let name = super::filename(&source)?;
+                    (
+                        super::super::source::open_file(
+                            source.parent().context("invalid file path")?,
+                            &name,
+                        )?,
+                        name,
+                    )
+                }
             };
             let size = file.metadata()?.len();
             ensure!(size <= LIMIT, "file exceeds 256 MiB");

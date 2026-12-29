@@ -741,6 +741,10 @@ impl State {
             } else {
                 CursorIcon::Default
             })
+        } else if self.dragging_file() {
+            smithay::input::pointer::CursorImageStatus::Named(
+                smithay::input::pointer::CursorIcon::Copy,
+            )
         } else if self.space_resize_cursor() {
             smithay::input::pointer::CursorImageStatus::Named(
                 smithay::input::pointer::CursorIcon::NwseResize,
