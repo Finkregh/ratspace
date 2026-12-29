@@ -26,14 +26,69 @@ pub(super) fn run() -> anyhow::Result<()> {
         serde_json::from_value(workspace::call("component.list", &json!({}))?)?;
     // Ports remains a direct launch shortcut into the Processes pane.
     entries.retain(|entry| !matches!(entry.name.as_str(), "picker" | "ports"));
+    let inputs = workspace::inputs().unwrap_or_default();
+    let suggested = inputs.first().map(suggestions).unwrap_or_default();
+    let mut has_recent = false;
     entries.sort_by_cached_key(|e| {
-        std::cmp::Reverse(recent(&e.name).and_then(|path| path.metadata().ok()?.modified().ok()))
+        let used = recent(&e.name).and_then(|path| path.metadata().ok()?.modified().ok());
+        has_recent |= used.is_some();
+        std::cmp::Reverse(used)
     });
+    rank(&mut entries, has_recent, suggested);
     ratspace_component::run(Picker {
         entries,
         ..Default::default()
     })?;
     Ok(())
+}
+
+fn suggestions(input: &workspace::Input) -> &'static [&'static str] {
+    if input.app.is_some() || input.remote.as_ref().is_some_and(|r| r.graphical) {
+        return &["window-capture", "notifications", "processes"];
+    }
+    match input.component.as_deref() {
+        Some("watcher") => &["runner", "notifications"],
+        Some("runner") => &["prompt-builder", "notifications", "diff"],
+        Some("window-capture" | "diff") => &["prompt-builder", "notifications"],
+        Some("explorer" | "worktrees") => &["diff", "watcher", "prompt-builder"],
+        Some("remotes") => &["sessions"],
+        Some(_) => &[],
+        None => {
+            let title = input.title.to_ascii_lowercase();
+            if ["claude", "codex", "gemini", "opencode"]
+                .iter()
+                .any(|name| title.contains(name))
+            {
+                &["costs", "notifications", "diff", "prompt-builder"]
+            } else {
+                &["explorer", "processes", "watcher", "runner"]
+            }
+        }
+    }
+}
+
+// Stable sort preserves recency within each group. Never reorder under the cursor.
+fn rank(entries: &mut [Entry], has_recent: bool, suggested: &[&str]) {
+    let keep = usize::from(has_recent && !entries.is_empty());
+    entries[keep..].sort_by_key(|e| {
+        suggested
+            .iter()
+            .position(|name| *name == e.name)
+            .unwrap_or(usize::MAX)
+    });
+}
+
+#[test]
+fn most_recent_precedes_suggestions() {
+    let mut entries = ["costs", "diff", "runner", "explorer"].map(|s| Entry {
+        name: s.into(),
+        description: String::new(),
+    });
+    rank(&mut entries, true, &["runner", "costs"]);
+    assert_eq!(
+        entries.map(|e| e.name),
+        ["costs", "runner", "diff", "explorer"]
+    );
 }
 
 fn recent(name: &str) -> Option<std::path::PathBuf> {
