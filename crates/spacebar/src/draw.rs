@@ -121,6 +121,22 @@ fn layout(cols: u16, gap: u16, settings: &Settings, model: &Model) -> Vec<Run> {
     } else {
         room
     };
+    // Give tab numbers priority over miniatures on narrow displays.
+    for max_panes in [1, usize::MAX] {
+        let needed = left[..at]
+            .iter()
+            .map(|item| item.text.width() + if item.tiles.is_empty() { 0 } else { 3 })
+            .sum::<usize>()
+            + at.saturating_sub(1) * usize::from(gap);
+        if needed <= usize::from(left_room) {
+            break;
+        }
+        for item in &mut left[..at] {
+            if item.tiles.len() <= max_panes {
+                item.tiles.clear();
+            }
+        }
+    }
     if model.panel.leader {
         let mut details = model.items(&settings.details);
         details.retain(|item| {
@@ -446,27 +462,16 @@ impl Painter {
             if !item.tiles.is_empty() {
                 let width = self.cell * 2;
                 let height = (width * 2 / 3).min(h * 2 / 3);
-                let xmax = item
-                    .tiles
-                    .iter()
-                    .map(|t| u32::from(t[0]) + u32::from(t[2]))
-                    .max()
-                    .unwrap_or(1)
-                    .max(1);
-                let ymax = item
-                    .tiles
-                    .iter()
-                    .map(|t| u32::from(t[1]) + u32::from(t[3]))
-                    .max()
-                    .unwrap_or(1)
-                    .max(1);
-                for &[x, y, tw, th] in &item.tiles {
+                for tile in &item.tiles {
+                    let [x, y, tw, th] = tile.bounds;
+                    let px = |f: f64| (f * f64::from(width)).round() as u32;
+                    let py = |f: f64| (f * f64::from(height)).round() as u32;
                     rect(
-                        right - width + u32::from(x) * width / xmax,
-                        (h - height) / 2 + u32::from(y) * height / ymax,
-                        (u32::from(tw) * width / xmax).saturating_sub(unit).max(1),
-                        (u32::from(th) * height / ymax).saturating_sub(unit).max(1),
-                        item.tone,
+                        right - width + px(x).min(width - 1),
+                        (h - height) / 2 + py(y),
+                        px(x + tw).saturating_sub(px(x) + unit).max(1),
+                        py(y + th).saturating_sub(py(y) + unit).max(1),
+                        tile.tone,
                     );
                 }
             }
@@ -561,7 +566,12 @@ mod tests {
         let tabs = (1..=9)
             .map(|id| {
                 let mut item = Item::new(id.to_string(), Tone::Normal);
-                item.tiles = vec![[0, 0, 20, 10], [20, 0, 20, 10]];
+                item.tiles = [0., 0.5]
+                    .map(|x| crate::Tile {
+                        bounds: [x, 0., 0.5, 1.],
+                        tone: Tone::Muted,
+                    })
+                    .to_vec();
                 item.selected = id == 8;
                 item
             })

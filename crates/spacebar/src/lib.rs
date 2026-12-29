@@ -44,11 +44,17 @@ struct BatteryMeter {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+struct Tile {
+    bounds: [f64; 4],
+    tone: Tone,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 struct Item {
     text: String,
     tone: Tone,
     selected: bool,
-    tiles: Vec<[u16; 4]>,
+    tiles: Vec<Tile>,
     action: Action,
     progress: Option<u8>,
     battery: Option<BatteryMeter>,

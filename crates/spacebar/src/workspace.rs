@@ -1,5 +1,5 @@
 //! Ratspace is an optional client of the public, version-independent JSON API.
-use super::{Action, Item, Settings, Tone, Update};
+use super::{Action, Item, Settings, Tile, Tone, Update};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use smithay_client_toolkit::reexports::calloop::channel::SyncSender;
@@ -253,18 +253,56 @@ impl Workspace {
                     item.progress = progress;
                 }
             }
-            if config.tabs.layout_preview && ids.len() > 1 {
-                for pane in ids
-                    .iter()
-                    .filter_map(|id| index.get(id.as_str()?))
-                    .filter(|p| p["floating"] != true)
-                    .take(12)
-                {
-                    let g = &pane["geometry"];
+            if config.tabs.layout_preview {
+                let local = if focused { Tone::Accent } else { Tone::Muted };
+                for pane in ids.iter().filter_map(|id| index.get(id.as_str()?)).take(12) {
+                    let g = if v["mode"] == "space" && pane["space"].is_object() {
+                        &pane["space"]
+                    } else {
+                        &pane["geometry"]
+                    };
                     if let [Some(x), Some(y), Some(w), Some(h)] =
-                        ["x", "y", "width", "height"].map(|k| g[k].as_u64())
+                        ["x", "y", "width", "height"].map(|k| g[k].as_f64())
+                        && w > 0.
+                        && h > 0.
                     {
-                        item.tiles.push([x as u16, y as u16, w as u16, h as u16]);
+                        let tone = if config.tabs.remote_colors {
+                            remote_color(&pane["remote"]).map_or(local, Tone::Color)
+                        } else {
+                            local
+                        };
+                        item.tiles.push(Tile {
+                            bounds: [x, y, w, h],
+                            tone,
+                        });
+                    }
+                }
+                // Normalize once per layout change, including negative Space
+                // positions. Animated paints only scale these fractions.
+                if let Some([left, top, right, bottom]) = item
+                    .tiles
+                    .iter()
+                    .map(|t| {
+                        let [x, y, w, h] = t.bounds;
+                        [x, y, x + w, y + h]
+                    })
+                    .reduce(|a, b| {
+                        [
+                            a[0].min(b[0]),
+                            a[1].min(b[1]),
+                            a[2].max(b[2]),
+                            a[3].max(b[3]),
+                        ]
+                    })
+                {
+                    for tile in &mut item.tiles {
+                        let [x, y, w, h] = tile.bounds;
+                        tile.bounds = [
+                            (x - left) / (right - left),
+                            (y - top) / (bottom - top),
+                            w / (right - left),
+                            h / (bottom - top),
+                        ];
                     }
                 }
             }
@@ -379,6 +417,22 @@ mod tests {
             assert!(tab.marker.is_some());
             assert_eq!(tab.tone, Tone::Color([90, 150, 240]));
         }
+    }
+
+    #[test]
+    fn miniature_uses_the_space_positions_and_each_machine_color() {
+        let w = Workspace::from_snapshot(
+            &json!({"mode":"space","tabs":[{"id":"tab-1","number":"1","panes":["a","b"]}],
+              "panes":[{"id":"a","space":{"x":-24.5,"y":1,"width":10,"height":10}},
+              {"id":"b","floating":true,"space":{"x":-4.5,"y":1,"width":20,"height":20},
+              "remote":{"color":[255,111,22]}}]}),
+            &Settings::default(),
+        );
+        let tiles = &w.modules["tabs"][0].tiles;
+        assert_eq!(tiles[0].bounds, [0., 0., 0.25, 0.5]);
+        assert_eq!(tiles[0].tone, Tone::Muted);
+        assert_eq!(tiles[1].bounds, [0.5, 0., 0.5, 1.]);
+        assert_eq!(tiles[1].tone, Tone::Color([255, 111, 22]));
     }
 
     #[test]
