@@ -139,6 +139,9 @@ impl State {
                     "geometry": geometry.get(&pane),
                     "space": space_panes.get(&pane)
                 });
+                if let Some(compact) = owner.compact() {
+                    value["compact"] = json!(compact);
+                }
                 if let Some(r) = owner.remote() {
                     value["remote"] = json!({
                         "target": r.key, "pane": format!("pane-{}", r.id),

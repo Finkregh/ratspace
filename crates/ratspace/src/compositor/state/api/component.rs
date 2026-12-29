@@ -96,6 +96,9 @@ impl State {
             "scope": pane.data_scope(), "source_panes":pane.sources.iter().map(|id|id.external()).collect::<Vec<_>>(), "source_pane": pane.source().map(PaneId::external), "ready": frame.is_some(),
             "cols":cols, "rows":rows
         });
+        if let Some(compact) = pane.compact() {
+            result["compact"] = json!(compact);
+        }
         if request.params["text"] == true {
             result["text"] = json!(frame.map(rendered_text));
         }

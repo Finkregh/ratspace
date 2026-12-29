@@ -260,6 +260,15 @@ impl Pane {
         }
     }
 
+    pub(crate) fn compact(&self) -> Option<&str> {
+        let text = match &self.content {
+            Content::Component(c) => &c.compact,
+            Content::Remote(r) if r.component.is_some() && !r.dimmed() => &r.compact,
+            _ => return None,
+        };
+        (!text.is_empty()).then_some(text)
+    }
+
     pub(crate) fn component_name(&self) -> Option<&str> {
         match &self.content {
             Content::Component(c) => Some(&c.name),

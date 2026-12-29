@@ -32,6 +32,8 @@ pub struct Pane {
     pub id: u64,
     pub title: String,
     pub component: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compact: Option<String>,
     pub graphical: bool,
     pub sources: Vec<u64>,
     #[serde(default)]

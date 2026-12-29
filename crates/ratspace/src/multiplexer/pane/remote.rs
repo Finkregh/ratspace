@@ -29,6 +29,7 @@ pub(crate) struct RemotePane {
     pub graphical: bool,
     pub space: Option<model::Area>,
     pub component: Option<String>,
+    pub(super) compact: String,
     pub pane_scoped: bool,
     pub viewport: std::cell::Cell<Option<(u16, u16)>>,
     pub approval: Option<(u64, String)>,
@@ -120,6 +121,7 @@ impl Pane {
             retry_key: None,
             confirm: false,
             component: None,
+            compact: String::new(),
             pane_scoped: false,
             viewport: Default::default(),
             approval: None,
@@ -157,6 +159,10 @@ impl Pane {
             r.hovered = None;
             r.cropped = None;
             r.overlay = None;
+        }
+        let text = meta.compact.as_deref().unwrap_or_default();
+        if r.compact != text {
+            r.compact = ratspace_component::protocol::compact_line(text.to_owned());
         }
         r.pane_scoped = meta.pane_scoped;
         r.graphical = meta.graphical;

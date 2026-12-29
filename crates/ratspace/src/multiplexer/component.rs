@@ -24,6 +24,7 @@ pub(super) struct Component {
     pub name: String,
     pub file: Option<String>,
     pub config: serde_json::Value,
+    pub compact: String,
 
     pub scope: ratspace_component::workspace::Scope,
     focused: bool,
@@ -100,6 +101,7 @@ impl Component {
             .current_dir(cwd)
             .env("RATSPACE_COMPONENT_PROTOCOL", protocol::VERSION)
             .env("RATSPACE_COMPONENT_SNAPSHOTS", "1")
+            .env("RATSPACE_COMPONENT_SPACEBAR", "1")
             .env(
                 "RATSPACE_COMPONENT_SCOPE",
                 match scope {
@@ -119,6 +121,7 @@ impl Component {
         let component = Self {
             name: name.to_owned(),
             config: serde_json::Value::Null,
+            compact: String::new(),
             file: file.map(str::to_owned),
             scope,
             focused: false,
@@ -250,7 +253,7 @@ impl Component {
                 self.focused = focused;
             }
         }
-        if visible && Instant::now() >= self.next_tick {
+        if (visible || !self.compact.is_empty()) && Instant::now() >= self.next_tick {
             let _ = self.input.try_send(Request::Tick);
             self.next_tick = Instant::now() + protocol::TICK_INTERVAL;
         }
@@ -260,6 +263,9 @@ impl Component {
         for _ in 0..FRAME_QUEUE {
             match self.output.try_recv() {
                 Ok(mut update) => {
+                    if let Some(compact) = update.compact.take() {
+                        self.compact = compact;
+                    }
                     if let Some(config) = update.config.take() {
                         self.config = config;
                     }
