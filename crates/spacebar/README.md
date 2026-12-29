@@ -2,7 +2,7 @@
 
 A single-line status bar for Wayland compositors with layer-shell support. Ratspace includes Spacebar in its binary and starts it when you attach a graphical viewer.
 
-Click a tab or scroll over the numbers to switch tabs. Tiny rectangles show how the panes are arranged. Click the session name or a remote to open its component. The clock stays put. Each remote appears once beside the session name. Its tabs and live summaries use its planet color.
+Click a tab or scroll over the numbers to switch tabs. Tiny rectangles show how the panes are arranged. Click the session name or a remote to open its component. The clock stays put. Each remote appears once beside the session name. Its miniature panes and live summaries use its planet color.
 
 In Ratspace, hold the leader to see a map of your panes. Click a miniature to focus it or drag across tabs to switch. In Space, the map follows your actual layout. Click open space to jump there or drag the yellow viewport to pan. Set `minimap = false` under `[spacebar.tabs]` to disable the map.
 
@@ -39,7 +39,7 @@ details = [] # while holding the leader
 height = 36
 font = "monospace"
 font_size = 24.0
-spacing = 32
+spacing = 24
 stars = true
 twinkle = true
 previews = true

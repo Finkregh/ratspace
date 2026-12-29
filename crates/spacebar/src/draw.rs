@@ -133,11 +133,10 @@ impl Painter {
         if !matches!(item.action, Action::Api("tab.focus", _)) {
             return None;
         }
-        let strength = if item.selected { 22 } else { 10 };
-        let ink = self.color(item.tone);
+        let muted = self.color(Tone::Muted);
         let base = self.palette[5];
         Some(std::array::from_fn(|i| {
-            ((u16::from(base[i]) * (100 - strength) + u16::from(ink[i]) * strength) / 100) as u8
+            ((u16::from(base[i]) * 9 + u16::from(muted[i])) / 10) as u8
         }))
     }
 
@@ -562,7 +561,7 @@ mod tests {
         for (name, text) in [
             ("network", "↗ 192.168.10.13"),
             ("disk", "/ 57G free"),
-            ("memory", "🧠 8.6G"),
+            ("memory", "▥ 8.6G"),
             ("volume", "♫ 41%"),
             ("battery", "   89%"),
             ("clock", "29-12-2026 13:24:52"),

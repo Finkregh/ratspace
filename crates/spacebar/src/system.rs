@@ -196,7 +196,7 @@ fn memory(cfg: &Settings, history: &mut History) -> Option<Item> {
     let used = used / 1048576.;
     let value = format!("{used:.1} / {:.1} GiB", total as f64 / 1048576.);
     Some(
-        Item::new(format!("🧠 {used:.1}G"), tone)
+        Item::new(format!("▥ {used:.1}G"), tone)
             .preview(history.record("Memory", value, used, tone)),
     )
 }

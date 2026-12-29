@@ -311,16 +311,6 @@ impl Workspace {
             )
             .click(action("tab.focus", id));
             item.selected = focused;
-            if config.tabs.remote_colors
-                && let Some(color) = ids
-                    .iter()
-                    .filter_map(|id| index.get(id.as_str()?))
-                    .filter(|pane| pane["remote"].is_object())
-                    .min_by_key(|pane| pane["active"] != true)
-                    .and_then(|pane| remote_color(&pane["remote"]))
-            {
-                item.tone = Tone::Color(color);
-            }
             if previews {
                 let name = format!("Tab {}", item.text);
                 let unit = if ids.len() == 1 { "pane" } else { "panes" };
@@ -350,7 +340,6 @@ impl Workspace {
                 }
             }
             if config.tabs.layout_preview {
-                let local = if focused { Tone::Accent } else { Tone::Muted };
                 for pane in ids.iter().filter_map(|id| index.get(id.as_str()?)).take(12) {
                     let g = if v["mode"] == "space" && pane["space"].is_object() {
                         &pane["space"]
@@ -363,9 +352,9 @@ impl Workspace {
                         && h > 0.
                     {
                         let tone = if config.tabs.remote_colors {
-                            remote_color(&pane["remote"]).map_or(local, Tone::Color)
+                            remote_color(&pane["remote"]).map_or(item.tone, Tone::Color)
                         } else {
-                            local
+                            item.tone
                         };
                         item.tiles.push(Tile {
                             bounds: [x, y, w, h],
@@ -551,13 +540,23 @@ mod tests {
             "mode":"multiplexer",
             "tabs":[{"id":"a","number":"1","focused":true,"panes":["1","2"]},
                     {"id":"b","number":"2","panes":["2"]}],
-            "panes":[{"id":"1","remote":{"target":"other:work","color":[90,150,240]}},
-                     {"id":"2","active":true,"remote":{"target":"server:work","name":"Dev","planet":"◉","color":[244,100,101]}}]
+            "panes":[{"id":"1","geometry":{"x":0,"y":0,"width":20,"height":10},
+                      "remote":{"target":"other:work","color":[90,150,240]}},
+                     {"id":"2","geometry":{"x":20,"y":0,"width":20,"height":10},"active":true,
+                      "remote":{"target":"server:work","name":"Dev","planet":"◉","color":[244,100,101]}}]
         });
         let mut settings = Settings::default();
         let w = Workspace::from_snapshot(&v, &settings);
-        assert_eq!(w.modules["tabs"][0].tone, Tone::Color([244, 100, 101]));
-        assert_eq!(w.modules["tabs"][1].tone, Tone::Color([244, 100, 101]));
+        assert_eq!(w.modules["tabs"][0].tone, Tone::Accent);
+        assert_eq!(w.modules["tabs"][1].tone, Tone::Muted);
+        assert_eq!(
+            w.modules["tabs"][0].tiles[0].tone,
+            Tone::Color([90, 150, 240])
+        );
+        assert_eq!(
+            w.modules["tabs"][0].tiles[1].tone,
+            Tone::Color([244, 100, 101])
+        );
         assert_eq!(w.modules["remotes"][1].text, "◉ Dev:work");
         assert_eq!(w.modules["remotes"][1].tone, Tone::Color([244, 100, 101]));
         assert_eq!(w.modules["tabs"][0].text, "1");
@@ -565,12 +564,12 @@ mod tests {
         assert_eq!(w.modules["panes"][0].text, "2 panes");
         settings.tabs.remote_colors = false;
         let w = Workspace::from_snapshot(&v, &settings);
-        assert_eq!(w.modules["tabs"][0].tone, Tone::Accent);
-        assert_eq!(w.modules["tabs"][1].tone, Tone::Muted);
+        assert_eq!(w.modules["tabs"][0].tiles[1].tone, Tone::Accent);
+        assert_eq!(w.modules["tabs"][1].tiles[0].tone, Tone::Muted);
     }
 
     #[test]
-    fn tab_activity_keeps_the_host_color_even_without_a_percentage() {
+    fn tab_activity_leaves_the_number_neutral_on_remote_tabs() {
         let mut v = json!({"tabs":[{"id":"a","number":"10","panes":["a"]}],
             "panes":[{"id":"a","remote":{"target":"server:work","color":[90,150,240]},
                 "statuses":[{"state":"working"}]}]});
@@ -580,7 +579,7 @@ mod tests {
             let tab = &w.modules["tabs"][0];
             assert_eq!(tab.text, label);
             assert!(tab.marker.is_some());
-            assert_eq!(tab.tone, Tone::Color([90, 150, 240]));
+            assert_eq!(tab.tone, Tone::Muted);
         }
     }
 

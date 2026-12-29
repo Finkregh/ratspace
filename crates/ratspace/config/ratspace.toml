@@ -144,7 +144,7 @@ command = ["i3status"]
 height = 36
 font = "monospace"
 font_size = 24.0
-spacing = 32
+spacing = 24
 
 stars = true
 twinkle = true
