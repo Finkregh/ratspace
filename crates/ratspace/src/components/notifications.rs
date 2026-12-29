@@ -57,12 +57,26 @@ pub(crate) fn signal_notice(
     Some(Notification::program(report, component))
 }
 
+fn timed_label(label: String, time: Option<i64>, today: chrono::NaiveDate) -> String {
+    let Some(utc) = time.and_then(|t| chrono::DateTime::from_timestamp(t, 0)) else {
+        return label;
+    };
+    let local = utc.with_timezone(&chrono::Local);
+    let format = if local.date_naive() == today {
+        "%H:%M"
+    } else {
+        "%d %b %H:%M"
+    };
+    format!("{}  {label}", local.format(format))
+}
+
 pub(super) fn rows(
     snapshot: &Snapshot,
     scope: Scope,
     filter: &mut Filter,
 ) -> anyhow::Result<Vec<Row>> {
     filter.reset_counts();
+    let today = chrono::Local::now().date_naive();
     let mut rows = Vec::new();
     let mut reports = Vec::new();
     for pane in &snapshot.panes {
@@ -145,7 +159,7 @@ pub(super) fn rows(
             } else {
                 notice.kind.color()
             },
-            label,
+            label: timed_label(label, notice.time, today),
             detail: notice.body,
             value,
             review: Some(Kind::Desktop {
@@ -254,7 +268,7 @@ pub(super) fn rows(
                 key: format!("event-{}", event["sequence"]),
                 target: id.into(),
                 color: MUTED,
-                label: title.to_owned(),
+                label: timed_label(title.to_owned(), event["time"].as_i64(), today),
                 detail: if detail.starts_with("app-") {
                     String::new()
                 } else {
@@ -277,6 +291,22 @@ pub(super) struct Approval {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn notification_times_are_local_and_include_dates_for_older_entries() {
+        let local = chrono::Local::now();
+        let today = local.date_naive();
+        let stamp = Some(local.timestamp());
+        assert_eq!(
+            timed_label("Hi".into(), stamp, today),
+            format!("{}  Hi", local.format("%H:%M"))
+        );
+        assert_eq!(
+            timed_label("Hi".into(), stamp, today.succ_opt().unwrap()),
+            format!("{}  Hi", local.format("%d %b %H:%M"))
+        );
+        assert_eq!(timed_label("Hi".into(), None, today), "Hi");
+    }
 
     #[test]
     fn a_named_remote_pane_already_identifies_its_program() {

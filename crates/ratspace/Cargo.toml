@@ -28,6 +28,7 @@ qrcode = { version = "0.14", default-features = false, optional = true }
 anyhow.workspace = true
 async-channel = "2.5"
 base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4.6", features = ["derive"] }
 comfy-table = "8.0.1"
 copypasta = "0.10"

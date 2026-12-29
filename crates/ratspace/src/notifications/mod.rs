@@ -27,6 +27,9 @@ pub(crate) fn clean(text: &str, limit: usize) -> String {
 pub(crate) struct Notification {
     pub id: u32,
     pub revision: u64,
+    /// Unix seconds at the originating session, including for mirrored entries.
+    #[serde(default)]
+    pub time: Option<i64>,
     pub app: String,
     pub summary: String,
     pub body: String,
@@ -208,6 +211,10 @@ impl Inbox {
         self.sequence += 1;
         message.content.id = id;
         message.content.revision = self.sequence;
+        message
+            .content
+            .time
+            .get_or_insert_with(|| chrono::Utc::now().timestamp());
         // A popup can disappear while its actions remain available in the center.
         let expires = match message.timeout {
             1.. => Some(now + Duration::from_millis(message.timeout as u64)),
@@ -331,6 +338,17 @@ mod tests {
             },
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn inbox_dates_local_messages_and_preserves_a_forwarded_timestamp() {
+        let mut inbox = Inbox::default();
+        inbox.notify(Incoming::default(), Instant::now());
+        assert!(inbox.banner().unwrap().time.is_some());
+        let mut message = Incoming::default();
+        message.content.time = Some(12345);
+        inbox.notify(message, Instant::now());
+        assert_eq!(inbox.banner().unwrap().time, Some(12345));
     }
 
     #[test]

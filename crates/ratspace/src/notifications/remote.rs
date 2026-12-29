@@ -160,6 +160,7 @@ impl Inbox {
         self.notify(
             Incoming {
                 content: Notification {
+                    time: n.time,
                     app: format!("{} · {key}", clean(&n.app, 80)),
                     summary: clean(&n.summary, 160),
                     body: clean(&n.body, 1024),
