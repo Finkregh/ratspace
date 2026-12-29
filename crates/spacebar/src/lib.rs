@@ -37,6 +37,12 @@ enum Tone {
     Color([u8; 3]),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct BatteryMeter {
+    column: u16,
+    percent: u8,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct Item {
     text: String,
@@ -45,6 +51,7 @@ struct Item {
     tiles: Vec<[u16; 4]>,
     action: Action,
     progress: Option<u8>,
+    battery: Option<BatteryMeter>,
     limit: u16,
 }
 
@@ -62,6 +69,7 @@ impl Item {
             tiles: vec![],
             action: Action::None,
             progress: None,
+            battery: None,
             limit: 40,
         }
     }

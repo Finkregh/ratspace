@@ -356,6 +356,35 @@ impl Painter {
                     }
                 }
             };
+            if let Some(meter) = item.battery
+                && meter.column + 2 <= run.end - run.start
+                && self.cell >= 7 * unit
+                && h >= 12 * unit
+            {
+                let x = left + u32::from(meter.column) * self.cell;
+                let width = self.cell * 2 - 3 * unit;
+                let height = (h / 2).min(width * 2 / 3).max(9 * unit);
+                let top = (h - height) / 2;
+                let pad = 3 * unit;
+                let edge = 2 * unit;
+                rect(x, top, width, height, item.tone);
+                rect(
+                    x + width + unit,
+                    top + height / 3,
+                    edge,
+                    height / 3,
+                    item.tone,
+                );
+                rect(
+                    x + edge,
+                    top + edge,
+                    width - 2 * edge,
+                    height - 2 * edge,
+                    Tone::Color(self.palette[5]),
+                );
+                let fill = (width - 2 * pad) * u32::from(meter.percent) / 100;
+                rect(x + pad, top + pad, fill, height - 2 * pad, item.tone);
+            }
             if item.selected {
                 rect(
                     left,

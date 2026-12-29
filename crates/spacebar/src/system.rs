@@ -47,7 +47,7 @@ fn battery(cfg: &Settings) -> Option<Item> {
     let percent = read(&path, "capacity")?.parse::<u8>().ok()?;
     let status = read(&path, "status");
     let charging = status.as_deref() == Some("Charging");
-    let icon = if charging { "⚡" } else { "▰" };
+
     let time =
         if status.as_deref() == Some("Discharging") && cfg.battery.format.contains("{remaining}") {
             remaining(&path)
@@ -57,10 +57,9 @@ fn battery(cfg: &Settings) -> Option<Item> {
     let text = cfg
         .battery
         .format
-        .replace("{icon}", icon)
         .replace("{percent}", &percent.to_string())
         .replace("{remaining}", time.as_deref().unwrap_or(""));
-    Some(Item::new(
+    let mut item = Item::new(
         text.trim(),
         if percent <= cfg.battery.warning && !charging {
             Tone::Warning
@@ -69,7 +68,16 @@ fn battery(cfg: &Settings) -> Option<Item> {
         } else {
             Tone::Normal
         },
-    ))
+    );
+    if let Some((before, _)) = item.text.split_once("{icon}") {
+        item.battery = Some(super::BatteryMeter {
+            column: unicode_width::UnicodeWidthStr::width(before) as u16,
+            percent: percent.min(100),
+        });
+        // Reserve two cells so the gauge is independent of the installed font.
+        item.text = item.text.replace("{icon}", "  ");
+    }
+    Some(item)
 }
 
 fn disk(cfg: &Settings) -> Option<Item> {
