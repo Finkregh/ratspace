@@ -680,6 +680,10 @@ mod tests {
         let mux = ModeBindings::resolve(&config.bindings.multiplexer).unwrap();
         let space = ModeBindings::resolve(&config.bindings.space).unwrap();
         assert_eq!(
+            space.shortcut(ToggleFullscreen).as_deref(),
+            Some("Super+Shift+F")
+        );
+        assert_eq!(
             mux.shortcut(ResetPaneFontSize).as_deref(),
             Some("Super+HOME")
         );

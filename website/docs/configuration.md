@@ -41,6 +41,7 @@ The [terminal viewer](remotes.md#from-an-ssh-terminal) uses <kbd>Alt</kbd> by de
 | <kbd>C</kbd> | Open the [component picker](components.md#open-a-component) |
 | <kbd>Y</kbd> | Open the [clipboard history](components.md#clipboard) |
 | <kbd>Space</kbd> | Toggle Space |
+| <kbd>Shift</kbd> + <kbd>F</kbd> in Space | Fit the connected workflow or restore the previous view |
 | <kbd>S</kbd> in Space | [Draw a snapshot](snapshots.md) |
 | <kbd>Shift</kbd> + <kbd>D</kbd> | Detach from your [session](sessions.md) |
 | <kbd>Shift</kbd> + <kbd>R</kbd> | Reconnect the focused pane's [remote session](remotes.md) (`ReconnectRemote`) |

@@ -176,7 +176,7 @@ leader = "super"
 keys = [
   { key = "s", action = "Snapshots" },
   { key = "0", with = "ctrl", action = "ResetView" },
-  { key = "f", leader = false, with = "alt", action = "ToggleFullscreen" },
+  { key = "f", with = "shift", action = "ToggleFullscreen" },
   { key = "Left", action = "PanLeft" },
   { key = "Right", action = "PanRight" },
   { key = "Up", action = "PanUp" },
