@@ -20,6 +20,20 @@ fn probe() {
                 .any(|c| c.path.to_str() == Some("only-here"))
         );
         assert!(input.read_file("../outside").is_err());
+        if file.bytes == b"work" {
+            let start = std::sync::Barrier::new(12);
+            std::thread::scope(|scope| {
+                for n in 0..12 {
+                    let start = &start;
+                    let input = &input;
+                    scope.spawn(move || {
+                        start.wait();
+                        let result = input.read_file(&format!("item-{}", n % 6)).unwrap();
+                        assert_eq!(result.bytes, [n % 6]);
+                    });
+                }
+            });
+        }
         if file.bytes == b"p2p" {
             let large = input.read_file("large")?;
             assert!(large.truncated);
@@ -63,6 +77,9 @@ fn same_sdk_reads_local_and_imported_inputs_with_owner_permission() {
     )
     .unwrap();
     home.run(&["-s", "work", "reload"]);
+    for n in 0..6 {
+        fs::write(dir.join(format!("work/item-{n}")), [n]).unwrap();
+    }
     assert_eq!(probe("remote-result", "pane-2"), "work");
 }
 

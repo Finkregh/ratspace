@@ -142,6 +142,7 @@ pub fn request(
         if matches!(
             method,
             "workspace.import"
+                | "component.source"
                 | "workspace.spawn"
                 | "workspace.browse"
                 | "workspace.retry"

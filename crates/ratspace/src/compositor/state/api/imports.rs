@@ -43,7 +43,7 @@ impl super::WorkspaceApi {
             }
         }
         let limit = match operation {
-            Operation::Read => crate::session::SOURCE_LIMIT,
+            Operation::Read => crate::api::server::MAX_READS,
             Operation::Component => 12,
             Operation::Shell => 16,
         };

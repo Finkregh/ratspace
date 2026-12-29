@@ -313,12 +313,21 @@ pub(crate) fn list() -> Result<Vec<Info>> {
 
 /// Three source workers per user and host, shared by every session. Kernel
 /// locks are released even if the session exits in the middle of a read.
-pub(crate) fn source_slot() -> Result<File> {
+pub(crate) fn source_slot(deadline: std::time::Instant) -> Result<File> {
     let path = runtime_root().join(format!("ratspace-reads.{}", geteuid().as_raw()));
-    acquire_read_slot(&path)
+    loop {
+        ensure!(
+            std::time::Instant::now() < deadline,
+            "source read queue timed out"
+        );
+        if let Some(file) = acquire_read_slot(&path)? {
+            return Ok(file);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }
 
-fn acquire_read_slot(path: &Path) -> Result<File> {
+fn acquire_read_slot(path: &Path) -> Result<Option<File>> {
     private_dir(path)?;
     for n in 0..super::SOURCE_LIMIT {
         let file = File::options()
@@ -326,12 +335,12 @@ fn acquire_read_slot(path: &Path) -> Result<File> {
             .append(true)
             .open(path.join(n.to_string()))?;
         match file.try_lock() {
-            Ok(()) => return Ok(file),
+            Ok(()) => return Ok(Some(file)),
             Err(TryLockError::WouldBlock) => continue,
             Err(TryLockError::Error(e)) => return Err(e.into()),
         }
     }
-    bail!("Source host busy, retry shortly")
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -344,10 +353,14 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let host = home.path().join("host");
         let mut slots: Vec<_> = (0..3).map(|_| acquire_read_slot(&host).unwrap()).collect();
-        assert!(acquire_read_slot(&host).is_err());
-        assert!(acquire_read_slot(&home.path().join("other")).is_ok());
+        assert!(acquire_read_slot(&host).unwrap().is_none());
+        assert!(
+            acquire_read_slot(&home.path().join("other"))
+                .unwrap()
+                .is_some()
+        );
         slots.pop();
-        assert!(acquire_read_slot(&host).is_ok());
+        assert!(acquire_read_slot(&host).unwrap().is_some());
     }
 
     #[test]

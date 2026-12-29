@@ -36,7 +36,7 @@ use std::{
 
 // Preserve the full viewer budget, with separate room for short RPCs.
 const MAX_PERSISTENT: usize = 16;
-const MAX_READS: usize = 6;
+pub(crate) const MAX_READS: usize = 32;
 const MAX_CONNECTIONS: usize = MAX_PERSISTENT + MAX_READS + 4;
 
 struct Slot(&'static AtomicUsize);

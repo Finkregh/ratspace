@@ -1,5 +1,6 @@
 //! Route component reads using a live connection. The owner resolves the
 //! directory. Neither a workspace socket nor a shell command crosses the wire.
+mod queue;
 mod read;
 
 use super::{
@@ -19,7 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 #[serde(tag = "op", rename_all = "kebab-case", deny_unknown_fields)]
 pub(crate) enum Query {
     GitStatus,
@@ -99,7 +100,7 @@ pub(super) fn handle(req: Request, pid: u32, tx: &Sender<Dispatch>) -> Response 
             "source query too large"
         );
         let (answer, rx) = mpsc::sync_channel(1);
-        let timeout = Duration::from_secs(4);
+        let timeout = Duration::from_secs(14);
         tx.send(Dispatch::Source(Lookup {
             component,
             pid,
@@ -114,8 +115,11 @@ pub(super) fn handle(req: Request, pid: u32, tx: &Sender<Dispatch>) -> Response 
             .context("source disconnected or timed out")??
         {
             Route::Local(dir, query) => {
-                let _slot = crate::session::source_slot()?;
-                read::run(&dir, &query)?
+                let (send, receive) = mpsc::sync_channel(1);
+                queue::schedule(dir, query, move |result| {
+                    let _ = send.try_send(result);
+                })?;
+                receive.recv_timeout(timeout)??
             }
             Route::Remote(reply) => reply,
         };
@@ -144,15 +148,10 @@ pub(super) fn serve(
             stream::Message::Source(packet.pane, query.permission(), reply),
         )?;
         let dir = rx.try_recv().context("source reads unavailable")??;
-        let slot = crate::session::source_slot()?;
         let samples = samples.clone();
-        std::thread::Builder::new()
-            .name("component-source".into())
-            .spawn(move || {
-                let _slot = slot;
-                let _ = samples.send(answer(token, read::run(&dir, &query)));
-            })?;
-        Ok(())
+        queue::schedule(dir, query, move |result| {
+            let _ = samples.send(answer(token, result));
+        })
     })();
     if let Err(e) = result {
         samples
