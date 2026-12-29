@@ -138,6 +138,8 @@ pane_opacity = 0.8
 
 ## X11 applications
 
-Install `xwayland-satellite` with `-listenfd` support before starting a session with `ratspace open`. Ratspace reserves a display for the session and starts the satellite on the first X11 connection. This also works before a viewer attaches, so GPU acceleration depends on the graphics support available at activation. If the satellite exits, the session waits two seconds before listening for another activation.
+Install `xwayland-satellite` with `-listenfd` support and restart your session. Each session gets its own X11 display, including `ratspace --headless`. XWayland starts when the first X11 app connects.
+
+Apps that pass a launch token open in the pane that started them. Other X11 apps use the focused pane. For GPU acceleration, attach a graphical viewer before starting your first X11 app.
 
 Set `DISPLAY` in `[env]` to use an existing X server instead. Restart the session after changing this setting.

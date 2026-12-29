@@ -34,6 +34,7 @@ pub(super) struct XWayland {
     marker_path: Option<PathBuf>,
     tokens: [Option<RegistrationToken>; 2],
     child_pid: Option<u32>,
+    runtime: Option<tempfile::TempDir>,
     exited: channel::Sender<()>,
     loop_handle: LoopHandle<'static, State>,
 }
@@ -143,6 +144,7 @@ impl State {
             marker_path,
             tokens: [None, None],
             child_pid: None,
+            runtime: None,
             exited,
             loop_handle: event_loop.handle(),
         };
@@ -177,6 +179,25 @@ impl State {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit());
+        // The satellite binds its own Wayland socket. Standalone headless hosts
+        // may have no login runtime directory, even with an absolute display.
+        xw.runtime = if !std::env::var_os("XDG_RUNTIME_DIR")
+            .is_some_and(|dir| Path::new(&dir).is_absolute() && Path::new(&dir).is_dir())
+        {
+            match tempfile::tempdir_in("/tmp") {
+                Ok(dir) => {
+                    command.env("XDG_RUNTIME_DIR", dir.path());
+                    Some(dir)
+                }
+                Err(error) => {
+                    eprintln!("ratspace: create XWayland runtime: {error}");
+                    self.rearm_xwayland(RESPAWN_BACKOFF);
+                    return;
+                }
+            }
+        } else {
+            None
+        };
         // SAFETY: only async-signal-safe fcntl syscalls run between fork and exec,
         // and both FDs belong to UnixListeners kept open by the parent.
         unsafe {
@@ -220,6 +241,7 @@ impl State {
             return;
         };
         xw.child_pid = None;
+        xw.runtime = None;
         if self.stopped {
             return;
         }

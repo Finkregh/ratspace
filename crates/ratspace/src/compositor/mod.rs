@@ -108,6 +108,7 @@ impl Compositor {
             .unwrap_or_default();
         (lease.info.width, lease.info.height) = (size.width, size.height);
         let mut compositor = Self::initialize(config, lease, writer, size)?;
+        compositor.state.start_xwayland(&compositor.event_loop);
         // A standalone --headless server can collect notifications immediately.
         // Background sessions wait for a viewer so they cannot claim another desktop's inbox.
         let json = match start {
@@ -115,10 +116,7 @@ impl Compositor {
                 compositor.state.activate_notifications(false);
                 json
             }
-            SessionStart::Background => {
-                compositor.state.start_xwayland(&compositor.event_loop);
-                true
-            }
+            SessionStart::Background => true,
         };
         let restored = match saved {
             Some(desktop) => compositor.state.restore_desktop(desktop)?,
