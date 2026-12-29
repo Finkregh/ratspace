@@ -497,13 +497,14 @@ impl Component for Builder {
         .bold()
         .fg(BLUE)
         .render(title, buf);
+        const SCREENSHOT: &str = "PNG {{screenshot}}";
         let mut labels = self
             .sources
             .iter()
             .map(|s| match s {
                 Source::Terminal(id, _) => self.title(id).to_owned(),
                 Source::Text(name, _) => format!("{{{{{name}}}}}"),
-                Source::Image(_) => "{{screenshot}}".to_owned(),
+                Source::Image(_) => SCREENSHOT.to_owned(),
                 Source::File(path) => std::path::Path::new(path)
                     .file_name()
                     .unwrap_or_default()
@@ -511,7 +512,7 @@ impl Component for Builder {
                     .replace(char::is_control, ""),
             })
             .collect::<Vec<_>>();
-        labels.sort_by_key(|s| s != "{{screenshot}}");
+        labels.sort_by_key(|s| s != SCREENSHOT);
         let summary = if labels.is_empty() {
             "Connect a terminal, file or capture".to_owned()
         } else {
