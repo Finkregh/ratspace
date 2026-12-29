@@ -159,6 +159,7 @@ impl State {
                         "target": r.key, "pane": format!("pane-{}", r.id),
                         "connected": r.sender.is_some(), "name": r.display_name(),
                         "color": r.profile.color.rgb(),
+                        "planet": r.profile.color.planet().symbol,
                     });
                 }
                 if let Some(d)=owner.destination {value["destination"]=d.json();}

@@ -25,6 +25,7 @@ impl UiPalette {
 pub(super) struct Title<'a> {
     text: &'a str,
     accent: Option<Color>,
+    symbol: &'static str,
     name_width: u16,
 }
 
@@ -33,6 +34,7 @@ impl<'a> From<&'a str> for Title<'a> {
         Self {
             text,
             accent: None,
+            symbol: "⠿",
             name_width: 0,
         }
     }
@@ -43,6 +45,7 @@ impl<'a> From<&'a Pane> for Title<'a> {
         let mut title = Self::from(pane.header_title());
         if let Some(remote) = pane.remote() {
             title.accent = Some(remote.profile.color.fg());
+            title.symbol = remote.profile.color.planet().symbol;
             title.name_width = remote.display_name().cell_width();
         }
         title
@@ -167,7 +170,11 @@ fn draw(
         cell.set_style(style);
     }
     if left >= 0 {
-        cells[(left as u16, y)].set_symbol("⠿");
+        let icon = &mut cells[(left as u16, y)];
+        icon.set_symbol(title.symbol);
+        if let Some(color) = title.accent {
+            icon.set_fg(color);
+        }
     }
     let mut limit = end;
     if width > 1
@@ -266,6 +273,7 @@ mod tests {
             Title {
                 text: "文lab · bash",
                 accent: Some(Color::Cyan),
+                symbol: "♄",
                 name_width: 5,
             },
             None,

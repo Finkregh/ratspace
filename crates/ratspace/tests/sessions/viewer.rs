@@ -3539,7 +3539,7 @@ fn remotes_browses_expands_and_focuses_a_live_import() {
         // lab, right
         press(code);
     }
-    until(|| text().contains("lab") && text().contains("● [●]"));
+    until(|| text().contains("lab") && text().contains("[⊕]") && text().contains("Earth"));
     press(36);
     until(|| {
         desk(&["pane", "inspect", "pane-2"])["title"]
@@ -3548,6 +3548,10 @@ fn remotes_browses_expands_and_focuses_a_live_import() {
             .starts_with("lab:work · ")
     });
     assert_eq!(desk(&["workspace", "imports"])[0]["target"], "local:work");
+    assert_eq!(
+        desk(&["pane", "inspect", "pane-2"])["remote"]["planet"],
+        "⊕"
+    );
     press(36); // Enter
     until(|| text().contains("Tab 1"));
     let tree = text();

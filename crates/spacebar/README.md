@@ -2,11 +2,11 @@
 
 A single-line status bar for Wayland compositors with layer-shell support. Ratspace includes Spacebar in its binary and starts it when you attach a graphical viewer.
 
-Click a tab or scroll over the numbers to switch tabs. Tiny rectangles show how the panes are arranged. Click the session name or a remote to open its component. Hold the leader for the layout, pane count and focused app. The clock stays put. Tabs with remote panes use the color you chose in Remotes, blended with the accent on the active tab.
+Click a tab or scroll over the numbers to switch tabs. Tiny rectangles show how the panes are arranged. Click the session name or a remote to open its component. Hold the leader for the layout, pane count and focused app. The clock stays put. Remote tabs show the planet you chose in Remotes. The active tab blends its color with the accent.
 
 In Ratspace, hold the leader to see a map of your panes. Click a miniature to focus it or drag across tabs to switch. In Space, the map follows your actual layout. Click open space to jump there or drag the yellow viewport to pan. Set `minimap = false` under `[spacebar.tabs]` to disable the map.
 
-`activity` shows the current task or percentage. Requests for input take priority. Click the text to focus the pane. When a job finishes, the center clears and Notifications handles the result.
+`activity` shows the current task or percentage. Requests for input take priority. Click the text to focus the pane. When a job finishes, the task clears and Notifications handles the result.
 
 A green dot under a tab marks recent terminal output. A pulsing dot marks a running task. A check mark means it finished and an exclamation mark means it failed or needs attention.
 
@@ -16,7 +16,7 @@ Hover over a tab or remote to see its panes, or the session name for a list of t
 
 Hover over the clock for a calendar, volume for the output device or battery for the remaining charge. Disk shows usage and free space. Network shows received and sent totals. Add `"cpu"`, `"memory"` or `"temperature"` to any section to see the last minute of readings on hover.
 
-Set `previews = false` under `[spacebar.theme]` to turn off previews, or `animate_previews = false` to skip the animation.
+Set `previews = false` under `[spacebar.theme]` to turn off previews, or `animate_previews = false` to skip the animation. Use `animate_notices = false` to disable mode and layout fades.
 
 ## Inside Ratspace
 

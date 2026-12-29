@@ -173,6 +173,7 @@ fn summaries(panes: &[Value], config: &Settings) -> HashMap<String, Vec<Item>> {
 }
 
 struct Remote<'a> {
+    planet: &'a str,
     name: Option<&'a str>,
     offline: bool,
     color: Option<[u8; 3]>,
@@ -210,6 +211,7 @@ impl Workspace {
                 let color = remote_color(info);
                 let entry = remote.entry(target).or_insert_with(|| Remote {
                     name: info["name"].as_str(),
+                    planet: info["planet"].as_str().unwrap_or("↗"),
                     offline,
                     color,
                     panes: Overview::default(),
@@ -303,8 +305,36 @@ impl Workspace {
             )
             .click(action("tab.focus", id));
             item.selected = focused;
+            // Keep the tab compact. Show its machine name in the hover title.
+            let source = if config.tabs.remote_colors {
+                ids.iter()
+                    .filter_map(|id| index.get(id.as_str()?))
+                    .copied()
+                    .filter(|pane| pane["remote"].is_object())
+                    .min_by_key(|pane| pane["active"] != true)
+                    .map(|pane| &pane["remote"])
+            } else {
+                None
+            };
+            if let Some(info) = source {
+                if let Some(color) = remote_color(info) {
+                    item.tone = Tone::Color(if focused { blend(accent, color) } else { color });
+                }
+                if let Some(planet) = info["planet"].as_str() {
+                    item.text.push(' ');
+                    item.text.push_str(planet);
+                }
+            }
             if previews {
-                let name = format!("Tab {}", item.text);
+                let mut name = format!("Tab {}", item.text);
+                let unit = if ids.len() == 1 { "pane" } else { "panes" };
+                session.push(&format!("{name}    {} {unit}", ids.len()));
+                if let Some(info) = source
+                    && let Some(target) = info["target"].as_str()
+                {
+                    name.push(' ');
+                    name.push_str(&remote_label(target, info["name"].as_str()));
+                }
                 let layout = tab["layout"].as_str().unwrap_or_default().replace('-', " ");
                 let mut overview = Overview::default();
                 for id in ids.iter().filter_map(Value::as_str) {
@@ -318,19 +348,6 @@ impl Workspace {
                     format!("{name} · {layout}")
                 };
                 item = item.preview(overview.preview(&title));
-                let unit = if ids.len() == 1 { "pane" } else { "panes" };
-                session.push(&format!("{name}    {} {unit}", ids.len()));
-            }
-            if config.tabs.remote_colors {
-                // Prefer the active remote, then the first remote in tab order.
-                let source = ids
-                    .iter()
-                    .filter_map(|id| index.get(id.as_str()?))
-                    .filter(|pane| pane["remote"].is_object())
-                    .min_by_key(|pane| pane["active"] != true);
-                if let Some(color) = source.and_then(|pane| remote_color(&pane["remote"])) {
-                    item.tone = Tone::Color(if focused { blend(accent, color) } else { color });
-                }
             }
             if let Some(&(rank, tone, progress)) = report {
                 if config.tabs.attention && rank >= 3 {
@@ -451,8 +468,8 @@ impl Workspace {
                     } else {
                         remote.color.map_or(Tone::Muted, Tone::Color)
                     };
-                    let mut item =
-                        Item::new(format!("↗ {label}"), tone).click(component("remotes"));
+                    let mut item = Item::new(format!("{} {label}", remote.planet), tone)
+                        .click(component("remotes"));
                     if previews {
                         let state = if remote.offline {
                             "Offline"
@@ -544,13 +561,15 @@ mod tests {
             "tabs":[{"id":"a","number":"1","focused":true,"panes":["1","2"]},
                     {"id":"b","number":"2","panes":["2"]}],
             "panes":[{"id":"1","remote":{"target":"other:work","color":[90,150,240]}},
-                     {"id":"2","active":true,"remote":{"target":"server:work","name":"Dev","color":[244,100,101]}}]
+                     {"id":"2","active":true,"remote":{"target":"server:work","name":"Dev","planet":"♂","color":[244,100,101]}}]
         });
         let mut settings = Settings::default();
         let w = Workspace::from_snapshot(&v, &settings);
         assert_eq!(w.modules["tabs"][0].tone, Tone::Color([245, 148, 92]));
         assert_eq!(w.modules["tabs"][1].tone, Tone::Color([244, 100, 101]));
-        assert_eq!(w.modules["remotes"][1].text, "↗ Dev:work");
+        assert_eq!(w.modules["remotes"][1].text, "♂ Dev:work");
+        assert_eq!(w.modules["tabs"][0].text, "1 ♂");
+        assert_eq!(w.modules["tabs"][1].text, "2 ♂");
         assert_eq!(w.modules["panes"][0].text, "2 panes");
         settings.tabs.remote_colors = false;
         let w = Workspace::from_snapshot(&v, &settings);

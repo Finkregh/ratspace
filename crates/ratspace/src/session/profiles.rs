@@ -21,7 +21,25 @@ pub(crate) enum Accent {
     Teal,
 }
 
+pub(crate) struct Planet {
+    pub name: &'static str,
+    pub symbol: &'static str,
+}
+
 impl Accent {
+    // Use the existing profile color as the stable planet ID.
+    pub fn planet(self) -> Planet {
+        let (name, symbol) = match self {
+            Self::Sky => ("Neptune", "♆"),
+            Self::Mint => ("Earth", "⊕"),
+            Self::Gold => ("Saturn", "♄"),
+            Self::Lilac => ("Mercury", "☿"),
+            Self::Coral => ("Mars", "♂"),
+            Self::Teal => ("Uranus", "♅"),
+        };
+        Planet { name, symbol }
+    }
+
     pub const ALL: [Self; 6] = [
         Self::Sky,
         Self::Mint,

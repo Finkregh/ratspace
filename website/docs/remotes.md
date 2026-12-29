@@ -91,9 +91,9 @@ For a session on this machine, use `ratspace workspace import local:work`. To im
 
 </details>
 
-#### Give a machine a name and color
+#### Give a machine a name and planet
 
-Select the machine in Remotes and press <kbd>e</kbd>. Type a name, choose a color with <kbd>←</kbd> or <kbd>→</kbd> and press <kbd>Enter</kbd>. Pane titles update immediately.
+Select the machine in Remotes and press <kbd>e</kbd>. Type a name, choose a planet with <kbd>←</kbd> or <kbd>→</kbd> and press <kbd>Enter</kbd>. Each planet has its own color. Look for its symbol in pane titles and on Spacebar tabs.
 
 #### Use components with remote panes
 

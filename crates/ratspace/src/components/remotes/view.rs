@@ -337,6 +337,9 @@ impl Row {
         if !matches!(self.item, Item::Pane(_)) {
             line.push_span(if self.expanded { "▾ " } else { "▸ " }.fg(color));
         }
+        if machine {
+            line.push_span(format!("{} ", self.accent.planet().symbol).fg(color));
+        }
         let label = self.label.as_str();
         line.push_span(if active {
             label.fg(theme.accent).bold()
@@ -353,7 +356,6 @@ impl Row {
             name.width -= 14;
             let status = Rect::new(name.right() + 1, row.y, 12, 1);
             let dot = match self.item {
-                Item::Machine(_) => "● ".fg(color),
                 Item::Session if kind == "online" => "● ".fg(theme.available),
                 Item::Session if kind == "offline" => "○ ".fg(muted),
                 _ => "  ".fg(muted),
