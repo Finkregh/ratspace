@@ -36,7 +36,7 @@ If the server needs Ratspace, press <kbd>y</kbd> to copy your local build to `~/
 
 </details>
 
-In an imported terminal or a full remote desktop, <kbd>Shift</kbd>+click opens a web link locally. Use <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> for Vi mode or <kbd>Super</kbd>+<kbd>E</kbd> to open scrollback in your local editor. Reviewing a copy leaves the remote shell running.
+In an imported terminal or a full remote desktop, <kbd>Shift</kbd>+click opens a web link locally. Use <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> for Vi mode or <kbd>Super</kbd>+<kbd>E</kbd> to open the active terminal buffer in your local editor. Fullscreen programs show their current screen. Reviewing a copy leaves the remote shell running.
 
 ### Pair devices
 
@@ -93,7 +93,7 @@ For a session on this machine, use `ratspace workspace import local:work`. To im
 
 #### Give a machine a name and planet
 
-Select the machine in Remotes and press <kbd>e</kbd>. Type a name, choose a planet with <kbd>←</kbd> or <kbd>→</kbd> and press <kbd>Enter</kbd>. Each planet has its own color. Look for its symbol in pane titles and on Spacebar tabs.
+Select the machine in Remotes and press <kbd>e</kbd>. Type a name, choose a planet with <kbd>←</kbd> or <kbd>→</kbd> and press <kbd>Enter</kbd>. Each planet has its own color. Spacebar shows the planet next to the remote name and uses its color for tabs and activity.
 
 #### Use components with remote panes
 

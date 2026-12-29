@@ -161,7 +161,7 @@ right = ["network", "memory", "disk", "volume", "battery", "clock"]
 details = []
 ```
 
-The `live` module shows one-line summaries from open components across tabs. Open Costs to see its total. Click the total to float that pane. Close it to remove the summary. Imported panes show their session and the [planet you picked in Remotes](remotes.md#give-a-machine-a-name-and-planet).
+The `live` module shows one-line summaries from open components across tabs. Open Costs to see its total. Click the total to float that pane. Close it to remove the summary. Remote summaries use the color of the [planet you picked in Remotes](remotes.md#give-a-machine-a-name-and-planet).
 
 Add `"costs"` to `left` to keep Costs visible even when closed. The `network` item shows your local IPv4 address. Hover for the interface name and traffic totals.
 

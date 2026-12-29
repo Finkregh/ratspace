@@ -17,7 +17,7 @@ An asterisk marks the focused row. Use the IDs from these tables in the commands
 | Switch tabs | `ratspace tab focus 2` |
 | Reveal a terminal | `ratspace pane focus pane-1` |
 | Focus an app | `ratspace app focus app-1` |
-| Save a PNG | `ratspace screenshot app-1` or `ratspace screenshot pane-1` |
+| Save a PNG and copy it to the clipboard | `ratspace screenshot app-1` or `ratspace screenshot pane-1` |
 | Fit the tab in Space | `ratspace mode space --fit` |
 | Return to tiles | `ratspace mode multiplexer` |
 | Inspect the current pane | `ratspace pane inspect` |
