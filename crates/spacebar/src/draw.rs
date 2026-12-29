@@ -518,6 +518,30 @@ mod tests {
     }
 
     #[test]
+    fn address_survives_a_compact_bar_with_a_clock() {
+        let cfg = Settings::default();
+        let mut model = Model::default();
+        for (name, text) in [
+            ("network", "↗ 192.168.10.13"),
+            ("disk", "/ 57G free"),
+            ("memory", "RAM 8.6G"),
+            ("volume", "♫ 41%"),
+            ("battery", "   89%"),
+            ("clock", "29-12-2026 13:24:52"),
+            ("tabs", "1"),
+        ] {
+            model
+                .modules
+                .insert(name.into(), vec![Item::new(text, Tone::Normal)]);
+        }
+        let compact = layout(88, 1, &cfg, &model);
+        assert!(compact.iter().any(|r| r.item.text == "↗ 192.168.10.13"));
+        assert_eq!(compact.last().unwrap().item.text, "13:24:52");
+        let wide = layout(180, 1, &cfg, &model);
+        assert_eq!(wide.last().unwrap().item.text, "29-12-2026 13:24:52");
+    }
+
+    #[test]
     fn small_screens_keep_clock_and_never_overlap() {
         let settings = Settings::default();
         let mut model = Model::default();

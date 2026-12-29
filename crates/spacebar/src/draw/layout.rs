@@ -45,22 +45,44 @@ fn right_edge(
     room: u16,
     gap: u16,
 ) -> Vec<Run> {
+    let module = |name: &str| model.modules.get(name).and_then(|v| v.first());
+    let clock = module("clock");
+    let default_clock = matches!(
+        settings.clock.format.as_str(),
+        crate::config::DEFAULT_CLOCK | "%a %d %b  %H:%M"
+    );
+    // Make room for the IP before dropping it. Keep the date whenever
+    // shortening the clock wouldn't free enough space for the address.
+    if items.iter().any(|i| Some(i) == module("network")) {
+        for name in ["disk", "memory"] {
+            if width(&items, gap) <= room.into() {
+                break;
+            }
+            if let Some(i) = items.iter().position(|i| Some(i) == module(name)) {
+                items.remove(i);
+            }
+        }
+        let needed = width(&items, gap);
+        if default_clock
+            && needed > room.into()
+            && let Some(last) = items.last_mut()
+            && Some(&*last) == clock
+            && let Some((date, time)) = last.text.rsplit_once(' ')
+            && needed.saturating_sub(date.width() + 1) <= usize::from(room)
+        {
+            last.text = time.to_owned();
+        }
+    }
     while items.len() > 1 && width(&items, gap) > room.into() {
-        // Keep the address visible in preference to disk space.
-        let disk = model.modules.get("disk").and_then(|v| v.first());
-        let index = items.iter().position(|i| Some(i) == disk).unwrap_or(0);
-        items.remove(index);
+        items.remove(0);
     }
     if width(&items, gap) > room.into()
-        && matches!(
-            settings.clock.format.as_str(),
-            crate::config::DEFAULT_CLOCK | "%a %d %b  %H:%M"
-        )
-        && let [clock] = items.as_mut_slice()
-        && model.modules.get("clock").and_then(|v| v.first()) == Some(clock)
-        && let Some((_, time)) = clock.text.rsplit_once(' ')
+        && default_clock
+        && let [item] = items.as_mut_slice()
+        && clock == Some(&*item)
+        && let Some((_, time)) = item.text.rsplit_once(' ')
     {
-        clock.text = if room < 8 {
+        item.text = if room < 8 {
             time.get(..5).unwrap_or(time)
         } else {
             time
