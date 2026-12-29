@@ -192,7 +192,10 @@ impl State {
         self.request_redraw();
     }
 
-    fn terminal_pointer_position(&self, location: (f64, f64)) -> Option<(PaneId, u16, u16)> {
+    pub(super) fn terminal_pointer_position(
+        &self,
+        location: (f64, f64),
+    ) -> Option<(PaneId, u16, u16)> {
         if self.selecting.is_none() && self.surface_at_pointer(location).is_some() {
             return None;
         }
@@ -502,19 +505,7 @@ impl State {
             return false;
         }
         let smooth = wheel.is_none() && touchpad::continuous(event.source());
-        let rows = smooth
-            && self
-                .multiplexer
-                .as_ref()
-                .and_then(|mux| mux.pane(id))
-                .and_then(|pane| pane.terminal())
-                .is_some_and(|terminal| {
-                    let screen = terminal.screen();
-                    terminal.vi_active()
-                        || screen.mouse_protocol_mode() == fux_vt::MouseProtocolMode::None
-                            && !(screen.mode(fux_vt::Mode::AlternateScroll)
-                                && screen.mode(fux_vt::Mode::AlternateScreenSaveCursor))
-                });
+        let rows = smooth && self.scroll_by_row(id);
         // Scrollback can move one row at a time. TUIs and components consume
         // whole wheel events, each of which can move several rows.
         let (unit, delta) = if rows {
@@ -531,8 +522,32 @@ impl State {
             )
         };
         let steps = self.terminal_scroll.steps(id, unit, delta);
+        self.scroll_pane((id, row, col), steps, rows);
+        true
+    }
+
+    pub(super) fn scroll_by_row(&self, id: PaneId) -> bool {
+        self.multiplexer
+            .as_ref()
+            .and_then(|mux| mux.pane(id))
+            .and_then(|pane| pane.terminal())
+            .is_some_and(|terminal| {
+                let screen = terminal.screen();
+                terminal.vi_active()
+                    || screen.mouse_protocol_mode() == fux_vt::MouseProtocolMode::None
+                        && !(screen.mode(fux_vt::Mode::AlternateScroll)
+                            && screen.mode(fux_vt::Mode::AlternateScreenSaveCursor))
+            })
+    }
+
+    pub(super) fn scroll_pane(
+        &mut self,
+        (id, row, col): (PaneId, u16, u16),
+        steps: i32,
+        rows: bool,
+    ) {
         if steps == 0 {
-            return true;
+            return;
         }
         let button = if steps < 0 {
             MouseButton::WheelUp
@@ -557,7 +572,6 @@ impl State {
                 self.queue_terminal_redraw();
             }
         }
-        true
     }
 }
 

@@ -43,6 +43,7 @@ impl State {
                 }
             }
         } else {
+            self.cancel_touches();
             if self.selecting.take().is_some() {
                 self.space.pointer_to_app.remove(&0x110);
             }
@@ -64,6 +65,13 @@ impl State {
         backend: Rc<RefCell<WinitGraphicsBackend<GlesRenderer>>>,
     ) {
         self.host_locks = HostLocks::new(backend);
+        if self
+            .host_locks
+            .as_ref()
+            .is_some_and(|host| host.locks.touch)
+        {
+            self.touch_input(crate::session::wire::Touch::Available, false);
+        }
     }
 
     /// Apply a host lock change before resolving the next key for either client.
@@ -182,6 +190,7 @@ impl HostLocks {
 
 #[derive(Default)]
 struct Locks {
+    touch: bool,
     keyboard: Option<(u32, wl_keyboard::WlKeyboard)>,
     // Keep rapid leave/enter pairs in the same order as winit's focus events.
     enters: VecDeque<Vec<u8>>,
@@ -227,6 +236,7 @@ impl Dispatch<wl_seat::WlSeat, u32> for Locks {
             capabilities: WEnum::Value(caps),
         } = event
         {
+            this.touch |= caps.contains(wl_seat::Capability::Touch);
             if !caps.contains(wl_seat::Capability::Keyboard) {
                 this.remove_keyboard(*name);
             } else if this.keyboard.is_none() {

@@ -40,6 +40,7 @@ pub(in crate::compositor::state) struct Attachment {
     render_node: Option<u64>,
     tty: bool,
     image_paste: bool,
+    touch: bool,
     switching: bool,
     pending: bool,
     dirty: bool,
@@ -186,6 +187,7 @@ impl State {
             render_node: None,
             tty: false,
             image_paste: false,
+            touch: false,
             switching: false,
             pending: false,
             dirty: false,
@@ -244,7 +246,12 @@ impl State {
                 render_node,
                 refresh_mhz,
                 image_paste,
+                touch,
             } => {
+                if touch && !attachment.touch {
+                    wire::send(&attachment.socket, &Reply::TouchReady, None)?;
+                    attachment.touch = true;
+                }
                 attachment.image_paste = image_paste;
                 shared::check_size(width, height)?;
                 ensure!(width >= 320 && height >= 200, "viewer resolution too small");
@@ -329,10 +336,24 @@ impl State {
                 }
                 self.display_handle.flush_clients()?;
             }
+            Request::Touch(event) => {
+                ensure!(attachment.touch, "touch input was not negotiated");
+                if !attachment.buttons.is_empty() && matches!(event, wire::Touch::Down { .. }) {
+                    return Ok(());
+                }
+                let tty = attachment.tty;
+                self.handle_touch(event, tty);
+                self.display_handle.flush_clients()?;
+            }
             Request::Pointer(pointer) => {
                 if self.cast_pointer(&pointer) {
                     self.sync_viewer_cursor()?;
                     return Ok(());
+                }
+                if self.touchscreen.active()
+                    && matches!(&pointer, Pointer::Button(event) if event.data.pressed)
+                {
+                    self.cancel_touches();
                 }
                 let attachment = self.attachment.as_mut().unwrap();
                 if let Pointer::Button(event) = &pointer {
@@ -383,6 +404,7 @@ impl State {
         }
         self.release_buttons();
         self.host_focus(false);
+        self.seat.remove_touch();
         self.cast.stop();
         self.remove_viewer_clipboard();
         if let Some(writer) = &mut self.checkpoints {
@@ -557,7 +579,10 @@ impl State {
             return Ok(None);
         };
         ensure!(
-            !peer.switching && peer.surface.is_some() && peer.buttons.is_empty(),
+            !peer.switching
+                && peer.surface.is_some()
+                && peer.buttons.is_empty()
+                && !self.touchscreen.active(),
             "finish switching or dragging before upgrading"
         );
         let (width, height, scale) = peer.resize.unwrap_or((
@@ -577,6 +602,7 @@ impl State {
                     scale,
                     tty: peer.tty,
                     image_paste: peer.image_paste,
+                    touch: peer.touch,
                     render_node: peer.render_node,
                     refresh_mhz: peer.refresh_mhz,
                 },

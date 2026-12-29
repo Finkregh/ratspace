@@ -157,7 +157,15 @@ impl WinitOutput {
                 *resize_pending = true;
                 backend.window().request_redraw();
             }
-            WinitEvent::Input(event) => state.process_input_event(event),
+            WinitEvent::Input(event) => {
+                if let Some(touch) = crate::session::wire::Touch::capture(&event, || {
+                    Some(backend.window_size().into())
+                }) {
+                    state.touch_input(touch, false);
+                } else {
+                    state.process_input_event(event);
+                }
+            }
             WinitEvent::Redraw => {
                 // A scale change can emit several intermediate sizes. Match the
                 // physical size Smithay binds for this frame, once per resize.

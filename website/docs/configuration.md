@@ -85,6 +85,12 @@ Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> to navigate scrollback. 
 
 </details>
 
+## Touchscreen
+
+Tap to focus a pane. Swipe inside a terminal or component to scroll. Drag a pane by its header or drag a split border to resize it.
+
+In Space, drag the background to pan, pinch to zoom and double-tap empty space to open a terminal. Touch-aware Wayland apps handle their own gestures.
+
 ## Screenshots
 
 Press <kbd>Print Screen</kbd> for the whole desktop, <kbd>Shift</kbd>+<kbd>Print Screen</kbd> to drag a region or <kbd>Super</kbd>+<kbd>Print Screen</kbd> for the visible part of the focused pane. Press <kbd>Esc</kbd> to cancel a selection.

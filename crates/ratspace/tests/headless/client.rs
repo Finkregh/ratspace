@@ -13,7 +13,7 @@ use wayland_client::{
     protocol::{
         wl_buffer, wl_callback, wl_compositor, wl_data_device, wl_data_device_manager,
         wl_data_offer, wl_keyboard, wl_output, wl_registry, wl_seat, wl_shm, wl_shm_pool,
-        wl_surface,
+        wl_surface, wl_touch,
     },
 };
 use wayland_protocols::xdg::foreign::zv2::client::{
@@ -38,6 +38,7 @@ struct Client {
     closed: bool,
     keyboard: Option<(wl_surface::WlSurface, u32)>,
     keys: Vec<u32>,
+    touches: Vec<wl_touch::Event>,
     popup: Option<(i32, i32, i32, i32)>,
     keymap: Option<String>,
 }
@@ -173,6 +174,11 @@ pub(super) fn exercise_fullscreen(socket: UnixStream, toggle: impl Fn(), resize:
 
 pub(super) fn exercise(socket: UnixStream, inspect: impl FnOnce()) {
     exercise_with_buffer(socket, (64, 64), |_| inspect());
+}
+
+#[allow(dead_code)]
+pub(super) fn exercise_touch(socket: UnixStream, inspect: impl FnOnce()) -> Vec<wl_touch::Event> {
+    exercise_client(socket, (1280, 720), false, |_| inspect()).touches
 }
 
 pub(super) fn exercise_with_buffer(
@@ -556,7 +562,37 @@ impl Dispatch<xdg_popup::XdgPopup, ()> for Client {
     }
 }
 
-delegate_noop!(Client: ignore wl_seat::WlSeat);
+impl Dispatch<wl_seat::WlSeat, ()> for Client {
+    fn event(
+        _: &mut Self,
+        seat: &wl_seat::WlSeat,
+        event: wl_seat::Event,
+        _: &(),
+        _: &Connection,
+        q: &QueueHandle<Self>,
+    ) {
+        if let wl_seat::Event::Capabilities {
+            capabilities: wayland_client::WEnum::Value(caps),
+        } = event
+            && caps.contains(wl_seat::Capability::Touch)
+        {
+            seat.get_touch(q, ());
+        }
+    }
+}
+
+impl Dispatch<wl_touch::WlTouch, ()> for Client {
+    fn event(
+        state: &mut Self,
+        _: &wl_touch::WlTouch,
+        event: wl_touch::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        state.touches.push(event);
+    }
+}
 delegate_noop!(Client: ignore xdg_positioner::XdgPositioner);
 
 impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Client {

@@ -75,6 +75,7 @@ pub(super) mod space;
 mod space_input;
 mod terminal_pointer;
 mod toplevel;
+mod touch;
 mod touchpad;
 pub(crate) mod upgrade;
 pub(in crate::compositor) mod view;
@@ -181,6 +182,7 @@ pub(crate) struct State {
     /// Only direct outputs draw a software cursor and own libinput devices.
     tty_pointer: Option<PointerReload>,
     cursor_image: smithay::input::pointer::CursorImageStatus,
+    touchscreen: touch::Touchscreen,
     touchpad_scroll_speed: f64,
     terminal_scroll: terminal_pointer::Scroll,
     pub(super) output_ready: bool,
@@ -506,6 +508,7 @@ impl State {
             terminal_visible_panes: HashSet::new(),
             window_fade: None,
             pointer_location: None,
+            touchscreen: Default::default(),
             tty_pointer: None,
             cursor_image: smithay::input::pointer::CursorImageStatus::default_named(),
             touchpad_scroll_speed: config.pointer.touchpad_scroll_speed,

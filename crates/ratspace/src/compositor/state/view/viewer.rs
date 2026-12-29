@@ -41,6 +41,7 @@ pub(in crate::compositor) struct Viewer {
     socket: Rc<UnixStream>,
     handle: LoopHandle<'static, State>,
     pending: VecDeque<Request>,
+    pub(in crate::compositor::state) touch_ready: bool,
     closing: bool,
     switching: bool,
     previous: Option<Arc<ReturnPoint>>,
@@ -71,6 +72,7 @@ impl Viewer {
             socket: Rc::new(socket),
             handle: handle.clone(),
             pending: VecDeque::new(),
+            touch_ready: false,
             closing: false,
             switching: false,
             previous: None,
@@ -157,6 +159,7 @@ impl Viewer {
             tty,
             render_node,
             image_paste: !tty,
+            touch: true,
             refresh_mhz: mode.map_or(0, |mode| mode.refresh.max(0) as u32),
         })?;
         Ok(())
@@ -191,6 +194,12 @@ impl State {
     fn receive_view(&mut self, reply: Reply, fd: Option<OwnedFd>) -> Result<()> {
         let viewer = self.viewer.as_mut().unwrap();
         match reply {
+            Reply::TouchReady => {
+                viewer.touch_ready = true;
+                if self.touchscreen.available {
+                    self.forward(Request::Touch(wire::Touch::Available));
+                }
+            }
             Reply::Frame {
                 width,
                 height,

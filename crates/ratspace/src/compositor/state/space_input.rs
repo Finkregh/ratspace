@@ -216,7 +216,8 @@ impl State {
                         if last_header.is_some_and(|(previous, when, point)| {
                             previous == id
                                 && when.elapsed() < std::time::Duration::from_millis(400)
-                                && (point.0 - location.0).hypot(point.1 - location.1) < 6.
+                                && (point.0 - location.0).hypot(point.1 - location.1)
+                                    < self.touchscreen.tap_radius()
                         }) {
                             if let Err(e) = self.fit_space_selection(id, false) {
                                 self.stop_with_error(e);
@@ -279,8 +280,8 @@ impl State {
                     }
                     let double = self.space.last_blank_click.is_some_and(|(when, point)| {
                         when.elapsed() < std::time::Duration::from_millis(400)
-                            && (point.0 - location.0).abs() < 6.0
-                            && (point.1 - location.1).abs() < 6.0
+                            && (point.0 - location.0).abs() < self.touchscreen.tap_radius()
+                            && (point.1 - location.1).abs() < self.touchscreen.tap_radius()
                     });
                     if double {
                         self.space.last_blank_click = None;
@@ -315,12 +316,7 @@ impl State {
                 let scale = event.scale();
                 if scale.is_finite() && scale > 0.0 {
                     let previous = self.space.pinch_scale.replace(scale).unwrap_or(scale);
-                    self.space.pinch_remainder += (scale / previous).ln() * 18.0;
-                    // Reuse font sizes while retaining sub-step gesture movement.
-                    let step = (self.space.pinch_remainder / 0.5).trunc() * 0.5;
-                    self.space.pinch_remainder -= step;
-                    self.space.pending_zoom += step as f32;
-                    self.space.zoom_anchor = self.pointer_location.unwrap_or((0.0, 0.0));
+                    self.pinch_zoom(scale / previous, self.pointer_location.unwrap_or_default());
                 }
                 None
             }
@@ -420,6 +416,17 @@ impl State {
                 None
             }
             event => Some(event),
+        }
+    }
+
+    pub(super) fn pinch_zoom(&mut self, ratio: f64, anchor: (f64, f64)) {
+        if ratio.is_finite() && ratio > 0.0 {
+            self.space.pinch_remainder += ratio.ln() * 18.0;
+            // Reuse font sizes while retaining sub-step gesture movement.
+            let step = (self.space.pinch_remainder / 0.5).trunc() * 0.5;
+            self.space.pinch_remainder -= step;
+            self.space.pending_zoom += step as f32;
+            self.space.zoom_anchor = anchor;
         }
     }
 

@@ -7,6 +7,8 @@ mod notifications;
 mod remote;
 #[path = "viewer/screenshot.rs"]
 mod screenshot;
+#[path = "viewer/touch.rs"]
+mod touch;
 #[path = "viewer/xwayland.rs"]
 mod xwayland;
 use super::{Home, client, until};

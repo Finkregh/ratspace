@@ -339,8 +339,7 @@ impl TerminalRenderer {
         let style = Style::default()
             .fg(fade(self.ui.text))
             .bg(self.ui.background());
-        let menu_height = SPLASH_MENU.len() as u16;
-        let prompt_y = (area.height / 2 + 5).min(area.height.saturating_sub(menu_height));
+        let prompt_y = splash_menu_row(area.height);
         let logo_height = LOGO.len() as u16;
         if area.width >= ui::logo_width() && prompt_y >= logo_height {
             let y = ((area.height - logo_height) / 2).min(prompt_y - logo_height);
@@ -358,6 +357,26 @@ impl TerminalRenderer {
         }
         let rows: Vec<_> = (0..area.height).collect();
         renderer.draw(&cells, &rows, None)
+    }
+
+    pub(super) fn splash_key_at(&self, x: f64, y: f64) -> Option<crossterm::event::KeyCode> {
+        use crossterm::event::KeyCode;
+        let renderer = self.splash_renderer.as_ref()?;
+        let (width, height) = renderer.cell_size();
+        let (cw, ch) = renderer.cell_pixel_size();
+        let col = (x / cw as f64) as u16;
+        let row = (y / ch as f64) as u16;
+        let index = row.checked_sub(splash_menu_row(height))? as usize;
+        let (key, label) = SPLASH_MENU.get(index)?;
+        let len = (key.len() + label.len()) as u16;
+        let left = width.saturating_sub(len) / 2;
+        if !(left..left + len).contains(&col) {
+            return None;
+        }
+        Some(match *key {
+            "Enter" => KeyCode::Enter,
+            _ => KeyCode::Char(key.chars().next()?),
+        })
     }
 
     pub(super) fn splash_pixels(&self) -> Option<&MemoryRenderBuffer> {
@@ -1079,6 +1098,10 @@ const SPLASH_MENU: [(&str, &str); 3] = [
     ("o", " to open a session"),
     ("q", " to quit"),
 ];
+
+fn splash_menu_row(height: u16) -> u16 {
+    (height / 2 + 5).min(height.saturating_sub(SPLASH_MENU.len() as u16))
+}
 
 fn draw_splash_menu(cells: &mut RatatuiBuffer, y: u16, style: Style, yellow: Color) {
     for (row, (key, label)) in (y..cells.area.height).zip(SPLASH_MENU) {

@@ -1,7 +1,9 @@
 //! Private, versioned local viewer protocol. Each packet and its optional file
 //! descriptor arrive together. Pixels and clipboard text never go through JSON.
 mod pointer;
+mod touch;
 pub(crate) use pointer::Pointer;
+pub(crate) use touch::Touch;
 
 use super::Info;
 use anyhow::{Context, Result, bail};
@@ -40,6 +42,10 @@ pub enum Request {
         /// The viewer can return a PNG on an explicit paste request.
         #[serde(default)]
         image_paste: bool,
+        /// Send touch only after the host acknowledges support. Older hosts
+        /// ignore this field and would disconnect on an unknown request.
+        #[serde(default)]
+        touch: bool,
     },
     Ready,
     /// Reject the pending buffer and use shared memory for this attachment.
@@ -56,6 +62,7 @@ pub enum Request {
         time: u32,
     },
     Pointer(Pointer),
+    Touch(Touch),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -88,6 +95,7 @@ pub enum Reply {
     Cursor(Option<String>),
     /// Ask a TTY viewer to re-read its own local pointer settings.
     ReloadPointer,
+    TouchReady,
     ReadClipboard,
     ReadPaste,
     WriteClipboard,

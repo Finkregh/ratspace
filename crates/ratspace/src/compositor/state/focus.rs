@@ -18,6 +18,27 @@ use crate::{
 use super::{PaneMode, State, panes::Split};
 
 impl State {
+    pub(super) fn splash_action(&mut self, key: crossterm::event::KeyCode) {
+        use crossterm::event::KeyCode;
+        match key {
+            KeyCode::Enter if self.idle() => {
+                if !self.remote_shortcut(MultiplexerAction::SpawnTerminal, None)
+                    && let Err(error) = self.spawn_tab(None, None)
+                {
+                    self.stop_with_error(error);
+                }
+            }
+            KeyCode::Enter => self.dismiss_splash(),
+            KeyCode::Char('o') => {
+                if let Err(error) = self.open_splash_picker() {
+                    eprintln!("ratspace: open session picker: {error:#}");
+                }
+            }
+            KeyCode::Char('q') => self.quit_session(),
+            _ => {}
+        }
+    }
+
     pub(super) fn focused_pane_id(&self) -> Option<PaneId> {
         if self.app_focus.is_some() || self.layer_focus.is_some() {
             return None;
@@ -289,6 +310,16 @@ impl State {
     ) -> Option<u8> {
         use smithay::{backend::input::InputEvent, reexports::input::DeviceCapability};
 
+        use crate::session::wire::Touch;
+        if let Some(touch) = Touch::capture(&event, || None) {
+            self.touch_input(touch, true);
+            return None;
+        }
+        if let InputEvent::DeviceAdded { device } = &event
+            && device.has_capability(DeviceCapability::Touch)
+        {
+            self.touch_input(Touch::Available, true);
+        }
         match event {
             InputEvent::DeviceAdded { mut device }
                 if device.has_capability(DeviceCapability::Keyboard) =>
@@ -300,6 +331,9 @@ impl State {
                 return None;
             }
             InputEvent::DeviceRemoved { device } => {
+                if device.has_capability(DeviceCapability::Touch) {
+                    self.touch_input(Touch::Cancel, true);
+                }
                 self.keyboards.retain(|keyboard| *keyboard != device);
                 return None;
             }
@@ -310,7 +344,7 @@ impl State {
         vt_switch
     }
 
-    fn process_input_event_inner<I: smithay::backend::input::InputBackend>(
+    pub(super) fn process_input_event_inner<I: smithay::backend::input::InputBackend>(
         &mut self,
         event: smithay::backend::input::InputEvent<I>,
         allow_vt_switch: bool,
@@ -698,22 +732,8 @@ impl State {
             return vt_switch;
         }
         if self.splash.is_some() && binding_action.is_none() {
-            match splash_key {
-                Some(KeyCode::Enter) if self.idle() => {
-                    if !self.remote_shortcut(MultiplexerAction::SpawnTerminal, None)
-                        && let Err(error) = self.spawn_tab(None, None)
-                    {
-                        self.stop_with_error(error);
-                    }
-                }
-                Some(KeyCode::Enter) => self.dismiss_splash(),
-                Some(KeyCode::Char('o')) => {
-                    if let Err(error) = self.open_splash_picker() {
-                        eprintln!("ratspace: open session picker: {error:#}");
-                    }
-                }
-                Some(KeyCode::Char('q')) => self.quit_session(),
-                _ => {}
+            if let Some(key) = splash_key {
+                self.splash_action(key);
             }
             return vt_switch;
         }
