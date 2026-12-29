@@ -1,10 +1,12 @@
 //! A single layer-shell surface with a non-interactive preview subsurface.
 mod hover;
+mod notice;
 use super::{
     Action, Item, Model, Position, Settings, Tone, Update, draw::Painter, i3bar, system, workspace,
 };
 use anyhow::{Context, Result, ensure};
 use chrono::Datelike;
+use notice::Fade;
 use serde_json::json;
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
@@ -65,6 +67,7 @@ struct Panel {
     dirty: bool,
     pending: bool,
     twinkle: Option<Instant>,
+    notice: Option<Fade>,
     tick: u32,
     exit: bool,
     actions: mpsc::SyncSender<Action>,
@@ -217,15 +220,26 @@ pub(super) fn run(
         dirty: true,
         pending: false,
         twinkle: None,
+        notice: None,
         tick: 0,
         exit: false,
     };
     handle
         .insert_source(rx, |ev, _, panel| {
-            if let channel::Event::Msg(msg) = ev {
+            if let channel::Event::Msg(mut msg) = ev {
                 if matches!(msg, Update::Exit) {
                     panel.exit = true;
                     return;
+                }
+                if panel.settings.theme.animate_notices
+                    && let Update::Panel(state) = &mut msg
+                {
+                    Fade::change(
+                        &mut panel.notice,
+                        &panel.model.panel.notice,
+                        &mut state.notice,
+                        Instant::now(),
+                    );
                 }
                 panel.model.update(msg, &panel.settings);
                 panel.dirty = true;
@@ -260,8 +274,14 @@ pub(super) fn run(
             panel.dirty = true;
         }
         let twinkle = panel.twinkle.is_some_and(|t| t <= now);
-        if (panel.dirty || twinkle) && panel.width != 0 && !panel.pending {
-            panel.draw(&qh, twinkle)?;
+        if (panel.dirty || twinkle || panel.notice.is_some()) && panel.width != 0 && !panel.pending
+        {
+            let opacity = Fade::frame(&mut panel.notice, now);
+            if opacity == Some(0) && panel.notice.is_none() {
+                panel.model.panel.notice = None;
+                panel.dirty = true;
+            }
+            panel.draw(&qh, twinkle, opacity)?;
             panel.dirty = false;
             panel.sync_hover(now);
         }
@@ -280,7 +300,7 @@ pub(super) fn run(
 }
 
 impl Panel {
-    fn draw(&mut self, qh: &QueueHandle<Self>, twinkle: bool) -> Result<()> {
+    fn draw(&mut self, qh: &QueueHandle<Self>, twinkle: bool, opacity: Option<u8>) -> Result<()> {
         let scale = self.scale;
         let w = self.width.saturating_mul(scale as u32);
         let h = self.height.saturating_mul(scale as u32);
@@ -302,7 +322,7 @@ impl Panel {
         } else {
             None
         };
-        if !fresh && !twinkle && damage.is_none() {
+        if !fresh && !twinkle && damage.is_none() && opacity.is_none() {
             return Ok(());
         }
         if twinkle {
@@ -312,6 +332,7 @@ impl Panel {
             self.pool
                 .create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888)?;
         let animated = painter.paint(canvas, self.tick);
+        let notice = opacity.and_then(|a| painter.fade_notice(canvas, a));
         if animated.is_none() || !self.settings.theme.twinkle {
             self.twinkle = None;
         } else if twinkle || self.twinkle.is_none() {
@@ -322,7 +343,11 @@ impl Panel {
         if fresh {
             surface.damage_buffer(0, 0, w as i32, h as i32);
         } else {
-            for (x, width) in damage.into_iter().chain(animated.filter(|_| twinkle)) {
+            for (x, width) in damage
+                .into_iter()
+                .chain(notice)
+                .chain(animated.filter(|_| twinkle))
+            {
                 surface.damage_buffer(x, 0, width, h as i32);
             }
         }

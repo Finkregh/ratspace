@@ -92,6 +92,7 @@ pub struct Theme {
     pub twinkle: bool,
     pub previews: bool,
     pub animate_previews: bool,
+    pub animate_notices: bool,
 }
 
 impl Default for Theme {
@@ -111,6 +112,7 @@ impl Default for Theme {
             twinkle: true,
             previews: true,
             animate_previews: true,
+            animate_notices: true,
         }
     }
 }

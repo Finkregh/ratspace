@@ -131,7 +131,7 @@ pub(super) fn layout(cols: u16, gap: u16, settings: &Settings, model: &Model) ->
         x.saturating_sub(gap)
     };
     if let Some(label) = &model.panel.notice {
-        let notice = Item::new(format!("✦ {label}"), Tone::Accent);
+        let notice = Item::new(format!("✦ {label}"), Tone::Notice);
         let len = notice.text.width() as u16;
         let after = span(&middle) + gap;
         if !middle.is_empty() && free_end.saturating_sub(after) >= len {

@@ -116,7 +116,7 @@ impl Painter {
         self.palette[match tone {
             Tone::Normal => 0,
             Tone::Muted => 1,
-            Tone::Accent => 2,
+            Tone::Accent | Tone::Notice => 2,
             Tone::Success => 3,
             Tone::Warning => 4,
             Tone::Color(c) => return c,
@@ -181,6 +181,24 @@ impl Painter {
             (left as u32 * self.cell) as i32,
             ((right - left) as u32 * self.cell) as i32,
         )))
+    }
+
+    // Fade only the cached notice pixels. No reshaping the bar at frame rate.
+    pub fn fade_notice(&self, canvas: &mut [u8], opacity: u8) -> Option<(i32, i32)> {
+        let run = self.runs.iter().find(|r| r.item.tone == Tone::Notice)?;
+        let x = usize::from(run.start) * self.cell as usize;
+        let width = (usize::from(run.end - run.start) * self.cell as usize)
+            .min((self.size.0 as usize).saturating_sub(x));
+        let [r, g, b] = self.palette[5];
+        let a = u16::from(opacity);
+        for row in canvas.chunks_exact_mut(self.size.0 as usize * 4) {
+            for pixel in row[x * 4..(x + width) * 4].chunks_exact_mut(4) {
+                for (value, bg) in pixel.iter_mut().zip([b, g, r]) {
+                    *value = ((u16::from(*value) * a + u16::from(bg) * (255 - a)) / 255) as u8;
+                }
+            }
+        }
+        Some((x as i32, width as i32))
     }
 
     /// Return the horizontal span of the animated indicators and stars, if any.

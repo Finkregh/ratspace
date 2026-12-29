@@ -28,6 +28,7 @@ enum Tone {
     Normal,
     Muted,
     Accent,
+    Notice,
     Success,
     Warning,
     Color([u8; 3]),
