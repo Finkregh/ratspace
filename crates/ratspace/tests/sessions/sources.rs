@@ -156,6 +156,17 @@ fn same_sdk_reads_local_and_imported_inputs_with_owner_permission() {
         until(|| dir.join(name).join("only-here").is_file());
     }
     local(&["workspace", "import", "local:work", "--pane", "pane-1"]);
+    let download = [
+        "-s",
+        "desk",
+        "workspace",
+        "receive",
+        "only-here",
+        "--pane",
+        "pane-2",
+    ];
+    home.fails(&download);
+    assert!(!dir.join("Downloads/Ratspace/only-here").exists());
     let probe = |name, pane| run_probe(dir, &info, name, pane);
     assert_eq!(probe("local-result", "pane-1"), "desk");
     let denied = probe("denied-result", "pane-2");
@@ -164,6 +175,12 @@ fn same_sdk_reads_local_and_imported_inputs_with_owner_permission() {
     home.run(&["-s", "work", "reload"]);
     local(&["reload"]);
     assert_eq!(probe("local-allowed", "pane-1"), "desk");
+    let path = home.run(&download);
+    assert_eq!(fs::read(path["path"].as_str().unwrap()).unwrap(), b"work");
+    std::os::unix::fs::symlink("only-here", dir.join("work/link")).unwrap();
+    let mut link = download;
+    link[4] = "link";
+    home.fails(&link);
     for n in 0..6 {
         fs::write(dir.join(format!("work/item-{n}")), [n]).unwrap();
     }
