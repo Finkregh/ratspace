@@ -27,13 +27,61 @@ pub struct GitStatus {
     pub truncated: bool,
 }
 
-pub struct Git<'a>(&'a Input);
+pub struct Git<'a>(pub(super) &'a Input);
+
+#[derive(Debug)]
+pub struct Directory {
+    pub entries: Vec<DirectoryEntry>,
+    pub truncated: bool,
+}
+
+#[derive(Debug)]
+pub struct DirectoryEntry {
+    pub name: std::ffi::OsString,
+    pub kind: EntryKind,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum EntryKind {
+    File,
+    Directory,
+    Other,
+}
 
 impl Input {
     /// Read a regular file relative to this pane's current directory.
     /// Paths containing symlinks, absolute paths and parent traversal are rejected.
     pub fn read_file(&self, path: &str) -> io::Result<FileContents> {
         self.read(json!({"op":"read-file","path":path}))
+    }
+
+    /// List one directory. Use "." for the linked pane's current directory.
+    pub fn read_dir(&self, path: &str) -> io::Result<Directory> {
+        let data = self.read(json!({"op":"read-dir","path":path}))?;
+        let entries = data
+            .bytes
+            .split_inclusive(|&b| b == 0)
+            .filter_map(|record| {
+                let [kind, name @ .., 0] = record else {
+                    return None;
+                };
+                if name.is_empty() || name.contains(&b'/') || matches!(name, b"." | b"..") {
+                    return None;
+                }
+                Some(DirectoryEntry {
+                    name: std::ffi::OsStr::from_bytes(name).to_owned(),
+                    kind: match kind {
+                        b'f' => EntryKind::File,
+                        b'd' => EntryKind::Directory,
+                        _ => EntryKind::Other,
+                    },
+                })
+            })
+            .collect();
+        Ok(Directory {
+            entries,
+            truncated: data.truncated,
+        })
     }
 
     pub fn git(&self) -> Git<'_> {
