@@ -20,6 +20,11 @@ use wayland_client::{
 
 impl State {
     pub(crate) fn host_focus(&mut self, focused: bool) {
+        if !focused {
+            self.locker.clear_password();
+        }
+        // Preserve the actual window focus for unlock. Only the session
+        // behind the lock should remain unfocused.
         self.clipboard_focus(focused);
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
         let time = Clock::<Monotonic>::new().now().as_micros() as u32;
@@ -56,7 +61,9 @@ impl State {
             self.pane_repeat = None;
             self.forwarded_keys.clear();
         }
-        self.forward(crate::session::wire::Request::Focus(focused));
+        self.forward(crate::session::wire::Request::Focus(
+            focused && !self.locked(),
+        ));
         let _ = self.display_handle.flush_clients();
     }
 
@@ -79,7 +86,9 @@ impl State {
         let Some(caps) = self.host_locks.as_mut().and_then(HostLocks::before_press) else {
             return;
         };
-        self.forward(crate::session::wire::Request::CapsLock(caps));
+        if !self.locked() {
+            self.forward(crate::session::wire::Request::CapsLock(caps));
+        }
         self.apply_caps_lock(caps);
     }
 

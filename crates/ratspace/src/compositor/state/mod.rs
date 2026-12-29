@@ -58,6 +58,7 @@ mod fullscreen;
 mod handlers;
 mod host_keyboard;
 mod layer_shell;
+mod locker;
 mod meteor;
 mod minimap;
 mod notifications;
@@ -227,6 +228,7 @@ pub(crate) struct State {
     keyboard_repeat_rate: i32,
     /// Schedule a frame at the given millihertz limit. None marks a detached session.
     redraw_requester: Option<RedrawRequester>,
+    locker: locker::Locker,
     /// Validated keyboard bindings for shell pane actions.
     bindings: compositor_input::Bindings,
     pane_mode: Option<PaneMode>,
@@ -541,6 +543,7 @@ impl State {
             keyboard_repeat_delay: Duration::from_millis(config.keyboard.repeat_delay.max(0) as u64),
             keyboard_repeat_rate: config.keyboard.repeat_rate.max(0),
             redraw_requester: None,
+            locker: locker::Locker::new(config.spacelock),
             bindings,
             pane_mode: None,
             pane_repeat: None,
@@ -769,6 +772,9 @@ impl State {
     pub(crate) fn pointer_cursor(
         &self,
     ) -> Option<((f64, f64), smithay::input::pointer::CursorImageStatus)> {
+        if self.locked() {
+            return Some(((0., 0.), smithay::input::pointer::CursorImageStatus::Hidden));
+        }
         let location = self.pointer_location?;
         let image = if let Some(viewer) = &self.viewer {
             viewer.cursor.clone()

@@ -65,7 +65,11 @@ touchpad_scroll_speed = 1.5
 history_entries = 100 # set to 0 to disable
 persist = false # set to true to keep the history after a reboot, needs a session restart
 
-# Notifications and status bar
+# Screen lock, notifications and status bar
+
+[spacelock]
+idle_seconds = 300 # 0 disables automatic locking
+animation = "random" # random, warp, aurora or rain
 
 [notifications]
 enabled = true
@@ -283,6 +287,7 @@ keys = [
   { key = "Print", action = "ScreenshotPane" },
 
   # Sessions
+  { key = "l", with = "shift", action = "LockScreen" },
   { key = "d", with = "shift", action = "Detach" },
   { key = "r", with = "shift", action = "ReconnectRemote" },
 ]
@@ -303,7 +308,7 @@ keys = [
 
   # Move panes
   { key = "h", with = "shift", action = "MoveLeft" },
-  { key = "l", with = "shift", action = "MoveRight" },
+  { key = "Right", with = "shift", action = "MoveRight" },
   { key = "k", with = "shift", action = "MoveUp" },
   { key = "j", with = "shift", action = "MoveDown" },
 

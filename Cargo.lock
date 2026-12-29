@@ -4593,6 +4593,7 @@ dependencies = [
  "signal-hook",
  "similar",
  "smithay",
+ "spacelock",
  "tempfile",
  "tokio",
  "toml",

@@ -42,6 +42,7 @@ pub(in crate::compositor) struct Viewer {
     handle: LoopHandle<'static, State>,
     pending: VecDeque<Request>,
     pub(in crate::compositor::state) touch_ready: bool,
+    paused_frame: bool,
     closing: bool,
     switching: bool,
     previous: Option<Arc<ReturnPoint>>,
@@ -73,6 +74,7 @@ impl Viewer {
             handle: handle.clone(),
             pending: VecDeque::new(),
             touch_ready: false,
+            paused_frame: false,
             closing: false,
             switching: false,
             previous: None,
@@ -159,6 +161,7 @@ impl Viewer {
             tty,
             render_node,
             image_paste: !tty,
+            reload_display: true,
             touch: true,
             refresh_mhz: mode.map_or(0, |mode| mode.refresh.max(0) as u32),
         })?;
@@ -168,6 +171,12 @@ impl Viewer {
 
 impl State {
     fn accept_view_frame(&mut self, resized: bool) {
+        if self.locked() {
+            // Withhold exactly one acknowledgement. The host coalesces
+            // subsequent updates until this display can show them again.
+            self.viewer.as_mut().unwrap().paused_frame = true;
+            return;
+        }
         // Detach can race the acknowledgement of an already queued frame.
         if let Err(e) = self.viewer.as_mut().unwrap().send(Request::Ready) {
             self.viewer_disconnected(e);
@@ -189,6 +198,16 @@ impl State {
             )));
         }
         self.request_redraw();
+    }
+
+    pub(in crate::compositor::state) fn resume_view(&mut self) {
+        if self
+            .viewer
+            .as_mut()
+            .is_some_and(|viewer| std::mem::take(&mut viewer.paused_frame))
+        {
+            self.accept_view_frame(true);
+        }
     }
 
     fn receive_view(&mut self, reply: Reply, fd: Option<OwnedFd>) -> Result<()> {
@@ -255,11 +274,8 @@ impl State {
                 self.accept_view_frame(resized);
             }
             Reply::ReloadPointer => {
-                if let Some(reload) = &self.tty_pointer {
-                    match crate::Config::load().and_then(|config| reload(&config.pointer)) {
-                        Ok(()) => self.request_redraw(),
-                        Err(error) => eprintln!("ratspace: reload pointer: {error:#}"),
-                    }
+                if let Err(error) = self.reload_display_settings() {
+                    eprintln!("ratspace: reload display settings: {error:#}");
                 }
             }
             Reply::Cursor(icon) => {
@@ -318,13 +334,22 @@ impl State {
     ) -> Option<u8> {
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
         let mut vt = None;
+        let mut lock = false;
+        let was_locked = self.locked();
         keyboard.input::<(), _>(
             self,
             key,
             state,
             SERIAL_COUNTER.next_serial(),
             time,
-            |_, mods, sym| {
+            |desktop, mods, sym| {
+                if state == KeyState::Pressed {
+                    if was_locked {
+                        desktop.lock_key(sym.modified_sym());
+                        return FilterResult::Intercept(());
+                    }
+                    lock = desktop.lock_shortcut(mods, sym.raw_latin_sym_or_raw_current_sym());
+                }
                 if allow_vt_switch && state == KeyState::Pressed {
                     vt = crate::compositor::input::vt_switch_target(
                         sym.raw_latin_sym_or_raw_current_sym(),
@@ -335,6 +360,13 @@ impl State {
                 FilterResult::Intercept(())
             },
         );
+        if was_locked || (self.locker.suppress_release(key) && state == KeyState::Released) {
+            return None;
+        }
+        if lock {
+            self.lock_screen();
+            return None;
+        }
         if vt.is_none() {
             self.forward(Request::Key {
                 code: key.raw(),

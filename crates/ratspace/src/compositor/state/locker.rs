@@ -1,0 +1,333 @@
+//! Local display security boundary. A session (including a remote session)
+//! cannot see password input, set the lock image or authorize an unlock.
+use super::{State, compositor_input};
+use crate::{multiplexer::MultiplexerAction, session::wire::Request};
+use anyhow::{Result, anyhow};
+use rustix::time::{self, ClockId, Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags};
+use smithay::input::keyboard::xkb::{self, compose};
+use smithay::{
+    backend::{
+        allocator::Fourcc,
+        input::{InputBackend, InputEvent, Keycode},
+        renderer::element::memory::MemoryRenderBuffer,
+    },
+    input::keyboard::{Keysym, ModifiersState},
+    reexports::calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic},
+    utils::{Rectangle, Transform},
+};
+use spacelock::{Config, FRAME_INTERVAL, Lock, Scene};
+use std::{
+    collections::HashSet,
+    os::fd::OwnedFd,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+struct Screen {
+    lock: Lock,
+    compose: Option<compose::State>,
+    scene: Scene,
+    pixels: MemoryRenderBuffer,
+    size: (i32, i32),
+    next: Instant,
+}
+
+impl Screen {
+    fn new(config: Config, size: (i32, i32)) -> Self {
+        let scene = Scene::new(size.0, size.1);
+        let pixels =
+            MemoryRenderBuffer::new(Fourcc::Argb8888, scene.size(), 1, Transform::Normal, None);
+        let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
+            .into_iter()
+            .filter_map(std::env::var_os)
+            .find(|s| !s.is_empty())
+            .unwrap_or_else(|| "C.UTF-8".into());
+        let compose = compose::Table::new_from_locale(&xkb::Context::new(0), &locale, 0)
+            .ok()
+            .map(|table| compose::State::new(&table, 0));
+        Self {
+            compose,
+            lock: Lock::new(config.animation),
+            scene,
+            pixels,
+            size,
+            next: Instant::now(),
+        }
+    }
+
+    fn draw(&mut self, size: (i32, i32)) {
+        if self.size != size {
+            self.size = size;
+            self.scene = Scene::new(size.0, size.1);
+            self.pixels.render().resize(self.scene.size());
+        }
+        self.lock.draw(&mut self.scene);
+        self.pixels
+            .render()
+            .draw::<_, std::convert::Infallible>(|dst| {
+                dst.copy_from_slice(self.scene.bytes());
+                Ok(vec![Rectangle::from_size(self.scene.size().into())])
+            })
+            .unwrap();
+        self.next = Instant::now() + FRAME_INTERVAL;
+    }
+}
+
+pub(super) struct Locker {
+    config: Config,
+    screen: Option<Box<Screen>>,
+    timer: Option<Arc<OwnedFd>>,
+    last: Duration,
+    // A held key's release can reveal the last character of a password.
+    suppressed: HashSet<Keycode>,
+}
+
+// BOOTTIME includes suspend. A timerfd wakes a quiescent display on resume.
+fn now() -> Duration {
+    time::clock_gettime(ClockId::Boottime).try_into().unwrap()
+}
+
+impl Locker {
+    pub(super) fn new(config: Config) -> Self {
+        Self {
+            config,
+            screen: None,
+            timer: None,
+            last: now(),
+            suppressed: HashSet::new(),
+        }
+    }
+
+    fn deadline(&self) -> Option<Duration> {
+        (self.config.idle_seconds != 0)
+            .then(|| self.last + Duration::from_secs(self.config.idle_seconds.into()))
+    }
+
+    fn arm(&self) -> Result<()> {
+        if let Some(fd) = &self.timer {
+            time::timerfd_settime(
+                fd,
+                TimerfdTimerFlags::ABSTIME,
+                &Itimerspec {
+                    it_interval: Default::default(),
+                    it_value: self.deadline().unwrap_or_default().try_into()?,
+                },
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn clear_password(&mut self) {
+        if let Some(screen) = &mut self.screen {
+            screen.lock.clear();
+            if let Some(compose) = &mut screen.compose {
+                compose.reset();
+            }
+        }
+    }
+
+    pub(super) fn suppress_release(&mut self, key: Keycode) -> bool {
+        self.suppressed.remove(&key)
+    }
+}
+
+impl State {
+    pub(in crate::compositor) fn install_lock_timer(
+        &mut self,
+        event_loop: &EventLoop<'static, Self>,
+    ) -> Result<()> {
+        let fd = Arc::new(time::timerfd_create(
+            TimerfdClockId::Boottime,
+            TimerfdFlags::CLOEXEC | TimerfdFlags::NONBLOCK,
+        )?);
+        event_loop
+            .handle()
+            .insert_source(
+                Generic::new(fd.clone(), Interest::READ, Mode::Level),
+                |_, fd, state| {
+                    let _ = rustix::io::read(&**fd, &mut [0u8; 8]);
+                    if !state.locked() {
+                        if state.locker.deadline().is_some_and(|due| now() >= due) {
+                            state.lock_screen();
+                        } else if let Err(e) = state.locker.arm() {
+                            eprintln!("spacelock: idle timer: {e}");
+                            state.lock_screen();
+                        }
+                    }
+                    Ok(PostAction::Continue)
+                },
+            )
+            .map_err(|e| anyhow!("register lock timer: {e:?}"))?;
+        self.locker.timer = Some(fd);
+        self.locker.last = now();
+        self.locker.arm()
+    }
+
+    pub(super) fn reload_display_settings(&mut self) -> Result<()> {
+        let config = crate::Config::load()?;
+        let bindings = compositor_input::Bindings::resolve(&config.bindings)?;
+        if let Some(reload) = &self.tty_pointer {
+            reload(&config.pointer)?;
+        }
+        self.reload_keymap(&config.keyboard)?;
+        self.bindings = bindings;
+        self.locker.config = config.spacelock;
+        self.locker.arm()?;
+        self.request_redraw();
+        Ok(())
+    }
+
+    pub(crate) fn locked(&self) -> bool {
+        self.locker.screen.is_some()
+    }
+
+    pub(super) fn lock_shortcut(&self, mods: &ModifiersState, sym: Option<Keysym>) -> bool {
+        let held = compositor_input::held_modifiers(mods);
+        self.bindings.multiplexer.keys.iter().any(|b| {
+            b.action == MultiplexerAction::LockScreen
+                && b.modifiers == held
+                && sym.and_then(compositor_input::crossterm_key) == Some(b.key)
+        })
+    }
+
+    pub(super) fn lock_screen(&mut self) {
+        if self.locked() {
+            return;
+        }
+        let mut screen = Box::new(Screen::new(self.locker.config, self.output_size));
+        screen.draw(self.output_size);
+        self.locker.screen = Some(screen);
+        // Release modifiers and pointer grabs in the host, including on an
+        // imported machine. The local XKB state still processes key releases.
+        self.forward(Request::Focus(false));
+        self.request_redraw();
+    }
+
+    pub(super) fn lock_key(&mut self, sym: Keysym) {
+        let Some(screen) = &mut self.locker.screen else {
+            return;
+        };
+        let mut key = sym;
+        if let Some(state) = &mut screen.compose {
+            if matches!(
+                sym,
+                Keysym::Escape | Keysym::Return | Keysym::KP_Enter | Keysym::BackSpace
+            ) {
+                state.reset();
+            } else if state.feed(sym) == compose::FeedResult::Accepted {
+                match state.status() {
+                    compose::Status::Composing => return,
+                    compose::Status::Composed => {
+                        key = state.keysym().unwrap_or(sym);
+                        state.reset();
+                    }
+                    compose::Status::Cancelled => {
+                        state.reset();
+                        return;
+                    }
+                    compose::Status::Nothing => {}
+                }
+            }
+        }
+        screen.lock.press(key, None);
+    }
+
+    /// Check the deadline before accepting input too. A wake event and the
+    /// idle timer can arrive in either order in the same dispatch batch.
+    pub(crate) fn intercept_locked_input<B: InputBackend>(
+        &mut self,
+        event: &InputEvent<B>,
+    ) -> bool {
+        if matches!(
+            event,
+            InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
+        ) {
+            return false;
+        }
+        if !self.locked() {
+            let at = now();
+            if self.locker.deadline().is_some_and(|due| at >= due) {
+                self.lock_screen();
+            } else {
+                self.locker.last = at;
+            }
+        }
+        self.locked() && !matches!(event, InputEvent::Keyboard { .. })
+    }
+
+    pub(crate) fn lock_frame(&self) -> Option<(&MemoryRenderBuffer, (i32, i32))> {
+        let screen = self.locker.screen.as_ref()?;
+        Some((&screen.pixels, screen.scene.size()))
+    }
+
+    /// Called only on a graphical viewer. No animation clock or buffers
+    /// exist on the session host or while the display is unlocked.
+    pub(in crate::compositor) fn tick_lock(&mut self) -> Option<Duration> {
+        let screen = self.locker.screen.as_mut()?;
+        if screen.next <= Instant::now() {
+            if screen.lock.poll() {
+                self.locker.last = now();
+                if let Err(e) = self.locker.arm() {
+                    eprintln!("spacelock: idle timer: {e}");
+                    return Some(Duration::from_secs(1));
+                }
+                self.locker.screen = None;
+                if let Some(kb) = self.seat.get_keyboard() {
+                    self.locker.suppressed = kb.pressed_keys();
+                    self.forward(Request::CapsLock(kb.modifier_state().caps_lock));
+                }
+                self.resume_view();
+                self.forward(Request::Focus(self.host_clipboard_focus().unwrap_or(true)));
+                self.request_redraw();
+                return None;
+            }
+            screen.draw(self.output_size);
+            let delay = screen.next.saturating_duration_since(Instant::now());
+            self.request_redraw();
+            return Some(delay);
+        }
+        Some(screen.next.saturating_duration_since(Instant::now()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_lock_shortcut_is_unambiguous_in_space() {
+        use crossterm::event::{KeyCode, KeyModifiers};
+        let config = crate::Config::builtin().unwrap();
+        let bindings = compositor_input::Bindings::resolve(&config.bindings).unwrap();
+        let chord = bindings
+            .multiplexer
+            .keys
+            .iter()
+            .chain(&bindings.space.keys)
+            .filter(|b| {
+                b.key == KeyCode::Char('l')
+                    && b.modifiers == KeyModifiers::SUPER | KeyModifiers::SHIFT
+            })
+            .map(|b| b.action)
+            .collect::<Vec<_>>();
+        assert_eq!(chord, [MultiplexerAction::LockScreen]);
+        assert_eq!(config.spacelock.idle_seconds, 300);
+        assert_eq!(config.spacelock.animation, spacelock::Animation::Random);
+    }
+
+    #[test]
+    fn idle_deadline_tracks_activity_and_can_be_disabled() {
+        let mut locker = Locker::new(Config::default());
+        locker.last = Duration::from_secs(40);
+        assert_eq!(locker.deadline(), Some(Duration::from_secs(340)));
+        locker.config.idle_seconds = 0;
+        assert_eq!(locker.deadline(), None);
+    }
+
+    #[test]
+    fn lock_image_follows_output_resize() {
+        let mut screen = Screen::new(Config::default(), (1920, 1080));
+        screen.draw((1024, 768));
+        assert_eq!(screen.scene.size(), (720, 540));
+    }
+}

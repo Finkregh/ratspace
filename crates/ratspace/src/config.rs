@@ -21,6 +21,8 @@ const MAX_HISTORY_ENTRIES: usize = 1000;
 #[derive(Debug, Deserialize)]
 pub(crate) struct Config {
     #[serde(default)]
+    pub(crate) spacelock: spacelock::Config,
+    #[serde(default)]
     pub(crate) components: Components,
     /// Font settings for the terminal renderer.
     pub(crate) font: FontConfig,

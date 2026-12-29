@@ -158,6 +158,9 @@ impl WinitOutput {
                 backend.window().request_redraw();
             }
             WinitEvent::Input(event) => {
+                if state.intercept_locked_input(&event) {
+                    return;
+                }
                 if let Some(touch) = crate::session::wire::Touch::capture(&event, || {
                     Some(backend.window_size().into())
                 }) {

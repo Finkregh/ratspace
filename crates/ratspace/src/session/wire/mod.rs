@@ -42,6 +42,9 @@ pub enum Request {
         /// The viewer can return a PNG on an explicit paste request.
         #[serde(default)]
         image_paste: bool,
+        /// Reload display-local settings when the session config changes.
+        #[serde(default)]
+        reload_display: bool,
         /// Send touch only after the host acknowledges support. Older hosts
         /// ignore this field and would disconnect on an unknown request.
         #[serde(default)]
@@ -93,7 +96,7 @@ pub enum Reply {
         stride: Option<u32>,
     },
     Cursor(Option<String>),
-    /// Ask a TTY viewer to re-read its own local pointer settings.
+    /// Ask the viewer to re-read its local pointer and screen lock settings.
     ReloadPointer,
     TouchReady,
     ReadClipboard,

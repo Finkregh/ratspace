@@ -27,6 +27,34 @@ impl Reload {
 }
 
 impl State {
+    // The viewer resolves passwords locally, using the same keymap as the session.
+    pub(super) fn reload_keymap(&mut self, settings: &crate::config::KeyboardConfig) -> Result<()> {
+        // A new keymap resets Caps Lock, so skip it on unrelated edits.
+        let keyboard_changed =
+            settings.layout != self.keyboard_layout || settings.options != self.keyboard_options;
+        if keyboard_changed && let Some(keyboard) = self.seat.get_keyboard() {
+            let locks = keyboard.modifier_state();
+            keyboard
+                .set_xkb_config(self, super::xkb_config(settings))
+                .with_context(|| {
+                    format!(
+                        "load keyboard layout {:?} with options {:?}",
+                        settings.layout, settings.options
+                    )
+                })?;
+            self.keyboard_layout.clone_from(&settings.layout);
+            self.keyboard_options.clone_from(&settings.options);
+            // A new keymap resets the locks, but the viewer and its LEDs keep theirs.
+            let mut mods = keyboard.modifier_state();
+            mods.caps_lock = locks.caps_lock;
+            mods.num_lock = locks.num_lock;
+            keyboard.set_modifier_state(mods);
+            self.locker.clear_password();
+            self.sync_client_modifiers();
+        }
+        Ok(())
+    }
+
     pub(super) fn reload_config(
         &mut self,
         Reload {
@@ -65,32 +93,11 @@ impl State {
         } else {
             None
         };
-        // A new keymap resets Caps Lock, so skip it on unrelated edits.
-        let keyboard_changed = config.keyboard.layout != self.keyboard_layout
-            || config.keyboard.options != self.keyboard_options;
-        if keyboard_changed && let Some(keyboard) = self.seat.get_keyboard() {
-            let locks = keyboard.modifier_state();
-            keyboard
-                .set_xkb_config(self, super::xkb_config(&config.keyboard))
-                .with_context(|| {
-                    format!(
-                        "load keyboard layout {:?} with options {:?}",
-                        config.keyboard.layout, config.keyboard.options
-                    )
-                })?;
-            self.keyboard_layout = config.keyboard.layout;
-            self.keyboard_options = config.keyboard.options;
-            // A new keymap resets the locks, but the viewer and its LEDs keep theirs.
-            let mut mods = keyboard.modifier_state();
-            mods.caps_lock = locks.caps_lock;
-            mods.num_lock = locks.num_lock;
-            keyboard.set_modifier_state(mods);
-            self.sync_client_modifiers();
-        }
+        self.reload_keymap(&config.keyboard)?;
         if let Some(reload) = &self.tty_pointer {
             reload(&config.pointer)?;
         } else {
-            self.reload_viewer_pointer()?;
+            self.reload_viewer_settings()?;
         }
         if self.detached() {
             wallpaper.image = None;

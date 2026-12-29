@@ -312,6 +312,9 @@ impl State {
         use smithay::{backend::input::InputEvent, reexports::input::DeviceCapability};
 
         use crate::session::wire::Touch;
+        if self.intercept_locked_input(&event) {
+            return None;
+        }
         if let Some(touch) = Touch::capture(&event, || None) {
             self.touch_input(touch, true);
             return None;
@@ -409,7 +412,7 @@ impl State {
     ) -> Option<u8> {
         use crossterm::event::KeyCode;
 
-        if self.viewer.is_some() {
+        if self.viewer.is_some() || self.locked() {
             return self.forward_key(key_code, key_state, time, allow_vt_switch);
         }
         let serial = SERIAL_COUNTER.next_serial();

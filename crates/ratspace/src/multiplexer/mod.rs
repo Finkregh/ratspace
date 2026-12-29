@@ -43,6 +43,7 @@ pub(crate) enum MultiplexerAction {
     ShowBar,
     /// Disconnect from a named desktop.
     Detach,
+    LockScreen,
     /// Retry the remote session that owns the focused pane.
     ReconnectRemote,
     /// Switch between the multiplexer and the space overview.

@@ -43,6 +43,26 @@ where
     R::Error: std::error::Error + Send + Sync + 'static,
 {
     let mut elements = Vec::new();
+    if let Some((pixels, size)) = state.lock_frame() {
+        let target = state
+            .output_geometry_size(output)
+            .context("unmapped lock output")?;
+        let source = Rectangle::from_size((f64::from(size.0), f64::from(size.1)).into());
+        // Never compose the session, cursor, or overlays behind a lock frame.
+        elements.push(OutputElement::Terminal(
+            MemoryRenderBufferRenderElement::from_buffer(
+                renderer,
+                (0., 0.),
+                pixels,
+                None,
+                Some(source),
+                Some(target),
+                Kind::Unspecified,
+            )
+            .context("upload lock surface")?,
+        ));
+        return Ok(elements);
+    }
     let transition = if state.viewing_session() {
         None
     } else {

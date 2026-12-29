@@ -40,6 +40,7 @@ pub(in crate::compositor::state) struct Attachment {
     render_node: Option<u64>,
     tty: bool,
     image_paste: bool,
+    reload_display: bool,
     touch: bool,
     switching: bool,
     pending: bool,
@@ -190,6 +191,7 @@ impl State {
             render_node: None,
             tty: false,
             image_paste: false,
+            reload_display: false,
             touch: false,
             switching: false,
             pending: false,
@@ -215,9 +217,9 @@ impl State {
         Ok(())
     }
 
-    pub(in crate::compositor::state) fn reload_viewer_pointer(&self) -> Result<()> {
+    pub(in crate::compositor::state) fn reload_viewer_settings(&self) -> Result<()> {
         if let Some(viewer) = &self.attachment
-            && viewer.tty
+            && (viewer.tty || viewer.reload_display)
             && !viewer.switching
         {
             wire::send(&viewer.socket, &Reply::ReloadPointer, None)?;
@@ -249,6 +251,7 @@ impl State {
                 render_node,
                 refresh_mhz,
                 image_paste,
+                reload_display,
                 touch,
             } => {
                 if touch && !attachment.touch {
@@ -256,6 +259,7 @@ impl State {
                     attachment.touch = true;
                 }
                 attachment.image_paste = image_paste;
+                attachment.reload_display = reload_display;
                 shared::check_size(width, height)?;
                 ensure!(width >= 320 && height >= 200, "viewer resolution too small");
                 ensure!((0.5..=8.).contains(&scale), "invalid display scale");
@@ -605,6 +609,7 @@ impl State {
                     scale,
                     tty: peer.tty,
                     image_paste: peer.image_paste,
+                    reload_display: peer.reload_display,
                     touch: peer.touch,
                     render_node: peer.render_node,
                     refresh_mhz: peer.refresh_mhz,
