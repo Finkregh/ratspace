@@ -45,18 +45,8 @@ impl State {
             return Ok(());
         };
         ensure!(!remote.dimmed(), "source is offline");
-        let host = remote.key.split_once(':').context("invalid host")?.0;
-        let mut active = 0;
-        for (key, link) in &mut self.api.imports {
-            if key.split_once(':').is_some_and(|(other, _)| host == other) {
-                link.reads.retain(|p| p.deadline > now);
-                active += link.reads.len();
-            }
-        }
-        ensure!(
-            active < crate::session::SOURCE_LIMIT,
-            "Source host busy, retry shortly"
-        );
+        self.api
+            .check_host_budget(&remote.key, super::imports::Operation::Read)?;
         let link = self
             .api
             .imports

@@ -24,6 +24,40 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smithay::reexports::calloop::channel;
 use std::sync::Arc;
 
+impl super::WorkspaceApi {
+    /// Aggregate across imports of different sessions on the same machine.
+    /// Keep four of the sixteen launch slots available for interactive shells.
+    pub(super) fn check_host_budget(&mut self, target: &str, operation: Operation) -> Result<()> {
+        let host = target.split_once(':').context("invalid host")?.0;
+        let now = std::time::Instant::now();
+        let mut active = 0;
+        for (key, link) in &mut self.imports {
+            if !key.split_once(':').is_some_and(|(other, _)| host == other) {
+                continue;
+            }
+            if matches!(operation, Operation::Read) {
+                link.reads.retain(|p| p.deadline > now);
+                active += link.reads.len();
+            } else {
+                active += link.launches.iter().filter(|p| p.deadline > now).count();
+            }
+        }
+        let limit = match operation {
+            Operation::Read => crate::session::SOURCE_LIMIT,
+            Operation::Component => 12,
+            Operation::Shell => 16,
+        };
+        ensure!(active < limit, "Source host busy, retry shortly");
+        Ok(())
+    }
+}
+
+pub(super) enum Operation {
+    Read,
+    Component,
+    Shell,
+}
+
 impl State {
     pub(super) fn apply_remote_profiles(&mut self, profiles: Profiles) {
         if self.api.imports.is_empty() || profiles == self.api.profiles {

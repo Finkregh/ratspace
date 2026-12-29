@@ -115,6 +115,8 @@ impl State {
             return Err(RpcError::invalid("Select the file in the remote Explorer"));
         }
         let popup = super::component::popup_requested(req)?;
+        self.api
+            .check_host_budget(&remote.key, super::imports::Operation::Component)?;
         let link = self
             .api
             .imports
@@ -126,12 +128,11 @@ impl State {
             ));
         }
         link.launches.retain(|p| p.deadline > Instant::now());
-        if link.launches.len() >= 16
-            || picker.is_some()
-                && link
-                    .launches
-                    .iter()
-                    .any(|p| matches!(&p.kind, LaunchKind::Component(c) if c.picker == picker))
+        if picker.is_some()
+            && link
+                .launches
+                .iter()
+                .any(|p| matches!(&p.kind, LaunchKind::Component(c) if c.picker == picker))
         {
             return Err(RpcError::invalid("Component launch pending"));
         }
@@ -225,16 +226,14 @@ impl State {
                             })
                             .ok_or_else(|| "Component unavailable".into())
                     })
+                } else if crate::config::registered_id(&name).is_some()
+                    && !self.host.components.allows_launch(&name)
+                {
+                    Err(format!(
+                        "Register {name} with placement = \"source\" on the source host and reload Ratspace"
+                    ))
                 } else {
-                    if crate::config::registered_id(&name).is_some()
-                        && !self.host.components.allows_launch(&name)
-                    {
-                        Err(format!(
-                            "Register {name} with placement = \"source\" on the source host and reload Ratspace"
-                        ))
-                    } else {
-                        Err("Remote component or source unavailable".into())
-                    }
+                    Err("Remote component or source unavailable".into())
                 };
                 Some(ComponentReply { token, result })
             }

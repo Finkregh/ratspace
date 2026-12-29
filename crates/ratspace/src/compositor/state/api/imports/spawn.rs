@@ -57,12 +57,12 @@ impl State {
                 (n, Some(tab.id.clone()))
             }
         };
+        self.api.check_host_budget(key, Operation::Shell)?;
         if fresh {
             self.start_import(opened.context("Workspace disconnected")?, tx, false)?;
         }
         let link = self.api.imports.get_mut(key).unwrap();
         link.launches.retain(|p| p.deadline > Instant::now());
-        ensure!(link.launches.len() < 16, "Too many pending launches");
         let token = Launch::next_token();
         if let Err(error) = link.sender.as_ref().context("Workspace offline")?.send(
             ratspace_protocol::Kind::Component,
