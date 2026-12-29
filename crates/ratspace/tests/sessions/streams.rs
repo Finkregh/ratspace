@@ -294,31 +294,37 @@ fn reciprocal_imports_do_not_reexport_or_close_the_original() {
     }
 }
 
+#[cfg(feature = "p2p")]
+pub(super) struct Service(std::process::Child);
+
+#[cfg(feature = "p2p")]
+impl Drop for Service {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(feature = "p2p")]
+pub(super) fn peer(home: &Home, host: &str) -> Service {
+    let service = Service(
+        home.command(&["peer-host"])
+            .env("RATSPACE_DEVICE_NAME", host)
+            .env("RATSPACE_P2P_DIRECT_ONLY", "1")
+            .spawn()
+            .unwrap(),
+    );
+    super::until(|| home.0.path().join("ratspace-p2p/control.sock").exists());
+    service
+}
+
 #[test]
 #[cfg(feature = "p2p")]
 fn pairing_is_single_use_and_revocation_disconnects_live_import() {
-    struct Service(std::process::Child);
-    impl Drop for Service {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
-    let start = |home: &Home, host: &str| {
-        let service = Service(
-            home.command(&["peer-host"])
-                .env("RATSPACE_DEVICE_NAME", host)
-                .env("RATSPACE_P2P_DIRECT_ONLY", "1")
-                .spawn()
-                .unwrap(),
-        );
-        super::until(|| home.0.path().join("ratspace-p2p/control.sock").exists());
-        service
-    };
     let a = Home::new();
     let b = Home::new();
-    let _a = start(&a, "bee");
-    let _b = start(&b, "laptop");
+    let _a = peer(&a, "bee");
+    let _b = peer(&b, "laptop");
     let invite = a.run(&["pair"]);
     let ticket = invite["invitation"].as_str().unwrap();
     b.run(&["join", ticket]);

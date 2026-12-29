@@ -20,6 +20,12 @@ fn probe() {
                 .any(|c| c.path.to_str() == Some("only-here"))
         );
         assert!(input.read_file("../outside").is_err());
+        if file.bytes == b"p2p" {
+            let large = input.read_file("large")?;
+            assert!(large.truncated);
+            assert_eq!(large.bytes.len(), ratspace_protocol::MAX_SOURCE);
+            assert_eq!(input.read_file("only-here")?.bytes, file.bytes);
+        }
         Ok(String::from_utf8(file.bytes).unwrap())
     };
     fs::write(result, inspect().unwrap_or_else(|e| e.to_string())).unwrap();
@@ -47,21 +53,7 @@ fn same_sdk_reads_local_and_imported_inputs_with_owner_permission() {
         until(|| dir.join(name).join("only-here").is_file());
     }
     local(&["workspace", "import", "local:work", "--pane", "pane-1"]);
-    let probe = |name: &str, pane: &str| {
-        let script = dir.join(format!("probe-{name}"));
-        let output = dir.join(name);
-        fs::write(&script, format!("#!/bin/sh\nexport RATSPACE_TEST_RESULT='{}'\nexec '{}' --exact sources::probe 3>&1 >\"$RATSPACE_TEST_RESULT.log\" 2>&1\n", output.display(), std::env::current_exe().unwrap().display())).unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
-        let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
-        request(
-            socket,
-            "component.open",
-            &json!({"component":script, "id":pane}),
-        )
-        .unwrap();
-        until(|| fs::metadata(&output).is_ok_and(|m| m.len() > 0));
-        fs::read_to_string(output).unwrap()
-    };
+    let probe = |name, pane| run_probe(dir, &info, name, pane);
     assert_eq!(probe("local-result", "pane-1"), "desk");
     let denied = probe("denied-result", "pane-2");
     assert!(denied.contains("remote_reads"), "{denied}");
@@ -132,4 +124,61 @@ fn remote_launch_requires_a_host_approved_registration_and_never_sends_a_path() 
             .any(|entry| entry["name"] == "@report")
     );
     assert_eq!(local(&args)["id"], opened["id"]);
+}
+
+fn run_probe(dir: &std::path::Path, info: &serde_json::Value, name: &str, pane: &str) -> String {
+    let script = dir.join(format!("probe-{name}"));
+    let output = dir.join(name);
+    // Keep the component pipe open on fd 3 without sending the test harness output to it.
+    let binary = std::env::current_exe().unwrap();
+    fs::write(&script, format!(
+        "#!/bin/sh\nexport RATSPACE_TEST_RESULT='{}'\nexec '{}' --exact sources::probe 3>&1 >/dev/null\n",
+        output.display(), binary.display()
+    )).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
+    request(
+        socket,
+        "component.open",
+        &json!({"component":script, "id":pane}),
+    )
+    .unwrap();
+    until(|| fs::metadata(&output).is_ok_and(|m| m.len() > 0));
+    fs::read_to_string(output).unwrap()
+}
+
+#[cfg(feature = "p2p")]
+#[test]
+fn paired_component_can_read_a_bounded_file_then_keep_using_the_session() {
+    let server = Home::new();
+    let viewer = Home::new();
+    let _a = super::streams::peer(&server, "server");
+    let _b = super::streams::peer(&viewer, "viewer");
+    let invite = server.run(&["pair"]);
+    viewer.run(&["join", invite["invitation"].as_str().unwrap()]);
+    let dir = server.0.path();
+    let config = dir.join("ratspace/ratspace.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(
+        &config,
+        "[components]\nremote_reads = [\"git-status\", \"read-file\"]\n",
+    )
+    .unwrap();
+    server.run(&["session", "create", "work"]);
+    server.run(&[
+        "send",
+        "-b",
+        "pane-1",
+        "--submit",
+        "mkdir repo && cd repo && git init -q && printf p2p >only-here",
+    ]);
+    until(|| dir.join("repo/only-here").is_file());
+    fs::write(
+        dir.join("repo/large"),
+        vec![7; ratspace_protocol::MAX_SOURCE + 10],
+    )
+    .unwrap();
+    let info = viewer.run(&["session", "create", "desk"]);
+    viewer.run(&["workspace", "import", "server:work", "--pane", "pane-1"]);
+    assert_eq!(run_probe(viewer.0.path(), &info, "paired", "pane-2"), "p2p");
 }
