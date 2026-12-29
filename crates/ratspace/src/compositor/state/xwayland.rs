@@ -1,4 +1,5 @@
 //! On-demand X11 compatibility via socket-activated `xwayland-satellite`.
+mod activation;
 mod sockets;
 use sockets::Sockets;
 
@@ -136,6 +137,7 @@ impl State {
         }
 
         self.host.x11_display = Some(display_name);
+        self.enable_x11_placement();
         let mut xw = XWayland {
             sockets,
             marker_path,

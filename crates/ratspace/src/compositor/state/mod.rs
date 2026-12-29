@@ -430,6 +430,7 @@ impl State {
                 signal,
                 display: socket_name,
                 x11_display: None,
+                activation: None,
                 environment: config.env.clone(),
             },
             display_handle,

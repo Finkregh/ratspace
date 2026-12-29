@@ -18,12 +18,79 @@ fn satellite_available() -> bool {
         .is_ok_and(|s| s.success())
 }
 
-#[test]
-fn independent_x11_clients_open_on_their_own_active_tabs() {
+fn open_window(display: &str) -> x11rb::rust_connection::RustConnection {
     use x11rb::{
         connection::Connection,
         protocol::xproto::{ConnectionExt, CreateWindowAux, WindowClass},
     };
+    let (conn, screen) = x11rb::connect(Some(display.trim())).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let id = conn.generate_id().unwrap();
+    conn.create_window(
+        0,
+        id,
+        root,
+        0,
+        0,
+        200,
+        120,
+        0,
+        WindowClass::INPUT_OUTPUT,
+        0,
+        &CreateWindowAux::default().background_pixel(0),
+    )
+    .unwrap()
+    .check()
+    .unwrap();
+    conn.map_window(id).unwrap().check().unwrap();
+    conn
+}
+
+#[test]
+fn delayed_x11_window_keeps_its_launch_pane_without_stealing_focus() {
+    // Re-enter this test as an X11 client inside a real pane. Only connect
+    // after the parent has moved focus to a different tab.
+    if let Some(trigger) = std::env::var_os("RATSPACE_TEST_X11_WINDOW") {
+        until(|| Path::new(&trigger).exists());
+        let _window = open_window(&std::env::var("DISPLAY").unwrap());
+        until(|| !Path::new(&trigger).exists());
+        return;
+    }
+    if !satellite_available() {
+        return;
+    }
+    let home = Home::new();
+    home.run(&["open", "work", "--headless", "--size", "800x480"]);
+    let trigger = home.0.path().join("open-window");
+    let gate = format!("RATSPACE_TEST_X11_WINDOW={}", trigger.display());
+    let exe = std::env::current_exe().unwrap();
+    let launch = home.run(&[
+        "-s",
+        "work",
+        "run",
+        "--",
+        "env",
+        &gate,
+        exe.to_str().unwrap(),
+        "--exact",
+        "viewer::xwayland::delayed_x11_window_keeps_its_launch_pane_without_stealing_focus",
+    ]);
+    let active = home.run(&["-s", "work", "spawn", "--tab", "2"]);
+    fs::write(&trigger, "").unwrap();
+    let apps = || home.run(&["-s", "work", "app", "list"]);
+    until(|| apps()[0]["pane"].is_string());
+    let app = &apps()[0];
+    assert_eq!(app["pane"], launch["id"]);
+    assert_eq!(app["focused"], false);
+    assert_eq!(
+        home.run(&["-s", "work", "pane", "inspect"])["id"],
+        active["id"]
+    );
+    fs::remove_file(trigger).unwrap();
+}
+
+#[test]
+fn independent_x11_clients_open_on_their_own_active_tabs() {
     if !satellite_available() {
         return;
     }
@@ -31,34 +98,11 @@ fn independent_x11_clients_open_on_their_own_active_tabs() {
     let info = home.run(&["open", "work", "--headless", "--size", "800x480"]);
     let wl = Path::new(info["wayland_display"].as_str().unwrap());
     let display = fs::read_to_string(x11_marker_for(wl)).unwrap();
-    let open = || {
-        let (conn, screen) = x11rb::connect(Some(display.trim())).unwrap();
-        let root = conn.setup().roots[screen].root;
-        let id = conn.generate_id().unwrap();
-        conn.create_window(
-            0,
-            id,
-            root,
-            0,
-            0,
-            200,
-            120,
-            0,
-            WindowClass::INPUT_OUTPUT,
-            0,
-            &CreateWindowAux::default().background_pixel(0),
-        )
-        .unwrap()
-        .check()
-        .unwrap();
-        conn.map_window(id).unwrap().check().unwrap();
-        conn
-    };
     let apps = || home.run(&["-s", "work", "app", "list"]);
-    let _first = open();
+    let _first = open_window(&display);
     until(|| apps()[0]["pane"] == "pane-1");
     home.run(&["-s", "work", "spawn", "--tab", "2"]);
-    let _second = open();
+    let _second = open_window(&display);
     until(|| apps().as_array().unwrap().len() == 2);
     let apps = apps();
     for pane in ["pane-1", "pane-2"] {
