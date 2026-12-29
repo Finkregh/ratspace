@@ -1525,6 +1525,28 @@ fn exec_popup_toggles_a_floating_program_without_splitting_the_tab() {
 }
 
 #[test]
+fn autostart_runs_once_per_host_with_the_workspace_environment() {
+    let home = Home::new();
+    home.config(r#"
+        [env]
+        GREETING = "hello"
+        [autostart]
+        commands = [
+          ["sh", "-c", 'test -n "$WAYLAND_DISPLAY" && echo "$GREETING $1" >> "$HOME/startup"', "test", "literal $HOME"],
+          ["touch", "started"],
+        ]
+    "#);
+    let read = || std::fs::read_to_string(home.0.path().join("startup")).unwrap_or_default();
+    let info = home.run(&["open", "work"]);
+    until(|| !read().is_empty() && home.0.path().join("started").exists());
+    let first = Viewer::attach(&info);
+    home.run(&["reload"]);
+    drop(first);
+    let _next = Viewer::attach(&info);
+    assert_eq!(read(), "hello literal $HOME\n");
+}
+
+#[test]
 fn exec_shortcut_runs_in_the_shell_directory_without_creating_a_pane() {
     let home = Home::new();
     home.config(r#"

@@ -126,6 +126,15 @@ To toggle a [component](components.md#open-a-component) as a popup in either vie
 { key = "e", with = "shift", action = "ToggleComponent", component = "explorer", popup = true, width = 70, height = 80 },
 ```
 
+## Autostart
+
+Start programs once when a session starts, including headless sessions. Each list is a program and its arguments. Reloading or reconnecting won't start them again.
+
+```toml
+[autostart]
+commands = [["firefox", "--new-window"]]
+```
+
 ## Keyboard layout and options
 
 Set an XKB layout or options and run `ratspace reload`. Omit them to use the XKB defaults.

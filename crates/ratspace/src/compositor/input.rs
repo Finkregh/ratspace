@@ -212,12 +212,8 @@ fn resolve_bindings(
             MultiplexerAction::Exec | MultiplexerAction::ExecPopup
         ) {
             let args = binding.command.as_deref().unwrap_or_default();
-            if args.first().is_none_or(|program| program.trim().is_empty()) {
-                bail!("{:?} requires a command", binding.action);
-            }
-            if args.iter().any(|arg| arg.contains('\0')) {
-                bail!("command must not contain NUL bytes");
-            }
+            crate::config::validate_command(args)
+                .with_context(|| format!("invalid {:?} command", binding.action))?;
         } else if binding.command.is_some() {
             bail!("command is only valid for Exec and ExecPopup");
         }

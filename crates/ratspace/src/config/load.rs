@@ -118,6 +118,9 @@ impl Config {
     fn validate(&self) -> Result<()> {
         self.notifications.validate()?;
         self.components.validate()?;
+        for (i, command) in self.autostart.commands.iter().enumerate() {
+            super::validate_command(command).with_context(|| format!("autostart.commands[{i}]"))?;
+        }
         for (name, value) in [
             ("layout", &self.keyboard.layout),
             ("options", &self.keyboard.options),

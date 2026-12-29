@@ -142,6 +142,13 @@ impl Compositor {
         {
             return Err(error).context("report headless workspace");
         }
+        // The Wayland display and API are ready. Viewers can come and go
+        // without relaunching the session's programs.
+        for args in &config.autostart.commands {
+            let mut command = std::process::Command::new(&args[0]);
+            command.args(&args[1..]);
+            compositor.state.host.run_background(None, command);
+        }
         compositor.state.automatic_session = automatic;
         compositor.run_loop()
     }

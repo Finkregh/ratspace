@@ -38,6 +38,8 @@ pub(crate) struct Config {
     /// Environment variables passed to shell processes.
     #[serde(default)]
     pub(crate) env: HashMap<String, String>,
+    #[serde(default)]
+    pub(crate) autostart: Autostart,
     /// Exact Wayland app IDs mapped to numbered tabs.
     #[serde(default)]
     pub(crate) window_groups: HashMap<String, crate::multiplexer::Membership>,
@@ -205,6 +207,24 @@ impl Default for OutputConfig {
             max_fps: 60,
         }
     }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct Autostart {
+    pub(crate) commands: Vec<Vec<String>>,
+}
+
+pub(crate) fn validate_command(args: &[String]) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        args.first().is_some_and(|s| !s.trim().is_empty()),
+        "missing executable"
+    );
+    anyhow::ensure!(
+        !args.iter().any(|arg| arg.contains('\0')),
+        "command must not contain NUL bytes"
+    );
+    Ok(())
 }
 
 #[derive(Debug, Default, Deserialize)]

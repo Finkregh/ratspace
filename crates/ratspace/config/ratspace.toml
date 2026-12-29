@@ -37,6 +37,11 @@ TERM = "xterm-256color"
 XDG_SESSION_TYPE = "wayland"
 ELECTRON_OZONE_PLATFORM_HINT = "wayland"
 
+[autostart]
+commands = [
+  # ["firefox", "--new-window"],
+]
+
 # Open apps on specific tabs or use "*" for every tab.
 # [window_groups]
 # firefox = [1, 2]
