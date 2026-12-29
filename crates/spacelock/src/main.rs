@@ -17,7 +17,7 @@ use smithay_client_toolkit::{
     },
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
-use spacelock::{Animation, FRAME_INTERVAL, Lock, Scene, Shader};
+use spacelock::{Animation, Lock, Scene, Shader};
 use std::time::Instant;
 use wayland_client::{
     Connection, QueueHandle,
@@ -150,12 +150,12 @@ fn main() -> Result<()> {
         if Instant::now() < next {
             continue;
         }
-        next = Instant::now() + FRAME_INTERVAL;
         if app.session.is_locked() && app.lock.poll() {
             app.session.unlock();
             conn.roundtrip()?;
             return Ok(());
         }
+        next = Instant::now() + app.lock.frame_interval();
         for screen in &mut app.screens {
             screen.paint(&qh, &app.lock, &mut pool)?;
         }

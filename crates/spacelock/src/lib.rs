@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use xkeysym::Keysym;
 
 pub const FRAME_INTERVAL: Duration = Duration::from_millis(40);
+const UNLOCK_DURATION: Duration = Duration::from_millis(320);
 
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -128,7 +129,7 @@ impl Lock {
         }
         let age = self.changed.elapsed();
         match self.prompt {
-            Prompt::Accepted => return age >= Duration::from_millis(320),
+            Prompt::Accepted => return age >= UNLOCK_DURATION,
             Prompt::Rejected if age >= Duration::from_secs(3) => self.prompt = Prompt::Hidden,
             Prompt::Password(_) if age >= Duration::from_secs(15) => self.clear(),
             _ => {}
@@ -136,7 +137,21 @@ impl Lock {
         false
     }
 
+    pub fn frame_interval(&self) -> Duration {
+        if self.prompt == Prompt::Accepted {
+            Duration::from_millis(16)
+        } else {
+            FRAME_INTERVAL
+        }
+    }
+
     pub fn draw(&self, scene: &mut Scene) {
+        // Sweep across the last locked frame. No desktop readback or shader work.
+        if self.prompt == Prompt::Accepted {
+            let progress = self.changed.elapsed().as_secs_f32() / UNLOCK_DURATION.as_secs_f32();
+            scene.unlock(progress);
+            return;
+        }
         scene.draw(
             self.show.frame(self.started.elapsed().as_secs_f32()),
             self.prompt,
@@ -183,7 +198,10 @@ mod tests {
                 assert!(!lock.poll());
                 std::thread::yield_now();
             }
-            lock.changed -= Duration::from_secs(2);
+            assert_eq!(lock.frame_interval() < FRAME_INTERVAL, success);
+            lock.press(Keysym::Escape, None);
+            assert!(!lock.poll());
+            lock.changed -= UNLOCK_DURATION;
             assert_eq!(lock.poll(), success);
         }
     }

@@ -15,7 +15,7 @@ use smithay::{
     reexports::calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic},
     utils::{Rectangle, Transform},
 };
-use spacelock::{Config, FRAME_INTERVAL, Lock, Scene};
+use spacelock::{Config, Lock, Scene};
 use std::{
     collections::HashSet,
     os::fd::OwnedFd,
@@ -71,7 +71,7 @@ impl Screen {
                 Ok(vec![Rectangle::from_size(self.scene.size().into())])
             })
             .unwrap();
-        self.next = Instant::now() + FRAME_INTERVAL;
+        self.next = Instant::now() + self.lock.frame_interval();
     }
 }
 
