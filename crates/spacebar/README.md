@@ -4,6 +4,10 @@ A single-line status bar for Wayland compositors with layer-shell support. Ratsp
 
 Click a tab or scroll over the numbers to switch tabs. Tiny rectangles show how the panes are arranged. Click the session name or a remote to open its component. Click a progress message or approval request to focus the relevant pane. Hold the leader for the layout, pane count and focused app. The clock stays put. Tabs with remote panes use the color you chose in Remotes, blended with the accent on the active tab.
 
+In Ratspace, hold the leader to see a map of your panes. Click a miniature to focus it or drag across tabs to switch. In Space, the map follows your actual layout. Click open space to jump there or drag the yellow viewport to pan. Set `minimap = false` under `[spacebar.tabs]` to disable the map.
+
+A pulsing dot marks a running task. A check mark means it finished and an exclamation mark means it failed or needs attention.
+
 ## Inside Ratspace
 
 Edit `~/.config/ratspace/ratspace.toml` and run `ratspace reload`.
@@ -37,6 +41,7 @@ warning = "#eca09a"
 
 [spacebar.tabs]
 layout_preview = true
+minimap = true
 progress = true
 attention = true
 remote_colors = true

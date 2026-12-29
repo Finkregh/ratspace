@@ -59,6 +59,7 @@ warning = "#eca09a"
 
 [spacebar.tabs]
 layout_preview = true
+minimap = true
 progress = true
 attention = true
 remote_colors = true

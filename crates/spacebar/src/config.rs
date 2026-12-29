@@ -95,6 +95,7 @@ impl Default for Appearance {
 #[serde(default, deny_unknown_fields)]
 pub struct Tabs {
     pub layout_preview: bool,
+    pub minimap: bool,
     pub progress: bool,
     pub attention: bool,
     pub remote_colors: bool,
@@ -104,6 +105,7 @@ impl Default for Tabs {
     fn default() -> Self {
         Self {
             layout_preview: true,
+            minimap: true,
             progress: true,
             attention: true,
             remote_colors: true,
@@ -198,7 +200,7 @@ impl Default for Provider {
     }
 }
 
-pub(crate) fn rgb(s: &str) -> Result<[u8; 3]> {
+pub fn rgb(s: &str) -> Result<[u8; 3]> {
     let hex = s
         .strip_prefix('#')
         .filter(|v| v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit()))

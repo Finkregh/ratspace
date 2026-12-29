@@ -58,6 +58,7 @@ mod handlers;
 mod host_keyboard;
 mod layer_shell;
 mod meteor;
+mod minimap;
 mod notifications;
 mod overlay_input;
 mod pane_geometry;
@@ -226,6 +227,7 @@ pub(crate) struct State {
     leader_pressed_at: Option<Instant>,
     bar_key: Option<(smithay::backend::input::Keycode, KeyModifiers)>,
     bar_animation: bar::BarAnimation,
+    minimap: Option<minimap::Minimap>,
     tab_notice: Option<Instant>,
     notice: Option<(Instant, &'static str)>,
     /// Panes opened by ExecPopup bindings, with the command each runs (to close it on a second press).
@@ -520,6 +522,7 @@ impl State {
             leader_pressed_at: None,
             bar_key: None,
             bar_animation: bar::BarAnimation::default(),
+            minimap: None,
             tab_notice: None,
             notice: None,
             command_popups: Vec::new(),
@@ -752,6 +755,13 @@ impl State {
                 CursorIcon::Crosshair
             } else {
                 CursorIcon::Default
+            })
+        } else if self.over_minimap(location) {
+            use smithay::input::pointer::{CursorIcon, CursorImageStatus};
+            CursorImageStatus::Named(if self.overlay_pointer_buttons.contains(&0x110) {
+                CursorIcon::Grabbing
+            } else {
+                CursorIcon::Grab
             })
         } else if self.dragging_file() {
             smithay::input::pointer::CursorImageStatus::Named(

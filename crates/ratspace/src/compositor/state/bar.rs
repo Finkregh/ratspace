@@ -272,6 +272,9 @@ impl State {
     pub(super) fn set_leader_down(&mut self, down: bool) {
         let now = Instant::now();
         self.leader_pressed_at = down.then_some(now);
+        if !down {
+            self.minimap = None;
+        }
         if self.integrated_panel() {
             return;
         }
@@ -355,7 +358,11 @@ impl State {
             BarVisibility::Leader => {
                 self.leader_pressed_at.is_some() || self.bar_animation.status.target
             }
-            BarVisibility::Auto => self.edge_revealed || self.bar_animation.status.target,
+            BarVisibility::Auto => {
+                self.edge_revealed
+                    || self.bar_animation.status.target
+                    || self.minimap_deadline().is_some_and(|t| Instant::now() >= t)
+            }
         }
     }
 

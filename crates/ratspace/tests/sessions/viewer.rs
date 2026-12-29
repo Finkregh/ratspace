@@ -1719,6 +1719,84 @@ fn restored_space_keeps_the_grid_after_a_global_font_change() {
 }
 
 #[test]
+fn spacebar_minimap_navigates_without_resizing_the_desktop() {
+    use std::os::unix::fs::FileExt;
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nspacebar.appearance.stars = false");
+    let peer = Viewer::connect(&home.run(&["open", "work"]));
+    assert_eq!(peer.receive().0, json!({"Hello":1}));
+    peer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0}}));
+    let (_, file) = peer.receive();
+    let file = file.unwrap();
+    let geometry = || home.run(&["pane", "list"])[0]["geometry"].clone();
+    until(|| geometry()["y"].as_u64().unwrap() > 0);
+    peer.shortcut(28, false);
+    until(|| home.run(&["tab", "list"])[1]["focused"] == true);
+    let initial = geometry();
+    let motion =
+        |x: f64, y: f64| peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x/800.,y/480.]}}}));
+    let button = |pressed: bool| {
+        peer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}))
+    };
+    // Locate the viewport by its yellow edges in the actual compositor output.
+    let viewport = || {
+        let mut pixels = vec![0; 800 * 98 * 4];
+        file.read_exact_at(&mut pixels, 800 * 36 * 4).unwrap();
+        let mut bounds = (800, 0, 98, 0);
+        for (i, p) in pixels.as_chunks::<4>().0.iter().enumerate() {
+            if p[0] >= 240 && p[1] > 180 && p[2] < 100 {
+                bounds.0 = bounds.0.min(i % 800);
+                bounds.1 = bounds.1.max(i % 800);
+                bounds.2 = bounds.2.min(i / 800);
+                bounds.3 = bounds.3.max(i / 800);
+            }
+        }
+        bounds
+    };
+    let frame = || {
+        peer.send(json!("Ready"));
+        while !peer.receive().0["Frame"].is_object() {}
+    };
+    peer.key(SUPER_L, true);
+    until(|| {
+        frame();
+        viewport().1 > 400
+    });
+    assert_eq!(geometry(), initial);
+    motion(320., 85.);
+    button(true);
+    button(false);
+    until(|| home.run(&["tab", "list"])[0]["focused"] == true);
+    peer.key(SUPER_L, false);
+    home.run(&["mode", "space"]);
+    until(|| {
+        frame();
+        viewport().1 == 0
+    });
+    peer.key(SUPER_L, true);
+    until(|| {
+        frame();
+        viewport().1 > 0
+    });
+    let (left, right, top, bottom) = viewport();
+    let x = (left + right) as f64 / 2.;
+    let y = 36. + (top + bottom) as f64 / 2.;
+    motion(x, y);
+    button(true);
+    motion(x + 45., y);
+    until(|| {
+        frame();
+        viewport().0.abs_diff(left + 45) <= 1
+    });
+    button(false);
+    peer.key(SUPER_L, false);
+    until(|| {
+        frame();
+        viewport().1 == 0
+    });
+}
+
+#[test]
 fn spacebar_reserves_cells_only_when_always_visible() {
     let home = Home::new();
     home.config("spacebar.appearance.background = '#264063'");

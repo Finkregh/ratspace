@@ -205,6 +205,7 @@ where
     if let Some(rect) = state
         .cast_outline()
         .or_else(|| state.snapshot_outline(scale))
+        .or_else(|| state.minimap_outline())
     {
         use smithay::backend::renderer::{
             element::{Id, solid::SolidColorRenderElement},
@@ -227,6 +228,20 @@ where
                 Kind::Unspecified,
             )));
         }
+    }
+    if let Some((pixels, rect)) = state.minimap_overlay() {
+        elements.push(OutputElement::Terminal(
+            MemoryRenderBufferRenderElement::from_buffer(
+                renderer,
+                rect.loc.to_f64(),
+                pixels,
+                None,
+                None,
+                Some(rect.size.to_f64().to_logical(scale).to_i32_ceil()),
+                Kind::Unspecified,
+            )
+            .context("upload workspace minimap")?,
+        ));
     }
     let mut meteor = state
         .render_meteor(renderer, output)

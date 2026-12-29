@@ -42,6 +42,7 @@ impl State {
             self.update_space_zoom()?;
             self.animate_space()?;
         }
+        self.sync_minimap(now);
         if self.fullscreen.is_none()
             && (self.space.visible || self.empty_tab_sky())
             && self.space.transition.is_none()

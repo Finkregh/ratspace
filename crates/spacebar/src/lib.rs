@@ -8,7 +8,7 @@ mod volume;
 mod workspace;
 
 use anyhow::{Context, Result};
-pub use config::{Position, Settings};
+pub use config::{Position, Settings, rgb};
 use serde_json::Value;
 use std::{
     collections::HashMap,

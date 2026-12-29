@@ -82,12 +82,18 @@ impl State {
         &mut self,
         event: InputEvent<I>,
     ) -> Option<InputEvent<I>> {
+        if self.minimap_motion(&event) {
+            return None;
+        }
         match event {
             InputEvent::PointerButton { event } => {
                 let code = event.button_code();
                 if event.state() == ButtonState::Released
                     && self.overlay_pointer_buttons.remove(&code)
                 {
+                    if event.button() == Some(MouseButton::Left) {
+                        self.minimap_release();
+                    }
                     return None;
                 }
                 let point = self.pointer_location.unwrap_or((0.0, 0.0));
@@ -95,6 +101,13 @@ impl State {
                     && matches!(event.button(), Some(MouseButton::Left | MouseButton::Right))
                     && self.notification_click(point, event.button() == Some(MouseButton::Right))
                 {
+                    self.overlay_pointer_buttons.insert(code);
+                    return None;
+                }
+                if event.state() == ButtonState::Pressed && self.over_minimap(point) {
+                    if event.button() == Some(MouseButton::Left) {
+                        self.minimap_press(point);
+                    }
                     self.overlay_pointer_buttons.insert(code);
                     return None;
                 }
@@ -141,6 +154,9 @@ impl State {
             }
             InputEvent::PointerAxis { event } => {
                 let point = self.pointer_location.unwrap_or((0.0, 0.0));
+                if self.over_minimap(point) {
+                    return None;
+                }
                 if self.legacy_bar_visible() && self.status_hit(point).is_some() {
                     let amount = event
                         .amount_v120(Axis::Vertical)

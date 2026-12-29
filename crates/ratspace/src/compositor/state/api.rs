@@ -690,7 +690,7 @@ impl State {
         }
     }
 
-    fn visible_app(&self, pane: PaneId) -> Option<&WlSurface> {
+    pub(super) fn visible_app(&self, pane: PaneId) -> Option<&WlSurface> {
         if self.terminal_visible_panes.contains(&pane) {
             return None;
         }
