@@ -93,6 +93,7 @@ impl State {
             .ok_or_else(|| RpcError::not_found("component"))?;
         let source = pane.source();
         self.api_focus_target(id, None)?;
+        self.fold_component(id, false)?;
         self.place_component(id, source, true)?;
         Ok(json!({"id": id.external(), "popup": true}))
     }
@@ -228,6 +229,7 @@ impl State {
             next.font_scale = pane.font_scale;
             let (cols, rows) = pane.size();
             next.resize(cols, rows)?;
+            self.space.collapsed.remove(&id);
             self.forget_ports(id);
             let current = self
                 .multiplexer

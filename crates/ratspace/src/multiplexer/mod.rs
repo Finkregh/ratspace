@@ -410,17 +410,24 @@ impl Multiplexer {
         &self,
         area: Rect,
     ) -> impl Iterator<Item = (usize, Vec<(PaneId, Rect)>)> + '_ {
-        self.tabs
-            .iter()
-            .enumerate()
-            .map(move |(i, tab)| (i, tab.arrange(area)))
+        self.tabs.iter().enumerate().map(move |(i, tab)| {
+            (
+                i,
+                tab.arrange_visible(area, |id| self.pane(id).is_some_and(|p| p.collapsed)),
+            )
+        })
     }
 
     /// Show each shared pane once, in its first tab in Space.
     pub(crate) fn space_tabs(&self, area: Rect) -> Vec<(usize, Vec<(PaneId, Rect)>)> {
         let mut seen = FxHashSet::default();
-        self.tab_arrangements(area)
-            .map(|(index, mut cells)| {
+        // Collapse is a presentation choice. Keep the unfolded size for Space
+        // so toggling views never loses the dimensions needed to expand.
+        self.tabs
+            .iter()
+            .enumerate()
+            .map(|(index, tab)| {
+                let mut cells = tab.arrange(area);
                 cells.retain(|(id, _)| seen.insert(*id));
                 (index, cells)
             })

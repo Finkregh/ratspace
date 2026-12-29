@@ -139,6 +139,10 @@ impl State {
                     "geometry": geometry.get(&pane),
                     "space": space_panes.get(&pane)
                 });
+                if owner.collapsed {
+                    value["collapsed"]=json!(true);
+                    if value["space"].is_object(){value["space"]["height"]=json!(1);}
+                }
                 if let Some(compact) = owner.compact() {
                     value["compact"] = json!(compact);
                 }

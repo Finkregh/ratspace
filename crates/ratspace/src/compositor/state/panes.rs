@@ -483,7 +483,7 @@ impl State {
         };
         let active_id = multiplexer.active_pane_id();
         let empty = multiplexer.active_tab_empty();
-        let active_area = if empty {
+        let active_area = if empty || multiplexer.active_pane().is_some_and(|p| p.collapsed) {
             area
         } else if let Some((_, rect)) = multiplexer
             .arrange(area)

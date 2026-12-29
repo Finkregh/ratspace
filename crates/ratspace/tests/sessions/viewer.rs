@@ -960,6 +960,33 @@ fn sessions_component_switches_and_closes_its_own_pane() {
 }
 
 #[test]
+fn component_fold_reclaims_tiles_and_round_trips_through_space() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let viewer = Viewer::attach(&home.run(&["open", "work"]));
+    let panes = || home.run(&["pane", "list"]);
+    home.run(&["component", "run", "window-capture", "--pane", "pane-1"]);
+    until(|| panes()[1]["component_ready"] == true);
+    let initial = panes();
+    let press = |key| {
+        viewer.key(key, true);
+        viewer.key(key, false);
+    };
+    press(54); // c
+    until(|| panes()[1]["geometry"]["height"] == 1);
+    let folded = panes();
+    assert_eq!(folded[1]["collapsed"], true);
+    assert!(folded[1]["compact"].is_string());
+    home.run(&["mode", "space"]);
+    until(|| panes()[1]["space"]["height"] == 1);
+    press(26); // e
+    until(|| panes()[1]["space"]["height"].as_u64().unwrap_or_default() > 1);
+    home.run(&["mode", "multiplexer"]);
+    until(|| panes()[1]["geometry"] == initial[1]["geometry"]);
+    assert_eq!(panes()[1]["pid"], initial[1]["pid"]);
+}
+
+#[test]
 fn picker_floats_and_opens_tiled_or_popup_components_in_both_views() {
     for mode in ["multiplexer", "space"] {
         let home = Home::new();
