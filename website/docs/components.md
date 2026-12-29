@@ -1,8 +1,10 @@
 # Components
 
-A component is a small program with its own pane. It can use data from a terminal, a graphical app or another component.
+**Unix pipes for your desktop.**
 
-In a Git project, connect **Explorer** to **Diff**. Explorer sends the path of the selected file to Diff. As you move through modified files, the patch updates beside the file list.
+A component is a small program with its own pane. Connect it to a terminal, a graphical app or another component to share data like file paths, screenshots and command output.
+
+In a Git project, connect **Explorer → Diff**. Select a modified file in Explorer and its changes appear in Diff.
 
 <div id="component-picker"></div>
 

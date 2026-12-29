@@ -20,9 +20,11 @@ Like [Rex](https://www.superlogical.com/rex/docs/what-is-rex) and [Herdr](https:
 
 No. [Run Ratspace in a window](./#run-ratspace) on Linux. Panes tile by default. Press <kbd>Super</kbd>+<kbd>Space</kbd> if you want to arrange them freely.
 
-## What do the arrows between panes do?
+## Are the arrows between panes like Unix pipes?
 
-Follow an arrow to see where a component sends data. For example, **Watcher** sends a list of changed files to **Runner**, which can [run your tests on save](api.md#test-on-save).
+In a shell, `|` passes one command's output to the next. In Space, an arrow points from the pane sending data to the pane receiving it.
+
+For example, connect **Watcher → Runner → Notifications**. Set Runner to [run your tests on save](api.md#test-on-save). When Watcher detects a change, Runner runs the tests and Notifications shows whether they passed.
 
 ## Can I connect any two programs?
 
