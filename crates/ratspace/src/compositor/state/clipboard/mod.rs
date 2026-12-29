@@ -1,14 +1,15 @@
 //! The seat owns one clipboard shared by terminals and Wayland clients.
+mod history;
 mod screenshot;
 mod staged;
 mod transfer;
 mod viewer;
 
 use super::State;
-use crate::{
-    clipboard_history::SharedHistory, multiplexer::PaneId, notifications::appearance::Kind,
-};
+use crate::{multiplexer::PaneId, notifications::appearance::Kind};
 use anyhow::Result;
+pub(super) use history::History;
+pub(crate) use history::{Preview, SharedHistory};
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use smithay::{
     backend::{renderer::gles::GlesRenderer, winit::WinitGraphicsBackend},

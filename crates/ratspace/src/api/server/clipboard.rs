@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use crate::{
     api::{Request, Response, RpcError},
-    clipboard_history::{Preview, SharedHistory},
+    compositor::state::clipboard::{Preview, SharedHistory},
 };
 
 fn entry(preview: &Preview) -> Value {

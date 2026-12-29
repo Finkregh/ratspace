@@ -1,7 +1,6 @@
 //! Run clipboard I/O off the compositor thread. A client can take time to
 //! respond and may itself need the Wayland event loop to make progress.
-use super::{Message, PaneId};
-use crate::clipboard_history::SharedHistory;
+use super::{Message, PaneId, SharedHistory};
 use copypasta::ClipboardProvider;
 use smithay::reexports::{
     calloop::channel,
@@ -340,8 +339,8 @@ pub(super) fn write_client(fd: OwnedFd, mut data: &[u8]) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::History;
     use super::*;
-    use crate::clipboard_history::History;
     use std::{error::Error, sync::Mutex};
 
     struct FakeHost(mpsc::Sender<String>);

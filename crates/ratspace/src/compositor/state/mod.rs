@@ -38,7 +38,6 @@ use smithay::{
 };
 
 use crate::{
-    clipboard_history::History,
     config::{BarPosition, Config},
     multiplexer::{Multiplexer, PaneHost, PaneId},
 };
@@ -50,7 +49,7 @@ mod api;
 mod bar;
 pub(crate) mod cast;
 mod checkpoint;
-mod clipboard;
+pub(crate) mod clipboard;
 mod close;
 mod floating_exit;
 mod focus;
@@ -378,7 +377,7 @@ impl State {
             [smithay::reexports::wayland_server::protocol::wl_shm::Format::Abgr8888],
         );
         let history = if headless {
-            Some(History::open_shared(&config.clipboard)?)
+            Some(clipboard::History::open_shared(&config.clipboard)?)
         } else {
             None
         };

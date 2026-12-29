@@ -14,7 +14,7 @@ mod subscription;
 pub(crate) use subscription::Subscriber;
 
 use super::{MAX_REQUEST, REQUEST_TIMEOUT, Request, Response};
-use crate::clipboard_history::SharedHistory;
+use crate::compositor::state::clipboard::SharedHistory;
 use anyhow::{Context, Result};
 use serde_json::Value;
 use smithay::reexports::calloop::{
