@@ -51,9 +51,10 @@ fn right_edge(
         settings.clock.format.as_str(),
         crate::config::DEFAULT_CLOCK | "%a %d %b  %H:%M"
     );
-    // Make room for the IP before dropping it. Keep the date whenever
-    // shortening the clock wouldn't free enough space for the address.
-    if items.iter().any(|i| Some(i) == module("network")) {
+    let network = module("network");
+    let cpu = module("cpu");
+    let keep = |item: &Item| Some(item) == network || Some(item) == cpu;
+    if items.iter().any(keep) {
         for name in ["disk", "memory"] {
             if width(&items, gap) <= room.into() {
                 break;
@@ -62,18 +63,24 @@ fn right_edge(
                 items.remove(i);
             }
         }
+    }
+    while items.len() > 1 {
         let needed = width(&items, gap);
+        if needed <= room.into() {
+            break;
+        }
+        // A shorter clock can keep the CPU reading visible even when the
+        // address didn't fit. Never shorten a user-defined clock format.
         if default_clock
-            && needed > room.into()
+            && items.iter().any(keep)
             && let Some(last) = items.last_mut()
             && Some(&*last) == clock
             && let Some((date, time)) = last.text.rsplit_once(' ')
             && needed.saturating_sub(date.width() + 1) <= usize::from(room)
         {
             last.text = time.to_owned();
+            break;
         }
-    }
-    while items.len() > 1 && width(&items, gap) > room.into() {
         items.remove(0);
     }
     if width(&items, gap) > room.into()

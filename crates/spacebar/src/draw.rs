@@ -576,7 +576,7 @@ mod tests {
     }
 
     #[test]
-    fn address_survives_a_compact_bar_with_a_clock() {
+    fn compact_bar_shortens_the_clock_to_keep_network_or_cpu_visible() {
         let cfg = Settings::default();
         let mut model = Model::default();
         for (name, text) in [
@@ -597,6 +597,19 @@ mod tests {
         assert_eq!(compact.last().unwrap().item.text, "13:24:52");
         let wide = layout(180, 1, &cfg, &model);
         assert_eq!(wide.last().unwrap().item.text, "29-12-2026 13:24:52");
+
+        model
+            .modules
+            .insert("cpu".into(), vec![Item::new("CPU 100%", Tone::Normal)]);
+        let compact = layout(88, 3, &cfg, &model);
+        assert!(compact.iter().any(|r| r.item.text == "CPU 100%"));
+        assert_eq!(compact.last().unwrap().item.text, "13:24:52");
+        let wide = layout(210, 3, &cfg, &model);
+        assert_eq!(wide.len(), 8);
+        assert_eq!(wide.last().unwrap().item.text, "29-12-2026 13:24:52");
+
+        model.modules.remove("network");
+        assert!(layout(88, 3, &cfg, &model) == compact);
     }
 
     #[test]

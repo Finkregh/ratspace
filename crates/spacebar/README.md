@@ -14,7 +14,7 @@ The `network` module shows the local IPv4 address. Hover for the interface name 
 
 Hover over a tab or remote to see its panes, or the session name for a list of tabs. Hover over a task or live component to read a longer summary.
 
-Hover over the clock for a calendar, volume for the output device or battery for the remaining charge. Disk shows usage and free space. Network shows received and sent totals. Add `"cpu"`, `"memory"` or `"temperature"` to any section to see the last minute of readings on hover.
+Hover over the clock for a calendar, volume for the output device or battery for the remaining charge. Disk shows usage and free space. Network shows received and sent totals. Hover over CPU or memory to see the last minute of readings. Add `"temperature"` for a similar chart.
 
 Set `previews = false` under `[spacebar.theme]` to turn off previews, or `animate_previews = false` to skip the animation. Use `animate_notices = false` to disable mode and layout fades. Set `particles = false` to turn off sparks around changed items.
 
@@ -32,7 +32,7 @@ position = "top"      # top or bottom
 integration = true
 left = ["session", "remotes", "activity", "live"]
 center = ["tabs"]
-right = ["network", "memory", "disk", "volume", "battery", "clock"]
+right = ["network", "cpu", "memory", "disk", "volume", "battery", "clock"]
 details = [] # while holding the leader
 
 [spacebar.theme]

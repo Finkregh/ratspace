@@ -51,7 +51,7 @@ impl Default for Settings {
         Self {
             left: names("session remotes activity live"),
             center: names("tabs"),
-            right: names("network memory disk volume battery clock"),
+            right: names("network cpu memory disk volume battery clock"),
             details: vec![],
             integration: true,
             position: Position::Top,

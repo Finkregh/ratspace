@@ -97,7 +97,7 @@ status_colors = "provider" # theme or provider
 integration = true
 left = ["session", "remotes", "activity", "live"]
 center = ["tabs"]
-right = ["network", "memory", "disk", "volume", "battery", "clock"]
+right = ["network", "cpu", "memory", "disk", "volume", "battery", "clock"]
 details = [] # while holding the leader
 
 [spacebar.tabs]
