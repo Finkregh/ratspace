@@ -30,10 +30,16 @@ ELECTRON_OZONE_PLATFORM_HINT = "wayland"
 # discord = 3
 
 [bar]
-command = ["i3status"]
+command = ["spacebar"]
+visibility = "always" # always, auto, leader or hidden
 position = "top" # top or bottom
-font_size = 22.0
+font_size = 22.0 # i3bar providers
 status_colors = "provider" # theme or provider
+
+# [spacebar]
+# left = ["tabs", "session", "remotes"]
+# center = ["activity"]
+# right = ["network", "volume", "battery", "clock"]
 
 [notifications]
 enabled = true

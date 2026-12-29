@@ -25,7 +25,7 @@ impl State {
             let elapsed = started.elapsed();
             if self.pane_mode.is_none()
                 && self.leader_pressed_at.is_none()
-                && self.bar_opacities_at(now).0 <= 0.0
+                && self.notice_visibility(now) <= 0.0
             {
                 self.notice = None;
                 self.request_redraw();
@@ -105,7 +105,7 @@ impl State {
         if check_titles {
             self.next_title_check = now + Duration::from_millis(400);
         }
-        let tabs_visible = !headless && self.bar_opacities_at(now).0 > 0.0;
+        let tabs_visible = !headless && !self.bar.layer() && self.bar_opacities_at(now).0 > 0.0;
         for (pane_id, component) in pane_ids {
             visited += 1;
             let mut received = false;

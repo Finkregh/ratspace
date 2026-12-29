@@ -46,16 +46,22 @@ pub(crate) struct Config {
     /// Shortcuts and per-mode leader modifiers.
     #[serde(default)]
     pub(crate) bindings: BindingsConfig,
-    /// Command providing status blocks for the leader overlay.
+    #[serde(default)]
+    spacebar: toml::Table,
+    /// A managed layer panel or a command providing i3bar blocks.
     #[serde(default)]
     pub(crate) bar: BarConfig,
     #[serde(default)]
     pub(crate) notifications: NotificationConfig,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(default)]
 pub(crate) struct BarConfig {
+    pub(crate) visibility: BarVisibility,
+    pub(crate) backend: BarBackend,
+    #[serde(skip)]
+    pub(crate) panel: Option<spacebar::Settings>,
     /// An empty command disables the status provider.
     pub(crate) command: Vec<String>,
     /// Screen edge used by the overlay.
@@ -74,18 +80,46 @@ pub(crate) enum StatusColors {
     Provider,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
+pub(crate) use spacebar::Position as BarPosition;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
-pub(crate) enum BarPosition {
-    Top,
+pub(crate) enum BarVisibility {
     #[default]
-    Bottom,
+    Always,
+    Auto,
+    Leader,
+    Hidden,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum BarBackend {
+    #[default]
+    Auto,
+    I3bar,
+    LayerShell,
+}
+
+impl BarConfig {
+    pub(crate) fn layer(&self) -> bool {
+        match self.backend {
+            BarBackend::LayerShell => true,
+            BarBackend::I3bar => false,
+            BarBackend::Auto => self.command.first().is_some_and(|name| {
+                name == "spacebar" || std::path::Path::new(name).ends_with("waybar")
+            }),
+        }
+    }
 }
 
 impl Default for BarConfig {
     fn default() -> Self {
         Self {
-            command: vec!["i3status".into()],
+            command: vec!["spacebar".into()],
+            visibility: BarVisibility::Always,
+            backend: BarBackend::Auto,
+            panel: None,
             position: BarPosition::default(),
             font_size: None,
             status_colors: StatusColors::default(),

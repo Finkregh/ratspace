@@ -58,7 +58,7 @@ impl State {
         source: Option<PaneId>,
         popup: bool,
     ) -> Result<()> {
-        let size = popup.then(|| PopupSize::DEFAULT.cells(self.terminal_size(), false));
+        let size = popup.then(|| PopupSize::DEFAULT.cells(self.popup_grid(), false));
         self.begin_pane_animation();
         let mux = self
             .multiplexer

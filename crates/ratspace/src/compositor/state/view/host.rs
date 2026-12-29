@@ -167,7 +167,7 @@ impl State {
                 },
             )
             .map_err(|e| anyhow!("watch viewer input: {e:?}"))?;
-        self.status_provider = Self::start_status(handle, &self.bar_command);
+        self.status_provider = self.start_status(handle);
         self.attachment = Some(Attachment {
             socket,
             buttons: HashSet::new(),
@@ -385,6 +385,7 @@ impl State {
         self.viewer_left_inbox();
         self.inbox.hide_banners();
         self.status_provider = None;
+        self.edge_revealed = false;
         self.status_blocks.clear();
         self.status_ready_at = None;
         self.dismiss_splash();

@@ -312,7 +312,7 @@ where
         elements.push(OutputElement::Terminal(
             MemoryRenderBufferRenderElement::from_buffer(
                 renderer,
-                (offset as f64, state.animated_bar_y(height, opacity)),
+                (offset as f64, state.animated_notice_y(height, opacity)),
                 pixels,
                 Some(opacity),
                 Some(smithay::utils::Rectangle::new(

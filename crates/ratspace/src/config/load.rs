@@ -54,12 +54,17 @@ impl Config {
         };
         let mut settings: Table =
             toml::from_str(DEFAULT_CONFIG).context("parse built-in config")?;
-        let overrides =
+        let overrides: Table =
             toml::from_str(&contents).with_context(|| format!("parse {}", path.display()))?;
+        let position_set = overrides
+            .get("bar")
+            .and_then(|b| b.get("position"))
+            .is_some();
         apply_overrides(&mut settings, overrides);
         let mut config: Self = settings
             .try_into()
             .with_context(|| format!("parse {}", path.display()))?;
+        config.resolve_bar(position_set)?;
         config
             .validate()
             .with_context(|| format!("invalid config {}", path.display()))?;
@@ -78,7 +83,25 @@ impl Config {
     }
 
     pub(crate) fn builtin() -> Result<Self> {
-        toml::from_str(DEFAULT_CONFIG).context("parse built-in config")
+        let mut config: Self = toml::from_str(DEFAULT_CONFIG).context("parse built-in config")?;
+        config.resolve_bar(false)?;
+        Ok(config)
+    }
+
+    fn resolve_bar(&mut self, position_set: bool) -> Result<()> {
+        if self.bar.visibility != super::BarVisibility::Hidden
+            && self.bar.command == ["spacebar"]
+            && self.bar.layer()
+        {
+            let mut panel = spacebar::Settings::load(std::mem::take(&mut self.spacebar))?;
+            if position_set {
+                panel.position = self.bar.position;
+            } else {
+                self.bar.position = panel.position;
+            }
+            self.bar.panel = Some(panel);
+        }
+        Ok(())
     }
 
     #[optimize(size)]

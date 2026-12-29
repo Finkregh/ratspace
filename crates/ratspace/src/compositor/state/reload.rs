@@ -55,9 +55,9 @@ impl State {
             Some(renderer)
         };
 
-        let bar_changed = config.bar.command != self.bar_command;
+        let bar_changed = config.bar != self.bar;
         let provider = if bar_changed && self.attachment.is_some() {
-            bar::StatusSource::start(handle, &config.bar.command)?
+            bar::Source::start(handle, &self.host, &config.bar)?
         } else {
             None
         };
@@ -93,7 +93,8 @@ impl State {
             self.status_provider = provider;
             self.status_blocks.clear();
             self.status_ready_at = None;
-            self.bar_command = config.bar.command;
+            self.bar = config.bar;
+            self.edge_revealed = false;
         }
 
         // These values identify this particular running host, even if a new
@@ -135,7 +136,7 @@ impl State {
             );
         }
 
-        self.bar_position = config.bar.position;
+        self.set_leader_down(false);
         self.bar_key = None;
         self.leader_pressed_at = None;
         self.bar_animation = bar::BarAnimation::default();
@@ -166,7 +167,7 @@ impl State {
             self.finish_space_animations()?;
         }
         self.inbox.configure(config.notifications);
-        if renderer_changed {
+        if renderer_changed || bar_changed {
             self.resize_terminal()?;
             self.schedule_save();
         } else {

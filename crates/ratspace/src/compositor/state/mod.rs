@@ -102,7 +102,9 @@ pub(crate) struct State {
     render_node: Option<u64>,
     session_gpu: Option<crate::output::shared::gpu::Gpu>,
     pixman: Option<std::cell::RefCell<smithay::backend::renderer::pixman::PixmanRenderer>>,
-    bar_command: Vec<String>,
+    bar: crate::config::BarConfig,
+    edge_revealed: bool,
+    layer_insets: [i32; 4],
     /// Handle for publishing globals and managing connected clients.
     display_handle: DisplayHandle,
     /// Count connections rather than windows. Smithay can keep client data after disconnect.
@@ -228,8 +230,7 @@ pub(crate) struct State {
     notice: Option<(Instant, &'static str)>,
     /// Panes opened by ExecPopup bindings, with the command each runs (to close it on a second press).
     command_popups: Vec<(Vec<String>, PaneId)>,
-    bar_position: BarPosition,
-    status_provider: Option<bar::StatusSource>,
+    status_provider: Option<bar::Source>,
     status_blocks: Vec<status::Block>,
     status_ready_at: Option<Instant>,
     /// Pane styling shared by terminal rendering and geometry calculations.
@@ -382,9 +383,18 @@ impl State {
                     Generic::new(listener, Interest::READ, Mode::Level),
                     |_, listener, state| {
                         while let Some(stream) = listener.accept()? {
+                            let managed = state
+                                .status_provider
+                                .as_ref()
+                                .and_then(bar::Source::pid)
+                                .is_some_and(|pid| {
+                                    rustix::net::sockopt::socket_peercred(&stream).is_ok_and(
+                                        |cred| cred.pid.as_raw_nonzero().get() as u32 == pid,
+                                    )
+                                });
                             state.display_handle.insert_client(
                                 stream,
-                                Arc::new(ClientState::new(state.wayland_clients.clone())),
+                                Arc::new(ClientState::new(state.wayland_clients.clone(), managed)),
                             )?;
                         }
                         Ok(PostAction::Continue)
@@ -512,9 +522,10 @@ impl State {
             tab_notice: None,
             notice: None,
             command_popups: Vec::new(),
-            bar_position: config.bar.position,
             status_provider: None,
-            bar_command: config.bar.command.clone(),
+            bar: config.bar.clone(),
+            edge_revealed: false,
+            layer_insets: [0; 4],
             attachment: None,
             cast: cast::Capture::new(&config.pointer),
             viewer,
@@ -764,6 +775,7 @@ impl State {
 
     fn set_pointer_location(&mut self, location: (f64, f64)) -> (f64, f64) {
         let old = self.pointer_location.replace(location);
+        self.update_bar_edge(location.1);
         if old != Some(location)
             && (self.tty_pointer.is_some()
                 || (self.cast.active() && self.cast.cursor_moved())
@@ -854,7 +866,7 @@ impl State {
         self.shell_key_repeat = None;
         self.pane_mode = None;
         self.notice = None;
-        self.leader_pressed_at = None;
+        self.set_leader_down(false);
         self.bar_key = None;
         self.pane_repeat = None;
         self.tab_transition = None;
@@ -966,7 +978,7 @@ impl State {
 
     /// Vertical origin of a bar element in physical output pixels.
     pub(crate) fn bar_y(&self, height: usize) -> f64 {
-        match self.bar_position {
+        match self.bar.position {
             BarPosition::Top => 0.0,
             BarPosition::Bottom => (f64::from(self.output_size.1) - height as f64).max(0.0),
         }
@@ -974,6 +986,9 @@ impl State {
 
     /// The workspace overlay, its physical size, and fade-in opacity.
     pub(crate) fn tab_overlay(&self) -> Option<(&MemoryRenderBuffer, (usize, usize), f32)> {
+        if self.bar.layer() || self.bar.visibility == crate::config::BarVisibility::Hidden {
+            return None;
+        }
         let opacity = self.bar_opacities_at(Instant::now()).0;
         let renderer = self.terminal_renderer.as_ref()?;
         let (buffer, size) = renderer.tab_pixels();
@@ -990,7 +1005,7 @@ impl State {
         }
         let (started, _) = self.notice?;
         let now = Instant::now();
-        let tabs = self.bar_opacities_at(now).0;
+        let tabs = self.notice_visibility(now);
         let opacity = if self.animations.enabled {
             notice_overlay_opacity(started, now, self.pane_mode.is_some(), tabs)
         } else if self.pane_mode.is_some() {

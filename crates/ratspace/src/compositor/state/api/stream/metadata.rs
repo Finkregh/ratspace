@@ -34,16 +34,14 @@ impl State {
         let Some(mux) = &self.multiplexer else {
             return meta;
         };
-        let (cols, rows) = if self.space.visible {
-            self.space.layout_size
+        let area = if self.space.visible {
+            let (cols, rows) = self.space.layout_size;
+            Rect::new(0, 0, cols, rows)
         } else {
-            self.terminal_size()
+            self.work_area()
         };
         let mut places = FxHashMap::default();
-        for (tab, (_, layout)) in mux
-            .tab_info()
-            .zip(mux.tab_arrangements(Rect::new(0, 0, cols, rows)))
-        {
+        for (tab, (_, layout)) in mux.tab_info().zip(mux.tab_arrangements(area)) {
             for (id, r) in layout {
                 places.entry(id).or_insert((
                     Area {

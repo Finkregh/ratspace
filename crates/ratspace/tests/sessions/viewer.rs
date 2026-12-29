@@ -1298,7 +1298,10 @@ fn explicit_split_keys_choose_the_active_panes_axis() {
     let top = &panes[0]["geometry"];
     let left = &panes[1]["geometry"];
     let right = &panes[2]["geometry"];
-    assert_eq!(top["height"], left["y"]);
+    assert_eq!(
+        top["y"].as_u64().unwrap() + top["height"].as_u64().unwrap(),
+        left["y"]
+    );
     assert_eq!(left["y"], right["y"]);
     assert_eq!(left["width"], right["x"]);
     assert_eq!(
@@ -1716,6 +1719,55 @@ fn restored_space_keeps_the_grid_after_a_global_font_change() {
 }
 
 #[test]
+fn spacebar_reserves_cells_only_when_always_visible() {
+    let home = Home::new();
+    home.config("spacebar.appearance.background = '#264063'");
+    use std::os::unix::fs::FileExt;
+    let peer = Viewer::connect(&home.run(&["open", "work"]));
+    assert_eq!(peer.receive().0, json!({"Hello":1}));
+    peer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0}}));
+    let (_, file) = peer.receive();
+    let file = file.unwrap();
+    let rect = || home.run(&["pane", "list"])[0]["geometry"].clone();
+    until(|| rect()["y"].as_u64().unwrap() > 0);
+    let reserved = rect()["height"].as_u64().unwrap();
+    // Wait for the client buffer and its first workspace subscription update.
+    let mut pixels = vec![0; 800 * 30 * 4];
+    let mut top = None;
+    for _ in 0..12 {
+        file.read_exact_at(&mut pixels, 0).unwrap();
+        if pixels.starts_with(&[0x26, 0x40, 0x63])
+            && let Some(x) = pixels[29 * 800 * 4..]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .position(|p| p.starts_with(&[246, 196, 83]))
+        {
+            top = Some(x);
+            break;
+        }
+        peer.send(json!("Ready"));
+        while !peer.receive().0["Frame"].is_object() {}
+    }
+    let x = (top.expect("missing selected tab") + 2) as f64 / 800.;
+    peer.shortcut(28, false); // Super+T
+    until(|| home.run(&["tab", "list"])[1]["focused"] == true);
+    peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x,0.03]}}}));
+    for pressed in [true, false] {
+        peer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}));
+    }
+    until(|| home.run(&["tab", "list"])[0]["focused"] == true);
+    home.config("bar.position = 'bottom'");
+    home.run(&["reload"]);
+    until(|| rect()["y"] == 0 && rect()["height"] == reserved);
+    for mode in ["leader", "auto", "hidden"] {
+        home.config(&format!("bar.visibility = '{mode}'"));
+        home.run(&["reload"]);
+        until(|| rect()["y"] == 0 && rect()["height"].as_u64().unwrap() > reserved);
+    }
+}
+
+#[test]
 fn reload_updates_shortcuts_and_replaces_the_attached_bar_safely() {
     let home = Home::new();
     home.config("bar.command = []");
@@ -1813,9 +1865,16 @@ fn tty_reattach_updates_wayland_scale_without_changing_physical_size() {
         assert_eq!(file.unwrap().metadata().unwrap().len(), 800 * 480 * 4);
         let socket = UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap();
         assert_eq!(client::output_scale(socket), advertised);
-        client::check_initial_size(
+        let (width, height) = if scale == 1.5 { (534, 320) } else { (800, 480) };
+        let panes = home.run(&["pane", "list"]);
+        let rect = &panes[0]["geometry"];
+        let inset = rect["y"].as_i64().unwrap() as i32;
+        assert!(inset > 0);
+        let rows = inset + rect["height"].as_i64().unwrap() as i32;
+        client::check_window_sizes(
             UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
-            if scale == 1.5 { (534, 320) } else { (800, 480) },
+            (width, height - inset * height / rows),
+            (width, height),
         );
         drop(peer);
         until(|| home.run(&["session", "inspect", "work"])["attached"] == false);

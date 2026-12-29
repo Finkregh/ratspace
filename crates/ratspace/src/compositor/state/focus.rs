@@ -1,7 +1,6 @@
 //! Keyboard routing and focus transitions between pane shells and app surfaces.
 
 use anyhow::Result;
-use ratatui::layout::Rect;
 use smithay::{
     backend::input::{KeyState, Keycode},
     input::keyboard::FilterResult,
@@ -141,11 +140,11 @@ impl State {
         let Some(mux) = &self.multiplexer else {
             return Ok(());
         };
-        let (cols, rows) = self.terminal_size();
+        let area = self.work_area();
         let skip = |id| {
             self.closing_panes.contains(&id) || mux.pane(id).is_none_or(|pane| !pane.is_open())
         };
-        match mux.pane_in_direction(Rect::new(0, 0, cols, rows), axis, delta, skip) {
+        match mux.pane_in_direction(area, axis, delta, skip) {
             Some(id) => self.focus_layout_pane(id),
             None => Ok(()),
         }

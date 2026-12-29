@@ -55,12 +55,13 @@ impl State {
             .tab_info()
             .filter(|tab| !tab.panes.is_empty() || !self.idle())
             .collect();
-        let (cols, rows) = if self.space.visible {
-            self.space.layout_size
+        let area = if self.space.visible {
+            let (cols, rows) = self.space.layout_size;
+            ratatui::layout::Rect::new(0, 0, cols, rows)
         } else {
-            self.terminal_size()
+            self.work_area()
         };
-        let arrangements = mux.tab_arrangements(ratatui::layout::Rect::new(0, 0, cols, rows));
+        let arrangements = mux.tab_arrangements(area);
         let mut geometry = FxHashMap::default();
         for (i, panes) in arrangements {
             for (id, rect) in panes {

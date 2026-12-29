@@ -1,4 +1,11 @@
-//! Leader overlay visibility and animation.
+//! Managed panel lifetime and legacy i3bar overlay animation.
+use crate::config::{BarConfig, BarPosition, BarVisibility};
+use std::{
+    io::Write,
+    os::unix::process::CommandExt,
+    process::{Child, Command, Stdio},
+    sync::mpsc,
+};
 
 use std::time::{Duration, Instant};
 
@@ -51,6 +58,85 @@ pub(super) struct BarAnimation {
     status: Fade,
 }
 
+pub(super) enum Source {
+    I3(StatusSource),
+    Layer(Panel),
+}
+
+pub(super) struct Panel {
+    child: Child,
+    control: Option<mpsc::SyncSender<bool>>,
+}
+
+impl Drop for Panel {
+    fn drop(&mut self) {
+        // The panel has a private process group including any custom providers.
+        if let Some(pid) = rustix::process::Pid::from_raw(self.child.id() as i32) {
+            let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+        }
+        let _ = self.child.wait();
+    }
+}
+
+impl Source {
+    pub(super) fn pid(&self) -> Option<u32> {
+        match self {
+            Self::Layer(panel) => Some(panel.child.id()),
+            Self::I3(_) => None,
+        }
+    }
+
+    pub(super) fn start(
+        handle: &LoopHandle<'static, State>,
+        host: &super::PaneHost,
+        bar: &BarConfig,
+    ) -> Result<Option<Self>> {
+        let Some((program, args)) = bar.command.split_first() else {
+            return Ok(None);
+        };
+        if bar.visibility == BarVisibility::Hidden {
+            return Ok(None);
+        }
+        if !bar.layer() {
+            return Ok(StatusSource::start(handle, &bar.command)?.map(Self::I3));
+        }
+        let mut command = if bar.panel.is_some() {
+            let mut command = Command::new("/proc/self/exe");
+            command.arg("__spacebar").stdin(Stdio::piped());
+            command
+        } else {
+            let mut command = Command::new(program);
+            command.args(args).stdin(Stdio::null());
+            command
+        };
+        host.set_workspace_env(&mut command);
+        let mut panel = Panel {
+            child: command.process_group(0).stdout(Stdio::null()).spawn()?,
+            control: None,
+        };
+        if let Some(settings) = &bar.panel {
+            let mut input = panel.child.stdin.take().unwrap();
+            let config =
+                serde_json::to_string(&(settings, bar.visibility == BarVisibility::Always))?;
+            let (send, recv) = mpsc::sync_channel::<bool>(16);
+            std::thread::Builder::new()
+                .name("spacebar-control".into())
+                .spawn(move || {
+                    if writeln!(input, "{config}").is_err() {
+                        return;
+                    }
+                    for down in recv {
+                        if input.write_all(&[down as u8]).is_err() {
+                            break;
+                        }
+                    }
+                })?;
+            panel.control = Some(send);
+        }
+        Ok(Some(Self::Layer(panel)))
+    }
+}
+
 /// Keep the event registration and its process alive for exactly the same lifetime.
 pub(super) struct StatusSource {
     pub(super) provider: status::Provider,
@@ -75,7 +161,7 @@ impl StatusSource {
         let token = handle
             .insert_source(channel, |event, _, state| match event {
                 Event::Msg(status::Event::Header(clicks)) => {
-                    if let Some(source) = &mut state.status_provider {
+                    if let Some(Source::I3(source)) = &mut state.status_provider {
                         source.provider.enable_clicks(clicks);
                     }
                 }
@@ -120,22 +206,44 @@ impl StatusSource {
 
 impl State {
     // An unavailable optional status program must not prevent starting a desktop.
-    pub(super) fn start_status(
-        handle: &LoopHandle<'static, Self>,
-        command: &[String],
-    ) -> Option<StatusSource> {
-        StatusSource::start(handle, command).unwrap_or_else(|error| {
+    pub(super) fn start_status(&self, handle: &LoopHandle<'static, Self>) -> Option<Source> {
+        Source::start(handle, &self.host, &self.bar).unwrap_or_else(|error| {
             eprintln!("ratspace: {error:#}");
             None
         })
     }
 
     pub(super) fn bar_opacities_at(&self, now: Instant) -> (f32, f32) {
-        if self.cast.taking_screenshot() {
+        if self.cast.taking_screenshot() || self.fullscreen.is_some() {
             return (0., 0.);
         }
-        let tabs = self
-            .bar_animation
+        let tabs = self.notice_visibility(now);
+        let status = self.status_ready_at.map_or(0.0, |ready| {
+            let t = Animation::new(ready, self.animations.bar_in).progress(now) as f32;
+            self.bar_animation
+                .status
+                .value(now)
+                .min(t * t * (3.0 - 2.0 * t))
+        });
+        if self.bar.visibility == BarVisibility::Hidden {
+            return (0., 0.);
+        }
+        if self.legacy_persistent() || self.edge_revealed {
+            return (
+                1.,
+                if self.status_ready_at.is_some() {
+                    1.
+                } else {
+                    0.
+                },
+            );
+        }
+        (tabs, status)
+    }
+
+    /// Layout notices expire even if the status bar stays visible.
+    pub(super) fn notice_visibility(&self, now: Instant) -> f32 {
+        self.bar_animation
             .tabs
             .value(now)
             .max(self.tab_notice.map_or(0.0, |start| {
@@ -144,15 +252,7 @@ impl State {
                 } else {
                     1.0
                 }
-            }));
-        let status = self.status_ready_at.map_or(0.0, |ready| {
-            let t = Animation::new(ready, self.animations.bar_in).progress(now) as f32;
-            self.bar_animation
-                .status
-                .value(now)
-                .min(t * t * (3.0 - 2.0 * t))
-        });
-        (tabs, status)
+            }))
     }
 
     fn bar_duration(&self, visible: bool) -> Duration {
@@ -166,6 +266,11 @@ impl State {
     pub(super) fn set_leader_down(&mut self, down: bool) {
         let now = Instant::now();
         self.leader_pressed_at = down.then_some(now);
+        if let Some(Source::Layer(panel)) = &self.status_provider
+            && let Some(control) = &panel.control
+        {
+            let _ = control.try_send(down);
+        }
         self.bar_animation
             .tabs
             .set(down, now, self.bar_duration(down));
@@ -178,7 +283,80 @@ impl State {
     }
 
     pub(super) fn bar_status_requested(&self) -> bool {
-        self.bar_animation.status.target
+        self.bar_animation.status.target || self.legacy_persistent() || self.edge_revealed
+    }
+
+    pub(super) fn legacy_persistent(&self) -> bool {
+        self.bar.visibility == BarVisibility::Always
+            && !self.bar.command.is_empty()
+            && !self.bar.layer()
+    }
+
+    pub(super) fn legacy_bar_visible(&self) -> bool {
+        !self.bar.layer()
+            && (self.leader_pressed_at.is_some() || self.legacy_persistent() || self.edge_revealed)
+    }
+
+    pub(super) fn panel_visible(&self) -> bool {
+        self.fullscreen.is_none()
+            && self.splash.is_none()
+            && self.space.snapshots.is_none()
+            && self.attachment.is_some()
+            && match self.bar.visibility {
+                BarVisibility::Always => true,
+                BarVisibility::Hidden => false,
+                BarVisibility::Leader => {
+                    self.leader_pressed_at.is_some() || self.bar_animation.status.target
+                }
+                BarVisibility::Auto => self.edge_revealed || self.bar_animation.status.target,
+            }
+    }
+
+    pub(super) fn panel_height(&self) -> i32 {
+        if self.bar.visibility == BarVisibility::Hidden || self.fullscreen.is_some() {
+            return 0;
+        }
+        self.configured_panel_height()
+    }
+
+    pub(super) fn configured_panel_height(&self) -> i32 {
+        if let Some(cfg) = &self.bar.panel {
+            let scale = self
+                .output
+                .as_ref()
+                .map_or(1., |o| o.current_scale().fractional_scale());
+            return (f64::from(cfg.appearance.height) * scale).round() as i32;
+        }
+        self.terminal_renderer
+            .as_ref()
+            .map_or(0, |r| r.tab_cell_height() as i32)
+    }
+
+    pub(super) fn update_bar_edge(&mut self, y: f64) {
+        if self.bar.visibility != BarVisibility::Auto {
+            return;
+        }
+        let scale = self
+            .output
+            .as_ref()
+            .map_or(1., |o| o.current_scale().fractional_scale());
+        let distance = match self.bar.position {
+            BarPosition::Top => y * scale,
+            BarPosition::Bottom => f64::from(self.output_size.1) - y * scale,
+        };
+        let visible = distance
+            <= if self.edge_revealed {
+                f64::from(self.panel_height()) + 2.
+            } else {
+                2. * scale
+            };
+        if visible != self.edge_revealed {
+            self.edge_revealed = visible;
+            if !self.bar.layer() {
+                self.queue_terminal_redraw();
+            }
+            self.request_redraw();
+        }
     }
 
     pub(super) fn animate_bar(&mut self, now: Instant) {
@@ -206,10 +384,23 @@ impl State {
         }
     }
 
+    pub(crate) fn animated_notice_y(&self, height: usize, opacity: f32) -> f64 {
+        let y = self.animated_bar_y(height, opacity);
+        if self.bar.layer() && self.panel_visible() {
+            let inset = f64::from(self.panel_height());
+            match self.bar.position {
+                BarPosition::Top => y + inset,
+                BarPosition::Bottom => y - inset,
+            }
+        } else {
+            y
+        }
+    }
+
     /// Animate the overlay from its configured physical screen edge.
     pub(crate) fn animated_bar_y(&self, height: usize, opacity: f32) -> f64 {
         let offset = height as f64 * f64::from(1.0 - opacity.clamp(0.0, 1.0));
-        match self.bar_position {
+        match self.bar.position {
             crate::config::BarPosition::Top => self.bar_y(height) - offset,
             crate::config::BarPosition::Bottom => self.bar_y(height) + offset,
         }

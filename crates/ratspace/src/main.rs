@@ -22,6 +22,7 @@ fn main() -> anyhow::Result<()> {
         .as_deref()
         .and_then(|s| s.to_str())
     {
+        Some("__spacebar") => return spacebar::bundled(),
         Some("__check-handoff-v1") => return compositor::state::upgrade::check(),
         Some("__adopt-handoff-v1") => return compositor::state::upgrade::adopt(),
         _ => {}

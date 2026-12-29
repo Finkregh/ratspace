@@ -126,17 +126,21 @@ delegate_cursor_shape!(State);
 
 /// Stores surface bookkeeping for each connected Wayland client.
 pub(super) struct ClientState {
+    pub(super) managed_panel: bool,
     connected: std::sync::Arc<AtomicUsize>,
     /// Smithay state associated with the client's compositor surfaces.
     compositor_state: CompositorClientState,
 }
 
 impl ClientState {
-    pub(super) fn new(connected: std::sync::Arc<AtomicUsize>) -> Self {
+    pub(super) fn new(connected: std::sync::Arc<AtomicUsize>, managed_panel: bool) -> Self {
         // The system Wayland backend does not call ClientData::initialized.
-        connected.fetch_add(1, Ordering::Relaxed);
+        if !managed_panel {
+            connected.fetch_add(1, Ordering::Relaxed);
+        }
         Self {
             connected,
+            managed_panel,
             compositor_state: Default::default(),
         }
     }
@@ -145,7 +149,9 @@ impl ClientState {
 /// Receives Wayland client connection and disconnection notifications.
 impl ClientData for ClientState {
     fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {
-        self.connected.fetch_sub(1, Ordering::Relaxed);
+        if !self.managed_panel {
+            self.connected.fetch_sub(1, Ordering::Relaxed);
+        }
     }
 }
 

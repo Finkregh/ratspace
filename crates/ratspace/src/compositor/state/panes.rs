@@ -136,7 +136,10 @@ impl State {
             .map(|_| "Snapshot")
             .or_else(|| self.link_hint())
             .or_else(|| self.notice.map(|(_, label)| label));
-        if self.leader_pressed_at.is_some() || notice.is_some() || self.tab_notice.is_some() {
+        if self.legacy_bar_visible()
+            || notice.is_some()
+            || (!self.bar.layer() && self.tab_notice.is_some())
+        {
             let show_status = self.bar_status_requested()
                 || self.bar_opacities_at(std::time::Instant::now()).1 > 0.0;
             self.terminal_renderer
@@ -247,11 +250,10 @@ impl State {
         if self.space.visible {
             return self.update_space_placements(true);
         }
-        let (cols, rows) = self.terminal_size();
         let pane_areas = self
             .multiplexer
             .as_ref()
-            .map(|multiplexer| multiplexer.arrange(Rect::new(0, 0, cols, rows)))
+            .map(|multiplexer| multiplexer.arrange(self.work_area()))
             .unwrap_or_default();
         for (pane_id, area) in pane_areas {
             let content_area = self.pane_style.inner_area(area);
@@ -322,7 +324,7 @@ impl State {
         }
         let point = (col, row).into();
         let (id, area) = multiplexer
-            .arrange(Rect::new(0, 0, cols, rows))
+            .arrange(self.work_area())
             .into_iter()
             .rev()
             .find(|(_, area)| area.contains(point))?;
@@ -374,7 +376,7 @@ impl State {
         let output_size = self.desktop.output_geometry(output)?.size;
         let (cols, rows) = self.terminal_size();
         let area = multiplexer
-            .arrange(Rect::new(0, 0, cols, rows))
+            .arrange(self.work_area())
             .into_iter()
             .find_map(|(id, area)| (id == pane_id).then_some(area))?;
         let project = |start: u16, length: u16, cells: u16, extent: i32| {
@@ -466,7 +468,11 @@ impl State {
             self.finish_space_animations()?;
         }
         let (cols, rows) = self.terminal_size();
-        let area = Rect::new(0, 0, cols, rows);
+        let area = if self.space.visible {
+            Rect::new(0, 0, cols, rows)
+        } else {
+            self.work_area()
+        };
         let Some(multiplexer) = &self.multiplexer else {
             return Ok(());
         };
@@ -487,7 +493,7 @@ impl State {
             .unwrap_or_else(|| SplitAxis::for_pane(active_area, self.output_size, (cols, rows)));
         let popup = match split {
             Split::Component(launch, Some(size)) => {
-                Some(size.cells((cols, rows), launch.name == "picker"))
+                Some(size.cells((area.width, area.height), launch.name == "picker"))
             }
             _ => None,
         };
@@ -580,7 +586,11 @@ impl State {
             .as_ref()
             .map_or(1, Multiplexer::active_tab_number);
         let (cols, rows) = self.terminal_size();
-        let area = Rect::new(0, 0, cols, rows);
+        let area = if self.space.visible {
+            Rect::new(0, 0, cols, rows)
+        } else {
+            self.work_area()
+        };
         let content_area = self.pane_style.inner_area(area);
         if content_area.width == 0 || content_area.height == 0 {
             return Ok(());
@@ -864,7 +874,7 @@ impl State {
             resume: false,
             confirm: false,
         };
-        let size = popup.cells(self.terminal_size(), false);
+        let size = popup.cells(self.popup_grid(), false);
         let content = self.pane_style.inner_area(Rect::new(0, 0, size.0, size.1));
         let id = mux.next_pane_id();
         let pane = Pane::spawn(

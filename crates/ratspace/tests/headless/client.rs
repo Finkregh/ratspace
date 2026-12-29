@@ -63,13 +63,27 @@ pub(super) fn output_scale(socket: UnixStream) -> i32 {
 }
 
 /// Firefox restores the maximized state before committing its first surface.
+#[allow(dead_code)] // Only headless sessions have no panel.
 pub(super) fn check_initial_size(socket: UnixStream, expected: (i32, i32)) {
+    check_window_sizes(socket, expected, expected);
+}
+
+pub(super) fn check_window_sizes(
+    socket: UnixStream,
+    maximized_size: (i32, i32),
+    fullscreen_size: (i32, i32),
+) {
     let connection = Connection::from_socket(socket).unwrap();
     let (registry, mut queue) = registry_queue_init::<Client>(&connection).unwrap();
     let q = queue.handle();
     let compositor: wl_compositor::WlCompositor = registry.bind(&q, 1..=1, ()).unwrap();
     let wm: xdg_wm_base::XdgWmBase = registry.bind(&q, 1..=1, ()).unwrap();
     for fullscreen in [false, true] {
+        let expected = if fullscreen {
+            fullscreen_size
+        } else {
+            maximized_size
+        };
         let surface = compositor.create_surface(&q, ());
         let xdg = wm.get_xdg_surface(&surface, &q, ());
         let window = xdg.get_toplevel(&q, ());

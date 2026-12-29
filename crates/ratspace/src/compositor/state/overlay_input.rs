@@ -72,7 +72,7 @@ impl State {
         if let Some(instance) = &block.instance {
             event["instance"] = serde_json::json!(instance);
         }
-        if let Some(source) = &mut self.status_provider {
+        if let Some(super::bar::Source::I3(source)) = &mut self.status_provider {
             source.provider.click(&event);
         }
         true
@@ -98,7 +98,7 @@ impl State {
                     self.overlay_pointer_buttons.insert(code);
                     return None;
                 }
-                if event.state() == ButtonState::Pressed && self.leader_pressed_at.is_some() {
+                if event.state() == ButtonState::Pressed && self.legacy_bar_visible() {
                     let button = match event.button() {
                         Some(MouseButton::Left) => 1,
                         Some(MouseButton::Middle) => 2,
@@ -141,7 +141,7 @@ impl State {
             }
             InputEvent::PointerAxis { event } => {
                 let point = self.pointer_location.unwrap_or((0.0, 0.0));
-                if self.leader_pressed_at.is_some() && self.status_hit(point).is_some() {
+                if self.legacy_bar_visible() && self.status_hit(point).is_some() {
                     let amount = event
                         .amount_v120(Axis::Vertical)
                         .or_else(|| event.amount(Axis::Vertical))

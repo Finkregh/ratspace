@@ -21,7 +21,7 @@ impl PaneHost {
         command.env("RATSPACE_PANE", id.external());
     }
 
-    fn set_workspace_env(&self, command: &mut Command) {
+    pub(crate) fn set_workspace_env(&self, command: &mut Command) {
         command
             .envs(&self.environment)
             .env_remove("WAYLAND_SOCKET")

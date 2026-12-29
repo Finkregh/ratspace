@@ -331,8 +331,7 @@ impl State {
         let Some(multiplexer) = &self.multiplexer else {
             return Vec::new();
         };
-        let (cols, rows) = self.terminal_size();
-        let mut arrangement = multiplexer.arrange(Rect::new(0, 0, cols, rows));
+        let mut arrangement = multiplexer.arrange(self.work_area());
         if let Some(source) = self.dragged_pane {
             if multiplexer.pane_is_floating(source) {
                 if let Some(preview) = self.drag_preview_area
