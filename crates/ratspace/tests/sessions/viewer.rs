@@ -1398,6 +1398,117 @@ fn closing_float_releases_its_shell_before_the_last_frame_fades() {
 }
 
 #[test]
+fn hover_focus_changes_after_delay_only_when_enabled() {
+    let home = Home::new();
+    let base = "compositor.animations.enabled = false\nbar.command = []";
+    home.config(&format!(
+        "{base}\npointer.hover_focus = false\npointer.hover_focus_delay_ms = 400"
+    ));
+    let info = home.run(&["open", "work", "--size", "800x480"]);
+    let peer = Viewer::attach(&info);
+    let focused = |id: &str| home.run(&["pane", "inspect", id])["focused"] == true;
+    peer.shortcut(57, false); // N
+    until(|| focused("pane-2"));
+    let motion = |x: f64, y: f64| {
+        peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x,y]}}}));
+    };
+    let center = |id: &str| {
+        let panes = home.run(&["pane", "list"]);
+        let panes = panes.as_array().unwrap();
+        let pane = panes.iter().find(|pane| pane["id"] == id).unwrap();
+        let value = |pane: &Value, key: &str| pane["geometry"][key].as_f64().unwrap();
+        let cols = panes
+            .iter()
+            .map(|pane| value(pane, "x") + value(pane, "width"))
+            .fold(0.0, f64::max);
+        let rows = panes
+            .iter()
+            .map(|pane| value(pane, "y") + value(pane, "height"))
+            .fold(0.0, f64::max);
+        (
+            (value(pane, "x") + value(pane, "width") / 2.0) / cols,
+            (value(pane, "y") + value(pane, "height") / 2.0) / rows,
+        )
+    };
+    let (one_x, one_y) = center("pane-1");
+    let (two_x, two_y) = center("pane-2");
+
+    // Off by default: hovering does not change focus.
+    motion(one_x, one_y);
+    std::thread::sleep(Duration::from_millis(450));
+    assert!(focused("pane-2"), "hover focus changed while disabled");
+
+    // Enabled with a delay: focus waits, then follows the pointer.
+    home.config(&format!(
+        "{base}\npointer.hover_focus = true\npointer.hover_focus_delay_ms = 400"
+    ));
+    home.run(&["reload"]);
+    motion(two_x, two_y);
+    motion(one_x, one_y);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(focused("pane-2"), "focus changed before the delay");
+    until(|| focused("pane-1"));
+
+    // Leaving before expiry cancels the pending focus change.
+    motion(two_x, two_y);
+    until(|| focused("pane-2"));
+    motion(one_x, one_y);
+    std::thread::sleep(Duration::from_millis(50));
+    motion(two_x, two_y);
+    std::thread::sleep(Duration::from_millis(450));
+    assert!(focused("pane-2"), "pending hover focus was not cancelled");
+
+    // Disabling on reload cancels a pending focus change.
+    motion(one_x, one_y);
+    home.config(&format!(
+        "{base}\npointer.hover_focus = false\npointer.hover_focus_delay_ms = 400"
+    ));
+    home.run(&["reload"]);
+    std::thread::sleep(Duration::from_millis(450));
+    assert!(
+        focused("pane-2"),
+        "reload did not cancel pending hover focus"
+    );
+}
+
+#[test]
+fn hover_focus_in_space_selects_without_raising() {
+    let home = Home::new();
+    home.config(
+        "compositor.animations.enabled = false\nbar.command = []\n\
+         pointer.hover_focus = true\npointer.hover_focus_delay_ms = 0",
+    );
+    let info = home.run(&["open", "work", "--size", "800x480"]);
+    let peer = Viewer::attach(&info);
+    let focused = |id: &str| home.run(&["pane", "inspect", id])["focused"] == true;
+    peer.shortcut(57, false); // N
+    until(|| focused("pane-2"));
+    home.run(&["mode", "space", "--fit"]);
+    let snapshot = || home.run(&["workspace", "snapshot"]);
+    until(|| snapshot()["mode"] == "space");
+    let layers = |snapshot: &Value| {
+        let mut layers: Vec<_> = snapshot["panes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|pane| {
+                Some((
+                    pane["id"].as_str()?.to_owned(),
+                    pane["space"]["z"].as_u64()?,
+                ))
+            })
+            .collect();
+        layers.sort_unstable();
+        layers
+    };
+    let before = layers(&snapshot());
+    peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[0.2,0.5]}}}));
+    until(|| focused("pane-1"));
+    until(|| home.run(&["pane", "inspect", "pane-1"])["space"]["selected"] == true);
+    assert_eq!(layers(&snapshot()), before, "hover focus reordered panes");
+}
+
+#[test]
 fn a_floating_terminal_owns_clicks_over_a_wayland_window() {
     let home = Home::new();
     home.config("compositor.animations.enabled = false");

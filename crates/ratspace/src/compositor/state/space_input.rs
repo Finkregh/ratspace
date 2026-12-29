@@ -350,6 +350,7 @@ impl State {
     fn space_motion(&mut self, location: (f64, f64), time: u32) {
         let old = self.pointer_location.unwrap_or(location);
         self.set_pointer_location(location);
+        self.update_hover_focus();
         if self.space.snapshots.is_some() {
             self.snapshot_motion(location);
             return;

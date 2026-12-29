@@ -105,6 +105,18 @@ layout = "fr" # or "de", "us(dvorak)"
 
 Shortcuts use unshifted characters. On AZERTY, rebind the tab shortcuts to the symbols on the number row.
 
+## Hover focus
+
+Focus normally changes when you click a pane or use a shortcut. To make focus follow the mouse, enable `hover_focus` under `[pointer]`. Focus changes after the pointer has been over a different pane for `hover_focus_delay_ms` milliseconds, from `0` to `5000`. A delay of `0` focuses immediately; the default is disabled with a delay of `0`.
+
+```toml
+[pointer]
+hover_focus = true
+hover_focus_delay_ms = 250
+```
+
+Moving to blank space keeps the current focus. Dragging or resizing, fullscreen, popups, exclusive layer menus and move/resize modes suppress hover focus. Run `ratspace reload` after changing these settings.
+
 ## Status bar
 
 Hold <kbd>Super</kbd> for tab numbers or <kbd>Super</kbd>+<kbd>Shift</kbd> for the full bar.

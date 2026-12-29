@@ -89,7 +89,7 @@ impl Default for BarConfig {
     }
 }
 
-/// Cursor and pointer settings for the TTY backend.
+/// Cursor, pointer and hover-focus settings.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub(crate) struct PointerConfig {
@@ -102,6 +102,10 @@ pub(crate) struct PointerConfig {
     pub(crate) mouse_acceleration: f64,
     /// Multiplier for continuous scrolling, independent of cursor acceleration.
     pub(crate) touchpad_scroll_speed: f64,
+    /// Change keyboard focus after hovering a different pane.
+    pub(crate) hover_focus: bool,
+    /// Delay in milliseconds before hover focus changes.
+    pub(crate) hover_focus_delay_ms: u64,
 }
 
 impl Default for PointerConfig {
@@ -112,6 +116,8 @@ impl Default for PointerConfig {
             touchpad_acceleration: 0.3,
             mouse_acceleration: 0.0,
             touchpad_scroll_speed: 1.5,
+            hover_focus: false,
+            hover_focus_delay_ms: 0,
         }
     }
 }

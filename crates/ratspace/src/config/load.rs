@@ -114,6 +114,10 @@ impl Config {
             (0.1..=10.0).contains(&self.pointer.touchpad_scroll_speed),
             "pointer.touchpad_scroll_speed must be between 0.1 and 10.0"
         );
+        anyhow::ensure!(
+            self.pointer.hover_focus_delay_ms <= 5000,
+            "pointer.hover_focus_delay_ms must be between 0 and 5000"
+        );
         if let Some(size) = self.pointer.cursor_size {
             anyhow::ensure!(
                 (8..=256).contains(&size),
@@ -203,6 +207,37 @@ mod tests {
             let error = load().unwrap_err();
             assert!(format!("{error:#}").contains("output.scale"));
         }
+    }
+
+    #[test]
+    fn hover_focus_delay_accepts_zero_to_five_seconds() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join(CONFIG_FILE);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let load = || Config::load_from([root.path().to_owned()]);
+        let defaults = load().unwrap();
+        assert!(!defaults.pointer.hover_focus);
+        assert_eq!(defaults.pointer.hover_focus_delay_ms, 0);
+        for ms in [0, 5000] {
+            fs::write(
+                &path,
+                format!("[pointer]\nhover_focus = true\nhover_focus_delay_ms = {ms}"),
+            )
+            .unwrap();
+            let config = load().unwrap();
+            assert!(config.pointer.hover_focus);
+            assert_eq!(config.pointer.hover_focus_delay_ms, ms);
+        }
+        fs::write(
+            &path,
+            "[pointer]\nhover_focus = true\nhover_focus_delay_ms = 5001",
+        )
+        .unwrap();
+        let error = load().unwrap_err();
+        assert!(
+            format!("{error:#}").contains("pointer.hover_focus_delay_ms"),
+            "{error:#}"
+        );
     }
 
     #[test]

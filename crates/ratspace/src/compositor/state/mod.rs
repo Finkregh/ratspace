@@ -56,6 +56,7 @@ mod focus;
 mod fullscreen;
 mod handlers;
 mod host_keyboard;
+mod hover_focus;
 mod layer_shell;
 mod meteor;
 mod notifications;
@@ -167,6 +168,12 @@ pub(crate) struct State {
     window_fade: Option<WindowFade>,
     /// Most recent pointer position in output logical coordinates.
     pointer_location: Option<(f64, f64)>,
+    /// Whether hovering a different pane changes focus.
+    hover_focus_enabled: bool,
+    /// Milliseconds the pointer must remain over a pane before focus changes.
+    hover_focus_delay_ms: u64,
+    /// Pane waiting for the hover delay to expire.
+    pending_hover: Option<hover_focus::PendingHover>,
     /// Only direct outputs draw a software cursor and own libinput devices.
     tty_pointer: Option<PointerReload>,
     cursor_image: smithay::input::pointer::CursorImageStatus,
@@ -463,6 +470,9 @@ impl State {
             terminal_visible_panes: HashSet::new(),
             window_fade: None,
             pointer_location: None,
+            hover_focus_enabled: config.pointer.hover_focus,
+            hover_focus_delay_ms: config.pointer.hover_focus_delay_ms,
+            pending_hover: None,
             tty_pointer: None,
             cursor_image: smithay::input::pointer::CursorImageStatus::default_named(),
             touchpad_scroll_speed: config.pointer.touchpad_scroll_speed,

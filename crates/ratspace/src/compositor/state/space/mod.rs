@@ -561,6 +561,7 @@ impl State {
     }
 
     pub(super) fn space_focus(&mut self, target: Option<Target>) {
+        self.pending_hover = None;
         self.shell_key_repeat = None;
         self.space.focus = target.clone();
         match target {
