@@ -36,10 +36,48 @@ position = "top" # top or bottom
 font_size = 22.0 # i3bar providers
 status_colors = "provider" # theme or provider
 
-# [spacebar]
-# left = ["tabs", "session", "remotes"]
-# center = ["activity"]
-# right = ["network", "volume", "battery", "clock"]
+[spacebar]
+integration = true
+left = ["tabs", "session", "remotes"]
+center = ["activity"]
+right = ["network", "memory", "disk", "volume", "battery", "clock"]
+details = ["layout", "panes", "pane"] # while holding the leader
+
+[spacebar.appearance]
+height = 30
+font = "monospace"
+font_size = 18.0
+spacing = 12
+stars = true
+background = "#111827"
+foreground = "#d6deeb"
+accent = "#f6c453"
+muted = "#91a4bc"
+success = "#a3be8c"
+warning = "#eca09a"
+
+[spacebar.tabs]
+layout_preview = true
+progress = true
+attention = true
+remote_colors = true
+
+[spacebar.activity]
+max_length = 40
+
+[spacebar.battery]
+format = "{icon} {percent}% {remaining}"
+warning = 20
+
+[spacebar.disk]
+paths = ["/"]
+format = "{path} {available} free"
+
+[spacebar.clock]
+format = "%a %d %b  %H:%M"
+
+[spacebar.i3status]
+command = ["i3status"]
 
 [notifications]
 enabled = true

@@ -9,12 +9,14 @@ pub struct Settings {
     pub left: Vec<String>,
     pub center: Vec<String>,
     pub right: Vec<String>,
+    pub details: Vec<String>,
     pub integration: bool,
     pub position: Position,
     pub appearance: Appearance,
     pub tabs: Tabs,
     pub clock: Clock,
     pub battery: Battery,
+    pub disk: Disk,
     pub activity: Activity,
     pub custom: BTreeMap<String, Custom>,
     pub i3status: Provider,
@@ -29,13 +31,15 @@ impl Default for Settings {
         Self {
             left: names("tabs session remotes"),
             center: names("activity"),
-            right: names("network volume battery clock"),
+            right: names("network memory disk volume battery clock"),
+            details: names("layout panes pane"),
             integration: true,
             position: Position::Top,
             appearance: Appearance::default(),
             tabs: Tabs::default(),
             clock: Clock::default(),
             battery: Battery::default(),
+            disk: Disk::default(),
             activity: Activity::default(),
             custom: BTreeMap::new(),
             i3status: Provider::default(),
@@ -64,6 +68,7 @@ pub struct Appearance {
     pub muted: String,
     pub success: String,
     pub warning: String,
+    pub stars: bool,
 }
 
 impl Default for Appearance {
@@ -71,14 +76,15 @@ impl Default for Appearance {
         Self {
             height: 30,
             font: "monospace".into(),
-            font_size: 16.0,
-            spacing: 14,
+            font_size: 18.0,
+            spacing: 12,
             background: "#111827".into(),
             foreground: "#d6deeb".into(),
             accent: "#f6c453".into(),
             muted: "#91a4bc".into(),
             success: "#a3be8c".into(),
             warning: "#eca09a".into(),
+            stars: true,
         }
     }
 }
@@ -89,6 +95,7 @@ pub struct Tabs {
     pub layout_preview: bool,
     pub progress: bool,
     pub attention: bool,
+    pub remote_colors: bool,
 }
 
 impl Default for Tabs {
@@ -97,6 +104,7 @@ impl Default for Tabs {
             layout_preview: true,
             progress: true,
             attention: true,
+            remote_colors: true,
         }
     }
 }
@@ -110,7 +118,7 @@ pub struct Clock {
 impl Default for Clock {
     fn default() -> Self {
         Self {
-            format: "%H:%M".into(),
+            format: "%a %d %b  %H:%M".into(),
         }
     }
 }
@@ -125,8 +133,24 @@ pub struct Battery {
 impl Default for Battery {
     fn default() -> Self {
         Self {
-            format: "{icon} {percent}%".into(),
+            format: "{icon} {percent}% {remaining}".into(),
             warning: 20,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Disk {
+    pub paths: Vec<String>,
+    pub format: String,
+}
+
+impl Default for Disk {
+    fn default() -> Self {
+        Self {
+            paths: names("/"),
+            format: "{path} {available} free".into(),
         }
     }
 }
@@ -192,17 +216,26 @@ fn merge(base: &mut toml::Table, overrides: toml::Table) {
 
 impl Settings {
     pub fn load(inline: toml::Table) -> Result<Self> {
+        Self::load_with_defaults(toml::Table::new(), inline)
+    }
+
+    /// The standalone file overrides packaged defaults, then explicit inline settings win.
+    pub fn load_with_defaults(defaults: toml::Table, inline: toml::Table) -> Result<Self> {
         let path = dirs::config_dir().map(|dir| dir.join("spacebar/config.toml"));
-        Self::from_path(path.as_deref(), inline)
+        Self::resolve(defaults, path.as_deref(), inline)
     }
 
     pub fn from_path(path: Option<&Path>, inline: toml::Table) -> Result<Self> {
-        let mut table = toml::Table::new();
+        Self::resolve(toml::Table::new(), path, inline)
+    }
+
+    fn resolve(mut table: toml::Table, path: Option<&Path>, inline: toml::Table) -> Result<Self> {
         if let Some(path) = path {
             match std::fs::read_to_string(path) {
                 Ok(data) => {
-                    table = toml::from_str(&data)
-                        .with_context(|| format!("parse {}", path.display()))?
+                    let user = toml::from_str(&data)
+                        .with_context(|| format!("parse {}", path.display()))?;
+                    merge(&mut table, user);
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
@@ -246,7 +279,7 @@ impl Settings {
                 "clock" | "battery" | "network" | "volume" | "cpu" | "memory" | "temperature"
                 | "disk" | "bluetooth" | "tabs" | "session" | "mode" | "layout" | "activity"
                 | "attention" | "remotes" | "notifications" | "costs" | "components" | "pane"
-                | "i3status" => {}
+                | "panes" | "i3status" => {}
                 other => {
                     let custom = other
                         .strip_prefix("custom.")
@@ -267,6 +300,7 @@ impl Settings {
             .iter()
             .chain(&self.center)
             .chain(&self.right)
+            .chain(&self.details)
             .map(String::as_str)
     }
 

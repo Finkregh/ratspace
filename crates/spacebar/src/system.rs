@@ -25,26 +25,85 @@ fn read(path: &Path, file: &str) -> Option<String> {
         .map(|s| s.trim().into())
 }
 
+fn remaining(path: &Path) -> Option<String> {
+    let get = |key| read(path, key)?.parse::<u64>().ok();
+    let seconds = get("time_to_empty_now").filter(|&s| s > 0).or_else(|| {
+        [("energy_now", "power_now"), ("charge_now", "current_now")]
+            .into_iter()
+            .find_map(|(amount, rate)| get(amount)?.checked_mul(3600)?.checked_div(get(rate)?))
+    })?;
+    let minutes = seconds / 60;
+    (1..=5999)
+        .contains(&minutes)
+        .then(|| format!("{}h{:02}", minutes / 60, minutes % 60))
+}
+
 fn battery(cfg: &Settings) -> Option<Item> {
     let path = first_device("/sys/class/power_supply", |p| {
-        read(p, "type").as_deref() == Some("Battery") && p.join("capacity").exists()
+        read(p, "type").as_deref() == Some("Battery")
+            && read(p, "scope").as_deref() != Some("Device")
+            && p.join("capacity").exists()
     })?;
     let percent = read(&path, "capacity")?.parse::<u8>().ok()?;
-    let charging = read(&path, "status").as_deref() == Some("Charging");
-    let icon = if charging { "+" } else { "▰" };
+    let status = read(&path, "status");
+    let charging = status.as_deref() == Some("Charging");
+    let icon = if charging { "⚡" } else { "▰" };
+    let time =
+        if status.as_deref() == Some("Discharging") && cfg.battery.format.contains("{remaining}") {
+            remaining(&path)
+        } else {
+            None
+        };
     let text = cfg
         .battery
         .format
         .replace("{icon}", icon)
-        .replace("{percent}", &percent.to_string());
+        .replace("{percent}", &percent.to_string())
+        .replace("{remaining}", time.as_deref().unwrap_or(""));
     Some(Item::new(
-        text,
+        text.trim(),
         if percent <= cfg.battery.warning && !charging {
             Tone::Warning
+        } else if charging {
+            Tone::Success
         } else {
             Tone::Normal
         },
     ))
+}
+
+fn disk(cfg: &Settings) -> Option<Item> {
+    let mut low = false;
+    let mut labels = Vec::new();
+    for path in &cfg.disk.paths {
+        let Ok(stats) = rustix::fs::statvfs(path.as_str()) else {
+            continue;
+        };
+        if stats.f_blocks == 0 {
+            continue;
+        }
+        let bytes = stats.f_bavail.saturating_mul(stats.f_frsize);
+        let available = if bytes >= 1 << 30 {
+            format!("{:.0}G", bytes as f64 / (1u64 << 30) as f64)
+        } else {
+            format!("{}M", bytes >> 20)
+        };
+        let used = 100 * stats.f_blocks.saturating_sub(stats.f_bfree) / stats.f_blocks;
+        low |= stats.f_bavail < stats.f_blocks / 20;
+        labels.push(
+            cfg.disk
+                .format
+                .replace("{available}", &available)
+                .replace("{percent}", &used.to_string())
+                .replace("{path}", path),
+        );
+    }
+    (!labels.is_empty()).then(|| {
+        Item::new(
+            labels.join("  "),
+            if low { Tone::Warning } else { Tone::Normal },
+        )
+    })
 }
 
 fn cpu(previous: &mut Option<(u64, u64)>) -> Option<String> {
@@ -79,7 +138,7 @@ fn memory() -> Option<String> {
             .ok()
     };
     Some(format!(
-        "{:.1} GiB",
+        "RAM {:.1}G",
         number("MemTotal:")?.saturating_sub(number("MemAvailable:")?) as f64 / 1048576.0
     ))
 }
@@ -93,13 +152,7 @@ fn sample(
     let text = match name {
         "cpu" => cpu(previous)?,
         "memory" => memory()?,
-        "disk" => {
-            let stats = rustix::fs::statvfs("/").ok()?;
-            format!(
-                "/ {}%",
-                100 * stats.f_blocks.saturating_sub(stats.f_bfree) / stats.f_blocks.max(1)
-            )
-        }
+        "disk" => return disk(cfg),
         "battery" => return battery(cfg),
         "network" => {
             let path = first_device("/sys/class/net", |p| {
@@ -178,7 +231,8 @@ pub fn start(
     let mut jobs = std::collections::BTreeMap::new();
     for name in cfg.modules() {
         let seconds = match name {
-            "cpu" | "memory" => 2,
+            "cpu" => 2,
+            "memory" => 10,
             "network" | "temperature" | "bluetooth" => 5,
             "battery" | "disk" => 30,
             "costs" | "notifications" if socket.is_some() => 5,

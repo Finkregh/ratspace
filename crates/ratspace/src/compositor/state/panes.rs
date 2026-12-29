@@ -129,13 +129,16 @@ impl State {
         let Some(multiplexer) = &self.multiplexer else {
             return Ok(());
         };
-        let notice = self
-            .space
-            .snapshots
-            .as_ref()
-            .map(|_| "Snapshot")
-            .or_else(|| self.link_hint())
-            .or_else(|| self.notice.map(|(_, label)| label));
+        let notice = if self.integrated_panel() {
+            self.link_hint()
+        } else {
+            self.space
+                .snapshots
+                .as_ref()
+                .map(|_| "Snapshot")
+                .or_else(|| self.link_hint())
+                .or_else(|| self.notice.map(|(_, label)| label))
+        };
         if self.legacy_bar_visible()
             || notice.is_some()
             || (!self.bar.layer() && self.tab_notice.is_some())

@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use smithay_client_toolkit::reexports::calloop::channel::SyncSender;
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, HashMap},
     io::{BufRead, BufReader, Read, Write},
     os::unix::net::UnixStream,
     path::Path,
@@ -79,6 +79,18 @@ fn list(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
+fn remote_color(remote: &Value) -> Option<[u8; 3]> {
+    let [r, g, b] = remote["color"].as_array()?.as_slice() else {
+        return None;
+    };
+    let channel = |v: &Value| u8::try_from(v.as_u64()?).ok();
+    Some([channel(r)?, channel(g)?, channel(b)?])
+}
+
+fn blend(accent: [u8; 3], remote: [u8; 3]) -> [u8; 3] {
+    std::array::from_fn(|i| accent[i].midpoint(remote[i]))
+}
+
 fn priority(s: &Value) -> u8 {
     match s["state"].as_str() {
         Some("blocked") => 4,
@@ -107,7 +119,7 @@ impl Workspace {
         let active = panes.iter().find(|p| p["active"] == true);
         let mut index = HashMap::with_capacity(panes.len());
         let mut reports = HashMap::new();
-        let mut remote = BTreeSet::new();
+        let mut remote = BTreeMap::new();
         let mut components = 0;
         let mut attention = 0;
         let mut best = 0;
@@ -117,7 +129,10 @@ impl Workspace {
             };
             index.insert(id, pane);
             if let Some(target) = pane["remote"]["target"].as_str() {
-                remote.insert((target, pane["remote"]["connected"] == false));
+                let info = &pane["remote"];
+                let offline = info["connected"] == false;
+                let color = remote_color(info);
+                remote.insert(target, (info["name"].as_str(), offline, color));
             }
             if pane["component"].is_string() {
                 components += 1;
@@ -185,15 +200,28 @@ impl Workspace {
             item.text = format!("! {attention}");
         }
         let mut tabs = vec![];
+        let accent = super::config::rgb(&config.appearance.accent).expect("validated color");
         for tab in list(&v["tabs"]) {
             let Some(id) = tab["id"].as_str() else {
                 continue;
             };
             let focused = tab["focused"] == true;
             if focused && let Some(layout) = tab["layout"].as_str() {
-                m.insert("layout".into(), vec![Item::new(layout, Tone::Muted)]);
+                m.insert(
+                    "layout".into(),
+                    vec![Item::new(layout.replace('-', " "), Tone::Muted)],
+                );
             }
             let ids = list(&tab["panes"]);
+            if focused {
+                let count = ids.len();
+                let label = if count == 1 {
+                    "1 pane".to_owned()
+                } else {
+                    format!("{count} panes")
+                };
+                m.insert("panes".into(), vec![Item::new(label, Tone::Muted)]);
+            }
             let report = ids
                 .iter()
                 .filter_map(|id| reports.get(id.as_str()?))
@@ -204,6 +232,17 @@ impl Workspace {
             )
             .click(action("tab.focus", id));
             item.selected = focused;
+            if config.tabs.remote_colors {
+                // Prefer the active remote, then the first remote in tab order.
+                let source = ids
+                    .iter()
+                    .filter_map(|id| index.get(id.as_str()?))
+                    .filter(|pane| pane["remote"].is_object())
+                    .min_by_key(|pane| pane["active"] != true);
+                if let Some(color) = source.and_then(|pane| remote_color(&pane["remote"])) {
+                    item.tone = Tone::Color(if focused { blend(accent, color) } else { color });
+                }
+            }
             if let Some(&(rank, tone, progress)) = report {
                 if config.tabs.attention && rank >= 3 {
                     item.text.push('!');
@@ -281,10 +320,18 @@ impl Workspace {
             "remotes".into(),
             remote
                 .into_iter()
-                .map(|(target, offline)| {
+                .map(|(target, (name, offline, color))| {
+                    let label = match (name, target.split_once(':')) {
+                        (Some(host), Some((_, session))) => format!("↗ {host}:{session}"),
+                        _ => format!("↗ {target}"),
+                    };
                     Item::new(
-                        format!("↗ {target}"),
-                        if offline { Tone::Warning } else { Tone::Muted },
+                        label,
+                        if offline {
+                            Tone::Warning
+                        } else {
+                            color.map_or(Tone::Muted, Tone::Color)
+                        },
                     )
                     .click(component("remotes"))
                 })
@@ -297,6 +344,27 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn remote_tabs_blend_the_selected_host_with_the_accent() {
+        let v = json!({
+            "mode":"multiplexer",
+            "tabs":[{"id":"a","number":"1","focused":true,"panes":["1","2"]},
+                    {"id":"b","number":"2","panes":["2"]}],
+            "panes":[{"id":"1","remote":{"target":"other:work","color":[90,150,240]}},
+                     {"id":"2","active":true,"remote":{"target":"server:work","name":"Dev","color":[244,100,101]}}]
+        });
+        let mut settings = Settings::default();
+        let w = Workspace::from_snapshot(&v, &settings);
+        assert_eq!(w.modules["tabs"][0].tone, Tone::Color([245, 148, 92]));
+        assert_eq!(w.modules["tabs"][1].tone, Tone::Color([244, 100, 101]));
+        assert_eq!(w.modules["remotes"][1].text, "↗ Dev:work");
+        assert_eq!(w.modules["panes"][0].text, "2 panes");
+        settings.tabs.remote_colors = false;
+        let w = Workspace::from_snapshot(&v, &settings);
+        assert_eq!(w.modules["tabs"][0].tone, Tone::Accent);
+        assert_eq!(w.modules["tabs"][1].tone, Tone::Muted);
+    }
+
     #[test]
     fn attention_outranks_work_and_links_to_its_pane() {
         let w = Workspace::from_snapshot(

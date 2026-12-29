@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use super::{Animation, State, status};
 use anyhow::{Result, anyhow};
 use smithay::reexports::calloop::{LoopHandle, RegistrationToken, channel::Event};
+use spacebar::PanelState;
 
 #[derive(Default)]
 struct Fade {
@@ -65,7 +66,8 @@ pub(super) enum Source {
 
 pub(super) struct Panel {
     child: Child,
-    control: Option<mpsc::SyncSender<bool>>,
+    control: Option<mpsc::SyncSender<PanelState<&'static str>>>,
+    sent: PanelState<&'static str>,
 }
 
 impl Drop for Panel {
@@ -113,20 +115,24 @@ impl Source {
         let mut panel = Panel {
             child: command.process_group(0).stdout(Stdio::null()).spawn()?,
             control: None,
+            sent: PanelState::default(),
         };
         if let Some(settings) = &bar.panel {
             let mut input = panel.child.stdin.take().unwrap();
             let config =
                 serde_json::to_string(&(settings, bar.visibility == BarVisibility::Always))?;
-            let (send, recv) = mpsc::sync_channel::<bool>(16);
+            let (send, recv) = mpsc::sync_channel(4);
             std::thread::Builder::new()
                 .name("spacebar-control".into())
                 .spawn(move || {
                     if writeln!(input, "{config}").is_err() {
                         return;
                     }
-                    for down in recv {
-                        if input.write_all(&[down as u8]).is_err() {
+                    for state in recv {
+                        let Ok(line) = serde_json::to_string(&state) else {
+                            break;
+                        };
+                        if writeln!(input, "{line}").is_err() {
                             break;
                         }
                     }
@@ -266,14 +272,50 @@ impl State {
     pub(super) fn set_leader_down(&mut self, down: bool) {
         let now = Instant::now();
         self.leader_pressed_at = down.then_some(now);
-        if let Some(Source::Layer(panel)) = &self.status_provider
-            && let Some(control) = &panel.control
-        {
-            let _ = control.try_send(down);
+        if self.integrated_panel() {
+            return;
         }
         self.bar_animation
             .tabs
             .set(down, now, self.bar_duration(down));
+    }
+
+    pub(super) fn integrated_panel(&self) -> bool {
+        self.bar.panel.as_ref().is_some_and(|cfg| cfg.integration)
+            && matches!(&self.status_provider, Some(Source::Layer(panel)) if panel.control.is_some())
+    }
+
+    fn panel_notice(&self) -> Option<&'static str> {
+        if self.space.snapshots.is_some() {
+            Some("Snapshot")
+        } else {
+            self.notice.map(|(_, label)| label)
+        }
+    }
+
+    pub(super) fn sync_panel(&mut self) {
+        if !self.integrated_panel() {
+            return;
+        }
+        let state = PanelState {
+            leader: self.leader_pressed_at.is_some(),
+            notice: self.panel_notice(),
+        };
+        let Some(Source::Layer(panel)) = &mut self.status_provider else {
+            return;
+        };
+        if state != panel.sent
+            && let Some(control) = &panel.control
+        {
+            match control.try_send(state) {
+                Ok(()) => panel.sent = state,
+                Err(mpsc::TrySendError::Full(_)) => return, // Retry the latest state next tick.
+                Err(mpsc::TrySendError::Disconnected(_)) => panel.control = None,
+            }
+            if self.bar.visibility != BarVisibility::Always {
+                self.request_redraw();
+            }
+        }
     }
 
     pub(super) fn set_bar_status(&mut self, visible: bool) -> bool {
@@ -298,18 +340,23 @@ impl State {
     }
 
     pub(super) fn panel_visible(&self) -> bool {
-        self.fullscreen.is_none()
-            && self.splash.is_none()
-            && self.space.snapshots.is_none()
-            && self.attachment.is_some()
-            && match self.bar.visibility {
-                BarVisibility::Always => true,
-                BarVisibility::Hidden => false,
-                BarVisibility::Leader => {
-                    self.leader_pressed_at.is_some() || self.bar_animation.status.target
-                }
-                BarVisibility::Auto => self.edge_revealed || self.bar_animation.status.target,
+        if self.fullscreen.is_some() || self.splash.is_some() || self.attachment.is_none() {
+            return false;
+        }
+        if self.integrated_panel() && self.panel_notice().is_some() {
+            return true;
+        }
+        if self.space.snapshots.is_some() {
+            return false;
+        }
+        match self.bar.visibility {
+            BarVisibility::Always => true,
+            BarVisibility::Hidden => false,
+            BarVisibility::Leader => {
+                self.leader_pressed_at.is_some() || self.bar_animation.status.target
             }
+            BarVisibility::Auto => self.edge_revealed || self.bar_animation.status.target,
+        }
     }
 
     pub(super) fn panel_height(&self) -> i32 {

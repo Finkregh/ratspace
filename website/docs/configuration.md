@@ -126,7 +126,9 @@ Shortcuts use unshifted characters. On AZERTY, rebind the tab shortcuts to the s
 
 ## Status bar
 
-Ratspace includes Spacebar. Click or scroll over a tab to switch, click an activity to focus its pane or hold the leader for details.
+Click a tab in Spacebar to switch or click an activity to focus its pane. Remote tabs use the color you chose in Remotes.
+
+Hold the leader to see the layout, pane count and focused app. Move, Resize and Snapshot appear beside the tabs.
 
 ```toml
 [bar]
@@ -136,7 +138,8 @@ position = "top"
 [spacebar]
 left = ["tabs", "session", "remotes"]
 center = ["activity"]
-right = ["network", "volume", "battery", "clock"]
+right = ["network", "memory", "disk", "volume", "battery", "clock"]
+details = ["layout", "panes", "pane"]
 ```
 
 Choose `always` to reserve space, `auto` to reveal the bar at the screen edge, `leader` to show it while holding the leader or `hidden` to disable it. Fullscreen hides the bar.

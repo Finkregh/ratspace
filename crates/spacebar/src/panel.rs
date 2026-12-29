@@ -31,7 +31,7 @@ use smithay_client_toolkit::{
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
 use std::{
-    io::Read,
+    io::BufRead,
     path::PathBuf,
     sync::mpsc,
     thread,
@@ -113,6 +113,7 @@ pub(super) fn run(settings: Settings, exclusive: bool, bundled: bool) -> Result<
                     | "attention"
                     | "components"
                     | "pane"
+                    | "panes"
             )
         })
     {
@@ -123,10 +124,11 @@ pub(super) fn run(settings: Settings, exclusive: bool, bundled: bool) -> Result<
         thread::Builder::new()
             .name("spacebar-control".into())
             .spawn(move || {
-                let mut input = std::io::stdin().lock();
-                let mut data = [0; 32];
-                while let Ok(n @ 1..) = input.read(&mut data) {
-                    if control.send(Update::Details(data[n - 1] != 0)).is_err() {
+                for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+                    let Ok(state) = serde_json::from_str(&line) else {
+                        break;
+                    };
+                    if control.send(Update::Panel(state)).is_err() {
                         return;
                     }
                 }
@@ -227,7 +229,11 @@ pub(super) fn run(settings: Settings, exclusive: bool, bundled: bool) -> Result<
                 .model
                 .modules
                 .insert("clock".into(), vec![Item::new(text, Tone::Normal)]);
-            let period = if fmt == "%H:%M" { 60000 } else { 1000 };
+            let period = if matches!(fmt.as_str(), "%H:%M" | "%a %d %b  %H:%M") {
+                60000
+            } else {
+                1000
+            };
             clock = Some(
                 now + Duration::from_millis(
                     (period - time.timestamp_millis().rem_euclid(period)) as u64,

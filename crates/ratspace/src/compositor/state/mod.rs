@@ -1004,6 +1004,9 @@ impl State {
     pub(crate) fn notice_overlay(
         &self,
     ) -> Option<(&MemoryRenderBuffer, (usize, usize), usize, f32)> {
+        if self.integrated_panel() && self.link_hint().is_none() {
+            return None;
+        }
         let (buffer, size, offset) = self.terminal_renderer.as_ref()?.notice_pixels();
         if self.space.snapshots.is_some() || self.link_hint().is_some() {
             return (size.0 > 0).then_some((buffer, size, offset, 1.0));

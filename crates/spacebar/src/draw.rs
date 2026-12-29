@@ -10,6 +10,9 @@ use ratatui::{
 use ratatui_smithay::RatatuiSmithay;
 use unicode_width::UnicodeWidthStr;
 
+mod stars;
+use stars::{Star, starfield};
+
 #[derive(Clone, PartialEq)]
 struct Run {
     item: Item,
@@ -61,28 +64,35 @@ fn layout(cols: u16, gap: u16, settings: &Settings, model: &Model) -> Vec<Run> {
     let inner = cols.saturating_sub(2 * edge);
     let mut left = model.items(&settings.left);
     let mut right = model.items(&settings.right);
-    if model.details {
-        for name in ["layout", "pane"] {
-            if !settings.has(name)
-                && let Some(items) = model.workspace.modules.get(name)
-            {
-                left.extend_from_slice(items);
-            }
-        }
-        if let Some(original) = model.modules.get("clock").and_then(|v| v.first())
-            && let Some(clock) = right.iter_mut().find(|i| *i == original)
-        {
-            clock.text = chrono::Local::now().format("%a %d %b  %H:%M").to_string();
-        }
+    let at = left
+        .iter()
+        .rposition(|i| matches!(i.action, Action::Api("tab.focus", _)))
+        .map_or(0, |i| i + 1);
+    if let Some(notice) = &model.panel.notice {
+        left.insert(at, Item::new(format!("✦ {notice}"), Tone::Accent));
     }
     let mut r = runs(&right, inner, gap);
-    let max_right = if left.is_empty() {
+    let max_right = if settings.left.is_empty() && !settings.integration {
         inner
     } else {
-        inner.saturating_sub((inner / 3).clamp(2, 18))
+        inner.saturating_sub((inner / 2).clamp(2, 44))
     };
-    while right.len() > 1 && (span(&r) > max_right || r.len() != right.len()) {
+    while right.len() > 1
+        && (span(&r) > max_right
+            || r.len() != right.len()
+            || r.last()
+                .is_some_and(|run| run.item.text != right.last().unwrap().text))
+    {
         right.remove(0);
+        r = runs(&right, inner, gap);
+    }
+    if span(&r) > max_right
+        && settings.clock.format == "%a %d %b  %H:%M"
+        && let [clock] = right.as_mut_slice()
+        && model.modules.get("clock").and_then(|v| v.first()) == Some(clock)
+        && let Some((_, time)) = clock.text.rsplit_once("  ")
+    {
+        clock.text = time.to_owned();
         r = runs(&right, inner, gap);
     }
     if left.iter().any(|i| i.selected) && span(&r) + gap >= inner {
@@ -90,7 +100,52 @@ fn layout(cols: u16, gap: u16, settings: &Settings, model: &Model) -> Vec<Run> {
     }
     let end = cols - edge - span(&r);
     let room = end.saturating_sub(edge + if r.is_empty() { 0 } else { gap });
-    let mut l = runs(&left, room, gap);
+    let middle_items = model.items(&settings.center);
+    let reserve = middle_items.first().map_or(0, |item| {
+        (item.text.width() as u16)
+            .min(item.limit)
+            .min(room / 3)
+            .min(24)
+    });
+    let left_room = if reserve > 0 && room > 24 {
+        room.saturating_sub(reserve + gap).max(1)
+    } else {
+        room
+    };
+    if model.panel.leader {
+        let mut details = model.items(&settings.details);
+        details.retain(|item| {
+            !left.contains(item)
+                && !middle_items.contains(item)
+                && !right.contains(item)
+                && model
+                    .panel
+                    .notice
+                    .as_ref()
+                    .is_none_or(|n| !n.eq_ignore_ascii_case(&item.text))
+        });
+        // Keep the session name anchored when there is room. On small screens,
+        // prioritize the layout over session and remote labels while held.
+        let available = left_room.saturating_sub(span(&runs(&left, left_room, gap)) + gap);
+        if details
+            .first()
+            .is_some_and(|item| item.text.width() > usize::from(available))
+        {
+            let after = at + usize::from(model.panel.notice.is_some());
+            left.splice(after..after, details);
+        } else {
+            left.extend(details);
+        }
+    }
+    let mut l = runs(&left, left_room, gap);
+    // Keep active mode labels readable even with a long row of tabs.
+    if model.panel.notice.is_some() && (l.len() <= at || l[at].item.text != left[at].text) {
+        left.retain(|i| i.selected || !matches!(i.action, Action::Api("tab.focus", _)));
+        for item in &mut left {
+            item.tiles.clear();
+        }
+        l = runs(&left, left_room, gap);
+    }
     // Drop miniatures first, then scroll the group to keep the current tab reachable.
     if let Some(active) = left.iter().position(|i| i.selected)
         && !l.iter().any(|r| r.item.selected)
@@ -102,16 +157,16 @@ fn layout(cols: u16, gap: u16, settings: &Settings, model: &Model) -> Vec<Run> {
         let mut width = left[active].text.width();
         while start > 0 {
             width += usize::from(gap) + left[start - 1].text.width();
-            if width > usize::from(room) {
+            if width > usize::from(left_room) {
                 break;
             }
             start -= 1;
         }
-        l = runs(&left[start..], room, gap);
+        l = runs(&left[start..], left_room, gap);
     }
     let start = edge + span(&l) + if l.is_empty() { 0 } else { gap };
     let mut center = runs(
-        &model.items(&settings.center),
+        &middle_items,
         end.saturating_sub(start + if r.is_empty() { 0 } else { gap }),
         gap,
     );
@@ -135,6 +190,7 @@ pub struct Painter {
     runs: Vec<Run>,
     cell: u32,
     palette: [[u8; 3]; 6],
+    stars: Vec<Star>,
 }
 
 impl Painter {
@@ -157,6 +213,11 @@ impl Painter {
             size: (width, height, scale),
             runs: vec![],
             cell: cw as u32,
+            stars: if a.stars {
+                starfield(width, height, scale as u32, bg, rgb(&a.muted)?)
+            } else {
+                vec![]
+            },
             palette: [
                 fg,
                 rgb(&a.muted)?,
@@ -232,11 +293,11 @@ impl Painter {
         for pixel in canvas.as_chunks_mut::<4>().0 {
             pixel.copy_from_slice(&[b, g, r, 255]);
         }
-        if self.runs.is_empty() {
-            return;
-        }
         let mut pixels = self.renderer.pixels().clone();
         let _ = pixels.render().draw(|bytes| {
+            if self.runs.is_empty() {
+                return Ok(vec![]);
+            }
             let stride = w as usize * 4;
             let rows = bytes.len() / stride;
             let offset = (h as usize).saturating_sub(rows) / 2 * stride;
@@ -252,6 +313,23 @@ impl Painter {
             Ok::<_, std::convert::Infallible>(vec![])
         });
         let unit = scale as u32;
+        // A star never touches a label. Its position is stable across partial repaints.
+        let mut runs = self.runs.iter().peekable();
+        for star in &self.stars {
+            while runs
+                .peek()
+                .is_some_and(|r| u32::from(r.end) * self.cell + 5 * unit <= star.x)
+            {
+                runs.next();
+            }
+            if runs
+                .peek()
+                .is_some_and(|r| u32::from(r.start) * self.cell <= star.x + 5 * unit)
+            {
+                continue;
+            }
+            star.paint(canvas, w, unit);
+        }
         for run in &self.runs {
             let item = &run.item;
             let left = run.start as u32 * self.cell;
@@ -271,7 +349,7 @@ impl Painter {
                     h.saturating_sub(2 * unit),
                     right - left,
                     2 * unit,
-                    Tone::Accent,
+                    item.tone,
                 );
             }
             if let Some(progress) = item.progress {
@@ -317,6 +395,50 @@ impl Painter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn workspace_details_and_modes_leave_the_clock_in_place() {
+        let cfg = Settings::default();
+        let mut model = Model::default();
+        model.update(crate::Update::Workspace(serde_json::json!({
+            "mode":"space","session":"work",
+            "tabs":[{"id":"a","number":"1","focused":true,"layout":"split","panes":["a"]}],
+            "panes":[{"id":"a","title":"vim","active":true,"statuses":[{"state":"working","message":"Testing"}]}]
+        })), &cfg);
+        for (name, text) in [
+            ("clock", "Tue 29 Dec  13:24"),
+            ("disk", "/ 50G free"),
+            ("battery", "▰ 87%"),
+        ] {
+            model
+                .modules
+                .insert(name.into(), vec![Item::new(text, Tone::Normal)]);
+        }
+        let status = |items: &[Run]| {
+            items
+                .iter()
+                .filter(|r| {
+                    ["Tue 29 Dec  13:24", "13:24", "/ 50G free", "▰ 87%"]
+                        .contains(&r.item.text.as_str())
+                })
+                .map(|r| (r.start, r.item.text.clone()))
+                .collect::<Vec<_>>()
+        };
+        for cols in 16..180 {
+            model.panel = Default::default();
+            let normal = layout(cols, 2, &cfg, &model);
+            model.panel.leader = true;
+            model.panel.notice = Some("Resize".into());
+            let details = layout(cols, 2, &cfg, &model);
+            assert_eq!(status(&normal), status(&details));
+            assert!(details.windows(2).all(|p| p[0].end <= p[1].start));
+            if cols >= 100 {
+                for label in ["✦ Resize", "split", "1 pane", "vim", "Testing"] {
+                    assert!(details.iter().any(|r| r.item.text == label), "{label}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn narrow_panels_keep_the_active_tab_visible() {
         let cfg = Settings::default();

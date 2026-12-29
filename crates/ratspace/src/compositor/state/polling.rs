@@ -23,7 +23,11 @@ impl State {
         self.animate_bar(now);
         if let Some((started, _)) = self.notice {
             let elapsed = started.elapsed();
-            if self.pane_mode.is_none()
+            if self.integrated_panel() {
+                if self.pane_mode.is_none() && elapsed >= Duration::from_millis(1800) {
+                    self.notice = None;
+                }
+            } else if self.pane_mode.is_none()
                 && self.leader_pressed_at.is_none()
                 && self.notice_visibility(now) <= 0.0
             {
@@ -33,6 +37,7 @@ impl State {
                 self.request_redraw();
             }
         }
+        self.sync_panel();
         if self.fullscreen.is_none() && self.space.visible {
             self.update_space_zoom()?;
             self.animate_space()?;

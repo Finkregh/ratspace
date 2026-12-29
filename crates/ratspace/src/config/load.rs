@@ -54,17 +54,23 @@ impl Config {
         };
         let mut settings: Table =
             toml::from_str(DEFAULT_CONFIG).context("parse built-in config")?;
-        let overrides: Table =
+        let mut overrides: Table =
             toml::from_str(&contents).with_context(|| format!("parse {}", path.display()))?;
         let position_set = overrides
             .get("bar")
             .and_then(|b| b.get("position"))
             .is_some();
+        // Keep inline overrides separate until Spacebar has loaded its own config.
+        let inline = match overrides.remove("spacebar") {
+            Some(Value::Table(table)) => table,
+            Some(_) => anyhow::bail!("expected a [spacebar] section in {}", path.display()),
+            None => Table::new(),
+        };
         apply_overrides(&mut settings, overrides);
         let mut config: Self = settings
             .try_into()
             .with_context(|| format!("parse {}", path.display()))?;
-        config.resolve_bar(position_set)?;
+        config.resolve_bar(position_set, inline)?;
         config
             .validate()
             .with_context(|| format!("invalid config {}", path.display()))?;
@@ -84,16 +90,17 @@ impl Config {
 
     pub(crate) fn builtin() -> Result<Self> {
         let mut config: Self = toml::from_str(DEFAULT_CONFIG).context("parse built-in config")?;
-        config.resolve_bar(false)?;
+        config.resolve_bar(false, Table::new())?;
         Ok(config)
     }
 
-    fn resolve_bar(&mut self, position_set: bool) -> Result<()> {
+    fn resolve_bar(&mut self, position_set: bool, inline: Table) -> Result<()> {
         if self.bar.visibility != super::BarVisibility::Hidden
             && self.bar.command == ["spacebar"]
             && self.bar.layer()
         {
-            let mut panel = spacebar::Settings::load(std::mem::take(&mut self.spacebar))?;
+            let mut panel =
+                spacebar::Settings::load_with_defaults(std::mem::take(&mut self.spacebar), inline)?;
             if position_set {
                 panel.position = self.bar.position;
             } else {
@@ -186,6 +193,13 @@ fn apply_overrides(settings: &mut Table, overrides: Table) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bundled_spacebar_matches_the_standalone_defaults() {
+        let config: Config = toml::from_str(DEFAULT_CONFIG).unwrap();
+        let panel = spacebar::Settings::from_path(None, config.spacebar).unwrap();
+        assert_eq!(panel, spacebar::Settings::default());
+    }
 
     #[test]
     fn first_config_overrides_only_the_settings_it_contains() {

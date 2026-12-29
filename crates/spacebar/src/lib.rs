@@ -72,10 +72,17 @@ impl Item {
     }
 }
 
+/// Small event-driven updates from the session host to its bundled panel.
+#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct PanelState<S = String> {
+    pub leader: bool,
+    pub notice: Option<S>,
+}
+
 enum Update {
     Module(String, Option<Item>),
     Workspace(Value),
-    Details(bool),
+    Panel(PanelState),
     Exit,
 }
 
@@ -83,7 +90,7 @@ enum Update {
 struct Model {
     workspace: Workspace,
     modules: HashMap<String, Vec<Item>>,
-    details: bool,
+    panel: PanelState,
     finished: Option<Instant>,
     hide_finished: bool,
 }
@@ -107,7 +114,7 @@ impl Model {
             Update::Module(name, item) => {
                 self.modules.insert(name, item.into_iter().collect());
             }
-            Update::Details(pressed) => self.details = pressed,
+            Update::Panel(state) => self.panel = state,
             Update::Exit => {}
         }
     }
@@ -129,8 +136,8 @@ impl Model {
     }
 }
 
-/// A bundled client receives its validated settings once and then one byte per
-/// leader transition. EOF also stops it if its session host disappears.
+/// A bundled client receives its validated settings once and then one
+/// state change per line. EOF stops it if its session host disappears.
 pub fn bundled() -> Result<()> {
     let mut line = String::new();
     std::io::stdin().lock().read_line(&mut line)?;

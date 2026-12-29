@@ -2,7 +2,7 @@
 
 A single-line status bar for Wayland compositors with layer-shell support. Ratspace includes Spacebar in its binary and starts it when you attach a graphical viewer.
 
-Click a tab or scroll over the numbers to switch tabs. Tiny rectangles show how the panes are arranged. Click the session name or a remote to open its component. Click a progress message or approval request to focus the relevant pane. Hold the leader to see the layout, focused pane and date.
+Click a tab or scroll over the numbers to switch tabs. Tiny rectangles show how the panes are arranged. Click the session name or a remote to open its component. Click a progress message or approval request to focus the relevant pane. Hold the leader for the layout, pane count and focused app. The clock stays put. Tabs with remote panes use the color you chose in Remotes, blended with the accent on the active tab.
 
 ## Inside Ratspace
 
@@ -15,15 +15,18 @@ visibility = "always" # always, auto, leader or hidden
 position = "top"      # top or bottom
 
 [spacebar]
+integration = true
 left = ["tabs", "session", "remotes"]
 center = ["activity"]
-right = ["network", "volume", "battery", "clock"]
+right = ["network", "memory", "disk", "volume", "battery", "clock"]
+details = ["layout", "panes", "pane"] # while holding the leader
 
 [spacebar.appearance]
 height = 30
 font = "monospace"
-font_size = 16.0
-spacing = 14
+font_size = 18.0
+spacing = 12
+stars = true
 background = "#111827"
 foreground = "#d6deeb"
 accent = "#f6c453"
@@ -35,17 +38,27 @@ warning = "#eca09a"
 layout_preview = true
 progress = true
 attention = true
+remote_colors = true
 
 [spacebar.activity]
 max_length = 40
 
 [spacebar.battery]
-format = "{icon} {percent}%"
+format = "{icon} {percent}% {remaining}"
 warning = 20
 
+[spacebar.disk]
+paths = ["/"]
+format = "{path} {available} free"
+
 [spacebar.clock]
-format = "%H:%M"
+format = "%a %d %b  %H:%M"
+
+[spacebar.i3status]
+command = ["i3status"]
 ```
+
+Move, Resize, Snapshot and layout changes appear next to the tabs. Set `details = []` to skip extra details on leader press. Set `stars = false` under `[spacebar.appearance]` for a plain background.
 
 With `always`, tiled panes leave room for the bar. With `auto`, move the pointer to the configured edge to reveal it. With `leader`, hold the leader to see it. Both overlay modes leave the layout alone. Use `hidden` to disable the bar.
 
@@ -72,12 +85,14 @@ format = "%a %d %b  %H:%M"
 
 | Group | Names |
 | --- | --- |
-| Workspace | `tabs`, `session`, `remotes`, `layout`, `mode`, `pane`, `components` |
+| Workspace | `tabs`, `session`, `remotes`, `layout`, `mode`, `pane`, `panes`, `components` |
 | Reports | `activity`, `attention`, `notifications`, `costs` |
 | System | `network`, `volume`, `battery`, `clock`, `cpu`, `memory`, `temperature`, `disk`, `bluetooth` |
 | External | `i3status`, `custom.NAME` |
 
 Workspace modules use `RATSPACE_SOCKET` when available. Volume listens to PulseAudio or PipeWire's Pulse server. Modules without a data source disappear.
+
+For another disk, use `paths = ["/", "/drv2"]` under `[spacebar.disk]`. Use `{available}` for free space or `{percent}%` for space used. Battery time appears when the device reports a discharge rate or a time estimate.
 
 To mix i3bar blocks and scripts with Spacebar modules, add them to a list. Only use commands you trust. Spacebar runs custom commands with `sh -c` and reads their text output. The interval is in seconds.
 
