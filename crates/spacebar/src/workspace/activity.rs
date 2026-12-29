@@ -120,8 +120,16 @@ impl Activity {
         self.rank = rank;
     }
 
-    pub(super) fn into_item(self, limit: u16) -> Option<Item> {
+    pub(super) fn into_item(self, limit: u16, previews: bool) -> Option<Item> {
         let mut item = self.item?;
+        if previews {
+            let name = match self.rank {
+                Priority::Approval => "Approval requested",
+                Priority::Blocked => "Needs attention",
+                _ => "In progress",
+            };
+            item.preview = Some(super::Preview::Detail(name.into(), item.text.clone()).into());
+        }
         item.limit = limit;
         Some(item)
     }

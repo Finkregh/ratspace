@@ -10,6 +10,8 @@ In Ratspace, hold the leader to see a map of your panes. Click a miniature to fo
 
 A green dot under a tab marks recent terminal output. A pulsing dot marks a running task. A check mark means it finished and an exclamation mark means it failed or needs attention.
 
+Hover over a tab or remote to see its panes, or the session name for a list of tabs. Hover over a task or live component to read a longer summary.
+
 Hover over the clock for a calendar, volume for the output device or battery for the remaining charge. Disk shows usage and free space. Network shows received and sent totals. Add `"cpu"`, `"memory"` or `"temperature"` to any section to see the last minute of readings on hover.
 
 Set `previews = false` under `[spacebar.appearance]` to turn off previews, or `animate_previews = false` to skip the animation.

@@ -8,7 +8,7 @@ use ratatui::{
     symbols::Marker,
     text::Line,
     widgets::{
-        Axis, Chart, Dataset, GraphType, LineGauge, List, Widget,
+        Axis, Chart, Dataset, GraphType, LineGauge, List, Paragraph, Widget, Wrap,
         calendar::{CalendarEventStore, Monthly},
     },
 };
@@ -33,6 +33,7 @@ pub(super) enum Preview {
         points: Vec<(f64, f64)>,
     },
     List(String, Vec<String>),
+    Detail(String, String),
 }
 
 #[derive(Default)]
@@ -78,6 +79,14 @@ fn heading(buf: &mut Buffer, row: u16, title: &str, value: &str, color: Color) {
     value.render(area, buf);
 }
 
+fn wrapped(text: &str) -> Paragraph<'_> {
+    Paragraph::new(text).wrap(Wrap { trim: true })
+}
+
+fn meter_height(row: &Meter) -> u16 {
+    2 + wrapped(&row.caption).line_count(29).clamp(1, 2) as u16
+}
+
 impl Preview {
     pub fn size(&self) -> (u16, u16) {
         match self {
@@ -85,7 +94,14 @@ impl Preview {
                 24,
                 calendar(*date, Color::Reset, Color::Reset, Color::Reset).height(),
             ),
-            Self::Meters(rows) => (31, (rows.len() as u16 * 4).saturating_sub(1)),
+            Self::Meters(rows) => (
+                31,
+                rows.iter()
+                    .map(|r| meter_height(r) + 1)
+                    .sum::<u16>()
+                    .saturating_sub(1),
+            ),
+            Self::Detail(_, text) => (32, 1 + wrapped(text).line_count(30).clamp(1, 6) as u16),
             Self::Trend { .. } => (32, 7),
             Self::List(_, rows) => (32, rows.len() as u16 + 1),
         }
@@ -105,8 +121,8 @@ impl Preview {
                 );
             }
             Self::Meters(rows) => {
-                for (index, row) in rows.iter().enumerate() {
-                    let y = index as u16 * 4;
+                let mut y = 0;
+                for row in rows {
                     let highlight = color(row.tone);
                     heading(buf, y, &row.name, &format!("{}%", row.percent), highlight);
                     LineGauge::default()
@@ -117,9 +133,11 @@ impl Preview {
                         .filled_style(Style::new().fg(highlight))
                         .unfilled_style(Style::new().fg(muted))
                         .render(Rect::new(0, y + 1, width - 1, 1), buf);
-                    Line::from(row.caption.as_str())
+                    let height = meter_height(row);
+                    wrapped(&row.caption)
                         .fg(muted)
-                        .render(Rect::new(1, y + 2, width - 2, 1), buf);
+                        .render(Rect::new(1, y + 2, width - 2, height - 2), buf);
+                    y += height + 1;
                 }
             }
             Self::Trend {
@@ -168,6 +186,13 @@ impl Preview {
                             .style(Style::new().fg(muted)),
                     )
                     .render(Rect::new(1, 1, width - 2, 6), buf);
+            }
+            Self::Detail(title, text) => {
+                Line::from(title.as_str())
+                    .bold()
+                    .fg(accent)
+                    .render(Rect::new(1, 0, width - 2, 1), buf);
+                wrapped(text).render(Rect::new(1, 1, width - 2, buf.area.height - 1), buf);
             }
             Self::List(title, rows) => {
                 Line::from(title.as_str())

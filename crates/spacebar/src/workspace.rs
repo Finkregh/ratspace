@@ -1,5 +1,9 @@
 //! Ratspace is an optional client of the public, version-independent JSON API.
 mod activity;
+mod details;
+
+use crate::preview::Preview;
+use details::Overview;
 
 use super::{Action, Item, Settings, Tile, Tone, Update};
 use anyhow::{Context, Result, ensure};
@@ -150,6 +154,10 @@ fn summaries(panes: &[Value], config: &Settings) -> HashMap<String, Vec<Item>> {
                 .push_str(&remote_label(target, remote["name"].as_str()));
             item.tone = remote_color(remote).map_or(Tone::Muted, Tone::Color);
         }
+        if config.appearance.previews && text.is_some() {
+            let title = super::config::component_label(name).unwrap_or(name);
+            item.preview = Some(Preview::Detail(title.into(), item.text.clone()).into());
+        }
         modules.entry(module.into()).or_default().push(item);
     }
     for name in config.modules() {
@@ -164,6 +172,13 @@ fn summaries(panes: &[Value], config: &Settings) -> HashMap<String, Vec<Item>> {
     modules
 }
 
+struct Remote<'a> {
+    name: Option<&'a str>,
+    offline: bool,
+    color: Option<[u8; 3]>,
+    panes: Overview,
+}
+
 impl Workspace {
     pub fn from_snapshot(v: &Value, config: &Settings) -> Self {
         if v.is_null() || v["mode"] == "splash" {
@@ -171,6 +186,9 @@ impl Workspace {
         }
         let panes = list(&v["panes"]);
         let mut m = summaries(panes, config);
+        let previews = config.appearance.previews;
+        let apps = details::apps(v);
+        let mut session = Overview::default();
         let active = panes.iter().find(|p| p["active"] == true);
         let mut index = HashMap::with_capacity(panes.len());
         let mut reports = HashMap::new();
@@ -190,7 +208,15 @@ impl Workspace {
                 let info = &pane["remote"];
                 let offline = info["connected"] == false;
                 let color = remote_color(info);
-                remote.insert(target, (info["name"].as_str(), offline, color));
+                let entry = remote.entry(target).or_insert_with(|| Remote {
+                    name: info["name"].as_str(),
+                    offline,
+                    color,
+                    panes: Overview::default(),
+                });
+                if previews {
+                    entry.panes.pane(pane, apps.get(id).copied());
+                }
             }
             if pane["component"].is_string() {
                 components += 1;
@@ -235,7 +261,7 @@ impl Workspace {
             }
             reports.insert(id, (rank, tone, progress));
         }
-        if let Some(item) = activity.into_item(config.activity.max_length) {
+        if let Some(item) = activity.into_item(config.activity.max_length, previews) {
             m.insert("activity".into(), vec![item]);
         }
         if let Some((_, tone, id)) = attention_target {
@@ -277,6 +303,24 @@ impl Workspace {
             )
             .click(action("tab.focus", id));
             item.selected = focused;
+            if previews {
+                let name = format!("Tab {}", item.text);
+                let layout = tab["layout"].as_str().unwrap_or_default().replace('-', " ");
+                let mut overview = Overview::default();
+                for id in ids.iter().filter_map(Value::as_str) {
+                    if let Some(pane) = index.get(id) {
+                        overview.pane(pane, apps.get(id).copied());
+                    }
+                }
+                let title = if layout.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{name} · {layout}")
+                };
+                item = item.preview(overview.preview(&title));
+                let unit = if ids.len() == 1 { "pane" } else { "panes" };
+                session.push(&format!("{name}    {} {unit}", ids.len()));
+            }
             if config.tabs.remote_colors {
                 // Prefer the active remote, then the first remote in tab order.
                 let source = ids
@@ -367,20 +411,16 @@ impl Workspace {
             ],
         );
         if let Some(name) = v["session"].as_str() {
-            m.insert(
-                "session".into(),
-                vec![Item::new(name, Tone::Normal).click(component("sessions"))],
-            );
+            let mut item = Item::new(name, Tone::Normal).click(component("sessions"));
+            if previews {
+                item = item.preview(session.preview(name));
+            }
+            m.insert("session".into(), vec![item]);
         }
         if let Some(pane) = active {
-            let title = list(&v["apps"])
-                .iter()
-                .find(|app| {
-                    app["pane"] == pane["id"]
-                        && app["frontmost"] == true
-                        && app["hidden_by_terminal"] != true
-                })
-                .and_then(|app| app["app_id"].as_str())
+            let title = pane["id"]
+                .as_str()
+                .and_then(|id| apps.get(id).copied())
                 .or_else(|| pane["component"].as_str())
                 .or_else(|| pane["title"].as_str());
             if let Some(title) = title {
@@ -404,17 +444,24 @@ impl Workspace {
             "remotes".into(),
             remote
                 .into_iter()
-                .map(|(target, (name, offline, color))| {
-                    let label = format!("↗ {}", remote_label(target, name));
-                    Item::new(
-                        label,
-                        if offline {
-                            Tone::Warning
+                .map(|(target, remote)| {
+                    let label = remote_label(target, remote.name);
+                    let tone = if remote.offline {
+                        Tone::Warning
+                    } else {
+                        remote.color.map_or(Tone::Muted, Tone::Color)
+                    };
+                    let mut item =
+                        Item::new(format!("↗ {label}"), tone).click(component("remotes"));
+                    if previews {
+                        let state = if remote.offline {
+                            "Offline"
                         } else {
-                            color.map_or(Tone::Muted, Tone::Color)
-                        },
-                    )
-                    .click(component("remotes"))
+                            "Connected"
+                        };
+                        item = item.preview(remote.panes.preview(&format!("{label} · {state}")));
+                    }
+                    item
                 })
                 .collect(),
         );
@@ -425,6 +472,33 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn previews_follow_visible_apps_and_omit_hidden_windows() {
+        let v = json!({
+            "session":"home",
+            "tabs":[{"id":"tab-1","number":"1","layout":"split","panes":["a","b","c"]}],
+            "panes":[{"id":"a","title":"Shell"},{"id":"b","title":"Editor","remote":{"target":"server:work"}},{"id":"c","title":"~"}],
+            "apps":[{"pane":"a","frontmost":true,"app_id":"Firefox"},
+                    {"pane":"b","frontmost":true,"app_id":"Hidden","hidden_by_terminal":true}]
+        });
+        let mut cfg = Settings::default();
+        let w = Workspace::from_snapshot(&v, &cfg);
+        let rows = |name: &str| {
+            let Some(crate::preview::Preview::List(_, rows)) =
+                w.modules[name][0].preview.as_deref()
+            else {
+                panic!("missing preview")
+            };
+            rows.clone()
+        };
+        assert_eq!(rows("tabs"), ["Firefox", "Editor", "Shell · ~"]);
+        assert_eq!(rows("remotes"), ["Editor"]);
+        assert_eq!(rows("session"), ["Tab 1    3 panes"]);
+        cfg.appearance.previews = false;
+        let w = Workspace::from_snapshot(&v, &cfg);
+        assert!(w.modules["tabs"][0].preview.is_none());
+    }
+
     #[test]
     fn summaries_follow_instances_across_machines_and_tabs() {
         let mut v = json!({"panes":[
@@ -440,6 +514,9 @@ mod tests {
         assert_eq!(live.len(), 3);
         assert_eq!(live[0].text, "$3.14");
         assert_eq!(live[1].text, "≈ $100.00 · Dev:work");
+        assert!(
+            matches!(live[1].preview.as_deref(), Some(Preview::Detail(title, _)) if title == "Costs")
+        );
         assert_eq!(live[1].tone, Tone::Color([90, 150, 240]));
         assert_eq!(live[1].action, action("component.popup", "pane-7"));
 
