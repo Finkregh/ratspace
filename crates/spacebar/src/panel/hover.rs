@@ -106,7 +106,7 @@ impl Drop for Card {
 
 impl Panel {
     pub(super) fn sync_hover(&mut self, now: Instant) {
-        let target = if self.settings.appearance.previews
+        let target = if self.settings.theme.previews
             && self.hover.subs.is_some()
             && !(self.model.panel.leader && self.settings.tabs.minimap)
             && self.pressed.is_none()
@@ -123,7 +123,7 @@ impl Panel {
     pub(super) fn draw_hover(&mut self, qh: &QueueHandle<Self>, now: Instant) -> Result<()> {
         let opacity = self
             .hover
-            .advance(now, self.settings.appearance.animate_previews);
+            .advance(now, self.settings.theme.animate_previews);
         let parent = self.layer.wl_surface();
         if opacity == 0. && self.hover.target.is_none() {
             if let Some(card) = &mut self.hover.card {
@@ -137,7 +137,7 @@ impl Panel {
         let Some(painter) = self.painter.as_ref() else {
             return Ok(());
         };
-        let a = &self.settings.appearance;
+        let a = &self.settings.theme;
         let scale = self.scale;
         let fg = painter.color(Tone::Normal);
         let bg = crate::rgb(&a.background)?;

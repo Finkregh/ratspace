@@ -12,7 +12,7 @@ pub struct Settings {
     pub details: Vec<String>,
     pub integration: bool,
     pub position: Position,
-    pub appearance: Appearance,
+    pub theme: Theme,
     pub tabs: Tabs,
     pub clock: Clock,
     pub battery: Battery,
@@ -55,7 +55,7 @@ impl Default for Settings {
             details: names("layout panes pane"),
             integration: true,
             position: Position::Top,
-            appearance: Appearance::default(),
+            theme: Theme::default(),
             tabs: Tabs::default(),
             clock: Clock::default(),
             battery: Battery::default(),
@@ -77,7 +77,7 @@ pub enum Position {
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct Appearance {
+pub struct Theme {
     pub height: u32,
     pub font: String,
     pub font_size: f32,
@@ -94,7 +94,7 @@ pub struct Appearance {
     pub animate_previews: bool,
 }
 
-impl Default for Appearance {
+impl Default for Theme {
     fn default() -> Self {
         Self {
             height: 36,
@@ -278,7 +278,7 @@ impl Settings {
     }
 
     pub fn validate(&self) -> Result<()> {
-        let a = &self.appearance;
+        let a = &self.theme;
         ensure!(
             (12..=256).contains(&a.height)
                 && (6.0..=a.height as f32).contains(&a.font_size)
@@ -346,13 +346,13 @@ mod tests {
     #[test]
     fn inline_values_override_individual_fields() {
         let mut base: toml::Table =
-            toml::from_str("left = ['clock']\n[appearance]\nspacing=20\nheight=32").unwrap();
+            toml::from_str("left = ['clock']\n[theme]\nspacing=20\nheight=32").unwrap();
         merge(
             &mut base,
-            toml::from_str("left = []\n[appearance]\nheight=36").unwrap(),
+            toml::from_str("left = []\n[theme]\nheight=36").unwrap(),
         );
         let c = Settings::from_path(None, base).unwrap();
-        assert_eq!((c.appearance.height, c.appearance.spacing), (36, 20));
+        assert_eq!((c.theme.height, c.theme.spacing), (36, 20));
         assert!(c.left.is_empty());
     }
 
@@ -362,8 +362,8 @@ mod tests {
             "left = ['custom.x']",
             "left = ['what']",
             "clock.format = '%Q'",
-            "appearance.accent = 'λ'",
-            "appearance.height = 0",
+            "theme.accent = 'λ'",
+            "theme.height = 0",
         ] {
             assert!(Settings::from_path(None, toml::from_str(text).unwrap()).is_err());
         }

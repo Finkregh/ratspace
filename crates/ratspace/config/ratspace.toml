@@ -43,7 +43,7 @@ center = ["live", "activity"]
 right = ["network", "memory", "disk", "volume", "battery", "clock"]
 details = ["layout", "panes", "pane"] # while holding the leader
 
-[spacebar.appearance]
+[spacebar.theme]
 height = 36
 font = "monospace"
 font_size = 24.0

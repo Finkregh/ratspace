@@ -230,7 +230,7 @@ pub struct Painter {
 
 impl Painter {
     pub fn new(cfg: &Settings, width: u32, height: u32, scale: i32) -> Result<Self> {
-        let a = &cfg.appearance;
+        let a = &cfg.theme;
         let bg = rgb(&a.background)?;
         let fg = rgb(&a.foreground)?;
         let mut renderer = RatatuiSmithay::new(
@@ -297,8 +297,8 @@ impl Painter {
 
     pub fn update(&mut self, settings: &Settings, model: &Model) -> Result<Option<(i32, i32)>> {
         let (cols, _) = self.renderer.cell_size();
-        let gap = (u32::from(settings.appearance.spacing) * self.size.2 as u32).div_ceil(self.cell)
-            as u16;
+        let gap =
+            (u32::from(settings.theme.spacing) * self.size.2 as u32).div_ceil(self.cell) as u16;
         let next = layout(cols, gap, settings, model);
         // Preview-only changes (like a new sample at the same percentage)
         // update the hit targets without invalidating the bar's pixels.

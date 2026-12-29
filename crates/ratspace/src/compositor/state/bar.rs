@@ -420,7 +420,7 @@ impl State {
                 .output
                 .as_ref()
                 .map_or(1., |o| o.current_scale().fractional_scale());
-            return (f64::from(cfg.appearance.height) * scale).round() as i32;
+            return (f64::from(cfg.theme.height) * scale).round() as i32;
         }
         self.terminal_renderer
             .as_ref()

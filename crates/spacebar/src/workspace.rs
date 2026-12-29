@@ -154,7 +154,7 @@ fn summaries(panes: &[Value], config: &Settings) -> HashMap<String, Vec<Item>> {
                 .push_str(&remote_label(target, remote["name"].as_str()));
             item.tone = remote_color(remote).map_or(Tone::Muted, Tone::Color);
         }
-        if config.appearance.previews && text.is_some() {
+        if config.theme.previews && text.is_some() {
             let title = super::config::component_label(name).unwrap_or(name);
             item.preview = Some(Preview::Detail(title.into(), item.text.clone()).into());
         }
@@ -186,7 +186,7 @@ impl Workspace {
         }
         let panes = list(&v["panes"]);
         let mut m = summaries(panes, config);
-        let previews = config.appearance.previews;
+        let previews = config.theme.previews;
         let apps = details::apps(v);
         let mut session = Overview::default();
         let active = panes.iter().find(|p| p["active"] == true);
@@ -271,7 +271,7 @@ impl Workspace {
             );
         }
         let mut tabs = vec![];
-        let accent = super::config::rgb(&config.appearance.accent).expect("validated color");
+        let accent = super::config::rgb(&config.theme.accent).expect("validated color");
         for tab in list(&v["tabs"]) {
             let Some(id) = tab["id"].as_str() else {
                 continue;
@@ -494,7 +494,7 @@ mod tests {
         assert_eq!(rows("tabs"), ["Firefox", "Editor", "Shell · ~"]);
         assert_eq!(rows("remotes"), ["Editor"]);
         assert_eq!(rows("session"), ["Tab 1    3 panes"]);
-        cfg.appearance.previews = false;
+        cfg.theme.previews = false;
         let w = Workspace::from_snapshot(&v, &cfg);
         assert!(w.modules["tabs"][0].preview.is_none());
     }

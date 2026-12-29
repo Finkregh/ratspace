@@ -1721,7 +1721,7 @@ fn restored_space_keeps_the_grid_after_a_global_font_change() {
 #[test]
 fn spacebar_click_raises_the_live_component_and_pinned_costs_can_reopen() {
     let home = Home::new();
-    home.config("compositor.animations.enabled=false\nspacebar.left=[]\nspacebar.right=[]\nspacebar.appearance.stars=false\nspacebar.center=['costs']");
+    home.config("compositor.animations.enabled=false\nspacebar.left=[]\nspacebar.right=[]\nspacebar.theme.stars=false\nspacebar.center=['costs']");
     let peer = Viewer::attach(&home.run(&["open", "work"]));
     peer.send(json!("Ready"));
     until(|| {
@@ -1762,8 +1762,8 @@ fn spacebar_hover_shows_a_calendar_without_resizing_the_desktop() {
     let home = Home::new();
     home.config(
         "compositor.animations.enabled = false
-         spacebar.appearance.stars = false
-         spacebar.appearance.accent = '#ff00ff'
+         spacebar.theme.stars = false
+         spacebar.theme.accent = '#ff00ff'
          spacebar.left = []
          spacebar.center = ['clock']
          spacebar.right = []",
@@ -1803,7 +1803,7 @@ fn spacebar_hover_shows_a_calendar_without_resizing_the_desktop() {
 fn spacebar_minimap_navigates_without_resizing_the_desktop() {
     use std::os::unix::fs::FileExt;
     let home = Home::new();
-    home.config("compositor.animations.enabled = false\nspacebar.appearance.stars = false");
+    home.config("compositor.animations.enabled = false\nspacebar.theme.stars = false");
     let peer = Viewer::connect(&home.run(&["open", "work"]));
     assert_eq!(peer.receive().0, json!({"Hello":1}));
     peer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0}}));
@@ -1880,7 +1880,7 @@ fn spacebar_minimap_navigates_without_resizing_the_desktop() {
 #[test]
 fn spacebar_reserves_cells_only_when_always_visible() {
     let home = Home::new();
-    home.config("spacebar.appearance.background = '#264063'");
+    home.config("spacebar.theme.background = '#264063'");
     use std::os::unix::fs::FileExt;
     let peer = Viewer::connect(&home.run(&["open", "work"]));
     assert_eq!(peer.receive().0, json!({"Hello":1}));
@@ -1891,7 +1891,7 @@ fn spacebar_reserves_cells_only_when_always_visible() {
     until(|| rect()["y"].as_u64().unwrap() > 0);
     let reserved = rect()["height"].as_u64().unwrap();
     // Wait for the client buffer and its first workspace subscription update.
-    let height = spacebar::Settings::default().appearance.height as usize;
+    let height = spacebar::Settings::default().theme.height as usize;
     let mut pixels = vec![0; 800 * height * 4];
     let mut top = None;
     for _ in 0..12 {

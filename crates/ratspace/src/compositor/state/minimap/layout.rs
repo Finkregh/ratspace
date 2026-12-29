@@ -208,7 +208,7 @@ impl State {
                 )
             });
         projection.place_labels(&mut tabs, groups, width, unit);
-        let muted = spacebar::rgb(&cfg.appearance.muted).ok()?;
+        let muted = spacebar::rgb(&cfg.theme.muted).ok()?;
         let tiles = panes
             .into_iter()
             .map(|(tab, pane, area)| {

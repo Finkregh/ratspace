@@ -80,7 +80,7 @@ impl Minimap {
         let scene = &self.scene;
         let (width, height) = (scene.frame.size.w, scene.frame.size.h);
         let unit = scene.unit;
-        let a = &cfg.appearance;
+        let a = &cfg.theme;
         let bg = spacebar::rgb(&a.background).expect("validated panel color");
         let muted = spacebar::rgb(&a.muted).expect("validated panel color");
         let accent = spacebar::rgb(&a.accent).expect("validated panel color");

@@ -103,7 +103,7 @@ pub(super) fn run(
     };
     layer.set_anchor(Anchor::LEFT | Anchor::RIGHT | anchor);
     layer.set_keyboard_interactivity(KeyboardInteractivity::None);
-    let height = settings.appearance.height;
+    let height = settings.theme.height;
     layer.set_size(0, height);
     layer.set_exclusive_zone(if exclusive { height as i32 } else { 0 });
     layer.commit();
@@ -312,7 +312,7 @@ impl Panel {
             self.pool
                 .create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888)?;
         let animated = painter.paint(canvas, self.tick);
-        if animated.is_none() || !self.settings.appearance.twinkle {
+        if animated.is_none() || !self.settings.theme.twinkle {
             self.twinkle = None;
         } else if twinkle || self.twinkle.is_none() {
             self.twinkle = Some(Instant::now() + Duration::from_millis(250));

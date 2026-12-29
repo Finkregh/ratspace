@@ -235,7 +235,7 @@ fn desktop_notifications_survive_closed_component_and_deliver_actions() {
     viewer.send(json!("Ready"));
     let banner = notify(&proxy, 0, "Overlay", -1);
     // Hit the message body below the top panel and the banner heading.
-    let y = (f64::from(spacebar::Settings::default().appearance.height) + 47.) / 480.;
+    let y = (f64::from(spacebar::Settings::default().theme.height) + 47.) / 480.;
     viewer.send(json!({"Pointer":{"Motion":{"time":1,"data":[0.44,y]}}}));
     for pressed in [true, false] {
         viewer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":273,"pressed":pressed}}}}));

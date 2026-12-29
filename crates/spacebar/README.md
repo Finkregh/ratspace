@@ -14,7 +14,7 @@ Hover over a tab or remote to see its panes, or the session name for a list of t
 
 Hover over the clock for a calendar, volume for the output device or battery for the remaining charge. Disk shows usage and free space. Network shows received and sent totals. Add `"cpu"`, `"memory"` or `"temperature"` to any section to see the last minute of readings on hover.
 
-Set `previews = false` under `[spacebar.appearance]` to turn off previews, or `animate_previews = false` to skip the animation.
+Set `previews = false` under `[spacebar.theme]` to turn off previews, or `animate_previews = false` to skip the animation.
 
 ## Inside Ratspace
 
@@ -33,7 +33,7 @@ center = ["live", "activity"]
 right = ["network", "memory", "disk", "volume", "battery", "clock"]
 details = ["layout", "panes", "pane"] # while holding the leader
 
-[spacebar.appearance]
+[spacebar.theme]
 height = 36
 font = "monospace"
 font_size = 24.0
@@ -74,7 +74,7 @@ format = "%d-%m-%Y %H:%M:%S"
 command = ["i3status"]
 ```
 
-Move, Resize, Snapshot and layout changes appear next to the tabs. Set `details = []` to skip extra details on leader press. Stars twinkle in the gaps between labels. Under `[spacebar.appearance]`, set `twinkle = false` to keep them still or `stars = false` for a plain background.
+Move, Resize, Snapshot and layout changes appear next to the tabs. Set `details = []` to skip extra details on leader press. Stars twinkle in the gaps between labels. Under `[spacebar.theme]`, set `twinkle = false` to keep them still or `stars = false` for a plain background.
 
 With `always`, tiled panes leave room for the bar. With `auto`, move the pointer to the configured edge to reveal it. With `leader`, hold the leader to see it. Both overlay modes leave the layout alone. Use `hidden` to disable the bar.
 

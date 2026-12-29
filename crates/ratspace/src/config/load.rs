@@ -101,8 +101,8 @@ impl Config {
         {
             let mut panel =
                 spacebar::Settings::load_with_defaults(std::mem::take(&mut self.spacebar), inline)?;
-            panel.appearance.twinkle &= self.compositor.animations.enabled;
-            panel.appearance.animate_previews &= self.compositor.animations.enabled;
+            panel.theme.twinkle &= self.compositor.animations.enabled;
+            panel.theme.animate_previews &= self.compositor.animations.enabled;
             if position_set {
                 panel.position = self.bar.position;
             } else {
