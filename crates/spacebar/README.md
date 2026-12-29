@@ -2,9 +2,11 @@
 
 A single-line status bar for Wayland compositors with layer-shell support. Ratspace includes Spacebar in its binary and starts it when you attach a graphical viewer.
 
-Click a tab or scroll over the numbers to switch tabs. Tiny rectangles show how the panes are arranged. Click the session name or a remote to open its component. Click a progress message or approval request to focus the relevant pane. Hold the leader for the layout, pane count and focused app. The clock stays put. Tabs with remote panes use the color you chose in Remotes, blended with the accent on the active tab.
+Click a tab or scroll over the numbers to switch tabs. Tiny rectangles show how the panes are arranged. Click the session name or a remote to open its component. Hold the leader for the layout, pane count and focused app. The clock stays put. Tabs with remote panes use the color you chose in Remotes, blended with the accent on the active tab.
 
 In Ratspace, hold the leader to see a map of your panes. Click a miniature to focus it or drag across tabs to switch. In Space, the map follows your actual layout. Click open space to jump there or drag the yellow viewport to pan. Set `minimap = false` under `[spacebar.tabs]` to disable the map.
+
+`activity` shows the current task or percentage. Requests for input take priority. Click the text to focus the pane. When a job finishes, the center clears and Notifications handles the result.
 
 A green dot under a tab marks recent terminal output. A pulsing dot marks a running task. A check mark means it finished and an exclamation mark means it failed or needs attention.
 

@@ -10,12 +10,7 @@ mod workspace;
 use anyhow::{Context, Result};
 pub use config::{Position, Settings, rgb};
 use serde_json::Value;
-use std::{
-    collections::HashMap,
-    io::BufRead,
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use std::{collections::HashMap, io::BufRead, path::PathBuf};
 use workspace::Workspace;
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -60,6 +55,7 @@ struct Item {
     battery: Option<BatteryMeter>,
     marker: Option<Tone>,
     recent_output: bool,
+    urgent: bool,
     limit: u16,
 }
 
@@ -80,6 +76,7 @@ impl Item {
             battery: None,
             marker: None,
             recent_output: false,
+            urgent: false,
             limit: 40,
         }
     }
@@ -111,25 +108,13 @@ struct Model {
     workspace: Workspace,
     modules: HashMap<String, Vec<Item>>,
     panel: PanelState,
-    finished: Option<Instant>,
-    hide_finished: bool,
 }
 
 impl Model {
     fn update(&mut self, update: Update, settings: &Settings) {
         match update {
             Update::Workspace(data) => {
-                let next = Workspace::from_snapshot(&data, settings);
-                if self.workspace.modules.get("activity") != next.modules.get("activity") {
-                    self.hide_finished = false;
-                    self.finished = next
-                        .modules
-                        .get("activity")
-                        .and_then(|v| v.first())
-                        .filter(|i| i.tone == Tone::Success)
-                        .map(|_| Instant::now() + Duration::from_secs(4));
-                }
-                self.workspace = next;
+                self.workspace = Workspace::from_snapshot(&data, settings);
             }
             Update::Module(name, item) => {
                 self.modules.insert(name, item.into_iter().collect());
@@ -142,7 +127,6 @@ impl Model {
     fn items(&self, names: &[String]) -> Vec<Item> {
         names
             .iter()
-            .filter(|name| name.as_str() != "activity" || !self.hide_finished)
             .filter_map(|name| {
                 self.workspace
                     .modules

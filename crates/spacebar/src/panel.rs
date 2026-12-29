@@ -252,12 +252,6 @@ pub(super) fn run(
             );
             panel.dirty = true;
         }
-        let expiry = panel.model.finished.filter(|t| *t > now);
-        if panel.model.finished.is_some() && expiry.is_none() {
-            panel.dirty = true;
-            panel.model.finished = None;
-            panel.model.hide_finished = true;
-        }
         let twinkle = panel.twinkle.is_some_and(|t| t <= now);
         if (panel.dirty || twinkle) && panel.width != 0 && !panel.pending {
             panel.draw(&qh, twinkle)?;
@@ -265,7 +259,6 @@ pub(super) fn run(
         }
         let wait = clock
             .into_iter()
-            .chain(expiry)
             .chain(panel.twinkle.filter(|_| !panel.pending))
             .min()
             .map(|t| t.saturating_duration_since(Instant::now()));

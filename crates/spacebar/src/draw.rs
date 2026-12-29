@@ -110,7 +110,8 @@ fn layout(cols: u16, gap: u16, settings: &Settings, model: &Model) -> Vec<Run> {
     let end = cols - edge - span(&r);
     let room = end.saturating_sub(edge + if r.is_empty() { 0 } else { gap });
     let middle_items = model.items(&settings.center);
-    let reserve = middle_items.first().map_or(0, |item| {
+    let urgent = middle_items.iter().position(|item| item.urgent);
+    let reserve = middle_items.get(urgent.unwrap_or(0)).map_or(0, |item| {
         (item.text.width() as u16)
             .min(item.limit)
             .min(room / 3)
@@ -190,11 +191,20 @@ fn layout(cols: u16, gap: u16, settings: &Settings, model: &Model) -> Vec<Run> {
         l = runs(&left[start..], left_room, gap);
     }
     let start = edge + span(&l) + if l.is_empty() { 0 } else { gap };
-    let mut center = runs(
-        &middle_items,
-        end.saturating_sub(start + if r.is_empty() { 0 } else { gap }),
-        gap,
-    );
+    let available = end.saturating_sub(start + if r.is_empty() { 0 } else { gap });
+    let mut center = runs(&middle_items, available, gap);
+    // Keep the configured order when it fits. On narrow screens give the
+    // pending question the center until the user answers it.
+    if let Some(i) = urgent.filter(|&i| i > 0) {
+        let request = &middle_items[i];
+        let needed = request.text.width().min(usize::from(request.limit));
+        if center
+            .get(i)
+            .is_none_or(|r| usize::from(r.end - r.start) < needed)
+        {
+            center = runs(std::slice::from_ref(request), available, gap);
+        }
+    }
     let middle = ((cols - span(&center)) / 2)
         .min(end.saturating_sub(span(&center) + gap))
         .max(start);
@@ -591,6 +601,28 @@ mod tests {
     }
 
     #[test]
+    fn approval_stays_clickable_when_live_summaries_fill_the_center() {
+        let cfg = Settings::default();
+        let mut model = Model::default();
+        model.update(
+            crate::Update::Workspace(serde_json::json!({
+                "panes":[
+                    {"id":"a","component":"costs","compact":"$1234.56"},
+                    {"id":"b","component":"watcher","compact":"Watching · 12 recent"},
+                    {"id":"c","approval":{"question":"Run tests?"}}
+                ]
+            })),
+            &cfg,
+        );
+        let narrow = layout(20, 1, &cfg, &model);
+        assert!(narrow.iter().any(|r| r.item.text == "Run tests?"
+            && matches!(&r.item.action, Action::Api("pane.focus", v) if v["id"] == "c")));
+        let wide = layout(120, 1, &cfg, &model);
+        assert_eq!(wide[0].item.text, "$1234.56");
+        assert!(wide.iter().any(|r| r.item.text == "Run tests?"));
+    }
+
+    #[test]
     fn small_screens_keep_clock_and_never_overlap() {
         let settings = Settings::default();
         let mut model = Model::default();
@@ -598,7 +630,7 @@ mod tests {
             ("tabs", "1"),
             ("session", "some-long-session"),
             ("clock", "13:42"),
-            ("activity", "✅ Test passed"),
+            ("activity", "74%  Running tests"),
             ("network", "eth0"),
         ] {
             model

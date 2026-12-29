@@ -1,4 +1,6 @@
 //! Ratspace is an optional client of the public, version-independent JSON API.
+mod activity;
+
 use super::{Action, Item, Settings, Tile, Tone, Update};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -79,6 +81,13 @@ fn list(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
+fn remote_label(target: &str, name: Option<&str>) -> String {
+    match (name, target.split_once(':')) {
+        (Some(host), Some((_, session))) => format!("{host}:{session}"),
+        _ => target.to_owned(),
+    }
+}
+
 fn remote_color(remote: &Value) -> Option<[u8; 3]> {
     let [r, g, b] = remote["color"].as_array()?.as_slice() else {
         return None;
@@ -136,12 +145,9 @@ fn summaries(panes: &[Value], config: &Settings) -> HashMap<String, Vec<Item>> {
         };
         let mut item = Item::new(summary, Tone::Normal).click(action("component.popup", id));
         if let Some(target) = remote["target"].as_str() {
-            match (remote["name"].as_str(), target.split_once(':')) {
-                (Some(host), Some((_, session))) => {
-                    item.text.push_str(&format!(" · {host}:{session}"))
-                }
-                _ => item.text.push_str(&format!(" · {target}")),
-            }
+            item.text.push_str(" · ");
+            item.text
+                .push_str(&remote_label(target, remote["name"].as_str()));
             item.tone = remote_color(remote).map_or(Tone::Muted, Tone::Color);
         }
         modules.entry(module.into()).or_default().push(item);
@@ -171,7 +177,10 @@ impl Workspace {
         let mut remote = BTreeMap::new();
         let mut components = 0;
         let mut attention = 0;
-        let mut best = 0;
+        let mut attention_target = None;
+        let mut activity = activity::Activity::default();
+        let show_activity = config.has("activity");
+        let runner_summary = config.has("live") || config.has("runner");
         for pane in panes {
             let Some(id) = pane["id"].as_str() else {
                 continue;
@@ -185,6 +194,16 @@ impl Workspace {
             }
             if pane["component"].is_string() {
                 components += 1;
+            }
+            if pane["open"] == false || pane["remote"]["connected"] == false {
+                continue;
+            }
+            if show_activity {
+                activity.observe(
+                    pane,
+                    id,
+                    runner_summary && pane["component"] == "runner" && pane["compact"].is_string(),
+                );
             }
             let status = list(&pane["statuses"])
                 .iter()
@@ -210,48 +229,20 @@ impl Workspace {
             };
             if rank >= 3 {
                 attention += 1;
+                if attention_target.is_none_or(|(best, _, _)| rank > best) {
+                    attention_target = Some((rank, tone, id));
+                }
             }
             reports.insert(id, (rank, tone, progress));
-            if rank <= best
-                || (rank <= 2
-                    && pane["component"] == "runner"
-                    && pane["compact"].is_string()
-                    && (config.has("live") || config.has("runner")))
-            {
-                continue;
-            }
-            best = rank;
-            let name = status["app"]
-                .as_str()
-                .filter(|n| !n.is_empty())
-                .unwrap_or("Task");
-            let label = match rank {
-                5 => format!("◆ {name} needs approval"),
-                4 => format!("◆ {name} needs attention"),
-                3 => format!("× {name} failed"),
-                1 => format!("✓ {name} finished"),
-                _ => format!("· {name}"),
-            };
-            let mut text = approval
-                .or_else(|| status["message"].as_str())
-                .filter(|s| !s.is_empty())
-                .map_or(label, str::to_owned);
-            if let Some(percent) = progress {
-                text.push_str(&format!("  {percent}%"));
-            }
-            let mut item = Item::new(text, tone).click(action("pane.focus", id));
-            item.progress = progress;
-            item.limit = config.activity.max_length;
-            m.insert("activity".into(), vec![item.clone()]);
-            if rank >= 3 {
-                m.insert(
-                    "attention".into(),
-                    vec![Item::new(format!("! {attention}"), tone).click(item.action)],
-                );
-            }
         }
-        if let Some(item) = m.get_mut("attention").and_then(|items| items.first_mut()) {
-            item.text = format!("! {attention}");
+        if let Some(item) = activity.into_item(config.activity.max_length) {
+            m.insert("activity".into(), vec![item]);
+        }
+        if let Some((_, tone, id)) = attention_target {
+            m.insert(
+                "attention".into(),
+                vec![Item::new(format!("! {attention}"), tone).click(action("pane.focus", id))],
+            );
         }
         let mut tabs = vec![];
         let accent = super::config::rgb(&config.appearance.accent).expect("validated color");
@@ -414,10 +405,7 @@ impl Workspace {
             remote
                 .into_iter()
                 .map(|(target, (name, offline, color))| {
-                    let label = match (name, target.split_once(':')) {
-                        (Some(host), Some((_, session))) => format!("↗ {host}:{session}"),
-                        _ => format!("↗ {target}"),
-                    };
+                    let label = format!("↗ {}", remote_label(target, name));
                     Item::new(
                         label,
                         if offline {
@@ -522,6 +510,61 @@ mod tests {
         assert_eq!(tiles[0].tone, Tone::Muted);
         assert_eq!(tiles[1].bounds, [0.5, 0., 0.5, 1.]);
         assert_eq!(tiles[1].tone, Tone::Color([255, 111, 22]));
+    }
+
+    #[test]
+    fn unnamed_work_only_pulses_the_tab_and_finished_work_leaves_the_center() {
+        let mut v = json!({"tabs":[{"id":"a", "number":"2", "panes":["p"]}],
+            "panes":[{"id":"p","title":"bee:work · codex · ~/project",
+                "remote":{"target":"bee:work","color":[90,150,240]},
+                "statuses":[{"state":"working","app":"codex","message":"Codex"}]}]});
+        let snapshot = |v: &Value| Workspace::from_snapshot(v, &Settings::default());
+        let w = snapshot(&v);
+        assert!(w.modules["tabs"][0].marker.is_some());
+        assert!(!w.modules.contains_key("activity"));
+        v["panes"][0]["title"] = json!("bee:work · Codex · Fix search");
+        let w = snapshot(&v);
+        let job = &w.modules["activity"][0];
+        assert_eq!(job.text, "bee:work · Fix search");
+        assert_eq!(job.tone, Tone::Color([90, 150, 240]));
+        assert_eq!(job.action, action("pane.focus", "p"));
+
+        v["panes"][0]["statuses"][0] =
+            json!({"state":"done","app":"codex","message":"Codex completed"});
+        let w = snapshot(&v);
+        assert!(!w.modules.contains_key("activity"));
+        assert_eq!(w.modules["tabs"][0].text, "2✓");
+    }
+
+    #[test]
+    fn stale_results_do_not_hide_progress_or_replay_alerts() {
+        let mut v = json!({"panes":[
+            {"id":"p","statuses":[{"state":"error","message":"Old error"},
+                {"state":"working","title":"Index files","progress":42}]},
+            {"id":"q","remote":{"target":"server:work","connected":false},
+                "approval":{"question":"Run tests?"}}
+        ]});
+        let w = Workspace::from_snapshot(&v, &Settings::default());
+        assert_eq!(w.modules["activity"][0].text, "42%  Index files");
+        assert_eq!(w.modules["attention"][0].text, "! 1");
+        v["panes"][0]["statuses"][1]["state"] = json!("done");
+        let w = Workspace::from_snapshot(&v, &Settings::default());
+        assert!(!w.modules.contains_key("activity"));
+        assert_eq!(w.modules["attention"][0].action, action("pane.focus", "p"));
+    }
+
+    #[test]
+    fn an_actionable_request_takes_priority_until_resolved() {
+        let mut v = json!({"panes":[
+            {"id":"a","statuses":[{"state":"working","progress":71}]},
+            {"id":"b","statuses":[{"state":"blocked","kind":"permission","message":"Run tests?"}]}
+        ]});
+        let w = Workspace::from_snapshot(&v, &Settings::default());
+        assert_eq!(w.modules["activity"][0].text, "Permission · Run tests?");
+        assert_eq!(w.modules["activity"][0].action, action("pane.focus", "b"));
+        v["panes"][1]["statuses"] = json!([]);
+        let w = Workspace::from_snapshot(&v, &Settings::default());
+        assert_eq!(w.modules["activity"][0].progress, Some(71));
     }
 
     #[test]
