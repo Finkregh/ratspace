@@ -129,7 +129,7 @@ impl Component for Diff {
         Some(if self.browser.preview.is_some() {
             format!("Diff +{added} −{removed}")
         } else {
-            format!("Diff · {} files", self.browser.tree.entries.len())
+            format!("Diff · {} files", self.browser.project.count())
         })
     }
 
