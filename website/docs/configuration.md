@@ -94,13 +94,14 @@ For interactive programs, use `ExecPopup` in the multiplexer. Press the shortcut
 { key = "s", with = "alt", action = "ExecPopup", command = ["systemctl-tui"], width = 90, height = 90 },
 ```
 
-## Keyboard layout
+## Keyboard layout and options
 
-Set an XKB layout and run `ratspace reload`. Omit `layout` to use the XKB default.
+Set an XKB layout or options and run `ratspace reload`. Omit them to use the XKB defaults.
 
 ```toml
 [keyboard]
 layout = "fr" # or "de", "us(dvorak)"
+options = "caps:escape" # map Caps Lock to Escape, or e.g. "ctrl:nocaps,compose:ralt"
 ```
 
 Shortcuts use unshifted characters. On AZERTY, rebind the tab shortcuts to the symbols on the number row.

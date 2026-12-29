@@ -176,13 +176,15 @@ pub(crate) struct FontConfig {
     pub(crate) size: f32,
 }
 
-/// Keyboard key-repeat settings.
+/// Keyboard layout, options, and key-repeat settings.
 #[derive(Debug, Deserialize)]
 #[serde(default)]
 pub(crate) struct KeyboardConfig {
     pub(crate) tui_leader: String,
     /// XKB layout; if empty, defaults to XKB_DEFAULT_LAYOUT or the system default.
     pub(crate) layout: String,
+    /// XKB options; if empty, defaults to XKB_DEFAULT_OPTIONS or the system default.
+    pub(crate) options: String,
     /// Delay in milliseconds before a held key begins repeating.
     pub(crate) repeat_delay: i32,
     /// Repeated key events per second; zero disables key repeat.
@@ -193,6 +195,7 @@ impl Default for KeyboardConfig {
     fn default() -> Self {
         Self {
             layout: String::new(),
+            options: String::new(),
             tui_leader: "alt".into(),
             repeat_delay: 200,
             repeat_rate: 25,

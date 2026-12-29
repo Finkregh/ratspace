@@ -206,6 +206,8 @@ pub(crate) struct State {
     shell_key_repeat: Option<ShellKeyRepeat>,
     /// XKB layout of the current keymap, as set in the config.
     keyboard_layout: String,
+    /// XKB options of the current keymap, as set in the config.
+    keyboard_options: String,
     /// Delay before a held shell key starts repeating.
     keyboard_repeat_delay: Duration,
     /// Repeated shell key events per second; zero disables repetition.
@@ -315,6 +317,14 @@ struct Splash {
     star_tick: u8,
 }
 
+fn xkb_config(keyboard: &crate::config::KeyboardConfig) -> XkbConfig<'_> {
+    XkbConfig {
+        layout: &keyboard.layout,
+        options: (!keyboard.options.is_empty()).then(|| keyboard.options.clone()),
+        ..Default::default()
+    }
+}
+
 /// Creates Wayland globals and routes output, input, and shell events.
 impl State {
     pub(crate) fn output_clear_color(&self) -> [f32; 4] {
@@ -361,10 +371,7 @@ impl State {
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&display_handle, "ratspace");
         seat.add_keyboard(
-            XkbConfig {
-                layout: &config.keyboard.layout,
-                ..Default::default()
-            },
+            xkb_config(&config.keyboard),
             config.keyboard.repeat_delay,
             config.keyboard.repeat_rate,
         )
@@ -494,6 +501,7 @@ impl State {
             forwarded_keys: HashSet::new(),
             shell_key_repeat: None,
             keyboard_layout: config.keyboard.layout.clone(),
+            keyboard_options: config.keyboard.options.clone(),
             keyboard_repeat_delay: Duration::from_millis(config.keyboard.repeat_delay.max(0) as u64),
             keyboard_repeat_rate: config.keyboard.repeat_rate.max(0),
             redraw_requester: None,

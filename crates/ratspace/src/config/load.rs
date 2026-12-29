@@ -69,10 +69,15 @@ impl Config {
     #[optimize(size)]
     fn validate(&self) -> Result<()> {
         self.notifications.validate()?;
-        anyhow::ensure!(
-            !self.keyboard.layout.contains('\0'),
-            "keyboard.layout cannot contain a NUL character"
-        );
+        for (name, value) in [
+            ("layout", &self.keyboard.layout),
+            ("options", &self.keyboard.options),
+        ] {
+            anyhow::ensure!(
+                !value.contains('\0'),
+                "keyboard.{name} cannot contain a NUL character"
+            );
+        }
         if let Some(opacity) = self.theme.pane_opacity {
             anyhow::ensure!(
                 (0.0..=1.0).contains(&opacity),
@@ -206,6 +211,17 @@ mod tests {
     }
 
     #[test]
+    fn keyboard_options_default_empty_and_parse_from_toml() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join(CONFIG_FILE);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let load = || Config::load_from([root.path().to_owned()]);
+        assert_eq!(load().unwrap().keyboard.options, "");
+        fs::write(&path, "[keyboard]\noptions = \"caps:escape\"").unwrap();
+        assert_eq!(load().unwrap().keyboard.options, "caps:escape");
+    }
+
+    #[test]
     fn invalid_config_reports_its_path_instead_of_falling_back() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join(CONFIG_FILE);
@@ -214,6 +230,7 @@ mod tests {
             "[font",
             "font.size = false",
             r#"keyboard.layout = "fr\u0000""#,
+            r#"keyboard.options = "caps:escape\u0000""#,
         ] {
             fs::write(&path, contents).unwrap();
             let error = Config::load_from([root.path().to_owned()]).unwrap_err();
