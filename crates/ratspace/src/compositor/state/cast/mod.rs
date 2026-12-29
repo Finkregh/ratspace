@@ -31,7 +31,6 @@ type Rect = Rectangle<i32, Physical>;
 
 #[derive(Default)]
 pub(super) struct Capture {
-    #[cfg(feature = "tty")]
     cursors: cursor::Theme,
     managers: Vec<(i32, protocol::Manager)>,
     picker: Option<Box<Picker>>,
@@ -73,7 +72,6 @@ impl Capture {
     }
 
     pub(super) fn stop(&mut self) {
-        #[cfg(feature = "tty")]
         self.cursors.clear();
         for s in self.streams.drain(..) {
             if s.session.is_alive() {
@@ -132,8 +130,7 @@ impl State {
                 }
             }
         });
-        #[cfg(feature = "tty")]
-        if streams.is_empty() {
+        if streams.is_empty() && !self.touchscreen.cursor_active {
             self.cast.cursors.clear();
         }
         self.cast.streams = streams;

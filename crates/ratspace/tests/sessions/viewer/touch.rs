@@ -162,7 +162,7 @@ fn native_multitouch_uses_surface_coordinates_and_cancels_on_focus_loss() {
 }
 
 #[test]
-#[ignore = "requires a Wayland client with EGL and software rendering"]
+#[ignore = "requires a Wayland client with EGL, software rendering and an XCursor theme"]
 fn nested_touch_reaches_both_halves_of_a_wide_window() {
     // Drive Winit through a real wl_touch seat on an outer Ratspace desktop.
     let home = Home::new();
@@ -201,6 +201,25 @@ fn nested_touch_reaches_both_halves_of_a_wide_window() {
             active() == pane
         });
     }
+    // The bottom pane is empty here. Only the software cursor should
+    // disturb the background around either contact, even after release.
+    let cursors = || {
+        let shot = home.run(&["-s", "outer", "screenshot", "app-1"]);
+        let pixels = image::open(shot["path"].as_str().unwrap())
+            .unwrap()
+            .into_rgba8();
+        let background = pixels.get_pixel(640, 540);
+        [384, 896].map(|x| {
+            (510..580).any(|y| (x - 30..x + 40).any(|i| pixels.get_pixel(i, y) != background))
+        })
+    };
+    peer.down(3, 0.3, 0.75);
+    until(|| cursors() == [true, false]);
+    peer.motion(3, 0.7, 0.75);
+    peer.up(3);
+    until(|| cursors() == [false, true]);
+    peer.send(json!({"Pointer":{"Motion":{"time":200,"data":[0.5,0.5]}}}));
+    until(|| cursors() == [false, false]);
     home.run(&["detach", "work"]);
     assert!(viewer.wait().unwrap().success());
 }

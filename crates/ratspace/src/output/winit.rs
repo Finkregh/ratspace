@@ -110,7 +110,7 @@ impl WinitOutput {
                     CursorImageStatus::Surface(surface) if surface.is_alive() => None,
                     _ => Some(CursorIcon::Default),
                 };
-                let visible = icon.is_some();
+                let visible = icon.is_some() && !state.touch_cursor_visible();
                 if cursor_visible.replace(visible) != visible {
                     backend.window().set_cursor_visible(visible);
                 }
@@ -209,7 +209,13 @@ impl WinitOutput {
         let age = backend.buffer_age().unwrap_or(0);
         let damage = {
             let (renderer, mut framebuffer) = backend.bind().context("bind Winit framebuffer")?;
-            let elements = super::scene::elements(state, renderer, output)?;
+            let mut elements = super::scene::elements(state, renderer, output)?;
+            if state.touch_cursor_visible()
+                && let Some(cursor) = state
+                    .touch_cursor_element(renderer, output.current_scale().fractional_scale())?
+            {
+                elements.insert(0, super::scene::OutputElement::Terminal(cursor));
+            }
             let rendered = damage_tracker
                 .render_output(
                     renderer,

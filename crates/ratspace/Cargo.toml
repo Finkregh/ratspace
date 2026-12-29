@@ -18,7 +18,6 @@ tty = [
     "smithay/backend_udev",
     "smithay/backend_libinput",
     "smithay/backend_session_libseat",
-    "dep:xcursor",
 ]
 
 [dependencies]
@@ -79,7 +78,7 @@ toml_edit = "0.22"
 tui-markdown = { version = "0.3.15", default-features = false }
 tui-piechart = { version = "1.4.6", default-features = false }
 wayland-client = { version = "0.31", features = ["system"] }
-xcursor = { version = "0.3.11", optional = true }
+xcursor = "0.3.11"
 zbus = "5.19"
 
 [dev-dependencies]
