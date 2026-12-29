@@ -169,6 +169,15 @@ A component can also send to one terminal or app. Its `destination` holds the pa
 | `git-diff` | None | Unstaged patch stream |
 | `exec` | `program` and `args` array | [Approved command](component-sdk.md#run-an-approved-command) output |
 
+Files, listings and Git status are capped at 512 KiB. Up to three reads run per
+host. Additional requests queue for up to eight seconds. Matching file, listing
+and status reads share the same work within a session.
+
+Streams carry up to 8 MiB of stdout or file data and 1 MiB of stderr.
+Check `stdout_truncated` and `stderr_truncated` before using the result.
+The SDK's `read_file_stream` returns `true` for a truncated file.
+The host limits commands to two at a time and 60 seconds each.
+
 Directory records start with `d`, `f` or `?`, followed by the name and a NUL byte.
 Ignore incomplete trailing records. For streams, the JSON result `{"stream":true}`
 switches the socket to binary frames. Each starts with a little-endian u32 length
