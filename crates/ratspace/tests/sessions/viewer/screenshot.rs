@@ -164,3 +164,42 @@ fn pasting_a_screenshot_copies_pixels_to_the_imported_terminal_host_without_subm
             .ends_with("clipboard.png")
     });
 }
+
+#[test]
+fn send_paste_delivers_image_bytes_to_a_headless_wayland_client() {
+    let home = Home::new();
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    home.run(&["open", "desk"]);
+    let path = home.0.path().join("input.png");
+    image::RgbaImage::new(8, 8).save(&path).unwrap();
+    let pastes = client::exercise_paste(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        |roundtrip| {
+            home.run(&["-s", "desk", "workspace", "import", "local:work"]);
+            for n in 1..=2 {
+                home.run(&[
+                    "-s",
+                    "desk",
+                    "workspace",
+                    "send",
+                    path.to_str().unwrap(),
+                    "--pane",
+                    "pane-2",
+                    "--paste",
+                ]);
+                until(|| roundtrip() == n);
+                roundtrip();
+            }
+            home.run(&["-s", "work", "close", "pane-1"]);
+        },
+    );
+    let expected = std::fs::read(path).unwrap();
+    for mut stream in pastes {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut bytes = Vec::new();
+        stream.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, expected);
+    }
+}

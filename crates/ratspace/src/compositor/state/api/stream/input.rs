@@ -88,7 +88,18 @@ impl State {
 
     pub(in crate::compositor::state::api) fn stream_input(&mut self, id: PaneId, event: Event) {
         if let Some(surface) = self.visible_app(id).cloned() {
-            self.stream_app(surface, event);
+            if let Event::Paste(text) = event {
+                let app = self.api.app_number(&surface);
+                let paste = crate::api::server::Paste {
+                    mime: "text/plain;charset=utf-8",
+                    bytes: text.into_bytes().into(),
+                };
+                if self.stage_paste(app, paste).is_ok() {
+                    self.try_paste_app(id, surface, self.detached());
+                }
+            } else {
+                self.stream_app(surface, event);
+            }
             return;
         }
         let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id)) else {

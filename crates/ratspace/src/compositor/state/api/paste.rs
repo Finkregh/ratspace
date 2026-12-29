@@ -74,7 +74,7 @@ impl State {
         let handoff = request.params["handoff"] == true
             && source.is_some()
             && self.focused_pane_id() == source;
-        let requested = auto && self.try_paste_app(pane, surface, handoff);
+        let requested = auto && !self.detached() && self.try_paste_app(pane, surface, handoff);
         Ok(json!({"staged": true, "paste_requested": requested}))
     }
 
@@ -84,8 +84,7 @@ impl State {
         surface: WlSurface,
         handoff: bool,
     ) -> bool {
-        if self.detached()
-            || self.workspace_focus_blocked()
+        if self.workspace_focus_blocked()
             || self.splash.is_some()
             || self.popup_grab.is_some()
             || !self.can_auto_paste()

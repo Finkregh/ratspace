@@ -44,7 +44,7 @@ impl State {
                     );
                     if let (Some(surface), Some(app), Some(offer)) = (surface, app, offer) {
                         self.stage_paste(app, offer)?;
-                        self.try_paste_app(id, surface, false);
+                        self.try_paste_app(id, surface, self.detached());
                     } else {
                         ensure!(
                             pane.terminal().is_some(),
