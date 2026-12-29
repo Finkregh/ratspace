@@ -22,6 +22,26 @@ pub struct Settings {
     pub i3status: Provider,
 }
 
+/// Component names may also be pinned without a live pane.
+pub(crate) fn component_label(name: &str) -> Option<&str> {
+    Some(match name {
+        "costs" => "Costs",
+        "notifications" => "Notifications",
+        "ports" => "Ports",
+        "processes" => "Processes",
+        "worktrees" => "Worktrees",
+        "runner" => "Runner",
+        "watcher" => "Watcher",
+        "diff" => "Diff",
+        _ => name.strip_prefix('@').filter(|id| {
+            (1..=64).contains(&id.len())
+                && id
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+        })?,
+    })
+}
+
 fn names(input: &str) -> Vec<String> {
     input.split_whitespace().map(str::to_owned).collect()
 }
@@ -30,7 +50,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             left: names("tabs session remotes"),
-            center: names("activity"),
+            center: names("live activity"),
             right: names("network memory disk volume battery clock"),
             details: names("layout panes pane"),
             integration: true,
@@ -284,8 +304,9 @@ impl Settings {
             match name {
                 "clock" | "battery" | "network" | "volume" | "cpu" | "memory" | "temperature"
                 | "disk" | "bluetooth" | "tabs" | "session" | "mode" | "layout" | "activity"
-                | "attention" | "remotes" | "notifications" | "costs" | "components" | "pane"
-                | "panes" | "i3status" => {}
+                | "attention" | "remotes" | "live" | "components" | "pane" | "panes"
+                | "i3status" => {}
+                name if component_label(name).is_some() => {}
                 other => {
                     let custom = other
                         .strip_prefix("custom.")

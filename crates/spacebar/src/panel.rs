@@ -66,11 +66,16 @@ struct Panel {
     actions: mpsc::SyncSender<Action>,
     provider: Option<i3bar::Provider>,
     blocks: Vec<i3bar::Block>,
+    pressed: Option<Action>,
     scroll: f64,
     cursor: Option<CursorIcon>,
 }
 
-pub(super) fn run(settings: Settings, exclusive: bool, bundled: bool) -> Result<()> {
+pub(super) fn run(
+    settings: Settings,
+    exclusive: bool,
+    provider: Option<super::SummaryProvider>,
+) -> Result<()> {
     let conn = Connection::connect_to_env().context("connect to a Wayland display")?;
     let (globals, queue) = registry_queue_init(&conn)?;
     let qh = queue.handle();
@@ -116,12 +121,13 @@ pub(super) fn run(settings: Settings, exclusive: bool, bundled: bool) -> Result<
                     | "components"
                     | "pane"
                     | "panes"
-            )
+                    | "live"
+            ) || super::config::component_label(name).is_some()
         })
     {
         workspace::subscribe(path, tx.clone())?;
     }
-    if bundled {
+    if provider.is_some() {
         let control = tx.clone();
         thread::Builder::new()
             .name("spacebar-control".into())
@@ -137,7 +143,7 @@ pub(super) fn run(settings: Settings, exclusive: bool, bundled: bool) -> Result<
                 let _ = control.send(Update::Exit);
             })?;
     }
-    system::start(&settings, socket.clone(), tx)?;
+    system::start(&settings, socket.clone(), tx, provider)?;
     let (actions, commands) = mpsc::sync_channel(8);
     thread::Builder::new()
         .name("spacebar-clicks".into())
@@ -199,6 +205,7 @@ pub(super) fn run(settings: Settings, exclusive: bool, bundled: bool) -> Result<
         blocks: vec![],
         pointer: None,
         painter: None,
+        pressed: None,
         scroll: 0.,
         cursor: None,
         dirty: true,
@@ -418,7 +425,12 @@ impl PointerHandler for Panel {
                         274 => 2,
                         _ => continue,
                     };
-                    self.click(action, button, event.position);
+                    // Focus changes are blocked while the compositor has a pointer grab.
+                    if button == 1 && matches!(action, Action::Api(..)) {
+                        self.pressed = Some(action);
+                    } else {
+                        self.click(action, button, event.position);
+                    }
                 }
                 PointerEventKind::Axis { vertical, .. } => {
                     self.scroll += if vertical.value120 != 0 {
@@ -439,6 +451,12 @@ impl PointerHandler for Panel {
                 PointerEventKind::Leave { .. } => {
                     self.scroll = 0.;
                     self.cursor = None;
+                    self.pressed = None;
+                }
+                PointerEventKind::Release { button: 272, .. } => {
+                    if self.pressed.take().as_ref() == Some(&action) {
+                        self.click(action, 1, event.position);
+                    }
                 }
                 PointerEventKind::Release { .. } => {}
             }

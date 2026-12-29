@@ -109,13 +109,62 @@ pub fn component(name: &str) -> Action {
     Action::Api("component.open", json!({"component":name, "popup":true}))
 }
 
+/// Only locally configured names can launch a program. Live labels always
+/// reference the exact pane, even when supplied by an imported component.
+fn summaries(panes: &[Value], config: &Settings) -> HashMap<String, Vec<Item>> {
+    let mut modules = HashMap::<String, Vec<Item>>::new();
+    let live = config.has("live");
+    for pane in panes {
+        let (Some(id), Some(name)) = (pane["id"].as_str(), pane["component"].as_str()) else {
+            continue;
+        };
+        let remote = &pane["remote"];
+        if pane["open"] == false || remote["connected"] == false {
+            continue;
+        }
+        let name = if name == "activity" {
+            "notifications"
+        } else {
+            name
+        };
+        let text = pane["compact"].as_str().filter(|s| !s.trim().is_empty());
+        let pinned = super::config::component_label(name).filter(|_| config.has(name));
+        let (module, summary) = match (pinned, text) {
+            (Some(label), _) => (name, text.unwrap_or(label)),
+            (None, Some(summary)) if live => ("live", summary),
+            _ => continue,
+        };
+        let mut item = Item::new(summary, Tone::Normal).click(action("component.popup", id));
+        if let Some(target) = remote["target"].as_str() {
+            match (remote["name"].as_str(), target.split_once(':')) {
+                (Some(host), Some((_, session))) => {
+                    item.text.push_str(&format!(" · {host}:{session}"))
+                }
+                _ => item.text.push_str(&format!(" · {target}")),
+            }
+            item.tone = remote_color(remote).map_or(Tone::Muted, Tone::Color);
+        }
+        modules.entry(module.into()).or_default().push(item);
+    }
+    for name in config.modules() {
+        if let Some(label) = super::config::component_label(name)
+            && !matches!(name, "costs" | "notifications" | "ports" | "processes")
+        {
+            modules
+                .entry(name.into())
+                .or_insert_with(|| vec![Item::new(label, Tone::Muted).click(component(name))]);
+        }
+    }
+    modules
+}
+
 impl Workspace {
     pub fn from_snapshot(v: &Value, config: &Settings) -> Self {
-        let mut m = HashMap::new();
         if v.is_null() || v["mode"] == "splash" {
             return Self::default();
         }
         let panes = list(&v["panes"]);
+        let mut m = summaries(panes, config);
         let active = panes.iter().find(|p| p["active"] == true);
         let mut index = HashMap::with_capacity(panes.len());
         let mut reports = HashMap::new();
@@ -163,7 +212,12 @@ impl Workspace {
                 attention += 1;
             }
             reports.insert(id, (rank, tone, progress));
-            if rank <= best {
+            if rank <= best
+                || (rank <= 2
+                    && pane["component"] == "runner"
+                    && pane["compact"].is_string()
+                    && (config.has("live") || config.has("runner")))
+            {
                 continue;
             }
             best = rank;
@@ -383,6 +437,41 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn summaries_follow_instances_across_machines_and_tabs() {
+        let mut v = json!({"panes":[
+            {"id":"pane-2","component":"costs","compact":"$3.14"},
+            {"id":"pane-7","component":"costs","compact":"≈ $100.00","remote":{"target":"server:work","name":"Dev","color":[90,150,240]}},
+            {"id":"pane-5","component":"@build","compact":"2 tests"},
+            {"id":"pane-6","component":"costs","compact":"$2","remote":{"connected":false}},
+            {"id":"pane-4","component":"costs","compact":"$4","open":false}
+        ]});
+        let mut cfg = Settings::default();
+        let w = Workspace::from_snapshot(&v, &cfg);
+        let live = &w.modules["live"];
+        assert_eq!(live.len(), 3);
+        assert_eq!(live[0].text, "$3.14");
+        assert_eq!(live[1].text, "≈ $100.00 · Dev:work");
+        assert_eq!(live[1].tone, Tone::Color([90, 150, 240]));
+        assert_eq!(live[1].action, action("component.popup", "pane-7"));
+
+        cfg.center = vec![
+            "costs".into(),
+            "live".into(),
+            "@build".into(),
+            "ports".into(),
+        ];
+        cfg.validate().unwrap();
+        let w = Workspace::from_snapshot(&v, &cfg);
+        assert_eq!(w.modules["costs"].len(), 2);
+        assert_eq!(w.modules["@build"][0].text, "2 tests");
+        assert!(!w.modules.contains_key("live"));
+        v["panes"] = json!([]);
+        let w = Workspace::from_snapshot(&v, &cfg);
+        assert!(!w.modules.contains_key("live"));
+        assert_eq!(w.modules["@build"][0].action, component("@build"));
+    }
+
     #[test]
     fn remote_tabs_blend_the_selected_host_with_the_accent() {
         let v = json!({

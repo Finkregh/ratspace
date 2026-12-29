@@ -1719,6 +1719,44 @@ fn restored_space_keeps_the_grid_after_a_global_font_change() {
 }
 
 #[test]
+fn spacebar_click_raises_the_live_component_and_pinned_costs_can_reopen() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled=false\nspacebar.left=[]\nspacebar.right=[]\nspacebar.appearance.stars=false\nspacebar.center=['costs']");
+    let peer = Viewer::attach(&home.run(&["open", "work"]));
+    peer.send(json!("Ready"));
+    until(|| {
+        home.run(&["pane", "list"])[0]["geometry"]["y"]
+            .as_u64()
+            .unwrap()
+            > 0
+    });
+    let costs = home.run(&["component", "run", "costs", "--pane", "pane-1"]);
+    let inspect = || home.run(&["pane", "inspect", "pane-2"]);
+    until(|| inspect()["compact"] == "$0.00");
+    assert_eq!(inspect()["floating"], false);
+    let click = || {
+        peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[0.50,0.03]}}}));
+        for pressed in [true, false] {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            peer.send(
+                json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}),
+            );
+        }
+    };
+    click();
+    until(|| inspect()["floating"] == true);
+    assert_eq!(inspect()["pid"], costs["pid"]);
+    assert_eq!(inspect()["source_pane"], "pane-1");
+    home.run(&["close", "pane-2"]);
+    until(|| home.run(&["pane", "list"]).as_array().unwrap().len() == 1);
+    click();
+    until(|| home.run(&["pane", "list"])[1]["floating"] == true);
+    let reopened = home.run(&["pane", "list"]);
+    assert_eq!(reopened[1]["component"], "costs");
+    assert_eq!(reopened[1]["scope"], "workspace");
+}
+
+#[test]
 fn spacebar_minimap_navigates_without_resizing_the_desktop() {
     use std::os::unix::fs::FileExt;
     let home = Home::new();

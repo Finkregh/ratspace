@@ -151,12 +151,49 @@ fn memory() -> Option<String> {
     ))
 }
 
+// The standalone bar has no agent log reader. Reported costs and
+// notification counts are also available through the workspace socket.
+fn reported(name: &str, socket: &Path) -> Option<String> {
+    match name {
+        "costs" => {
+            let total =
+                workspace::call(socket, "cost.list", json!({})).ok()?["usd_micros"].as_u64()?;
+            Some(format!("${:.2}", total as f64 / 1e6))
+        }
+        "notifications" => {
+            let count = workspace::call(socket, "notification.list", json!({}))
+                .ok()?
+                .as_array()?
+                .len();
+            Some(format!("◉ {count}"))
+        }
+        _ => None,
+    }
+}
+
 fn sample(
     name: &str,
     cfg: &Settings,
     previous: &mut Option<(u64, u64)>,
     socket: Option<&Path>,
+    provider: &mut Option<super::SummaryProvider>,
 ) -> Option<Item> {
+    if let Some(label) = super::config::component_label(name) {
+        let value = provider
+            .as_mut()
+            .and_then(|f| f(name))
+            .or_else(|| reported(name, socket?));
+        let item = match value {
+            Some(text) => Item::new(text, Tone::Normal),
+            None => Item::new(label, Tone::Muted),
+        };
+        return Some(item.click(Action::Api(
+            "component.open",
+            json!({
+                "component":name, "popup":true, "scope":"workspace"
+            }),
+        )));
+    }
     let text = match name {
         "cpu" => cpu(previous)?,
         "memory" => memory()?,
@@ -183,24 +220,6 @@ fn sample(
         "temperature" => {
             let path = first_device("/sys/class/thermal", |p| p.join("temp").exists())?;
             format!("{}°C", read(&path, "temp")?.parse::<i32>().ok()? / 1000)
-        }
-        "costs" => {
-            let total =
-                workspace::call(socket?, "cost.list", json!({})).ok()?["usd_micros"].as_u64()?;
-            return Some(
-                Item::new(format!("${:.2}", total as f64 / 1e6), Tone::Normal)
-                    .click(workspace::component("costs")),
-            );
-        }
-        "notifications" => {
-            let count = workspace::call(socket?, "notification.list", json!({}))
-                .ok()?
-                .as_array()?
-                .len();
-            return Some(
-                Item::new(format!("◉ {count}"), Tone::Normal)
-                    .click(workspace::component("notifications")),
-            );
         }
         _ => return None,
     };
@@ -235,6 +254,7 @@ pub fn start(
     cfg: &Settings,
     socket: Option<PathBuf>,
     tx: SyncSender<Update>,
+    mut provider: Option<super::SummaryProvider>,
 ) -> std::io::Result<()> {
     let mut jobs = std::collections::BTreeMap::new();
     for name in cfg.modules() {
@@ -243,7 +263,7 @@ pub fn start(
             "memory" => 10,
             "network" | "temperature" | "bluetooth" => 5,
             "battery" | "disk" => 30,
-            "costs" | "notifications" if socket.is_some() => 5,
+            "costs" | "notifications" | "ports" | "processes" if socket.is_some() => 5,
             _ => continue,
         };
         jobs.insert(
@@ -289,7 +309,8 @@ pub fn start(
                 let mut next = now + Duration::from_secs(60);
                 for (name, (at, period)) in &mut jobs {
                     if *at <= now {
-                        let item = sample(name, &cfg, &mut previous, socket.as_deref());
+                        let item =
+                            sample(name, &cfg, &mut previous, socket.as_deref(), &mut provider);
                         if tx.send(Update::Module(name.clone(), item)).is_err() {
                             return;
                         }

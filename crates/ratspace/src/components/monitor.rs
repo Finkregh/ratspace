@@ -109,6 +109,41 @@ struct Monitor {
     preview_events: Option<ratspace_component::EventSender<()>>,
 }
 
+/// Reuse agent log offsets between samples. No hidden panes or subprocesses.
+pub(crate) fn pinned_monitors() -> impl FnMut(&str) -> Option<String> {
+    let mut costs = super::costs::Tracker::default();
+    move |name| {
+        if !matches!(name, "costs" | "ports" | "processes") {
+            return None;
+        }
+        let scope = Scope::Workspace;
+        let snapshot: Snapshot = serde_json::from_value(scope.snapshot().ok()?).ok()?;
+        // Running instances publish their own scoped summaries.
+        if snapshot
+            .panes
+            .iter()
+            .any(|p| p.component.as_deref() == Some(name))
+        {
+            return None;
+        }
+        match name {
+            "costs" => {
+                costs.rows(&snapshot, scope).ok()?;
+                Some(costs.compact())
+            }
+            "ports" => Some(format!(
+                "Ports {}",
+                super::ports::rows(&snapshot, scope).ok()?.len()
+            )),
+            "processes" => Some(format!(
+                "Processes {}",
+                super::processes::rows(&snapshot, scope).ok()?.len()
+            )),
+            _ => None,
+        }
+    }
+}
+
 pub(super) fn notifications() -> anyhow::Result<()> {
     start(
         "No notifications yet",

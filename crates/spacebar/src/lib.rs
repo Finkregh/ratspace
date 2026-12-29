@@ -173,11 +173,19 @@ impl Model {
 /// A bundled client receives its validated settings once and then one
 /// state change per line. EOF stops it if its session host disappears.
 pub fn bundled() -> Result<()> {
+    bundled_with(|_| None)
+}
+
+type SummaryProvider = Box<dyn FnMut(&str) -> Option<String> + Send>;
+
+/// Supply workspace totals for explicitly pinned monitors. Runs on the
+/// system sampler thread, never during Wayland dispatch or bar rendering.
+pub fn bundled_with(provider: impl FnMut(&str) -> Option<String> + Send + 'static) -> Result<()> {
     let mut line = String::new();
     std::io::stdin().lock().read_line(&mut line)?;
     let (settings, exclusive): (Settings, bool) = serde_json::from_str(&line)?;
     settings.validate()?;
-    panel::run(settings, exclusive, true)
+    panel::run(settings, exclusive, Some(Box::new(provider)))
 }
 
 pub fn standalone() -> Result<()> {
@@ -210,5 +218,5 @@ pub fn standalone() -> Result<()> {
         Settings::load(toml::Table::new())?
     };
     settings.integration &= integrated;
-    panel::run(settings, true, false)
+    panel::run(settings, true, None)
 }

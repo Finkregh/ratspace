@@ -39,7 +39,7 @@ status_colors = "provider" # theme or provider
 [spacebar]
 integration = true
 left = ["tabs", "session", "remotes"]
-center = ["activity"]
+center = ["live", "activity"]
 right = ["network", "memory", "disk", "volume", "battery", "clock"]
 details = ["layout", "panes", "pane"] # while holding the leader
 
