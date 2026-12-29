@@ -314,6 +314,14 @@ struct Splash {
     star_tick: u8,
 }
 
+fn xkb_config(keyboard: &crate::config::KeyboardConfig) -> XkbConfig<'_> {
+    XkbConfig {
+        layout: &keyboard.layout,
+        options: (!keyboard.options.is_empty()).then(|| keyboard.options.clone()),
+        ..Default::default()
+    }
+}
+
 /// Creates Wayland globals and routes output, input, and shell events.
 impl State {
     pub(crate) fn output_clear_color(&self) -> [f32; 4] {
@@ -360,12 +368,7 @@ impl State {
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&display_handle, "ratspace");
         seat.add_keyboard(
-            XkbConfig {
-                layout: &config.keyboard.layout,
-                options: (!config.keyboard.options.is_empty())
-                    .then(|| config.keyboard.options.clone()),
-                ..Default::default()
-            },
+            xkb_config(&config.keyboard),
             config.keyboard.repeat_delay,
             config.keyboard.repeat_rate,
         )

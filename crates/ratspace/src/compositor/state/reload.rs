@@ -4,7 +4,7 @@ use super::{Config, PaneStyle, State, TerminalRenderer, bar, compositor_input};
 use crate::notifications::appearance::Kind;
 use crate::output::wallpaper::Wallpaper;
 use anyhow::{Context, Result};
-use smithay::{input::keyboard::XkbConfig, reexports::calloop::LoopHandle};
+use smithay::reexports::calloop::LoopHandle;
 use std::time::Duration;
 
 /// Prepare fallible file I/O on the API worker before changing the live desktop.
@@ -65,19 +65,15 @@ impl State {
         let keyboard_changed = config.keyboard.layout != self.keyboard_layout
             || config.keyboard.options != self.keyboard_options;
         if keyboard_changed && let Some(keyboard) = self.seat.get_keyboard() {
-            let xkb = XkbConfig {
-                layout: &config.keyboard.layout,
-                options: (!config.keyboard.options.is_empty())
-                    .then(|| config.keyboard.options.clone()),
-                ..Default::default()
-            };
             let locks = keyboard.modifier_state();
-            keyboard.set_xkb_config(self, xkb).with_context(|| {
-                format!(
-                    "load keyboard layout {:?} with options {:?}",
-                    config.keyboard.layout, config.keyboard.options
-                )
-            })?;
+            keyboard
+                .set_xkb_config(self, super::xkb_config(&config.keyboard))
+                .with_context(|| {
+                    format!(
+                        "load keyboard layout {:?} with options {:?}",
+                        config.keyboard.layout, config.keyboard.options
+                    )
+                })?;
             self.keyboard_layout = config.keyboard.layout;
             self.keyboard_options = config.keyboard.options;
             // A new keymap resets the locks, but the viewer and its LEDs keep theirs.
