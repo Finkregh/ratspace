@@ -164,8 +164,22 @@ Press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> in either view. Start typin
 ```toml
 [spacelock]
 idle_seconds = 300   # 0 turns off automatic locking
-animation = "random" # warp, aurora, rain or random
+animation = "random" # background
+shader = "random"    # ratspace lettering
 ```
+
+Each `random` setting shuffles every 15 seconds. Set either one by name to keep it fixed.
+
+<details>
+<summary>Scenes and shaders</summary>
+
+**Backgrounds** · `warp`, `aurora`, `rain`, `stars`, `grid`, `rays`, `julia`, `mandelbrot`, `ship`, `newton`, `kaleidoscope`, `tunnel`, `mandelbulb`, `menger`, `terrain`, `metaballs`, `voronoi`, `marble`, `apollonian`, `kleinian`, `hyperbolic`, `complex`, `mandelbox`, `kifs`.
+
+**Lettering** · `flow`, `plasma`, `pulse`, `sheen`, `rainbow`, `scanline`, `chrome`, `holo`, `fire`, `stripes`, `marble`, `lava`, `gold`, `glitter`.
+
+With the standalone Spacelock binary, run `spacelock --preview --animation tunnel --shader chrome` to try effects without locking. Without a hardware Vulkan device, Spacelock uses simpler CPU animations.
+
+</details>
 
 To change the shortcut, edit the `LockScreen` entry in `[bindings.multiplexer].keys`. If you maintain your own list, add `{ key = "l", with = "shift", action = "LockScreen" }`. In Space, use <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>→</kbd> to move a pane right.
 

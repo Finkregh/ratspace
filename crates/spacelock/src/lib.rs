@@ -3,6 +3,8 @@
 mod auth;
 mod scene;
 
+#[cfg(feature = "wayland")]
+pub use scene::preview;
 pub use scene::{Animation, LOGO, Scene, Shader};
 use std::time::{Duration, Instant};
 use xkeysym::Keysym;

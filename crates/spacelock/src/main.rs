@@ -35,6 +35,9 @@ use zeroize::Zeroize;
 #[derive(Parser)]
 #[command(version, about)]
 struct Options {
+    /// Browse effects in this terminal without locking the screen.
+    #[arg(long)]
+    preview: bool,
     #[arg(long, value_enum, default_value = "random")]
     animation: Animation,
     /// Animated colour effect applied to the ratspace lettering.
@@ -108,6 +111,9 @@ struct App {
 
 fn main() -> Result<()> {
     let opts = Options::parse();
+    if opts.preview {
+        return Ok(spacelock::preview(opts.animation, opts.shader)?);
+    }
     let conn = Connection::connect_to_env().context("connect to the Wayland compositor")?;
     let (globals, queue) = registry_queue_init::<App>(&conn)?;
     let qh = queue.handle();

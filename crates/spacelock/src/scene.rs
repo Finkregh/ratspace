@@ -11,6 +11,10 @@ use super::Prompt;
 use font8x8::{BASIC_FONTS, UnicodeFonts};
 
 mod gpu;
+#[cfg(feature = "wayland")]
+mod preview;
+#[cfg(feature = "wayland")]
+pub use preview::preview;
 mod show;
 pub use show::{Animation, Shader};
 pub(crate) use show::{Frame, Show};

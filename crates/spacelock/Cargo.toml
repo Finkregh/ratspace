@@ -9,7 +9,7 @@ repository.workspace = true
 
 [features]
 default = ["wayland"]
-wayland = ["dep:wayland-protocols", "dep:smithay-client-toolkit", "dep:wayland-client", "dep:clap", "dep:anyhow"]
+wayland = ["dep:crossterm", "dep:ratatui", "dep:wayland-protocols", "dep:smithay-client-toolkit", "dep:wayland-client", "dep:clap", "dep:anyhow"]
 
 [[bin]]
 name = "spacelock"
@@ -18,6 +18,8 @@ required-features = ["wayland"]
 [dependencies]
 anyhow = { workspace = true, optional = true }
 bytemuck = "1"
+crossterm = { version = "0.29", optional = true }
+ratatui = { workspace = true, features = ["crossterm"], optional = true }
 pollster = "0.4"
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "vulkan", "wgsl"] }
 wayland-protocols = { version = "0.32", features = ["client"], optional = true }
