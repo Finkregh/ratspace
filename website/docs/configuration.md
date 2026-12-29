@@ -120,7 +120,7 @@ font_size = 18.0
 
 ## Clipboard history
 
-The default behavior is to share the history between sessions, and any logout or reboot will delete it.
+Sessions share clipboard history until logout by default.
 
 ```toml
 [clipboard]
@@ -128,8 +128,8 @@ history_entries = 100 # 0 disables the history
 persist = false       # true stores the history unencrypted in ~/.local/state/ratspace/clipboard.db
 ```
 
-Changes to `persist` apply when a session restarts, and turning it off deletes
-the saved history at that point.
+Restart the session after changing `persist`. Turning it off leaves saved entries on disk.
+To clear them first, set `history_entries = 0` with `persist = true` and run `ratspace reload`.
 
 ## Animations
 

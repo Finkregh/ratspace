@@ -155,12 +155,27 @@ fn clipboard_history_is_saved_to_disk_only_when_configured() {
     home.run(&["open", "saved"]);
     assert!(on_disk.exists());
 
-    let journal = on_disk.with_extension("db-journal");
-    std::fs::write(&journal, "").unwrap();
+    // A temporary session must leave another session's active transaction intact.
+    let saved = rusqlite::Connection::open(&on_disk).unwrap();
+    saved
+        .execute_batch(
+            "BEGIN IMMEDIATE; INSERT INTO entries (text, lines, position) VALUES ('saved', 1, 1)",
+        )
+        .unwrap();
     home.config("clipboard.persist = false");
     home.run(&["open", "unsaved"]);
-    assert!(!on_disk.exists());
-    assert!(!journal.exists());
+    saved.execute_batch("COMMIT").unwrap();
+
+    let count = |path| {
+        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap()
+            .query_row("SELECT count(*) FROM entries", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap()
+    };
+    assert_eq!(count(on_disk), 1);
+    assert_eq!(count(home.0.path().join("ratspace/clipboard.db")), 0);
 }
 
 #[test]
