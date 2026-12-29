@@ -115,6 +115,41 @@ fn until(mut ready: impl FnMut() -> bool) {
 }
 
 #[test]
+fn standalone_host_advertises_a_working_x11_display_when_available() {
+    if !Command::new("xwayland-satellite")
+        .arg("--test-listenfd-support")
+        .status()
+        .is_ok_and(|status| status.success())
+    {
+        return;
+    }
+    let mut host = Workspace::start();
+    let wl = Path::new(host.ready["wayland_display"].as_str().unwrap());
+    let nonce = wl
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .strip_prefix("wl-")
+        .unwrap();
+    let display = fs::read_to_string(wl.with_file_name(format!("x11-{nonce}"))).unwrap();
+    let number: u32 = display.trim().strip_prefix(':').unwrap().parse().unwrap();
+    let mut client = UnixStream::connect(format!("/tmp/.X11-unix/X{number}")).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    use std::io::{Read, Write};
+    client
+        .write_all(b"l\x00\x0b\x00\x00\x00\x00\x00\x00\x00\x00\x00")
+        .unwrap();
+    let mut status = [0];
+    client.read_exact(&mut status).unwrap();
+    assert_eq!(status, [1]);
+    drop(client);
+    host.shutdown();
+}
+
+#[test]
 fn shells_advertise_wayland_even_when_started_from_a_tty() {
     let host = Workspace::start();
     host.cli(&[

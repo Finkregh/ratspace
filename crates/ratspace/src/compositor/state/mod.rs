@@ -78,6 +78,7 @@ mod touchpad;
 pub(in crate::compositor) mod view;
 mod windows;
 mod xdg_shell;
+mod xwayland;
 
 use self::handlers::ClientState;
 pub(crate) use self::windows::PaneWindowRenderElement;
@@ -153,6 +154,7 @@ pub(crate) struct State {
     api: api::WorkspaceApi,
     inbox: crate::notifications::Inbox,
     notification_requests: Option<channel::SyncSender<crate::notifications::bus::Request>>,
+    xwayland: Option<xwayland::XWayland>,
     pub(super) checkpoints: Option<crate::session::store::Writer>,
     pub(super) lease: Option<crate::session::Lease>,
     pub(super) automatic_session: bool,
@@ -433,6 +435,8 @@ impl State {
                 headless,
                 signal,
                 display: socket_name,
+                x11_display: None,
+                activation: None,
                 environment: config.env.clone(),
             },
             display_handle,
@@ -469,6 +473,7 @@ impl State {
             api: api::WorkspaceApi::default(),
             inbox: crate::notifications::Inbox::new(config.notifications),
             notification_requests: None,
+            xwayland: None,
             checkpoints: None,
             lease: None,
             automatic_session: false,
