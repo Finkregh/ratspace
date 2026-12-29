@@ -182,6 +182,14 @@ impl History {
         transaction.commit()
     }
 
+    /// SQLite counts writes from this connection and other sessions separately.
+    pub(crate) fn revision(&self) -> Result<[u64; 2]> {
+        let external = self
+            .database
+            .query_row("PRAGMA data_version", [], |row| row.get::<_, u32>(0))?;
+        Ok([self.database.total_changes(), external.into()])
+    }
+
     pub(crate) fn list(&self) -> Result<Vec<Preview>> {
         self.database
             .prepare(LIST_ENTRIES)?

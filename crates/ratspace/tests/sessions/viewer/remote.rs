@@ -552,10 +552,28 @@ fn clipboard_selection_shares_only_the_chosen_copy_after_both_sides_opt_in() {
     select(&server, "clip-1");
     until(|| list(&server)[0]["text"] == "private");
     home.run(&["-s", "server", "workspace", "clipboard", "on"]);
+    let picker = home.run(&["-s", "viewer", "component", "run", "clipboard"]);
+    let contents = || {
+        home.run(&[
+            "-s",
+            "viewer",
+            "component",
+            "inspect",
+            picker["id"].as_str().unwrap(),
+        ])["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    until(|| contents().contains("local only"));
+    let revision =
+        call(&viewer, "clipboard.list", json!({"if_revision": null}))["revision"].clone();
+    assert!(call(&viewer, "clipboard.list", json!({"if_revision": revision})).is_null());
     select(&viewer, "clip-1");
     until(|| list(&server)[0]["text"] == "from viewer");
     select(&server, "clip-2");
     until(|| list(&viewer)[0]["text"] == "from server");
+    until(|| contents().contains("from server"));
     for (info, secret) in [(&server, "local only"), (&viewer, "private")] {
         let entries = list(info);
         assert_eq!(entries.as_array().unwrap().len(), 3);
@@ -567,4 +585,48 @@ fn clipboard_selection_shares_only_the_chosen_copy_after_both_sides_opt_in() {
                 .any(|e| e["text"] == secret)
         );
     }
+}
+
+#[test]
+fn explicit_paste_from_history_into_an_import_does_not_require_clipboard_sync() {
+    let home = Home::new();
+    home.config("clipboard.persist = true");
+    home.run(&["open", "server"]);
+    home.config("clipboard.persist = false");
+    let viewer = project(&home, false);
+    let local = rusqlite::Connection::open(home.0.path().join("ratspace/clipboard.db")).unwrap();
+    local
+        .execute_batch(
+            "INSERT INTO entries (text, lines, position) VALUES ('clipboard-example',1,1)",
+        )
+        .unwrap();
+    home.run(&["-s", "viewer", "pane", "focus", "pane-2"]);
+    viewer.shortcut(29, false);
+    until(|| home.run(&["-s", "viewer", "pane", "list"])[2]["component_ready"] == true);
+    viewer.key(36, true); // Enter copies the entry and closes the picker.
+    viewer.key(36, false);
+    until(|| {
+        let panes = home.run(&["-s", "viewer", "pane", "list"]);
+        panes.as_array().unwrap().len() == 2 && panes[1]["focused"] == true
+    });
+    for key in [37, 64, 55] {
+        viewer.key(key, true);
+    }
+    for key in [55, 64, 37] {
+        viewer.key(key, false);
+    }
+    until(|| {
+        home.run(&["-s", "server", "capture", "-b", "pane-1"])["text"]
+            .as_str()
+            .unwrap()
+            .contains("clipboard-example")
+    });
+    let host =
+        rusqlite::Connection::open(home.0.path().join("state/ratspace/clipboard.db")).unwrap();
+    assert_eq!(
+        host.query_row("SELECT count(*) FROM entries", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
 }
