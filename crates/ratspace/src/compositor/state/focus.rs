@@ -629,6 +629,12 @@ impl State {
                         })
                 });
 
+                if state.keyboard_link_active() && action != Some(MultiplexerAction::ConnectPane) {
+                    if action.is_none() {
+                        return FilterResult::Intercept(());
+                    }
+                    state.cancel_link();
+                }
                 if (state.pane_mode.is_some()
                     || (state.layer_focus.is_none()
                         && state.space.visible
@@ -842,6 +848,7 @@ impl State {
                     self.stop_with_error(error.context("move space camera"));
                 }
             }
+            Some(MultiplexerAction::ConnectPane) => self.start_keyboard_link(),
             Some(MultiplexerAction::Snapshots) => {
                 if self.space.visible
                     && let Err(e) = self.open_snapshots()

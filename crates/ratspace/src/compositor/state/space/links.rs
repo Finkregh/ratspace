@@ -1,4 +1,6 @@
 //! Interactive connections. Hit-test the endpoints from the last rendered frame.
+mod keyboard;
+
 use super::{PaneId, State, Target};
 use crate::notifications::appearance::Kind;
 
@@ -40,6 +42,7 @@ pub(in crate::compositor) struct Guides {
 pub(in crate::compositor) struct Choice {
     pub(in crate::compositor) handle: Handle,
     pub(in crate::compositor) label: Option<String>,
+    existing: Option<Link>,
 }
 
 impl Connection {
@@ -130,6 +133,7 @@ pub(in crate::compositor) struct Wire {
     // Keep the original connected until the user commits a valid replacement or deletes it.
     pub(in crate::compositor) original: Option<Link>,
     pressed_at: Option<(f64, f64)>,
+    keyboard: bool,
 }
 
 impl Wire {
@@ -141,6 +145,7 @@ impl Wire {
         };
         Self {
             pressed_at: Some(pressed_at),
+            keyboard: false,
             from,
             to: hover.handle.point,
             target: None,
@@ -300,6 +305,24 @@ impl State {
                 .into_iter()
                 .min_by_key(distance)
                 .unwrap();
+            let handle = Handle { pane, point };
+            let before = choices.len();
+            if wire.keyboard {
+                // Both directions can exist between a component and its terminal.
+                for (a, b) in [(from.pane, pane), (pane, from.pane)] {
+                    if self.connected(a, b) && !mux.pane(b).is_some_and(|p| p.is_dialog()) {
+                        let direction = if a == from.pane { "To" } else { "From" };
+                        choices.push(Choice {
+                            handle,
+                            existing: Some((a, b)),
+                            label: Some(format!(
+                                " Del disconnect · {direction} {} ",
+                                self.notification_title(pane)
+                            )),
+                        });
+                    }
+                }
+            }
             let (source, target) = wire.link(pane);
             let label = if self.connected(source, target)
                 || (excluded.contains(&pane)
@@ -311,58 +334,24 @@ impl State {
                     format!(" {} · {payload}  j/k ↵ ", self.notification_title(pane))
                 })
             };
-            choices.push(Choice {
-                handle: Handle { pane, point },
-                label,
-            });
+            if choices.len() == before || label.is_some() {
+                choices.push(Choice {
+                    handle,
+                    label,
+                    existing: None,
+                });
+            }
         }
         choices.sort_by_key(|c| (c.label.is_none(), distance(&c.handle.point)));
         choices
     }
 
-    pub(in crate::compositor::state) fn wire_key(
-        &mut self,
-        key: smithay::input::keyboard::Keysym,
-    ) -> bool {
-        use smithay::input::keyboard::Keysym as K;
-        let Some(mut wire) = self.space.wire.filter(|w| w.pressed_at.is_none()) else {
-            return false;
-        };
-        let backwards = match key {
-            K::Return | K::KP_Enter => {
-                if let Some(id) = wire.target {
-                    self.cancel_link();
-                    self.drop_wire(wire, id);
-                }
-                return true;
-            }
-            K::j | K::Down | K::Right => false,
-            K::k | K::Up | K::Left => true,
-            _ => return false,
-        };
-        let choices = &self.space.guides.choices;
-        let count = choices.iter().take_while(|c| c.label.is_some()).count();
-        if count == 0 {
-            return true;
-        }
-        let current = choices
-            .iter()
-            .position(|c| Some(c.handle.pane) == wire.target);
-        let i = if backwards {
-            (current.unwrap_or(0) + count - 1) % count
-        } else {
-            current.map_or(0, |i| (i + 1) % count)
-        };
-        wire.target = Some(choices[i].handle.pane);
-        wire.to = choices[i].handle.point;
-        self.space.wire = Some(wire);
-        self.queue_terminal_redraw();
-        true
-    }
-
     pub(in crate::compositor::state) fn link_motion(&mut self, location: (f64, f64)) -> bool {
         let (x, y) = self.space_point(location);
         if let Some(mut wire) = self.space.wire {
+            if wire.keyboard {
+                return true;
+            }
             let dest = self.link_destination(x, y);
             wire.target = dest.map(|h| h.pane);
             wire.to = dest.map_or((x.floor() as i64, y.floor() as i64), |h| h.point);
@@ -408,6 +397,10 @@ impl State {
         pressed: bool,
     ) -> bool {
         let (x, y) = self.space_point(location);
+        if self.keyboard_link_active() {
+            self.cancel_link();
+            return true;
+        }
         if let Some(mut wire) = self.space.wire.take() {
             if left && !pressed && wire.pick_up(location, (x.floor() as i64, y.floor() as i64)) {
                 if let Some(choice) = self
@@ -532,6 +525,9 @@ impl State {
     }
 
     pub(in crate::compositor::state) fn link_hint(&self) -> Option<&'static str> {
+        if self.keyboard_link_active() {
+            return None;
+        }
         self.space.wire?.picked_link()?;
         Some("Click empty space or Del to disconnect · Esc cancel")
     }

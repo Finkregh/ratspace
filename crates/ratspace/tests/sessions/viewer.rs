@@ -3112,6 +3112,59 @@ fn ctrl_click_opens_a_diagnostic_in_explorer_in_both_views() {
 }
 
 #[test]
+fn keyboard_links_connect_cycle_cancel_and_disconnect_in_space() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let viewer = Viewer::attach(&home.run(&["open", "work"]));
+    home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
+    home.run(&["mode", "space"]);
+    let focus = |id: &str| {
+        home.run(&["pane", "focus", id]);
+    };
+    let linked =
+        |pane: &str| home.run(&["pane", "inspect", pane])["source_panes"] == json!(["pane-1"]);
+    let key = |code| {
+        viewer.key(code, true);
+        viewer.key(code, false);
+    };
+    let select = || viewer.shortcut(54, true); // Shift+C
+    focus("pane-2");
+    select();
+    key(119); // Delete the incoming connection.
+    until(|| !linked("pane-2"));
+    focus("pane-1");
+    select();
+    key(119); // A free port cannot be deleted.
+    key(36); // Enter connects it.
+    until(|| linked("pane-2"));
+    select();
+    key(9); // Escape leaves the connection alone.
+    select();
+    key(119);
+    until(|| !linked("pane-2"));
+
+    home.run(&["component", "run", "processes", "--pane", "pane-1"]);
+    home.run(&["component", "disconnect", "pane-1", "pane-3"]);
+    focus("pane-1");
+    select();
+    key(36);
+    until(|| linked("pane-2") || linked("pane-3"));
+    let first = if linked("pane-2") { "pane-2" } else { "pane-3" };
+    home.run(&["component", "disconnect", "pane-1", first]);
+    select();
+    key(116); // Down cycles to the other target.
+    key(36);
+    until(|| {
+        linked(if first == "pane-2" {
+            "pane-3"
+        } else {
+            "pane-2"
+        })
+    });
+    assert!(!linked(first));
+}
+
+#[test]
 fn activity_visits_progress_first_and_wraps_without_consuming_alerts() {
     let home = Home::new();
     home.config("compositor.animations.enabled = false");

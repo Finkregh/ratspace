@@ -455,19 +455,29 @@ pub(super) fn draw_wire(renderer: &mut TerminalRenderer, space: &Space) {
                 cell.set_symbol("·").set_fg(muted);
             }
         }
-        if let Some(choice) = space
-            .guides
-            .choices
-            .iter()
-            .find(|c| Some(c.handle.pane) == wire.target)
+        if let Some(choice) = space.guides.choices.iter().find(|c| wire.selected(c))
             && let Some(label) = &choice.label
         {
-            caption(cells, start, label);
+            let anchor = (
+                start.0,
+                start.1.clamp(1, i64::from(cells.area.height.max(1))),
+            );
+            caption(cells, anchor, label);
         } else if !space.guides.choices.iter().any(|c| c.label.is_some()) {
             caption(cells, start, " No compatible panes ");
         }
         dot(cells, start, "●");
-        dot(cells, end, if wire.target.is_some() { "⊕" } else { "○" });
+        dot(
+            cells,
+            end,
+            if wire.removing() {
+                "⊖"
+            } else if wire.target.is_some() {
+                "⊕"
+            } else {
+                "○"
+            },
+        );
     } else {
         if let Some((_, point, label)) = &space.guides.hover {
             caption(cells, local(*point), label);
