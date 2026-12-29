@@ -164,25 +164,20 @@ impl Drop for Worker {
 fn read_paste(reader: UnixStream, id: PaneId, generation: u64, from_viewer: bool) -> Message {
     // Native selections have an image MIME type. A nested viewer returns a
     // PNG or plain UTF-8. A PNG signature can never prefix valid UTF-8.
-    let bytes = read_bytes(reader, 16 * 1024 * 1024);
-    if from_viewer
-        && let Ok(data) = &bytes
-        && !data.starts_with(b"\x89PNG\r\n\x1a\n")
-    {
-        if data.len() > MAX_BYTES {
-            return Message::Image(
-                id,
-                generation,
-                Err(io::Error::from(io::ErrorKind::FileTooLarge).into()),
-            );
+    match read_bytes(reader, 16 * 1024 * 1024) {
+        Ok(data) if from_viewer && !data.starts_with(b"\x89PNG\r\n\x1a\n") => {
+            if data.len() > MAX_BYTES {
+                return Message::Image(
+                    id,
+                    generation,
+                    Err(io::Error::from(io::ErrorKind::FileTooLarge).into()),
+                );
+            }
+            Message::Paste(id, generation, String::from_utf8(data).unwrap_or_default())
         }
-        let text = bytes
-            .ok()
-            .and_then(|b| String::from_utf8(b).ok())
-            .unwrap_or_default();
-        return Message::Paste(id, generation, text);
+        Ok(data) => Message::Image(id, generation, Ok(data.into())),
+        Err(error) => Message::Image(id, generation, Err(error.into())),
     }
-    Message::Image(id, generation, bytes.map(Arc::from).map_err(Into::into))
 }
 
 // copypasta only exposes text. Ask the outer display for PNG data on demand,

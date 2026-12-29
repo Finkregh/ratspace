@@ -87,9 +87,7 @@ impl Clipboard {
                 }
                 channel::Event::Msg(Message::Image(id, generation, result))
                     if state.clipboard.generation == generation
-                        && state.focused_pane_id() == Some(id)
-                        && !state.viewing_session()
-                        && state.host_clipboard_focus() != Some(false) =>
+                        && state.paste_target_active(id) =>
                 {
                     match result {
                         Ok(data) => {
@@ -325,13 +323,16 @@ impl State {
         }
     }
 
+    fn paste_target_active(&self, id: PaneId) -> bool {
+        !self.detached()
+            && !self.viewing_session()
+            && self.focused_pane_id() == Some(id)
+            && (self.clipboard.host_focused
+                || (self.clipboard.backend.is_none() && !self.clipboard.viewer))
+    }
+
     fn paste_text(&mut self, id: PaneId, text: &str) {
-        if text.is_empty()
-            || self.viewing_session()
-            || self.focused_pane_id() != Some(id)
-            || ((self.clipboard.backend.is_some() || self.clipboard.viewer)
-                && !self.clipboard.host_focused)
-        {
+        if text.is_empty() || !self.paste_target_active(id) {
             return;
         }
         let Some(pane) = self.multiplexer.as_mut().and_then(|mux| mux.pane_mut(id)) else {

@@ -160,6 +160,7 @@ fn pasting_a_screenshot_copies_pixels_to_the_imported_terminal_host_without_subm
         home.run(&["-s", "work", "capture", "-b", "pane-1"])["text"]
             .as_str()
             .unwrap()
+            .replace('\n', "")
             .trim_end()
             .ends_with("clipboard.png")
     });
@@ -221,7 +222,7 @@ fn nested_viewer_can_supply_an_image_or_text_on_explicit_paste() {
     let png = home.0.path().join("input.png");
     image::RgbaImage::new(8, 8).save(&png).unwrap();
     let data = std::fs::read(png).unwrap();
-    for (bytes, expected) in [(&data[..], "clipboard.png"), (b"hello".as_slice(), "hello")] {
+    let request = || {
         for key in [37, 64, 55] {
             viewer.key(key, true);
         }
@@ -231,14 +232,26 @@ fn nested_viewer_can_supply_an_image_or_text_on_explicit_paste() {
         loop {
             let (msg, fd) = viewer.receive();
             if msg == "ReadPaste" {
-                fd.unwrap().write_all(bytes).unwrap();
-                break;
+                break fd.unwrap();
             }
         }
+    };
+    // A clipboard provider can finish after the viewer has lost focus.
+    let mut pending = request();
+    viewer.send(json!({"Focus":false}));
+    viewer.send(json!({"Resize":{"width":900,"height":480,"scale":1.0,"image_paste":true}}));
+    viewer.send(json!("Ready"));
+    until(|| desk(&["workspace", "snapshot"])["output"]["width"] == 900);
+    pending.write_all(&data).unwrap();
+    drop(pending);
+    viewer.send(json!({"Focus":true}));
+    for (bytes, expected) in [(&data[..], "clipboard.png"), (b"hello".as_slice(), "hello")] {
+        request().write_all(bytes).unwrap();
         until(|| {
             home.run(&["-s", "work", "capture", "-b", "pane-1"])["text"]
                 .as_str()
                 .unwrap()
+                .replace('\n', "")
                 .trim_end()
                 .ends_with(expected)
         });
@@ -246,5 +259,14 @@ fn nested_viewer_can_supply_an_image_or_text_on_explicit_paste() {
     assert_eq!(
         std::fs::read(home.0.path().join("Downloads/Ratspace/clipboard.png")).unwrap(),
         data
+    );
+    assert_eq!(
+        home.0
+            .path()
+            .join("Downloads/Ratspace")
+            .read_dir()
+            .unwrap()
+            .count(),
+        1
     );
 }
