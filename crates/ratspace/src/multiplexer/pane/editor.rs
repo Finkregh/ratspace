@@ -54,18 +54,17 @@ impl Pane {
             .permissions(Permissions::from_mode(0o700))
             .tempdir()?;
         let path = directory.path().join("scrollback.txt");
-        if let Some(history) = history {
+        let lines = if let Some(history) = history {
+            let history = history.trim_end_matches('\n');
             std::fs::write(&path, history)?;
+            history.lines().count()
         } else {
             self.terminal()
                 .context("select a terminal first")?
-                .write_scrollback(BufWriter::new(File::create(&path)?))?;
-        }
-        argv.push(
-            path.to_str()
-                .context("non-UTF-8 scrollback path")?
-                .to_owned(),
-        );
+                .write_scrollback(BufWriter::new(File::create(&path)?))?
+        };
+        let path = path.to_str().context("non-UTF-8 scrollback path")?;
+        open_at_end(&mut argv, path, lines);
         let spec = CommandSpec {
             argv,
             cwd: self
@@ -109,5 +108,39 @@ impl Pane {
             _ => return Ok(false),
         }
         Ok(true)
+    }
+}
+
+// Only pass positioning flags to editors that understand them. Wrappers
+// and custom commands must continue to receive the path as their last arg.
+fn open_at_end(argv: &mut Vec<String>, path: &str, lines: usize) {
+    let line = lines.max(1);
+    let name = std::path::Path::new(&argv[0])
+        .file_name()
+        .and_then(|n| n.to_str());
+    match name {
+        Some("vi" | "vim" | "nvim" | "nvi" | "nano" | "emacs" | "emacsclient" | "micro") => {
+            argv.push(format!("+{line}"));
+        }
+        Some("hx" | "helix") => {
+            argv.push(format!("{path}:{line}"));
+            return;
+        }
+        _ => {}
+    }
+    argv.push(path.to_owned());
+}
+
+#[test]
+fn editor_position_preserves_user_options_and_custom_commands() {
+    for (editor, lines, expected) in [
+        ("/bin/nvim -R", 42, "/bin/nvim -R +42 file"),
+        ("nano", 0, "nano +1 file"),
+        ("hx", 42, "hx file:42"),
+        ("custom --view", 42, "custom --view file"),
+    ] {
+        let mut argv = shell_words::split(editor).unwrap();
+        open_at_end(&mut argv, "file", lines);
+        assert_eq!(argv.join(" "), expected);
     }
 }

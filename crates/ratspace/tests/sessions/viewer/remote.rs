@@ -279,7 +279,7 @@ fn remote_review_searches_host_history_and_keeps_the_pty_live() {
         home.config(
             r#"compositor.animations.enabled = false
 bar.command = []
-env.EDITOR = "sh -c 'grep -qx 502 \"$1\" && touch \"$HOME/reviewed\"; read -r line' sh""#,
+env.EDITOR = "sh -c 'cp \"$1\" \"$HOME/reviewed\"; read -r line' sh""#,
         );
         home.run(&["open", "server"]);
         let viewer = project(&home, desktop);
@@ -330,10 +330,32 @@ env.EDITOR = "sh -c 'grep -qx 502 \"$1\" && touch \"$HOME/reviewed\"; read -r li
         until(|| capture().trim_end().ends_with("502"));
         assert!(!capture().contains("vll"));
         viewer.shortcut(26, false);
-        until(|| home.0.path().join("reviewed").exists());
+        until(|| {
+            std::fs::read_to_string(home.0.path().join("reviewed"))
+                .is_ok_and(|s| s.lines().any(|l| l == "502"))
+        });
         viewer.shortcut(24, false);
         press(38); // a, back in the same shell
         until(|| capture().trim_end().ends_with("502a"));
+        std::fs::remove_file(home.0.path().join("reviewed")).unwrap();
+        viewer.key(37, true);
+        press(30); // Ctrl+U
+        viewer.key(37, false);
+        home.run(&[
+            "-s",
+            "server",
+            "send",
+            "-b",
+            "pane-1",
+            "--submit",
+            r#"printf '\033[?1049h\033[H\033[2Jactive screen'; read -r line"#,
+        ]);
+        until(|| mirror().trim() == "active screen");
+        viewer.shortcut(26, false);
+        until(|| {
+            std::fs::read_to_string(home.0.path().join("reviewed"))
+                .is_ok_and(|s| s.lines().any(|l| l == "active screen"))
+        });
     }
 }
 

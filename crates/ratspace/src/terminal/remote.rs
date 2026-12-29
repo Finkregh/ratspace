@@ -65,13 +65,9 @@ impl Terminal {
 
     pub(crate) fn history(&self, request: HistoryRequest) -> TerminalUpdate {
         let screen = self.screen();
-        // Like local review, Vi sees the active screen (including TUIs), while
-        // the external editor always gets the primary shell's scrollback.
-        let rows = if request.editor {
-            screen.main_rows()
-        } else {
-            screen.rows()
-        };
+        // A full-screen application owns the alternate buffer. The primary
+        // buffer would only show the command that launched it.
+        let rows = screen.rows();
         // Work backwards to keep recent output when the byte budget is reached.
         let mut text = Vec::new();
         let mut row_text = String::new();

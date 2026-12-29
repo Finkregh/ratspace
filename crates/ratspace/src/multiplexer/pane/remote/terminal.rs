@@ -47,7 +47,12 @@ impl RemotePane {
             sender.send(
                 ratspace_protocol::Kind::Terminal,
                 self.id,
-                &HistoryRequest { token, editor },
+                // Older peers return the inactive shell for editor requests.
+                // Ask for active rows and choose the review UI locally.
+                &HistoryRequest {
+                    token,
+                    editor: false,
+                },
             )?;
         }
         self.pending = Some(Pending {
