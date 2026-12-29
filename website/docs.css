@@ -113,12 +113,13 @@ main:has(#component-picker) :is(h2,h3) { scroll-margin-top: calc(var(--menu-bar-
 @media print { .component-demo:not(:empty), #component-picker { display: none } }
 
 main img[src="comparison.svg"] { display: block; margin-inline: auto }
-#component-ports summary { cursor: pointer; color: var(--links) }
-#component-ports table { width: 100%; text-align: left; line-height: 1.4 }
-#component-ports :is(th, td) { padding: .5em .65em }
+.component-table + .component-table { margin-top: .75em }
+.component-table summary { cursor: pointer; color: var(--links) }
+.component-table table { width: 100%; text-align: left; line-height: 1.4 }
+.component-table :is(th, td) { padding: .5em .65em }
 @media (max-width: 520px) {
-  #component-ports table { table-layout: fixed; font-size: 1.4rem; overflow-wrap: anywhere }
-  #component-ports :is(th, td) { padding: .5em .35em }
+  .component-table table { table-layout: fixed; font-size: 1.4rem; overflow-wrap: anywhere }
+  .component-table :is(th, td) { padding: .5em .35em }
 }
 
 /* Each fork connects the center of the question to both answers below. */

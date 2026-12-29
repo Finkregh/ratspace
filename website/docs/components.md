@@ -41,7 +41,24 @@ In Space (<kbd>Super</kbd>+<kbd>Space</kbd>), drag **⊕** from sender to receiv
 
 In Notifications, Processes and Costs, press <kbd>Tab</kbd> to switch between connected panes and the **workspace** (all panes in this session).
 
-<details id="component-ports">
+<details id="component-actions" class="component-table">
+<summary>What happens when you connect components?</summary>
+
+| Connect | What happens |
+| --- | --- |
+| Watcher → [Runner](#runner) | Each matching save runs your command if auto-run is on. |
+| Runner → Runner | With auto-run on, the second Runner starts only if the first succeeds. |
+| Runner → [Notifications](#notifications) | Get the command, exit code and duration on success or failure. Cancelled runs stay quiet. |
+| Watcher → Notifications | Get one alert per batch of matching file changes. |
+| Watcher or Runner → Explorer, Diff or Worktrees | The view refreshes on file changes or command exits. |
+| Explorer → [Diff](#diff) | Select a modified file to see its patch. |
+| Runner → [Prompt Builder](#prompt-builder) | Use `{{errors}}` to include the last failure in a prompt. |
+| Window Capture → Prompt Builder | Use `{{screenshot}}` to attach the latest capture. |
+| Prompt Builder → Diff | Press <kbd>b</kbd> in Diff to compare the next published prompt with the current one. |
+
+</details>
+
+<details id="component-ports" class="component-table">
 <summary>Component inputs and outputs</summary>
 
 | Component | Input | Output |
@@ -74,8 +91,6 @@ Terminals receive file paths for attachments. If the destination app didn't get 
 
 ### Watcher
 
-Connect **Watcher** or **Runner** to Explorer, Diff or Worktrees to refresh the project on saves or command exits.
-
 Try `**/*.rs !**/generated/**` to watch Rust files outside generated directories. <kbd>Enter</kbd> starts or pauses watching. Watcher respects `.gitignore` and `.ignore`.
 
 <div class="component-demo" data-example="watcher"></div>
@@ -85,8 +100,6 @@ Try `**/*.rs !**/generated/**` to watch Rust files outside generated directories
 With Watcher focused, open Runner. Type `cargo test` or choose a preset with <kbd>Tab</kbd>. Press <kbd>Enter</kbd> to run once.
 
 To run on each matching save, press <kbd>Ctrl</kbd>+<kbd>A</kbd> while editing or <kbd>a</kbd> after a run. Press <kbd>Esc</kbd> to stop the command and turn off auto-run.
-
-To run `cargo test` only after `cargo check` passes, connect two Runners and enable auto-run on the second. Failed or cancelled runs stop the chain.
 
 <div class="component-demo" data-example="runner"></div>
 
@@ -111,8 +124,6 @@ Check the destination before sending. A connection from Prompt Builder sets the 
 **<kbd>Ctrl</kbd>+<kbd>P</kbd> submits once when the inputs are ready.** A shell may execute the prompt as a command.
 
 ### Notifications
-
-Connect **Runner → Notifications** for a banner with the command, exit code and duration. Connect **Watcher → Notifications** for one alert per batch of matching file changes.
 
 Press <kbd>f</kbd> to [filter by source or type](notifications.md#filter-the-list), <kbd>Enter</kbd> to review a message or [approval](api.md#ask-for-approval) and <kbd>s</kbd> for [banner settings](notifications.md#visibility).
 
