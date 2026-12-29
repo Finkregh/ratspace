@@ -52,7 +52,7 @@ impl Default for Settings {
             left: names("session remotes activity live"),
             center: names("tabs"),
             right: names("network memory disk volume battery clock"),
-            details: names("layout panes pane"),
+            details: vec![],
             integration: true,
             position: Position::Top,
             theme: Theme::default(),

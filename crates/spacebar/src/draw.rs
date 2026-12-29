@@ -435,6 +435,7 @@ mod tests {
             model.panel = Default::default();
             let normal = layout(cols, 2, &cfg, &model);
             model.panel.leader = true;
+            assert!(normal == layout(cols, 2, &cfg, &model));
             model.panel.notice = Some("Resize".into());
             let details = layout(cols, 2, &cfg, &model);
             assert_eq!(status(&normal), status(&details));
@@ -453,7 +454,7 @@ mod tests {
             }
             assert!(details.windows(2).all(|p| p[0].end <= p[1].start));
             if cols >= 100 {
-                for label in ["✦ Resize", "split", "1 pane", "vim", "Testing"] {
+                for label in ["✦ Resize", "Testing"] {
                     assert!(details.iter().any(|r| r.item.text == label), "{label}");
                 }
             }

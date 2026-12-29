@@ -149,7 +149,7 @@ position = "top"
 left = ["session", "remotes", "activity", "live"]
 center = ["tabs"]
 right = ["network", "memory", "disk", "volume", "battery", "clock"]
-details = ["layout", "panes", "pane"]
+details = []
 ```
 
 The `live` module shows one-line summaries from open components across tabs. Open Costs to see its total. Click the total to float that pane. Close it to remove the summary. Imported panes show their session and the [planet you picked in Remotes](remotes.md#give-a-machine-a-name-and-planet).

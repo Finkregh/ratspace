@@ -42,7 +42,7 @@ integration = true
 left = ["session", "remotes", "activity", "live"]
 center = ["tabs"]
 right = ["network", "memory", "disk", "volume", "battery", "clock"]
-details = ["layout", "panes", "pane"] # while holding the leader
+details = [] # while holding the leader
 
 [spacebar.theme]
 height = 36

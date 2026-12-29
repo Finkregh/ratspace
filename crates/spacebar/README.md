@@ -2,7 +2,7 @@
 
 A single-line status bar for Wayland compositors with layer-shell support. Ratspace includes Spacebar in its binary and starts it when you attach a graphical viewer.
 
-Click a tab or scroll over the numbers to switch tabs. Tiny rectangles show how the panes are arranged. Click the session name or a remote to open its component. Hold the leader for the layout, pane count and focused app. The clock stays put. Remote tabs show the planet you chose in Remotes. The active tab blends its color with the accent.
+Click a tab or scroll over the numbers to switch tabs. Tiny rectangles show how the panes are arranged. Click the session name or a remote to open its component. The clock stays put. Remote tabs show the planet you chose in Remotes. The active tab blends its color with the accent.
 
 In Ratspace, hold the leader to see a map of your panes. Click a miniature to focus it or drag across tabs to switch. In Space, the map follows your actual layout. Click open space to jump there or drag the yellow viewport to pan. Set `minimap = false` under `[spacebar.tabs]` to disable the map.
 
@@ -33,7 +33,7 @@ integration = true
 left = ["session", "remotes", "activity", "live"]
 center = ["tabs"]
 right = ["network", "memory", "disk", "volume", "battery", "clock"]
-details = ["layout", "panes", "pane"] # while holding the leader
+details = [] # while holding the leader
 
 [spacebar.theme]
 height = 36
@@ -77,7 +77,7 @@ format = "%d-%m-%Y %H:%M:%S"
 command = ["i3status"]
 ```
 
-Move, Resize, Snapshot and layout changes appear next to the tabs. Set `details = []` to skip extra details on leader press. Stars twinkle in the gaps between labels. Under `[spacebar.theme]`, set `twinkle = false` to keep them still or `stars = false` for a plain background.
+Move, Resize, Snapshot and layout changes appear next to the tabs. To show extra details while holding the leader, set `details = ["layout", "panes", "pane"]`. Stars twinkle in the gaps between labels. Under `[spacebar.theme]`, set `twinkle = false` to keep them still or `stars = false` for a plain background.
 
 With `always`, tiled panes leave room for the bar. With `auto`, move the pointer to the configured edge to reveal it. With `leader`, hold the leader to see it. Both overlay modes leave the layout alone. Use `hidden` to disable the bar.
 
