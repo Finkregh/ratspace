@@ -115,6 +115,8 @@ pub(crate) enum MultiplexerAction {
     FocusNextPane,
     /// Visit the next pane waiting for input or reporting a result.
     NextAttention,
+    /// Cycle through panes with work in progress.
+    NextActivity,
     /// Return to the pane where attention navigation started.
     ReturnFromAttention,
     /// Focus the previous pane and its app, when available.

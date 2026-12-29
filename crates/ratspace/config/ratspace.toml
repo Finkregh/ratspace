@@ -138,6 +138,7 @@ keys = [
   { key = "Up", action = "FocusUp" },
   { key = "Down", action = "FocusDown" },
   { key = "a", action = "NextAttention" },
+  { key = "i", action = "NextActivity" },
   { key = "a", with = "shift", action = "ReturnFromAttention" },
   { key = "Enter", action = "SpawnTerminal" },
   { key = "Enter", with = "shift", action = "ToggleTerminalFocus" },

@@ -1005,8 +1005,11 @@ impl State {
                     self.stop_with_error(error.context("toggle app and terminal focus"));
                 }
             }
-            Some(MultiplexerAction::NextAttention) => self.navigate_attention(false),
-            Some(MultiplexerAction::ReturnFromAttention) => self.navigate_attention(true),
+            Some(
+                action @ (MultiplexerAction::NextAttention
+                | MultiplexerAction::NextActivity
+                | MultiplexerAction::ReturnFromAttention),
+            ) => self.navigate_attention(action),
             Some(MultiplexerAction::FocusNextPane) => {
                 if let Err(error) = self.cycle_pane_focus(1) {
                     self.stop_with_error(error.context("focus terminal pane"));

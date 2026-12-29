@@ -1,4 +1,4 @@
-//! The center answers "what is happening now?". Tabs retain the outcome,
+//! Activity answers "what is happening now?". Tabs retain the outcome,
 //! and Notifications owns the history and completion alerts.
 use super::{Item, Tone, Value, action, list, remote_color, remote_label};
 
@@ -7,21 +7,42 @@ fn text(value: &Value) -> Option<&str> {
 }
 
 fn detail<'a>(pane: &'a Value, status: &'a Value) -> Option<&'a str> {
-    let app = text(&status["app"]).unwrap_or_default();
+    task_label(
+        text(&status["app"]),
+        text(&status["message"]),
+        text(&status["title"]),
+        text(&pane["label"]),
+        text(&pane["title"]).unwrap_or_default(),
+        pane["remote"].is_object(),
+    )
+}
+
+/// Use the same task description for the panel and keyboard navigation.
+pub fn task_label<'a>(
+    app: Option<&str>,
+    message: Option<&'a str>,
+    title: Option<&'a str>,
+    label: Option<&'a str>,
+    pane_title: &'a str,
+    remote: bool,
+) -> Option<&'a str> {
+    let app = app.unwrap_or_default().trim();
     let useful = |s: &&str| {
         !s.eq_ignore_ascii_case(app)
             && !s.eq_ignore_ascii_case("working")
             && !s.eq_ignore_ascii_case("running")
     };
-    text(&status["message"])
-        .filter(useful)
-        .or_else(|| text(&status["title"]).filter(useful))
-        .or_else(|| text(&pane["label"]).filter(useful))
+    [message, title, label]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .find(useful)
         .or_else(|| {
             // Pane titles can include a thread name, e.g. "Codex · Fix search".
             // Avoid copying an arbitrary window title, command or working directory.
-            let title = text(&pane["title"])?;
-            let title = if pane["remote"].is_object() {
+            let title = pane_title.trim();
+            let title = if remote {
                 title.split_once(" · ")?.1
             } else {
                 title

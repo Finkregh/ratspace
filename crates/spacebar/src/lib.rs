@@ -13,6 +13,7 @@ pub use config::{Position, Settings, rgb};
 use serde_json::Value;
 use std::{collections::HashMap, io::BufRead, path::PathBuf};
 use workspace::Workspace;
+pub use workspace::task_label;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 enum Action {

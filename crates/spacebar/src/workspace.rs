@@ -1,5 +1,6 @@
 //! Ratspace is an optional client of the public, version-independent JSON API.
 mod activity;
+pub use activity::task_label;
 mod details;
 
 use crate::preview::Preview;

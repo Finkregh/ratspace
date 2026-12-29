@@ -337,7 +337,7 @@ impl Settings {
             .map(String::as_str)
     }
 
-    pub(crate) fn has(&self, name: &str) -> bool {
+    pub fn has(&self, name: &str) -> bool {
         self.modules().any(|m| m == name)
     }
 }

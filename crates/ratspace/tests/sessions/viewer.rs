@@ -3112,6 +3112,40 @@ fn ctrl_click_opens_a_diagnostic_in_explorer_in_both_views() {
 }
 
 #[test]
+fn activity_visits_progress_first_and_wraps_without_consuming_alerts() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let viewer = Viewer::attach(&home.run(&["open", "work"]));
+    let focused = |id: &str| home.run(&["pane", "inspect", id])["focused"] == true;
+    for n in 2..=4 {
+        viewer.shortcut(28, false);
+        until(|| focused(&format!("pane-{n}")));
+    }
+    home.run(&["status", "--pane", "pane-1", "working", "Testing"]);
+    home.run(&[
+        "status",
+        "--pane",
+        "pane-2",
+        "working",
+        "Building",
+        "--progress",
+        "40",
+    ]);
+    home.run(&["status", "--pane", "pane-3", "done", "Finished"]);
+    for mode in ["multiplexer", "space"] {
+        home.run(&["mode", mode]);
+        for id in ["pane-2", "pane-1", "pane-2"] {
+            viewer.shortcut(31, false); // I
+            until(|| focused(id));
+        }
+        viewer.shortcut(38, true);
+        until(|| focused("pane-4"));
+    }
+    viewer.shortcut(38, false);
+    until(|| focused("pane-3"));
+}
+
+#[test]
 fn attention_crosses_tabs_by_priority_and_returns_in_both_views() {
     let home = Home::new();
     home.config("compositor.animations.enabled = false");
