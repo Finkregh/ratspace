@@ -82,6 +82,7 @@ pub(crate) enum MultiplexerAction {
     Tab7,
     Tab8,
     Tab9,
+    Tab10,
     MovePaneToTab1,
     MovePaneToTab2,
     MovePaneToTab3,
@@ -91,6 +92,7 @@ pub(crate) enum MultiplexerAction {
     MovePaneToTab7,
     MovePaneToTab8,
     MovePaneToTab9,
+    MovePaneToTab10,
     /// Start a terminal in the current tab, splitting if occupied.
     SpawnTerminal,
     /// Split the active pane, inheriting its working directory.
@@ -170,6 +172,7 @@ impl MultiplexerAction {
             Self::Tab7 => 7,
             Self::Tab8 => 8,
             Self::Tab9 => 9,
+            Self::Tab10 => 10,
             _ => return None,
         })
     }
@@ -185,6 +188,7 @@ impl MultiplexerAction {
             Self::MovePaneToTab7 => 7,
             Self::MovePaneToTab8 => 8,
             Self::MovePaneToTab9 => 9,
+            Self::MovePaneToTab10 => 10,
             _ => return None,
         })
     }

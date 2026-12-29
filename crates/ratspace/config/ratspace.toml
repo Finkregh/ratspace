@@ -133,10 +133,10 @@ keys = [
   { key = "Enter", with = "shift", action = "ToggleTerminalFocus" },
   { key = "=", action = "IncreasePaneFontSize" },
   { key = "-", action = "DecreasePaneFontSize" },
-  { key = "0", action = "ResetPaneFontSize" },
+  { key = "Home", action = "ResetPaneFontSize" },
   { key = "=", with = "shift", action = "IncreaseFontSize" },
   { key = "-", with = "shift", action = "DecreaseFontSize" },
-  { key = "0", with = "shift", action = "ResetFontSize" },
+  { key = "Home", with = "shift", action = "ResetFontSize" },
   { key = "Space", action = "ToggleSpace" },
   { key = "r", action = "ResizeMode" },
   { key = "m", action = "MoveMode" },
@@ -149,6 +149,7 @@ keys = [
   { key = "7", action = "Tab7" },
   { key = "8", action = "Tab8" },
   { key = "9", action = "Tab9" },
+  { key = "0", action = "Tab10" },
   { key = "1", with = "shift", action = "MovePaneToTab1" },
   { key = "2", with = "shift", action = "MovePaneToTab2" },
   { key = "3", with = "shift", action = "MovePaneToTab3" },
@@ -158,6 +159,7 @@ keys = [
   { key = "7", with = "shift", action = "MovePaneToTab7" },
   { key = "8", with = "shift", action = "MovePaneToTab8" },
   { key = "9", with = "shift", action = "MovePaneToTab9" },
+  { key = "0", with = "shift", action = "MovePaneToTab10" },
 ]
 
 [bindings.space]

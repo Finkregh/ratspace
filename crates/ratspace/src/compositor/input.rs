@@ -486,8 +486,8 @@ mod tests {
         for in_space in [false, true] {
             let bindings = || space.keys.iter().filter(|_| in_space).chain(&mux.keys);
             let action = |key, mods| PaneMode::Move.action(key, mods, bindings(), &movement);
-            for n in 1..=9 {
-                let key = KeyCode::Char(char::from_digit(n, 10).unwrap());
+            for n in 1..=10 {
+                let key = KeyCode::Char(char::from_digit(n % 10, 10).unwrap());
                 let binding = action(key, mux.leader | KeyModifiers::SHIFT).unwrap();
                 assert_eq!(binding.move_to_tab_number(), Some(n as usize));
                 assert_eq!(action(key, KeyModifiers::SHIFT), None);
@@ -679,10 +679,28 @@ mod tests {
         let config: Config = toml::from_str(include_str!("../../config/ratspace.toml")).unwrap();
         let mux = ModeBindings::resolve(&config.bindings.multiplexer).unwrap();
         let space = ModeBindings::resolve(&config.bindings.space).unwrap();
+        assert_eq!(
+            mux.shortcut(ResetPaneFontSize).as_deref(),
+            Some("Super+HOME")
+        );
+        assert_eq!(
+            mux.shortcut(ResetFontSize).as_deref(),
+            Some("Super+Shift+HOME")
+        );
         for (key, local, all, camera) in [
-            ('=', IncreasePaneFontSize, IncreaseFontSize, ZoomIn),
-            ('-', DecreasePaneFontSize, DecreaseFontSize, ZoomOut),
-            ('0', ResetPaneFontSize, ResetFontSize, ResetView),
+            (
+                KeyCode::Char('='),
+                IncreasePaneFontSize,
+                IncreaseFontSize,
+                ZoomIn,
+            ),
+            (
+                KeyCode::Char('-'),
+                DecreasePaneFontSize,
+                DecreaseFontSize,
+                ZoomOut,
+            ),
+            (KeyCode::Char('0'), Tab10, MovePaneToTab10, ResetView),
         ] {
             let actions = |extra| {
                 space
@@ -690,8 +708,7 @@ mod tests {
                     .iter()
                     .chain(&mux.keys)
                     .filter(|binding| {
-                        binding.key == KeyCode::Char(key)
-                            && binding.modifiers == (KeyModifiers::SUPER | extra)
+                        binding.key == key && binding.modifiers == (KeyModifiers::SUPER | extra)
                     })
                     .map(|binding| binding.action)
                     .collect::<Vec<_>>()

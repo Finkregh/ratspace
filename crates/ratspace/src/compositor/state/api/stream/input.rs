@@ -65,7 +65,7 @@ impl State {
             .unwrap_or(suffix)
             .parse::<usize>()
             .ok()
-            .filter(|n| (1..=9).contains(n))
+            .filter(|n| (1..=10).contains(n))
         else {
             return Ok(());
         };

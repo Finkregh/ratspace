@@ -2726,11 +2726,11 @@ fn numbered_tabs_wait_for_a_terminal_in_both_views() {
         let file = file.unwrap();
         home.run(&["mode", mode]);
         let state = || home.run(&["workspace", "snapshot"]);
-        peer.shortcut(13, false); // 4
+        peer.shortcut(19, false); // 0 selects tab 10.
         until(|| state()["tabs"][1]["focused"] == true);
         let empty = state();
         let tab = &empty["tabs"][1];
-        assert_eq!(tab["number"], "4");
+        assert_eq!(tab["number"], "10");
         assert_eq!(tab["panes"], json!([]));
         assert_eq!(empty["panes"].as_array().unwrap().len(), 1);
         assert_eq!(empty["panes"][0]["focused"], false);

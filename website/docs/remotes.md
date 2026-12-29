@@ -136,10 +136,10 @@ To keep the terminal viewer running through a network outage, run `ratspace atta
 | <kbd>N</kbd> or <kbd>Enter</kbd> | Open a terminal. In an empty session, <kbd>Enter</kbd> alone works too. |
 | <kbd>T</kbd> / <kbd>C</kbd> | Open a tab or pick a component |
 | <kbd>H</kbd> / <kbd>L</kbd> | Focus a pane |
-| <kbd>1</kbd> to <kbd>9</kbd> | Switch tabs |
+| <kbd>1</kbd> to <kbd>9</kbd>, <kbd>0</kbd> | Switch to tabs 1 through 10 |
 | <kbd>M</kbd> / <kbd>R</kbd> | Move or resize with arrows. Press <kbd>Enter</kbd> to finish |
 | Arrow keys | Pan in Space |
-| <kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> | Zoom in, out or reset |
+| <kbd>=</kbd> / <kbd>-</kbd> / <kbd>Home</kbd> | Zoom in, out or reset |
 
 Set the [terminal leader](configuration.md#key-bindings) separately. Force terminal mode with `ratspace attach --tui work`.
 

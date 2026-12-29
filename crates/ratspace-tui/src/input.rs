@@ -115,8 +115,13 @@ impl View {
                     }
                     K::Char('[') => self.switch((self.tab + n - 1) % n),
                     K::Char(']') => self.switch((self.tab + 1) % n),
-                    K::Char(c @ '1'..='9') => {
-                        if let Some(i) = meta.tabs.iter().position(|t| t.number == c.to_string()) {
+                    K::Char(c @ '0'..='9') => {
+                        let number = if c == '0' { 10 } else { c as u8 - b'0' };
+                        if let Some(i) = meta
+                            .tabs
+                            .iter()
+                            .position(|t| t.number.parse::<u8>() == Ok(number))
+                        {
                             self.switch(i)
                         }
                     }
@@ -146,7 +151,7 @@ impl View {
                     K::Char('t') => tx.send(Kind::Action, self.active, "tab")?,
                     K::Char('c') => tx.send(Kind::Action, self.active, "picker")?,
                     K::Char('\\') => tx.send(Kind::Action, self.active, "layout")?,
-                    K::Char('0') if self.space => self.camera.zoom = 0.,
+                    K::Home if self.space => self.camera.zoom = 0.,
                     K::Char(c @ ('=' | '+' | '-')) if self.space => self.camera.zoom_at(
                         self.bounds.width as f64 / 2.,
                         self.bounds.height as f64 / 2.,
