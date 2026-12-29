@@ -41,6 +41,7 @@ The [terminal viewer](remotes.md#from-an-ssh-terminal) uses <kbd>Alt</kbd> by de
 | <kbd>W</kbd> | Close the app |
 | <kbd>C</kbd> | Open the [component picker](components.md#open-a-component) |
 | <kbd>Y</kbd> | Open the [clipboard history](components.md#clipboard) |
+| <kbd>.</kbd> | Open the [emoji picker](components.md#emoji) |
 | <kbd>Space</kbd> | Toggle Space |
 | <kbd>Shift</kbd> + <kbd>C</kbd> in Space | [Connect or disconnect panes](components.md#connect-panes) with the keyboard |
 | <kbd>Shift</kbd> + <kbd>F</kbd> in Space | Fit the connected workflow or restore the previous view |

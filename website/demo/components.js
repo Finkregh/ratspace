@@ -106,6 +106,17 @@ pane('sessions', 'list', state => {
   clickable(lines[first + sessions.length], () => draw('new'))
 })
 
+const emoji = ['rat', 'galaxy', 'cheese', 'thumb']
+pane('emoji', 'rat', state => {
+  if (state === 'search') return [['Escape', 'Clear search', 'rat']]
+  const actions = navigate(emoji, state === 'tone' ? 'thumb' : state)
+  if (state === 'thumb') actions.push(['ArrowRight', 'Change skin tone', 'tone'])
+  if (state === 'tone') actions.push(['ArrowLeft', 'Reset skin tone', 'thumb'])
+  return [...actions, ['', 'Search yellow circle', 'search']]
+}, (lines, state, draw) => {
+  if (state !== 'search') emoji.forEach((name, i) => clickable(lines[i + 2], () => draw(name)))
+})
+
 const clips = ['test', 'url', 'code', 'build']
 pane('clipboard', 'test', state => {
   if (state === 'copied') return [['', 'Try again', 'test']]

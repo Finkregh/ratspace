@@ -391,6 +391,25 @@ fn render_examples() {
             ],
         );
     }
+    for width in [72, 38] {
+        book.record(
+            &fixture::Workspace::new(),
+            "emoji",
+            width,
+            9,
+            &[
+                ("rat", &[]),
+                ("galaxy", &[Down]),
+                ("cheese", &[Down]),
+                ("thumb", &[Down]),
+                ("tone", &[Right]),
+                (
+                    "search",
+                    &"yellow circle".chars().map(Char).collect::<Vec<_>>(),
+                ),
+            ],
+        );
+    }
     let mut out = Vec::new();
     writeln!(out, "{{\"styles\":{},", json!(book.styles)).unwrap();
     let rows = book

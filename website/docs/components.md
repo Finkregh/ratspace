@@ -189,6 +189,14 @@ Type words in any order to filter. Search covers the first 1 KiB of each entry.
 
 Copies marked as sensitive by a password manager stay inside Ratspace and aren't saved.
 
+## Emoji
+
+Press <kbd>Super</kbd>+<kbd>.</kbd> and type a name or shortcode like `:rocket:`. Press <kbd>Enter</kbd> or click to insert it. Use <kbd>Ctrl</kbd>+<kbd>Y</kbd> to copy instead.
+
+<div class="component-demo" data-example="emoji"></div>
+
+Use <kbd>Tab</kbd> to cycle through categories and <kbd>←</kbd> / <kbd>→</kbd> to change skin tone where available. Inspired by [latuicon](https://github.com/coko7/latuicon).
+
 ## Remotes
 
 Press <kbd>n</kbd> to add a [remote machine](remotes.md) or <kbd>S</kbd> to show SSH aliases. Select a pane and press <kbd>Enter</kbd> to import or focus it.
