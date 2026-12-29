@@ -202,6 +202,19 @@ where
             ));
         }
     }
+    state.alignment_guides(|rect| {
+        use smithay::backend::renderer::{
+            element::{Id, solid::SolidColorRenderElement},
+            utils::CommitCounter,
+        };
+        elements.push(OutputElement::Beam(SolidColorRenderElement::new(
+            Id::new(),
+            rect,
+            CommitCounter::default(),
+            [0.49, 0.78, 1., 1.],
+            Kind::Unspecified,
+        )));
+    });
     if let Some(rect) = state
         .cast_outline()
         .or_else(|| state.snapshot_outline(scale))

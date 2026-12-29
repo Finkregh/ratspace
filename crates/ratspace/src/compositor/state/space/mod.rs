@@ -8,6 +8,7 @@ use rustc_hash::FxHashMap;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use std::time::Instant;
 
+mod alignment;
 mod camera;
 mod layout;
 pub(in crate::compositor) mod links;
@@ -137,11 +138,11 @@ pub(in crate::compositor) enum Drag {
     },
     Item {
         target: Target,
-        changed: bool,
+        alignment: Box<alignment::Alignment>,
     },
     Resize {
         target: Target,
-        start: (f64, f64),
+        alignment: Box<alignment::Alignment>,
         original: (u16, u16),
     },
 }

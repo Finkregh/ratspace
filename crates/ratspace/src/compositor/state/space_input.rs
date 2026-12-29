@@ -33,7 +33,11 @@ impl State {
     ) -> Option<InputEvent<I>> {
         let camera_locked = matches!(
             self.space.drag,
-            Some(super::space::Drag::Resize { .. } | super::space::Drag::Snapshot { .. })
+            Some(
+                super::space::Drag::Resize { .. }
+                    | super::space::Drag::Snapshot { .. }
+                    | super::space::Drag::Item { .. }
+            )
         );
         match event {
             InputEvent::PointerMotionAbsolute { event } => {
@@ -105,10 +109,12 @@ impl State {
                                     self.schedule_save();
                                 }
                             }
-                            Some(super::space::Drag::Item {
-                                target,
-                                changed: true,
-                            }) => self.reorder_space_pane(&target),
+                            Some(super::space::Drag::Item { target, alignment }) => {
+                                if alignment.moved() {
+                                    self.reorder_space_pane(&target);
+                                }
+                                self.request_redraw();
+                            }
                             Some(super::space::Drag::Resize {
                                 target, original, ..
                             }) => {
@@ -185,6 +191,10 @@ impl State {
                         self.space.last_header_click =
                             Some((id, std::time::Instant::now(), location));
                     }
+                    let pane = match &target {
+                        super::space::Target::Terminal(id) => Some(*id),
+                        super::space::Target::App(surface) => self.window_pane_id(surface),
+                    };
                     if let Some((width, height)) = corner.and_then(|_| {
                         self.space
                             .item(&target)
@@ -195,13 +205,13 @@ impl State {
                         self.space.wheel_zoom_remainder = 0.0;
                         self.space.drag = Some(super::space::Drag::Resize {
                             target,
-                            start: world,
+                            alignment: self.drag_alignment(world, pane.as_slice()),
                             original: (width, height),
                         });
                     } else if is_header || self.drag_leader_down() {
                         self.space.drag = Some(super::space::Drag::Item {
                             target,
-                            changed: false,
+                            alignment: self.drag_alignment(world, pane.as_slice()),
                         });
                     } else {
                         self.send_pointer_motion(location.into(), time);
@@ -387,6 +397,12 @@ impl State {
                 self.space.last_header_click = None;
             }
             let changed;
+            let mut guides_changed = false;
+            let bypass = || {
+                self.seat
+                    .get_keyboard()
+                    .is_some_and(|k| k.modifier_state().ctrl)
+            };
             self.space.drag = Some(match drag {
                 super::space::Drag::Snapshot {
                     panes,
@@ -413,31 +429,28 @@ impl State {
                 }
                 super::space::Drag::Item {
                     target,
-                    changed: was_changed,
+                    mut alignment,
                 } => {
-                    changed = self.move_space_item(&target, delta);
-                    super::space::Drag::Item {
-                        target,
-                        changed: was_changed || changed,
-                    }
+                    let (step, redraw) = alignment.update(after, false, bypass());
+                    guides_changed = redraw;
+                    changed = step != (0., 0.) && self.move_space_item(&target, step);
+                    super::space::Drag::Item { target, alignment }
                 }
                 super::space::Drag::Resize {
                     target,
-                    start,
+                    mut alignment,
                     original,
                 } => {
-                    // Measure from the initial grab so reversing at minimum size
-                    // doesn't detach the bottom-right corner from the pointer.
-                    let width = f64::from(original.0) + (after.0 - start.0);
-                    let height = f64::from(original.1) + (after.1 - start.1);
+                    let ((dx, dy), redraw) = alignment.update(after, true, bypass());
+                    guides_changed = redraw;
                     changed = self.resize_space_item(
                         &target,
-                        width.round().max(8.0) as u16,
-                        height.round().max(4.0) as u16,
+                        (f64::from(original.0) + dx).max(8.0) as u16,
+                        (f64::from(original.1) + dy).max(4.0) as u16,
                     );
                     super::space::Drag::Resize {
                         target,
-                        start,
+                        alignment,
                         original,
                     }
                 }
@@ -452,6 +465,8 @@ impl State {
                 } else if let Err(error) = self.update_space_placements(false) {
                     self.stop_with_error(error.context("move space object"));
                 }
+                self.request_redraw();
+            } else if guides_changed {
                 self.request_redraw();
             }
         } else {
