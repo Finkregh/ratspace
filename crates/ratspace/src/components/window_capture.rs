@@ -190,7 +190,9 @@ impl Capture {
         if let Some((image, r)) = self.crop.take() {
             let (x, y, w, h) = r.bounds(image.width(), image.height());
             let cut = image.crop_imm(x, y, w, h);
-            return self.publish(images::save(cut.to_rgba8())?, cut, true);
+            let path = images::save(cut.to_rgba8())?;
+            workspace::call("clipboard.image", &json!({"path": path}))?;
+            return self.publish(path, cut, true);
         }
         let result = workspace::call(
             if id.starts_with("pane-") {
@@ -198,7 +200,8 @@ impl Capture {
             } else {
                 "app.capture"
             },
-            &json!({"id":id}),
+            // Streaming frames and an unfinished crop must never replace a user copy.
+            &json!({"id":id, "clipboard":matches!(trigger, Trigger::Manual)}),
         )?;
         let path = serde_json::from_value::<String>(result["path"].clone())?;
         if matches!(trigger, Trigger::Signal) {

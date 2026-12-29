@@ -57,10 +57,13 @@ struct FrameStats {
 }
 
 impl State {
-    pub(in crate::compositor::state) fn viewer_paste(&self) -> Option<UnixStream> {
+    pub(in crate::compositor::state) fn viewer_clipboard_stream(
+        &self,
+        reply: Reply,
+    ) -> Option<UnixStream> {
         let peer = self.attachment.as_ref().filter(|a| a.image_paste)?;
         let (reader, writer) = UnixStream::pair().ok()?;
-        wire::send(&peer.socket, &Reply::ReadPaste, Some(writer.as_fd())).ok()?;
+        wire::send(&peer.socket, &reply, Some(writer.as_fd())).ok()?;
         Some(reader)
     }
 

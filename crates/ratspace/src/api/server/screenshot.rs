@@ -3,6 +3,7 @@ use anyhow::{Context, Result, ensure};
 use ratatui::buffer::Buffer;
 use ratspace_component::protocol::Image;
 use serde_json::Value;
+use std::{io::Write, sync::Arc};
 
 pub(crate) enum Frame {
     Window(image::RgbaImage),
@@ -90,6 +91,13 @@ fn draw_image(frame: &mut image::RgbaImage, im: &Image, cell: (usize, usize)) ->
 
 // Encoding and disk I/O run on the calling client's worker, never the display loop.
 pub(crate) fn save_capture(image: image::RgbaImage) -> Result<Value> {
+    save_with_clipboard(image, None)
+}
+
+pub(super) fn save_with_clipboard(
+    image: image::RgbaImage,
+    copy: Option<super::CopyImage>,
+) -> Result<Value> {
     let dir = dirs::cache_dir()
         .context("no cache directory")?
         .join("ratspace/captures");
@@ -98,7 +106,15 @@ pub(crate) fn save_capture(image: image::RgbaImage) -> Result<Value> {
         .prefix("window-")
         .suffix(".png")
         .tempfile_in(dir)?;
-    image.write_to(&mut file, image::ImageFormat::Png)?;
+    if let Some(copy) = copy {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut bytes, image::ImageFormat::Png)?;
+        let bytes: Arc<[u8]> = bytes.into_inner().into();
+        copy(bytes.clone());
+        file.write_all(&bytes)?;
+    } else {
+        image.write_to(&mut file, image::ImageFormat::Png)?;
+    }
     let (_, path) = file.keep()?;
     Ok(serde_json::json!({"path":path,"width":image.width(),"height":image.height()}))
 }

@@ -206,6 +206,33 @@ fn send_paste_delivers_image_bytes_to_a_headless_wayland_client() {
 }
 
 #[test]
+fn cli_screenshot_exports_the_exact_png_to_the_focused_nested_viewer() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let viewer = Viewer::connect(&info);
+    assert_eq!(viewer.receive().0, json!({"Hello":1}));
+    viewer.send(json!("Clipboard"));
+    viewer.send(json!({"Focus":true}));
+    viewer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0,"image_paste":true}}));
+    until(|| home.run(&["workspace", "snapshot"])["output"]["width"] == 800);
+    let result = home.run(&["screenshot", "pane-1"]);
+    let expected = std::fs::read(result["path"].as_str().unwrap()).unwrap();
+    let mut actual = Vec::new();
+    loop {
+        let (msg, fd) = viewer.receive();
+        if msg == "WriteClipboard" {
+            let mut reader = UnixStream::from(std::os::fd::OwnedFd::from(fd.unwrap()));
+            reader
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            reader.read_to_end(&mut actual).unwrap();
+            break;
+        }
+    }
+    assert_eq!(actual, expected);
+}
+
+#[test]
 fn nested_viewer_can_supply_an_image_or_text_on_explicit_paste() {
     use std::io::Write;
     let home = Home::new();

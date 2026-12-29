@@ -60,6 +60,7 @@ pub(crate) enum Offer {
 
 enum Message {
     Screenshot(u64, Result<screenshot::Encoded>),
+    Png(u64, Arc<[u8]>),
     Paste(PaneId, u64, String),
     Image(PaneId, u64, Result<Arc<[u8]>>),
     Copied(u64),
@@ -95,6 +96,11 @@ impl Clipboard {
         event_loop
             .handle()
             .insert_source(receiver, |event, _, state| match event {
+                channel::Event::Msg(Message::Png(generation, png))
+                    if state.clipboard.generation == generation =>
+                {
+                    state.copy_png(png)
+                }
                 channel::Event::Msg(Message::Screenshot(generation, result)) => {
                     state.finish_screenshot(generation, result);
                 }
@@ -318,7 +324,9 @@ impl State {
         match offer {
             Some(Offer::Text(text)) => self.paste_text(id, &text),
             Some(Offer::Host) if self.clipboard.host_focused => {
-                if let Some(reader) = self.viewer_paste() {
+                if let Some(reader) =
+                    self.viewer_clipboard_stream(crate::session::wire::Reply::ReadPaste)
+                {
                     self.clipboard.worker.transfer(
                         Input::Client(reader),
                         Destination::Paste(id, self.clipboard.generation),

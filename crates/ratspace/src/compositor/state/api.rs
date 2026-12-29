@@ -238,7 +238,15 @@ impl State {
                             state.copy_text(text);
                             Ok(json!({"selected": true}))
                         }
-                        server::Transport::Capture(reply) => state.queue_capture(&request, reply),
+                        server::Transport::CopyImage(bytes) => {
+                            state.copy_png(bytes);
+                            Ok(json!({"copied": true}))
+                        }
+                        server::Transport::Capture(sender) => {
+                            let copy = (request.params["clipboard"] != false)
+                                .then(|| state.clipboard.screenshot_copy());
+                            state.queue_capture(&request, server::CaptureReply { sender, copy })
+                        }
                         server::Transport::Subscribe(subscription) => {
                             let _ = message
                                 .reply

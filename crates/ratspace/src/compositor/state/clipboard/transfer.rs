@@ -104,10 +104,23 @@ impl Worker {
                             .as_mut()
                             .and_then(|host| host.get_contents().ok())
                             .map(Cow::Owned),
+                        Input::Client(reader) if matches!(destination, Destination::Host) => {
+                            // Only the focused viewer bridge accepts mixed text/PNG writes.
+                            let Ok(data) = read_bytes(reader, 64 * 1024 * 1024) else {
+                                continue;
+                            };
+                            if data.starts_with(b"\x89PNG\r\n\x1a\n") {
+                                desktop_copy_png(&data);
+                                continue;
+                            }
+                            String::from_utf8(data).ok().map(Cow::Owned)
+                        }
                         Input::Client(reader) => read_client(reader).ok().map(Cow::Owned),
                         Input::Bytes(bytes) => {
                             if let Destination::Client(fd) = destination {
                                 let _ = write_client(fd, &bytes);
+                            } else if matches!(destination, Destination::Host) {
+                                desktop_copy_png(&bytes);
                             }
                             continue;
                         }
@@ -205,6 +218,45 @@ fn read_paste(reader: UnixStream, id: PaneId, generation: u64, from_viewer: bool
         }
         Ok(data) => Message::Image(id, generation, Ok(data.into())),
         Err(error) => Message::Image(id, generation, Err(error.into())),
+    }
+}
+
+// Like desktop_png, this runs on the clipboard worker of the nested window,
+// never on a remote peer or directly on the TTY.
+fn desktop_copy_png(bytes: &[u8]) {
+    use std::process::{Command, Stdio};
+    let mut command = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        let mut cmd = Command::new("wl-copy");
+        cmd.args(["--type", "image/png"]);
+        cmd
+    } else {
+        let mut cmd = Command::new("xclip");
+        cmd.args(["-selection", "clipboard", "-t", "image/png", "-i"]);
+        cmd
+    };
+    let Ok((reader, writer)) = UnixStream::pair() else {
+        return;
+    };
+    let Ok(mut child) = command
+        .stdin(OwnedFd::from(reader))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return;
+    };
+    drop(command);
+    if write_client(writer.into(), bytes).is_err() {
+        let _ = child.kill();
+    }
+    let deadline = Instant::now() + TIMEOUT;
+    while matches!(child.try_wait(), Ok(None)) {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
     }
 }
 

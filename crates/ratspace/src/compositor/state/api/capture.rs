@@ -39,7 +39,7 @@ impl Capture {
     fn finish(self, state: &mut State, result: Result<image::RgbaImage>) {
         match self.reply {
             Reply::Screenshot(tx) => {
-                let _ = tx.send(result.map(Screenshot::Window));
+                tx.send(result.map(Screenshot::Window));
             }
             Reply::Viewer { peer, pane } => state.stream_picture(peer, pane, result.ok()),
         }
@@ -71,7 +71,7 @@ impl State {
                 .terminal_renderer
                 .as_ref()
                 .ok_or_else(|| RpcError::invalid("display unavailable"))?;
-            let _ = reply.send(Ok(renderer.pane_frame(pane, self.space.mux_font_size)));
+            reply.send(Ok(renderer.pane_frame(pane, self.space.mux_font_size)));
             return Ok(serde_json::Value::Null);
         }
         let (_, surface) = self.app_target(req)?;

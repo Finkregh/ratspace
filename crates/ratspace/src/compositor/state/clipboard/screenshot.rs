@@ -12,6 +12,14 @@ pub(super) struct Encoded {
 }
 
 impl Clipboard {
+    pub(in crate::compositor::state) fn screenshot_copy(&self) -> crate::api::server::CopyImage {
+        let sender = self.sender.clone();
+        let generation = self.generation;
+        Box::new(move |png| {
+            let _ = sender.send(Message::Png(generation, png));
+        })
+    }
+
     pub(in crate::compositor::state) fn saving_screenshot(&self) -> bool {
         self.saving_screenshot
     }
@@ -63,6 +71,27 @@ fn save(bytes: &[u8]) -> Result<PathBuf> {
 }
 
 impl State {
+    pub(in crate::compositor::state) fn copy_png(&mut self, png: Arc<[u8]>) {
+        if self.exports_copies() {
+            use super::{Destination, Input};
+            if self.clipboard.viewer {
+                if let Some(stream) =
+                    self.viewer_clipboard_stream(crate::session::wire::Reply::WriteClipboard)
+                {
+                    self.clipboard.worker.transfer(
+                        Input::Bytes(png.clone()),
+                        Destination::Client(stream.into()),
+                    );
+                }
+            } else {
+                self.clipboard
+                    .worker
+                    .transfer(Input::Bytes(png.clone()), Destination::Host);
+            }
+        }
+        self.offer(Offer::Png(png));
+    }
+
     pub(super) fn finish_screenshot(&mut self, generation: u64, result: Result<Encoded>) {
         self.clipboard.saving_screenshot = false;
         let result = match result {
@@ -75,7 +104,7 @@ impl State {
         // A more recent copy always wins over a slow capture.
         let copy = self.clipboard.generation == generation && !self.detached();
         if copy {
-            self.offer(Offer::Png(result.png));
+            self.copy_png(result.png);
         }
         match result.path {
             Ok(path) => self.notify(

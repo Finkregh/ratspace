@@ -102,7 +102,8 @@ pub(crate) enum Transport {
     Request,
     Paste(Paste),
     Copy(Arc<str>),
-    Capture(CaptureReply),
+    CopyImage(Arc<[u8]>),
+    Capture(mpsc::SyncSender<Result<Captured>>),
     Subscribe(Subscriber),
     Switch(UnixStream),
     Notifications(crate::config::NotificationConfig),
@@ -450,6 +451,10 @@ fn dispatch(
             Ok(paste) => Transport::Paste(paste),
             Err(error) => return Ok(Response::error(request.id, -32602, error.to_string())),
         },
+        "clipboard.image" => match Paste::prepare(&request.params) {
+            Ok(paste) if paste.mime == "image/png" => Transport::CopyImage(paste.bytes),
+            _ => return Ok(Response::error(request.id, -32602, "expected a PNG file")),
+        },
         "clipboard.select" => match clipboard::text(&request, history) {
             Ok(text) => Transport::Copy(text),
             Err(error) => return Ok(Response::error(request.id, error.code, error.message)),
@@ -521,10 +526,14 @@ fn dispatch(
         let image = wait_for_reply(result, timeout)
             .context("capture timed out")
             .and_then(|image| image);
-        return Ok(match image.and_then(Frame::image).and_then(save_capture) {
-            Ok(value) => Response::success(response.id, value),
-            Err(error) => Response::error(response.id, -32000, format!("{error:#}")),
-        });
+        return Ok(
+            match image.and_then(|capture| {
+                screenshot::save_with_clipboard(capture.frame.image()?, capture.copy)
+            }) {
+                Ok(value) => Response::success(response.id, value),
+                Err(error) => Response::error(response.id, -32000, format!("{error:#}")),
+            },
+        );
     }
     if response.error.is_none()
         && let Some(max_entries) = history_entries
@@ -552,4 +561,23 @@ fn dispatch(
     Ok(response)
 }
 
-pub(crate) type CaptureReply = mpsc::SyncSender<Result<Frame>>;
+pub(crate) type CopyImage = Box<dyn FnOnce(Arc<[u8]>) + Send>;
+
+pub(crate) struct Captured {
+    pub frame: Frame,
+    pub copy: Option<CopyImage>,
+}
+
+pub(crate) struct CaptureReply {
+    pub sender: mpsc::SyncSender<Result<Captured>>,
+    pub copy: Option<CopyImage>,
+}
+
+impl CaptureReply {
+    pub fn send(self, frame: Result<Frame>) {
+        let _ = self.sender.send(frame.map(|frame| Captured {
+            frame,
+            copy: self.copy,
+        }));
+    }
+}
