@@ -5,7 +5,7 @@ mod palette;
 mod pane_style;
 mod renderer;
 pub(crate) mod state;
-mod status;
+use spacebar::i3bar as status;
 mod transfers;
 
 use std::time::{Duration, Instant};

@@ -1,0 +1,306 @@
+//! Shared configuration for the standalone client and Ratspace's bundled client.
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, path::Path};
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Settings {
+    pub left: Vec<String>,
+    pub center: Vec<String>,
+    pub right: Vec<String>,
+    pub integration: bool,
+    pub position: Position,
+    pub appearance: Appearance,
+    pub tabs: Tabs,
+    pub clock: Clock,
+    pub battery: Battery,
+    pub activity: Activity,
+    pub custom: BTreeMap<String, Custom>,
+    pub i3status: Provider,
+}
+
+fn names(input: &str) -> Vec<String> {
+    input.split_whitespace().map(str::to_owned).collect()
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            left: names("tabs session remotes"),
+            center: names("activity"),
+            right: names("network volume battery clock"),
+            integration: true,
+            position: Position::Top,
+            appearance: Appearance::default(),
+            tabs: Tabs::default(),
+            clock: Clock::default(),
+            battery: Battery::default(),
+            activity: Activity::default(),
+            custom: BTreeMap::new(),
+            i3status: Provider::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Position {
+    #[default]
+    Top,
+    Bottom,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Appearance {
+    pub height: u32,
+    pub font: String,
+    pub font_size: f32,
+    pub spacing: u16,
+    pub background: String,
+    pub foreground: String,
+    pub accent: String,
+    pub muted: String,
+    pub success: String,
+    pub warning: String,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            height: 30,
+            font: "monospace".into(),
+            font_size: 16.0,
+            spacing: 14,
+            background: "#111827".into(),
+            foreground: "#d6deeb".into(),
+            accent: "#f6c453".into(),
+            muted: "#91a4bc".into(),
+            success: "#a3be8c".into(),
+            warning: "#eca09a".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Tabs {
+    pub layout_preview: bool,
+    pub progress: bool,
+    pub attention: bool,
+}
+
+impl Default for Tabs {
+    fn default() -> Self {
+        Self {
+            layout_preview: true,
+            progress: true,
+            attention: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Clock {
+    pub format: String,
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Self {
+            format: "%H:%M".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Battery {
+    pub format: String,
+    pub warning: u8,
+}
+
+impl Default for Battery {
+    fn default() -> Self {
+        Self {
+            format: "{icon} {percent}%".into(),
+            warning: 20,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Activity {
+    pub max_length: u16,
+}
+
+impl Default for Activity {
+    fn default() -> Self {
+        Self { max_length: 40 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Custom {
+    pub command: String,
+    #[serde(default = "minute")]
+    pub interval: u64,
+    pub on_click: Option<String>,
+}
+
+fn minute() -> u64 {
+    60
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Provider {
+    pub command: Vec<String>,
+}
+
+impl Default for Provider {
+    fn default() -> Self {
+        Self {
+            command: names("i3status"),
+        }
+    }
+}
+
+pub(crate) fn rgb(s: &str) -> Result<[u8; 3]> {
+    let hex = s
+        .strip_prefix('#')
+        .filter(|v| v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+        .context("expected #rrggbb")?;
+    let [_, r, g, b] = u32::from_str_radix(hex, 16)?.to_be_bytes();
+    Ok([r, g, b])
+}
+
+fn merge(base: &mut toml::Table, overrides: toml::Table) {
+    for (key, value) in overrides {
+        match (base.get_mut(&key), value) {
+            (Some(toml::Value::Table(old)), toml::Value::Table(new)) => merge(old, new),
+            (_, new) => {
+                base.insert(key, new);
+            }
+        }
+    }
+}
+
+impl Settings {
+    pub fn load(inline: toml::Table) -> Result<Self> {
+        let path = dirs::config_dir().map(|dir| dir.join("spacebar/config.toml"));
+        Self::from_path(path.as_deref(), inline)
+    }
+
+    pub fn from_path(path: Option<&Path>, inline: toml::Table) -> Result<Self> {
+        let mut table = toml::Table::new();
+        if let Some(path) = path {
+            match std::fs::read_to_string(path) {
+                Ok(data) => {
+                    table = toml::from_str(&data)
+                        .with_context(|| format!("parse {}", path.display()))?
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
+            }
+        }
+        merge(&mut table, inline);
+        let config: Self = table.try_into().context("invalid Spacebar settings")?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        let a = &self.appearance;
+        ensure!(
+            (12..=256).contains(&a.height)
+                && (6.0..=a.height as f32).contains(&a.font_size)
+                && a.spacing <= 256,
+            "invalid Spacebar height, font size or spacing"
+        );
+        for color in [
+            &a.background,
+            &a.foreground,
+            &a.accent,
+            &a.muted,
+            &a.warning,
+            &a.success,
+        ] {
+            rgb(color)?;
+        }
+        ensure!(
+            self.battery.warning <= 100 && self.activity.max_length > 0,
+            "invalid warning threshold or activity length"
+        );
+        ensure!(
+            !chrono::format::StrftimeItems::new(&self.clock.format)
+                .any(|i| i == chrono::format::Item::Error),
+            "invalid clock format"
+        );
+        for name in self.modules() {
+            match name {
+                "clock" | "battery" | "network" | "volume" | "cpu" | "memory" | "temperature"
+                | "disk" | "bluetooth" | "tabs" | "session" | "mode" | "layout" | "activity"
+                | "attention" | "remotes" | "notifications" | "costs" | "components" | "pane"
+                | "i3status" => {}
+                other => {
+                    let custom = other
+                        .strip_prefix("custom.")
+                        .and_then(|key| self.custom.get(key))
+                        .with_context(|| format!("unknown Spacebar module {other:?}"))?;
+                    ensure!(
+                        !custom.command.trim().is_empty() && (1..=86400).contains(&custom.interval),
+                        "invalid command or interval for {name}"
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn modules(&self) -> impl Iterator<Item = &str> {
+        self.left
+            .iter()
+            .chain(&self.center)
+            .chain(&self.right)
+            .map(String::as_str)
+    }
+
+    pub(crate) fn has(&self, name: &str) -> bool {
+        self.modules().any(|m| m == name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn inline_values_override_individual_fields() {
+        let mut base: toml::Table =
+            toml::from_str("left = ['clock']\n[appearance]\nspacing=20\nheight=32").unwrap();
+        merge(
+            &mut base,
+            toml::from_str("left = []\n[appearance]\nheight=36").unwrap(),
+        );
+        let c = Settings::from_path(None, base).unwrap();
+        assert_eq!((c.appearance.height, c.appearance.spacing), (36, 20));
+        assert!(c.left.is_empty());
+    }
+
+    #[test]
+    fn validates_before_launch() {
+        for text in [
+            "left = ['custom.x']",
+            "left = ['what']",
+            "clock.format = '%Q'",
+            "appearance.accent = 'λ'",
+            "appearance.height = 0",
+        ] {
+            assert!(Settings::from_path(None, toml::from_str(text).unwrap()).is_err());
+        }
+    }
+}

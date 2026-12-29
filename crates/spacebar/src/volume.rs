@@ -1,0 +1,104 @@
+//! Listen for default sink changes on PulseAudio or PipeWire's Pulse socket.
+use super::{Item, Tone, Update};
+use anyhow::{Context, Result};
+use pulseaudio::protocol::{self as p, Command, SubscriptionMask};
+use smithay_client_toolkit::reexports::calloop::channel::SyncSender;
+use std::{io::BufReader, os::unix::net::UnixStream, thread, time::Duration};
+
+fn connect() -> Result<(BufReader<UnixStream>, u16)> {
+    let path = pulseaudio::socket_path_from_env().context("missing PulseAudio socket")?;
+    let mut io = BufReader::new(UnixStream::connect(path)?);
+    io.get_ref()
+        .set_read_timeout(Some(Duration::from_secs(3)))?;
+    io.get_ref()
+        .set_write_timeout(Some(Duration::from_secs(3)))?;
+    let cookie = pulseaudio::cookie_path_from_env()
+        .and_then(|path| std::fs::read(path).ok())
+        .unwrap_or_default();
+    p::write_command_message(
+        io.get_mut(),
+        0,
+        &Command::Auth(p::AuthParams {
+            version: p::MAX_VERSION,
+            supports_shm: false,
+            supports_memfd: false,
+            cookie,
+        }),
+        p::MAX_VERSION,
+    )?;
+    let (_, auth) = p::read_reply_message::<p::AuthReply>(&mut io, p::MAX_VERSION)?;
+    let version = p::MAX_VERSION.min(auth.version);
+    let mut props = p::Props::new();
+    props.set(p::Prop::ApplicationName, c"Spacebar");
+    p::write_command_message(io.get_mut(), 1, &Command::SetClientName(props), version)?;
+    p::read_reply_message::<p::SetClientNameReply>(&mut io, version)?;
+    Ok((io, version))
+}
+
+fn watch(tx: &SyncSender<Update>) -> Result<()> {
+    let (mut events, v) = connect()?;
+    p::write_command_message(
+        events.get_mut(),
+        2,
+        &Command::Subscribe(SubscriptionMask::SINK | SubscriptionMask::SERVER),
+        v,
+    )?;
+    p::read_ack_message(&mut events)?;
+    events.get_ref().set_read_timeout(None)?;
+    // Keep unsolicited events off the query connection.
+    let (mut io, version) = connect()?;
+    loop {
+        p::write_command_message(io.get_mut(), 2, &Command::GetServerInfo, version)?;
+        let (_, server) = p::read_reply_message::<p::ServerInfo>(&mut io, version)?;
+        let name = server.default_sink_name.context("no default sink")?;
+        p::write_command_message(
+            io.get_mut(),
+            3,
+            &Command::GetSinkInfo(p::GetSinkInfo {
+                index: None,
+                name: Some(name),
+            }),
+            version,
+        )?;
+        let (_, sink) = p::read_reply_message::<p::SinkInfo>(&mut io, version)?;
+        let volume = sink
+            .cvolume
+            .channels()
+            .iter()
+            .map(|v| v.as_u32())
+            .max()
+            .unwrap_or_default();
+        let text = if sink.muted {
+            "Muted".into()
+        } else {
+            format!(
+                "♪ {:.0}%",
+                f64::from(volume) * 100. / f64::from(p::Volume::NORM.as_u32())
+            )
+        };
+        if tx
+            .send(Update::Module(
+                "volume".into(),
+                Some(Item::new(text, Tone::Normal)),
+            ))
+            .is_err()
+        {
+            return Ok(());
+        }
+        p::read_command_message(&mut events, v)?;
+    }
+}
+
+pub fn start(tx: SyncSender<Update>) -> std::io::Result<()> {
+    thread::Builder::new()
+        .name("spacebar-volume".into())
+        .spawn(move || {
+            while watch(&tx).is_err() {
+                if tx.send(Update::Module("volume".into(), None)).is_err() {
+                    break;
+                }
+                thread::sleep(Duration::from_secs(30));
+            }
+        })?;
+    Ok(())
+}

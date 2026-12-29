@@ -1,0 +1,562 @@
+//! A single layer-shell surface. Workers can only enqueue bounded updates.
+use super::{
+    Action, Item, Model, Position, Settings, Tone, Update, draw::Painter, i3bar, system, workspace,
+};
+use anyhow::{Context, Result, ensure};
+use serde_json::json;
+use smithay_client_toolkit::{
+    compositor::{CompositorHandler, CompositorState},
+    delegate_compositor, delegate_layer, delegate_output, delegate_pointer, delegate_registry,
+    delegate_seat, delegate_shm,
+    output::{OutputHandler, OutputState},
+    reexports::{
+        calloop::{EventLoop, channel},
+        calloop_wayland_source::WaylandSource,
+    },
+    registry::{ProvidesRegistryState, RegistryState},
+    registry_handlers,
+    seat::{
+        Capability, SeatHandler, SeatState,
+        pointer::{
+            CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec, ThemedPointer,
+        },
+    },
+    shell::{
+        WaylandSurface,
+        wlr_layer::{
+            Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface,
+            LayerSurfaceConfigure,
+        },
+    },
+    shm::{Shm, ShmHandler, slot::SlotPool},
+};
+use std::{
+    io::Read,
+    path::PathBuf,
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
+use wayland_client::{
+    Connection, QueueHandle,
+    globals::registry_queue_init,
+    protocol::{wl_output, wl_pointer, wl_seat, wl_shm, wl_surface},
+};
+
+struct Panel {
+    settings: Settings,
+    model: Model,
+    registry: RegistryState,
+    seats: SeatState,
+    outputs: OutputState,
+    compositor: CompositorState,
+    pointer: Option<ThemedPointer>,
+    layer: LayerSurface,
+    shm: Shm,
+    pool: SlotPool,
+    width: u32,
+    height: u32,
+    scale: i32,
+    painter: Option<Painter>,
+    dirty: bool,
+    pending: bool,
+    exit: bool,
+    actions: mpsc::SyncSender<Action>,
+    provider: Option<i3bar::Provider>,
+    blocks: Vec<i3bar::Block>,
+    scroll: f64,
+    cursor: Option<CursorIcon>,
+}
+
+pub(super) fn run(settings: Settings, exclusive: bool, bundled: bool) -> Result<()> {
+    let conn = Connection::connect_to_env().context("connect to a Wayland display")?;
+    let (globals, queue) = registry_queue_init(&conn)?;
+    let qh = queue.handle();
+    let mut event_loop = EventLoop::<Panel>::try_new()?;
+    let handle = event_loop.handle();
+    let compositor = CompositorState::bind(&globals, &qh)?;
+    let shell =
+        LayerShell::bind(&globals, &qh).context("this compositor needs wlr-layer-shell support")?;
+    let shm = Shm::bind(&globals, &qh)?;
+    let layer = shell.create_layer_surface(
+        &qh,
+        compositor.create_surface(&qh),
+        Layer::Top,
+        Some("spacebar"),
+        None,
+    );
+    let anchor = match settings.position {
+        Position::Top => Anchor::TOP,
+        Position::Bottom => Anchor::BOTTOM,
+    };
+    layer.set_anchor(Anchor::LEFT | Anchor::RIGHT | anchor);
+    layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+    let height = settings.appearance.height;
+    layer.set_size(0, height);
+    layer.set_exclusive_zone(if exclusive { height as i32 } else { 0 });
+    layer.commit();
+    let pool = SlotPool::new(4096, &shm)?;
+    let (tx, rx) = channel::sync_channel(32);
+    let socket = std::env::var_os("RATSPACE_SOCKET")
+        .filter(|_| settings.integration)
+        .map(PathBuf::from);
+    if let Some(path) = &socket
+        && settings.modules().any(|name| {
+            matches!(
+                name,
+                "tabs"
+                    | "session"
+                    | "remotes"
+                    | "mode"
+                    | "layout"
+                    | "activity"
+                    | "attention"
+                    | "components"
+                    | "pane"
+            )
+        })
+    {
+        workspace::subscribe(path, tx.clone())?;
+    }
+    if bundled {
+        let control = tx.clone();
+        thread::Builder::new()
+            .name("spacebar-control".into())
+            .spawn(move || {
+                let mut input = std::io::stdin().lock();
+                let mut data = [0; 32];
+                while let Ok(n @ 1..) = input.read(&mut data) {
+                    if control.send(Update::Details(data[n - 1] != 0)).is_err() {
+                        return;
+                    }
+                }
+                let _ = control.send(Update::Exit);
+            })?;
+    }
+    system::start(&settings, socket.clone(), tx)?;
+    let (actions, commands) = mpsc::sync_channel(8);
+    thread::Builder::new()
+        .name("spacebar-clicks".into())
+        .spawn(move || {
+            for action in commands {
+                match action {
+                    Action::Api(method, params) => {
+                        if let Some(path) = &socket
+                            && let Err(error) = workspace::call(path, method, params)
+                        {
+                            eprintln!("spacebar: {method}: {error}");
+                        }
+                    }
+                    Action::Command(cmd) => {
+                        let _ = std::process::Command::new("sh")
+                            .args(["-c", &cmd])
+                            .stdin(std::process::Stdio::null())
+                            .status();
+                    }
+                    _ => {}
+                }
+            }
+        })?;
+    let provider = if settings.has("i3status") {
+        let source = i3bar::Provider::spawn(&settings.i3status.command).unwrap_or_else(|error| {
+            eprintln!("spacebar: {error:#}");
+            None
+        });
+        if let Some((provider, events)) = source {
+            handle
+                .insert_source(events, |ev, _, panel| {
+                    if let channel::Event::Msg(ev) = ev {
+                        panel.status(ev);
+                    }
+                })
+                .map_err(|e| e.error)?;
+            Some(provider)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let mut panel = Panel {
+        registry: RegistryState::new(&globals),
+        seats: SeatState::new(&globals, &qh),
+        outputs: OutputState::new(&globals, &qh),
+        shm,
+        layer,
+        pool,
+        settings,
+        compositor,
+        width: 0,
+        height,
+        scale: 1,
+        model: Model::default(),
+        actions,
+        provider,
+        blocks: vec![],
+        pointer: None,
+        painter: None,
+        scroll: 0.,
+        cursor: None,
+        dirty: true,
+        pending: false,
+        exit: false,
+    };
+    handle
+        .insert_source(rx, |ev, _, panel| {
+            if let channel::Event::Msg(msg) = ev {
+                if matches!(msg, Update::Exit) {
+                    panel.exit = true;
+                    return;
+                }
+                panel.model.update(msg, &panel.settings);
+                panel.dirty = true;
+            }
+        })
+        .map_err(|e| e.error)?;
+    WaylandSource::new(conn, queue)
+        .insert(handle)
+        .map_err(|e| e.error)?;
+    let mut clock = panel.settings.has("clock").then(Instant::now);
+    while !panel.exit {
+        let now = Instant::now();
+        if clock.is_some_and(|t| t <= now) {
+            let fmt = &panel.settings.clock.format;
+            let time = chrono::Local::now();
+            let text = time.format(fmt).to_string();
+            panel
+                .model
+                .modules
+                .insert("clock".into(), vec![Item::new(text, Tone::Normal)]);
+            let period = if fmt == "%H:%M" { 60000 } else { 1000 };
+            clock = Some(
+                now + Duration::from_millis(
+                    (period - time.timestamp_millis().rem_euclid(period)) as u64,
+                ),
+            );
+            panel.dirty = true;
+        }
+        let expiry = panel.model.finished.filter(|t| *t > now);
+        if panel.model.finished.is_some() && expiry.is_none() {
+            panel.dirty = true;
+            panel.model.finished = None;
+            panel.model.hide_finished = true;
+        }
+        if panel.dirty && panel.width != 0 && !panel.pending {
+            panel.draw(&qh)?;
+            panel.dirty = false;
+        }
+        let wait = clock
+            .into_iter()
+            .chain(expiry)
+            .min()
+            .map(|t| t.saturating_duration_since(Instant::now()));
+        event_loop.dispatch(wait, &mut panel)?;
+    }
+    Ok(())
+}
+
+impl Panel {
+    fn draw(&mut self, qh: &QueueHandle<Self>) -> Result<()> {
+        let scale = self.scale;
+        let w = self.width.saturating_mul(scale as u32);
+        let h = self.height.saturating_mul(scale as u32);
+        ensure!(
+            w <= 32768 && h <= 2048 && w * h <= 8 * 1024 * 1024,
+            "invalid panel dimensions"
+        );
+        let fresh = self
+            .painter
+            .as_ref()
+            .is_none_or(|p| !p.matches(w, h, scale));
+        if fresh {
+            self.painter = Some(Painter::new(&self.settings, w, h, scale)?);
+        }
+        let painter = self.painter.as_mut().unwrap();
+        let damage = painter.update(&self.settings, &self.model)?;
+        let (x, width) = if fresh {
+            (0, w as i32)
+        } else if let Some(region) = damage {
+            region
+        } else {
+            return Ok(());
+        };
+        let (buffer, canvas) =
+            self.pool
+                .create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888)?;
+        painter.paint(canvas);
+        let surface = self.layer.wl_surface();
+        surface.set_buffer_scale(scale);
+        surface.damage_buffer(x, 0, width, h as i32);
+        surface.frame(qh, surface.clone());
+        buffer.attach_to(surface)?;
+        self.layer.commit();
+        self.pending = true;
+        Ok(())
+    }
+
+    fn status(&mut self, event: i3bar::Event) {
+        match event {
+            i3bar::Event::Header(clicks) => {
+                if let Some(provider) = self.provider.as_mut() {
+                    provider.enable_clicks(clicks)
+                }
+            }
+            i3bar::Event::Blocks(blocks) => {
+                let items = blocks
+                    .iter()
+                    .enumerate()
+                    .map(|(i, b)| {
+                        let color = b
+                            .color
+                            .as_deref()
+                            .and_then(|c| super::config::rgb(c).ok())
+                            .map_or(Tone::Normal, Tone::Color);
+                        Item::new(&b.full_text, if b.urgent { Tone::Warning } else { color })
+                            .click(Action::Status(i))
+                    })
+                    .collect();
+                self.blocks = blocks;
+                self.model.modules.insert("i3status".into(), items);
+                self.dirty = true;
+            }
+            i3bar::Event::End(error) => {
+                eprintln!("spacebar: {error}");
+                self.model.modules.remove("i3status");
+                self.provider = None;
+                self.dirty = true;
+            }
+        }
+    }
+
+    fn click(&mut self, action: Action, button: u32, at: (f64, f64)) {
+        if let Action::Status(index) = action {
+            if let Some(block) = self.blocks.get(index)
+                && let Some(provider) = &mut self.provider
+            {
+                provider.click(&json!({"button":button,"name":block.name,"instance":block.instance,"x":at.0 as i32,"y":at.1 as i32,"modifiers":[]}));
+            }
+        } else if matches!(button, 4 | 5) && matches!(action, Action::Api("tab.focus", _)) {
+            if let Some(tabs) = self.model.workspace.modules.get("tabs")
+                && let Some(i) = tabs.iter().position(|tab| tab.selected)
+            {
+                let next = if button == 4 {
+                    i + tabs.len() - 1
+                } else {
+                    i + 1
+                };
+                let _ = self
+                    .actions
+                    .try_send(tabs[next % tabs.len()].action.clone());
+            }
+        } else if button == 1 && action != Action::None {
+            let _ = self.actions.try_send(action);
+        }
+    }
+}
+
+impl PointerHandler for Panel {
+    fn pointer_frame(
+        &mut self,
+        conn: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_pointer::WlPointer,
+        events: &[PointerEvent],
+    ) {
+        for event in events {
+            if event.surface != *self.layer.wl_surface() {
+                continue;
+            }
+            let action = self
+                .painter
+                .as_ref()
+                .map_or(Action::None, |p| p.hit(event.position.0));
+            match event.kind {
+                PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                    let icon = if action == Action::None {
+                        CursorIcon::Default
+                    } else {
+                        CursorIcon::Pointer
+                    };
+                    if self.cursor != Some(icon)
+                        && let Some(pointer) = &self.pointer
+                        && pointer.set_cursor(conn, icon).is_ok()
+                    {
+                        self.cursor = Some(icon);
+                    }
+                }
+                PointerEventKind::Press { button, .. } => {
+                    let button = match button {
+                        272 => 1,
+                        273 => 3,
+                        274 => 2,
+                        _ => continue,
+                    };
+                    self.click(action, button, event.position);
+                }
+                PointerEventKind::Axis { vertical, .. } => {
+                    self.scroll += if vertical.value120 != 0 {
+                        vertical.value120 as f64 / 120.
+                    } else if vertical.discrete != 0 {
+                        vertical.discrete as f64
+                    } else {
+                        vertical.absolute / 24.
+                    };
+                    if self.scroll.abs() >= 1. {
+                        self.click(action, if self.scroll < 0. { 4 } else { 5 }, event.position);
+                        self.scroll = 0.;
+                    }
+                    if vertical.stop {
+                        self.scroll = 0.;
+                    }
+                }
+                PointerEventKind::Leave { .. } => {
+                    self.scroll = 0.;
+                    self.cursor = None;
+                }
+                PointerEventKind::Release { .. } => {}
+            }
+        }
+    }
+}
+
+impl CompositorHandler for Panel {
+    fn scale_factor_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        surface: &wl_surface::WlSurface,
+        factor: i32,
+    ) {
+        if surface == self.layer.wl_surface() {
+            self.scale = factor.clamp(1, 8);
+            self.dirty = true;
+        }
+    }
+
+    fn transform_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: wl_output::Transform,
+    ) {
+    }
+
+    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
+        self.pending = false;
+    }
+
+    fn surface_enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
+
+    fn surface_leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
+}
+
+impl OutputHandler for Panel {
+    fn output_state(&mut self) -> &mut OutputState {
+        &mut self.outputs
+    }
+
+    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+}
+
+impl LayerShellHandler for Panel {
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface) {
+        self.exit = true;
+    }
+
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &LayerSurface,
+        configure: LayerSurfaceConfigure,
+        _: u32,
+    ) {
+        if configure.new_size.0 > 0 {
+            self.width = configure.new_size.0;
+        }
+        if configure.new_size.1 > 0 {
+            self.height = configure.new_size.1;
+        }
+        self.dirty = true;
+    }
+}
+
+impl SeatHandler for Panel {
+    fn seat_state(&mut self) -> &mut SeatState {
+        &mut self.seats
+    }
+
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+    fn new_capability(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        seat: wl_seat::WlSeat,
+        cap: Capability,
+    ) {
+        if cap == Capability::Pointer && self.pointer.is_none() {
+            self.pointer = self
+                .seats
+                .get_pointer_with_theme(
+                    qh,
+                    &seat,
+                    self.shm.wl_shm(),
+                    self.compositor.create_surface(qh),
+                    ThemeSpec::System,
+                )
+                .ok();
+        }
+    }
+
+    fn remove_capability(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: wl_seat::WlSeat,
+        cap: Capability,
+    ) {
+        if cap == Capability::Pointer {
+            self.pointer = None;
+            self.cursor = None;
+        }
+    }
+
+    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+}
+
+impl ShmHandler for Panel {
+    fn shm_state(&mut self) -> &mut Shm {
+        &mut self.shm
+    }
+}
+
+delegate_compositor!(Panel);
+delegate_output!(Panel);
+delegate_shm!(Panel);
+delegate_seat!(Panel);
+delegate_pointer!(Panel);
+delegate_layer!(Panel);
+delegate_registry!(Panel);
+impl ProvidesRegistryState for Panel {
+    fn registry(&mut self) -> &mut RegistryState {
+        &mut self.registry
+    }
+    registry_handlers![OutputState, SeatState];
+}
