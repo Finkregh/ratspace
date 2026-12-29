@@ -139,7 +139,13 @@ impl State {
                     "geometry": geometry.get(&pane),
                     "space": space_panes.get(&pane)
                 });
-                if let Some(r)=owner.remote(){value["remote"]=json!({"target":r.key,"pane":format!("pane-{}",r.id),"connected":r.sender.is_some()});}
+                if let Some(r) = owner.remote() {
+                    value["remote"] = json!({
+                        "target": r.key, "pane": format!("pane-{}", r.id),
+                        "connected": r.sender.is_some(), "name": r.display_name(),
+                        "color": r.profile.color.rgb(),
+                    });
+                }
                 if let Some(d)=owner.destination {value["destination"]=d.json();}
                 value["approval"]=self.api.approvals.iter().find(|a|a.pane==pane && a.live())
                     .map_or(Value::Null,|a|json!({"request":a.number,"question":a.question}));

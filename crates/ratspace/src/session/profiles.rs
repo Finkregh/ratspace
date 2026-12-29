@@ -32,13 +32,18 @@ impl Accent {
     ];
 
     pub fn fg(self) -> Color {
+        let [r, g, b] = self.rgb();
+        Color::Rgb(r, g, b)
+    }
+
+    pub fn rgb(self) -> [u8; 3] {
         match self {
-            Self::Sky => Color::Rgb(147, 193, 240),
-            Self::Mint => Color::Rgb(154, 204, 164),
-            Self::Gold => Color::Rgb(255, 205, 124),
-            Self::Lilac => Color::Rgb(199, 171, 246),
-            Self::Coral => Color::Rgb(245, 156, 154),
-            Self::Teal => Color::Rgb(125, 211, 210),
+            Self::Sky => [147, 193, 240],
+            Self::Mint => [154, 204, 164],
+            Self::Gold => [255, 205, 124],
+            Self::Lilac => [199, 171, 246],
+            Self::Coral => [245, 156, 154],
+            Self::Teal => [125, 211, 210],
         }
     }
 }
