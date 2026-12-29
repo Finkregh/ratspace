@@ -27,6 +27,7 @@ font = "monospace"
 font_size = 24.0
 spacing = 12
 stars = true
+twinkle = true
 background = "#111827"
 foreground = "#d6deeb"
 accent = "#f6c453"
@@ -58,7 +59,7 @@ format = "%d-%m-%Y %H:%M:%S"
 command = ["i3status"]
 ```
 
-Move, Resize, Snapshot and layout changes appear next to the tabs. Set `details = []` to skip extra details on leader press. Set `stars = false` under `[spacebar.appearance]` for a plain background.
+Move, Resize, Snapshot and layout changes appear next to the tabs. Set `details = []` to skip extra details on leader press. Stars twinkle in the gaps between labels. Under `[spacebar.appearance]`, set `twinkle = false` to keep them still or `stars = false` for a plain background.
 
 With `always`, tiled panes leave room for the bar. With `auto`, move the pointer to the configured edge to reveal it. With `leader`, hold the leader to see it. Both overlay modes leave the layout alone. Use `hidden` to disable the bar.
 

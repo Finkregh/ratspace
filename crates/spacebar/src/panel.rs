@@ -60,6 +60,8 @@ struct Panel {
     painter: Option<Painter>,
     dirty: bool,
     pending: bool,
+    twinkle: Option<Instant>,
+    tick: u32,
     exit: bool,
     actions: mpsc::SyncSender<Action>,
     provider: Option<i3bar::Provider>,
@@ -201,6 +203,8 @@ pub(super) fn run(settings: Settings, exclusive: bool, bundled: bool) -> Result<
         cursor: None,
         dirty: true,
         pending: false,
+        twinkle: None,
+        tick: 0,
         exit: false,
     };
     handle
@@ -247,13 +251,15 @@ pub(super) fn run(settings: Settings, exclusive: bool, bundled: bool) -> Result<
             panel.model.finished = None;
             panel.model.hide_finished = true;
         }
-        if panel.dirty && panel.width != 0 && !panel.pending {
-            panel.draw(&qh)?;
+        let twinkle = panel.twinkle.is_some_and(|t| t <= now);
+        if (panel.dirty || twinkle) && panel.width != 0 && !panel.pending {
+            panel.draw(&qh, twinkle)?;
             panel.dirty = false;
         }
         let wait = clock
             .into_iter()
             .chain(expiry)
+            .chain(panel.twinkle.filter(|_| !panel.pending))
             .min()
             .map(|t| t.saturating_duration_since(Instant::now()));
         event_loop.dispatch(wait, &mut panel)?;
@@ -262,7 +268,7 @@ pub(super) fn run(settings: Settings, exclusive: bool, bundled: bool) -> Result<
 }
 
 impl Panel {
-    fn draw(&mut self, qh: &QueueHandle<Self>) -> Result<()> {
+    fn draw(&mut self, qh: &QueueHandle<Self>, twinkle: bool) -> Result<()> {
         let scale = self.scale;
         let w = self.width.saturating_mul(scale as u32);
         let h = self.height.saturating_mul(scale as u32);
@@ -278,21 +284,36 @@ impl Panel {
             self.painter = Some(Painter::new(&self.settings, w, h, scale)?);
         }
         let painter = self.painter.as_mut().unwrap();
-        let damage = painter.update(&self.settings, &self.model)?;
-        let (x, width) = if fresh {
-            (0, w as i32)
-        } else if let Some(region) = damage {
-            region
+        // A star-only frame reuses the rendered text, including its hit targets.
+        let damage = if fresh || self.dirty {
+            painter.update(&self.settings, &self.model)?
         } else {
-            return Ok(());
+            None
         };
+        if !fresh && !twinkle && damage.is_none() {
+            return Ok(());
+        }
+        if twinkle {
+            self.tick = self.tick.wrapping_add(1);
+        }
         let (buffer, canvas) =
             self.pool
                 .create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888)?;
-        painter.paint(canvas);
+        let sky = painter.paint(canvas, self.tick);
+        if sky.is_none() || !self.settings.appearance.twinkle {
+            self.twinkle = None;
+        } else if twinkle || self.twinkle.is_none() {
+            self.twinkle = Some(Instant::now() + Duration::from_millis(250));
+        }
         let surface = self.layer.wl_surface();
         surface.set_buffer_scale(scale);
-        surface.damage_buffer(x, 0, width, h as i32);
+        if fresh {
+            surface.damage_buffer(0, 0, w as i32, h as i32);
+        } else {
+            for (x, width) in damage.into_iter().chain(sky.filter(|_| twinkle)) {
+                surface.damage_buffer(x, 0, width, h as i32);
+            }
+        }
         surface.frame(qh, surface.clone());
         buffer.attach_to(surface)?;
         self.layer.commit();

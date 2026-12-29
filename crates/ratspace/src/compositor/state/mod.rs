@@ -1044,7 +1044,7 @@ impl State {
     pub(crate) fn send_frame_callbacks(&mut self, output: &Output) {
         {
             let map = smithay::desktop::layer_map_for_output(output);
-            for layer in map.layers() {
+            for layer in map.layers().filter(|layer| self.layer_visible(layer)) {
                 layer.send_frame(
                     output,
                     self.start_time.elapsed(),

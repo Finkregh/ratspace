@@ -69,6 +69,7 @@ pub struct Appearance {
     pub success: String,
     pub warning: String,
     pub stars: bool,
+    pub twinkle: bool,
 }
 
 impl Default for Appearance {
@@ -85,6 +86,7 @@ impl Default for Appearance {
             success: "#a3be8c".into(),
             warning: "#eca09a".into(),
             stars: true,
+            twinkle: true,
         }
     }
 }

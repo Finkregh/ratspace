@@ -49,6 +49,7 @@ font = "monospace"
 font_size = 24.0
 spacing = 12
 stars = true
+twinkle = true
 background = "#111827"
 foreground = "#d6deeb"
 accent = "#f6c453"

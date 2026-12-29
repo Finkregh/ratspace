@@ -153,7 +153,7 @@ impl State {
         })
     }
 
-    fn layer_visible(&self, layer: &LayerSurface) -> bool {
+    pub(super) fn layer_visible(&self, layer: &LayerSurface) -> bool {
         self.panel_visible() || !Self::managed_layer(layer.layer_surface())
     }
 

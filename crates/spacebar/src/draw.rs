@@ -222,7 +222,7 @@ impl Painter {
             runs: vec![],
             cell: cw as u32,
             stars: if a.stars {
-                starfield(width, height, scale as u32, bg, rgb(&a.muted)?)
+                starfield(width, height, scale as u32)
             } else {
                 vec![]
             },
@@ -295,7 +295,8 @@ impl Painter {
         )))
     }
 
-    pub fn paint(&self, canvas: &mut [u8]) {
+    /// Return the horizontal span of the visible stars, if any.
+    pub fn paint(&self, canvas: &mut [u8], tick: u32) -> Option<(i32, i32)> {
         let (w, h, scale) = self.size;
         let [r, g, b] = self.palette[5];
         for pixel in canvas.as_chunks_mut::<4>().0 {
@@ -322,6 +323,8 @@ impl Painter {
         });
         let unit = scale as u32;
         // A star never touches a label. Its position is stable across partial repaints.
+        let mut first = w;
+        let mut last = 0;
         let mut runs = self.runs.iter().peekable();
         for star in &self.stars {
             while runs
@@ -336,7 +339,9 @@ impl Painter {
             {
                 continue;
             }
-            star.paint(canvas, w, unit);
+            star.paint(canvas, w, unit, tick, self.color(Tone::Muted));
+            first = first.min(star.x - 2 * unit);
+            last = star.x + 3 * unit;
         }
         for run in &self.runs {
             let item = &run.item;
@@ -397,6 +402,7 @@ impl Painter {
                 }
             }
         }
+        (first < last).then(|| (first as i32, (last - first) as i32))
     }
 }
 
