@@ -106,6 +106,16 @@ fn changed_sources<'a>(before: &'a [Session], after: &'a [Session]) -> FxHashSet
 }
 
 impl Tracker {
+    pub(super) fn compact(&self) -> String {
+        if !self.previous.is_empty() && self.previous.iter().all(|s| s.micros.is_none()) {
+            let count = self.previous.iter().fold(0u64, |sum, s| {
+                sum.saturating_add(s.input).saturating_add(s.output)
+            });
+            return format!("{} tokens", tokens(count));
+        }
+        self.total.clone()
+    }
+
     pub fn rows(&mut self, snapshot: &Snapshot, scope: Scope) -> anyhow::Result<Vec<Row>> {
         let included =
             |pane: &str| scope == Scope::Workspace || snapshot.panes.iter().any(|p| p.id == pane);

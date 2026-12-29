@@ -124,6 +124,15 @@ impl Diff {
 }
 
 impl Component for Diff {
+    fn compact(&self) -> Option<String> {
+        let (added, removed) = self.counts;
+        Some(if self.browser.preview.is_some() {
+            format!("Diff +{added} −{removed}")
+        } else {
+            format!("Diff · {} files", self.browser.tree.entries.len())
+        })
+    }
+
     fn snapshot_config(&self) -> serde_json::Value {
         serde_json::json!({"list": self.list, "tree": self.browser.snapshot_config()})
     }

@@ -278,6 +278,19 @@ fn failure(code: i64, cancelled: bool, stdout: &str, stderr: &str) -> String {
 }
 
 impl Component for Runner {
+    fn compact(&self) -> Option<String> {
+        let state = if self.job.is_some() {
+            "running"
+        } else if self.failed {
+            "failed"
+        } else if self.result.starts_with("Exit ") || self.result.starts_with("Cancelled") {
+            &self.result
+        } else {
+            "idle"
+        };
+        Some(format!("Runner · {state}"))
+    }
+
     fn snapshot_config(&self) -> serde_json::Value {
         serde_json::json!({"command": self.command, "interval": PERIODS[self.saved_period.unwrap_or(self.period)]})
     }

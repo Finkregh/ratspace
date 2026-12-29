@@ -242,6 +242,7 @@ fn costs_keep_updating_when_only_a_remote_viewer_sees_the_component() {
             "pane-1",
         ]);
         until(|| view().contains(&format!("${amount}")));
+        until(|| local(&["pane", "inspect", "pane-2"])["compact"] == format!("${amount}"));
     }
     assert_eq!(host(&["workspace", "snapshot"])["tabs"][1]["focused"], true);
 }

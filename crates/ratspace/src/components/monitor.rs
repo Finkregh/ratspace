@@ -364,6 +364,20 @@ impl Monitor {
 }
 
 impl Component for Monitor {
+    fn compact(&self) -> Option<String> {
+        if self.error.is_some() {
+            return None;
+        }
+        let count = self.rows.len();
+        Some(match &self.source {
+            Source::Costs(tracker) => tracker.compact(),
+            Source::Notifications(_) => format!("◉ {count}"),
+            Source::Processes => format!("Processes {count}"),
+            Source::Ports => format!("Ports {count}"),
+            Source::Project { .. } => format!("Worktrees {count}"),
+        })
+    }
+
     fn ports(&self) -> Ports {
         match self.source {
             Source::Notifications(_) => Ports::new()

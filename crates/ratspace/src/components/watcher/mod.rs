@@ -177,6 +177,16 @@ impl Watcher {
 }
 
 impl Component for Watcher {
+    fn compact(&self) -> Option<String> {
+        Some(if self.watch.is_none() {
+            "Watcher · idle".into()
+        } else if self.history.is_empty() {
+            "Watching".into()
+        } else {
+            format!("Watching · {} recent", self.history.len())
+        })
+    }
+
     fn snapshot_config(&self) -> serde_json::Value {
         serde_json::json!({"pattern": self.pattern, "watching": self.watch.is_some()})
     }
