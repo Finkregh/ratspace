@@ -41,6 +41,7 @@ fn runs(items: &[Item], available: u16, spacing: u16) -> Vec<Run> {
                 }
                 end = i + c.len_utf8();
             }
+            item.marker = None;
             item.text.truncate(end);
             item.text.push('…');
         }
@@ -278,6 +279,10 @@ impl Painter {
                 usize::from(run.end - run.start),
                 Style::default().fg(Color::Rgb(r, g, b)),
             );
+            if let Some(tone) = run.item.marker {
+                let [r, g, b] = self.color(tone);
+                buf[(run.start + run.item.text.width() as u16 - 1, 0)].set_fg(Color::Rgb(r, g, b));
+            }
         }
         self.renderer.draw(&buf, &[0], None)?;
         let mut left = cols;
@@ -295,7 +300,7 @@ impl Painter {
         )))
     }
 
-    /// Return the horizontal span of the visible stars, if any.
+    /// Return the horizontal span of the animated indicators and stars, if any.
     pub fn paint(&self, canvas: &mut [u8], tick: u32) -> Option<(i32, i32)> {
         let (w, h, scale) = self.size;
         let [r, g, b] = self.palette[5];
@@ -384,6 +389,31 @@ impl Painter {
                 );
                 let fill = (width - 2 * pad) * u32::from(meter.percent) / 100;
                 rect(x + pad, top + pad, fill, height - 2 * pad, item.tone);
+            }
+            // The working dot shares the star clock and never reshapes the text.
+            if let Some(tone) = item.marker
+                && item.text.ends_with(' ')
+            {
+                let cx = left + self.cell * item.text.width() as u32 - self.cell / 2;
+                let cy = h / 2;
+                let radius = (self.cell / 4).min(cy).max(1);
+                let strength = [255, 215, 160, 115, 160, 215][tick as usize % 6];
+                let rgb = self
+                    .color(tone)
+                    .map(|c| (u32::from(c) * strength / 255) as u8);
+                for dy in 0..radius {
+                    let dx = (radius * radius - dy * dy).isqrt();
+                    rect(
+                        cx.saturating_sub(dx),
+                        cy.saturating_sub(dy),
+                        dx * 2,
+                        1,
+                        Tone::Color(rgb),
+                    );
+                    rect(cx.saturating_sub(dx), cy + dy, dx * 2, 1, Tone::Color(rgb));
+                }
+                first = first.min(left);
+                last = last.max(right);
             }
             if item.selected {
                 rect(

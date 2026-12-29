@@ -246,9 +246,10 @@ impl Workspace {
             if let Some(&(rank, tone, progress)) = report {
                 if config.tabs.attention && rank >= 3 {
                     item.text.push('!');
-                    item.tone = tone;
-                }
-                if config.tabs.progress {
+                    item.marker = Some(tone);
+                } else if config.tabs.progress && rank <= 2 {
+                    item.text.push(if rank == 1 { '✓' } else { ' ' });
+                    item.marker = Some(tone);
                     item.progress = progress;
                 }
             }
@@ -363,6 +364,21 @@ mod tests {
         let w = Workspace::from_snapshot(&v, &settings);
         assert_eq!(w.modules["tabs"][0].tone, Tone::Accent);
         assert_eq!(w.modules["tabs"][1].tone, Tone::Muted);
+    }
+
+    #[test]
+    fn tab_activity_keeps_the_host_color_even_without_a_percentage() {
+        let mut v = json!({"tabs":[{"id":"a","number":"10","panes":["a"]}],
+            "panes":[{"id":"a","remote":{"target":"server:work","color":[90,150,240]},
+                "statuses":[{"state":"working"}]}]});
+        for (state, label) in [("working", "10 "), ("done", "10✓"), ("error", "10!")] {
+            v["panes"][0]["statuses"][0]["state"] = json!(state);
+            let w = Workspace::from_snapshot(&v, &Settings::default());
+            let tab = &w.modules["tabs"][0];
+            assert_eq!(tab.text, label);
+            assert!(tab.marker.is_some());
+            assert_eq!(tab.tone, Tone::Color([90, 150, 240]));
+        }
     }
 
     #[test]

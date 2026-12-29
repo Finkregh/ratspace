@@ -52,6 +52,7 @@ struct Item {
     action: Action,
     progress: Option<u8>,
     battery: Option<BatteryMeter>,
+    marker: Option<Tone>,
     limit: u16,
 }
 
@@ -70,6 +71,7 @@ impl Item {
             action: Action::None,
             progress: None,
             battery: None,
+            marker: None,
             limit: 40,
         }
     }

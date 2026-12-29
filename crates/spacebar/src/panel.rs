@@ -299,8 +299,8 @@ impl Panel {
         let (buffer, canvas) =
             self.pool
                 .create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888)?;
-        let sky = painter.paint(canvas, self.tick);
-        if sky.is_none() || !self.settings.appearance.twinkle {
+        let animated = painter.paint(canvas, self.tick);
+        if animated.is_none() || !self.settings.appearance.twinkle {
             self.twinkle = None;
         } else if twinkle || self.twinkle.is_none() {
             self.twinkle = Some(Instant::now() + Duration::from_millis(250));
@@ -310,7 +310,7 @@ impl Panel {
         if fresh {
             surface.damage_buffer(0, 0, w as i32, h as i32);
         } else {
-            for (x, width) in damage.into_iter().chain(sky.filter(|_| twinkle)) {
+            for (x, width) in damage.into_iter().chain(animated.filter(|_| twinkle)) {
                 surface.damage_buffer(x, 0, width, h as i32);
             }
         }
