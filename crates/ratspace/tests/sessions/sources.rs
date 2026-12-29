@@ -322,3 +322,47 @@ fn streamed_queries_cross_the_ssh_stdio_bridge() {
     ]);
     assert_eq!(run_probe(dir, &info, "via-bridge", "pane-2"), "ssh");
 }
+
+#[test]
+fn every_builtin_draws_for_local_and_imported_terminals_without_sdk_grants() {
+    let home = Home::new();
+    home.run(&["session", "create", "work"]);
+    home.run(&["session", "create", "desk"]);
+    let desk = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    desk(&["workspace", "import", "local:work", "--pane", "pane-1"]);
+    let catalog = desk(&["component", "list"]);
+    let builtins = catalog.as_array().unwrap();
+    assert!(!builtins.is_empty());
+    for entry in builtins {
+        let name = entry["name"].as_str().unwrap();
+        for source in ["pane-1", "pane-2"] {
+            let opened = desk(&["component", "run", name, "--pane", source]);
+            let id = opened["id"].as_str().unwrap();
+            assert_eq!(opened["source_pane"], source, "{name}");
+            let local_tool = matches!(
+                name,
+                "picker" | "notifications" | "sessions" | "remotes" | "snapshots"
+            );
+            let remote = source == "pane-2" && !local_tool;
+            assert_eq!(opened["remote"] == "local:work", remote, "{name}");
+            until(|| {
+                desk(&["component", "inspect", id])["text"]
+                    .as_str()
+                    .is_some_and(|s| !s.trim().is_empty())
+            });
+            if remote {
+                let panes = home.run(&["-s", "work", "pane", "list"]);
+                let tool = panes
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|p| p["component"] == name)
+                    .unwrap();
+                home.run(&["-s", "work", "close", tool["id"].as_str().unwrap()]);
+            } else {
+                desk(&["close", id]);
+            }
+            until(|| desk(&["pane", "list"]).as_array().unwrap().len() == 2);
+        }
+    }
+}
