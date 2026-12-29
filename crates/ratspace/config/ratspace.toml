@@ -1,4 +1,6 @@
-# Desktop
+###########
+# Desktop #
+###########
 
 [output]
 max_fps = 60 # Session rendering ceiling, also limited by the attached display.
@@ -19,8 +21,6 @@ inactive_border_color = "#465363"
 [compositor.animations]
 enabled = true
 transfer_style = "rat" # rat or dot
-
-# Durations in milliseconds. Use 0 to skip a transition.
 pane_ms = 220
 tab_ms = 220
 window_ms = 200
@@ -43,7 +43,9 @@ ELECTRON_OZONE_PLATFORM_HINT = "wayland"
 # spotify = "*"
 # discord = 3
 
-# Input and clipboard
+#######################
+# Input and clipboard #
+#######################
 
 [keyboard]
 tui_leader = "alt" # Terminal viewer only
@@ -132,7 +134,9 @@ muted = "#91a4bc"
 success = "#a3be8c"
 warning = "#eca09a"
 
-# Wallpaper and colors
+########################
+# Wallpaper and colors #
+########################
 
 [theme]
 # background_image = "~/Pictures/wallpaper.jpg"
@@ -182,9 +186,9 @@ magenta = "#d6adf5"
 cyan = "#a1e8db"
 white = "#ffffff"
 
-# Key bindings
-# A keys list replaces all shortcuts in its section. Set leader = false on a
-# shortcut to use it without holding the leader key.
+################
+# Key bindings #
+################
 
 [bindings.terminal]
 keys = [
