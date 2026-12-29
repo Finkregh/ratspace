@@ -30,6 +30,7 @@ struct Remotes {
     imports: Value,
     events: Option<EventSender<Result<Reply>>>,
     install: Option<Install>,
+    pairing: Option<String>,
     list: Rect,
     add_button: Rect,
     new_pane_button: Rect,
@@ -233,6 +234,16 @@ impl Remotes {
                 )?;
             }
             #[cfg(feature = "p2p")]
+            'P' if host != "local"
+                && matches!(row.map(|r| &r.item), Some(Item::Machine(false))) =>
+            {
+                self.message = format!(
+                    "Trust {host} via SSH? Both devices will have access to each other's sessions.\ny Pair securely    Esc Cancel"
+                );
+                self.pairing = Some(host);
+                return Ok(());
+            }
+            #[cfg(feature = "p2p")]
             'p' | '+' | 'x' | 'g' => {
                 let req = match key {
                     'p' => json!({"cmd":"pair"}),
@@ -260,6 +271,25 @@ impl Remotes {
         if self.editor.is_some() {
             return self.edit_key(key);
         }
+        #[cfg(feature = "p2p")]
+        if self.pairing.is_some() && !matches!(key, Up | Down | Char('j' | 'k')) {
+            match key {
+                Char('y') => {
+                    let host = self.pairing.take().unwrap();
+                    self.message_scroll = None;
+                    self.message.clear();
+                    self.request(move || discovery::pair_ssh(&host));
+                    self.message = "Pairing securely over SSH…".into();
+                }
+                Esc | Char('n') => {
+                    self.pairing = None;
+                    self.message_scroll = None;
+                    self.message.clear();
+                }
+                _ => {}
+            }
+            return Ok(());
+        }
         if self.install.is_some() && !matches!(key, Up | Down | Char('j' | 'k')) {
             self.confirm_install(key);
             return Ok(());
@@ -282,7 +312,7 @@ impl Remotes {
                 _ => self.message_scroll = None,
             }
         }
-        if self.install.is_some() {
+        if self.install.is_some() || self.pairing.is_some() {
             return Ok(());
         }
         if let Some(offset) = &mut self.help_offset {
@@ -454,6 +484,7 @@ impl Component for Remotes {
     fn tick(&mut self) -> bool {
         if self.pending
             || self.install.is_some()
+            || self.pairing.is_some()
             || self.editor.is_some()
             || self.editing.is_some()
             || self.ticket.is_some()
@@ -490,7 +521,7 @@ impl Component for Remotes {
                 return true;
             }
             Event::Mouse(m)
-                if self.install.is_some()
+                if (self.install.is_some() || self.pairing.is_some())
                     && !matches!(
                         m.kind,
                         MouseEventKind::ScrollUp | MouseEventKind::ScrollDown

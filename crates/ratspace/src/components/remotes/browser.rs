@@ -186,10 +186,9 @@ impl Remotes {
         let mut targets = BTreeSet::new();
         for c in self.imports.as_array().into_iter().flatten() {
             if let Some((host, name)) = c["target"].as_str().and_then(|s| s.split_once(':')) {
-                devices.insert(
-                    host.into(),
-                    c["transport"].as_str().unwrap_or_default().into(),
-                );
+                devices
+                    .entry(host.into())
+                    .or_insert_with(|| c["transport"].as_str().unwrap_or_default().into());
                 targets.insert((host, name));
             }
         }

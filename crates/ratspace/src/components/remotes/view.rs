@@ -259,7 +259,12 @@ impl Remotes {
         let local = current.is_some_and(|row| row.host() == "local");
         let mut keys = Vec::with_capacity(16);
         match current.map(|r| &r.item) {
-            Some(Item::Machine(_)) => keys.push(("Enter", "Sessions")),
+            Some(Item::Machine(paired)) => {
+                keys.push(("Enter", "Sessions"));
+                if cfg!(feature = "p2p") && !local && !paired {
+                    keys.push(("P", "Pair securely via SSH"));
+                }
+            }
             Some(Item::Session) if link["connected"] == false => keys.push(("r", "Retry")),
             Some(Item::Session) => keys.extend([
                 ("Enter", "Tabs"),
@@ -395,6 +400,29 @@ mod tests {
         let mut buf = Buffer::empty(Rect::new(0, 0, width, height));
         ui.draw(&mut buf);
         buf.content.iter().map(|cell| cell.symbol()).collect()
+    }
+
+    #[cfg(feature = "p2p")]
+    #[test]
+    fn ssh_pairing_requires_explicit_confirmation_and_a_remote_machine() {
+        let mut ui = tree();
+        ui.selected = 0;
+        assert!(
+            ui.actions(ui.rows.first())
+                .iter()
+                .any(|(key, _)| *key == "P")
+        );
+        ui.key(KeyCode::Char('P')).unwrap();
+        assert_eq!(ui.pairing.as_deref(), Some("server"));
+        assert!(render(&mut ui, 54, 16).contains("Pair securely"));
+        ui.key(KeyCode::Enter).unwrap();
+        assert!(!ui.pending && ui.pairing.is_some());
+        ui.key(KeyCode::Esc).unwrap();
+        assert!(ui.pairing.is_none());
+        ui.tree.devices.insert("server".into(), "p2p".into());
+        ui.rebuild();
+        ui.key(KeyCode::Char('P')).unwrap();
+        assert!(ui.pairing.is_none());
     }
 
     #[test]
