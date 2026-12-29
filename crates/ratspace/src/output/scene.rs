@@ -211,12 +211,14 @@ where
     };
     state.alignment_guides(&mut guide);
     state.selection_edges(guide);
-    if let Some(rect) = state
+    let outline = state
         .cast_outline()
         .or_else(|| state.marquee_outline(scale))
-        .or_else(|| state.snapshot_outline(scale))
-        .or_else(|| state.minimap_outline())
-    {
+        .or_else(|| state.snapshot_outline(scale));
+    let map = state.minimap_overlay();
+    let opacity = map.map_or(1., |_| state.minimap_opacity());
+    if let Some(rect) = outline.or_else(|| state.minimap_outline()) {
+        let alpha = if outline.is_some() { 1. } else { opacity };
         let (x, y) = (rect.loc.x, rect.loc.y);
         let (w, h) = (rect.size.w, rect.size.h);
         let t = (2. * scale).round().max(1.) as i32;
@@ -230,18 +232,18 @@ where
                 Id::new(),
                 Rectangle::new((left, top).into(), (width, height).into()),
                 CommitCounter::default(),
-                [1., 0.78, 0.22, 1.],
+                [alpha, 0.78 * alpha, 0.22 * alpha, alpha],
                 Kind::Unspecified,
             )));
         }
     }
-    if let Some((pixels, rect)) = state.minimap_overlay() {
+    if let Some((pixels, rect)) = map {
         elements.push(OutputElement::Terminal(
             MemoryRenderBufferRenderElement::from_buffer(
                 renderer,
                 rect.loc.to_f64(),
                 pixels,
-                None,
+                Some(opacity),
                 None,
                 Some(rect.size.to_f64().to_logical(scale).to_i32_ceil()),
                 Kind::Unspecified,

@@ -56,6 +56,7 @@ impl Fade {
 #[derive(Default)]
 pub(super) struct BarAnimation {
     tabs: Fade,
+    minimap: Fade,
     status: Fade,
 }
 
@@ -274,9 +275,6 @@ impl State {
     pub(super) fn set_leader_down(&mut self, down: bool) {
         let now = Instant::now();
         self.leader_pressed_at = down.then_some(now);
-        if !down {
-            self.minimap = None;
-        }
         if self.integrated_panel() {
             return;
         }
@@ -454,7 +452,16 @@ impl State {
         }
     }
 
+    pub(crate) fn minimap_opacity(&self) -> f32 {
+        self.bar_animation.minimap.value(Instant::now())
+    }
+
     pub(super) fn animate_bar(&mut self, now: Instant) {
+        let visible = self.minimap_deadline().is_some_and(|start| start <= now);
+        let duration = self.bar_duration(visible).min(Duration::from_millis(120));
+        let map = &mut self.bar_animation.minimap;
+        let changed = map.set(visible, now, duration);
+        let fading = map.tick(now);
         let tabs = self.bar_animation.tabs.tick(now);
         let status = self.bar_animation.status.tick(now);
         let tab_notice = self.tab_notice.is_some_and(|started| {
@@ -474,7 +481,7 @@ impl State {
             && self
                 .status_ready_at
                 .is_some_and(|ready| now.saturating_duration_since(ready) < self.animations.bar_in);
-        if tabs || status || status_ready || tab_notice {
+        if changed || fading || tabs || status || status_ready || tab_notice {
             self.request_redraw();
         }
     }

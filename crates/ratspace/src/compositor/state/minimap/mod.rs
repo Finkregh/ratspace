@@ -59,6 +59,17 @@ impl State {
     }
 
     pub(super) fn sync_minimap(&mut self, now: Instant) {
+        // Release input immediately, but retain the uploaded texture until the fade ends.
+        if self.leader_pressed_at.is_none() {
+            if let Some(map) = self.minimap.as_mut() {
+                map.drag = None;
+                if self.minimap_opacity() <= 0. || !self.panel_visible() {
+                    self.minimap = None;
+                    self.request_redraw();
+                }
+            }
+            return;
+        }
         // An idle map only needs to pick up background layout changes. Follow
         // motion at frame rate, including keyboard camera moves and zoom.
         if let Some(map) = &self.minimap

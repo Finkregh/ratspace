@@ -22,6 +22,7 @@ impl Scene {
 
 impl State {
     fn map_point(&self, location: Point) -> Option<Point> {
+        self.leader_pressed_at?;
         let map = self.minimap.as_ref()?;
         let scale = self.output.as_ref()?.current_scale().fractional_scale();
         let frame = map.scene.frame;
@@ -62,6 +63,9 @@ impl State {
     }
 
     pub(in crate::compositor::state) fn minimap_release(&mut self) {
+        if self.leader_pressed_at.is_none() {
+            return;
+        }
         let Some(map) = self.minimap.as_mut() else {
             return;
         };
