@@ -103,10 +103,9 @@ pub(super) fn attach(
         }
     };
     if tui {
-        let socket = ratspace_client::local(&info.socket)?;
-        return ratspace_tui::run(
-            ratspace_client::Client::connect(socket)?,
+        return ratspace_tui::run_reconnecting(
             &crate::Config::load()?.keyboard.tui_leader,
+            move || ratspace_client::Client::connect(ratspace_client::local(&info.socket)?),
         );
     }
     view(info, tty || crate::output::detect_tty(), current)

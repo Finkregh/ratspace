@@ -26,8 +26,14 @@ fn is_paired(key: &str) -> Result<bool> {
     }
 }
 
-pub(crate) fn connect(key: &str) -> Result<Client> {
-    dial(key, is_paired(key)?)
+pub(crate) fn terminal(key: &str, leader: &str) -> Result<()> {
+    let paired = is_paired(key)?;
+    let target = key.to_owned();
+    ratspace_tui::run_reconnecting(leader, move || {
+        let client = dial(&target, paired)?;
+        client.monitor()?;
+        Ok(client)
+    })
 }
 
 fn dial(key: &str, _paired: bool) -> Result<Client> {

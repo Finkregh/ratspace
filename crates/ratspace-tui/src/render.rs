@@ -134,7 +134,12 @@ impl View {
                 Style::new().fg(GOLD),
             );
         }
-        let status = if let Some(mode) = self.mode {
+        let status = if self.offline {
+            for cell in &mut b.content {
+                cell.modifier.insert(Modifier::DIM);
+            }
+            format!(" Reconnecting…  {}+D detach", self.leader_name())
+        } else if let Some(mode) = self.mode {
             format!(
                 " {} · arrows or hjkl · Esc to finish",
                 if mode == 'm' { "Move" } else { "Resize" }
@@ -170,11 +175,11 @@ impl View {
             b.area.height - 1,
             status.replace(char::is_control, ""),
             b.area.width as usize,
-            Style::new().fg(GOLD).bg(SKY),
+            Style::new().fg(GOLD).bg(SKY).remove_modifier(Modifier::DIM),
         );
         if self.help_offset.is_some() {
             self.draw_help(b);
-        } else if self.mode.is_none() && self.notice.is_none() {
+        } else if !self.offline && self.mode.is_none() && self.notice.is_none() {
             let leader = self.leader_name();
             let hint = "+? Help ";
             let x = b

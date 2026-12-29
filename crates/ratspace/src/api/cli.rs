@@ -472,9 +472,10 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                         || (!crate::output::has_display() && !crate::output::detect_tty())));
             if let Some(target) = name.as_deref().filter(|s| s.contains(':')) {
                 if terminal {
-                    let client = crate::session::remote::connect(target)?;
-                    client.monitor()?;
-                    return ratspace_tui::run(client, &crate::Config::load()?.keyboard.tui_leader);
+                    return crate::session::remote::terminal(
+                        target,
+                        &crate::Config::load()?.keyboard.tui_leader,
+                    );
                 }
                 return session::remote_view(target, tty, pane_socket);
             }

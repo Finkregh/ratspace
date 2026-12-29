@@ -36,9 +36,12 @@ impl Sender {
     }
 
     pub fn packet(&self, packet: Packet) -> Result<()> {
-        self.0
-            .try_send(packet)
-            .map_err(|_| anyhow::anyhow!("session disconnected or input queue full"))
+        self.0.try_send(packet).map_err(|error| match error {
+            mpsc::TrySendError::Disconnected(_) => {
+                std::io::Error::from(std::io::ErrorKind::NotConnected).into()
+            }
+            mpsc::TrySendError::Full(_) => anyhow::anyhow!("session input queue full"),
+        })
     }
 
     pub fn send(
