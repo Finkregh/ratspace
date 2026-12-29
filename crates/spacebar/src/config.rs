@@ -74,9 +74,9 @@ pub struct Appearance {
 impl Default for Appearance {
     fn default() -> Self {
         Self {
-            height: 30,
+            height: 36,
             font: "monospace".into(),
-            font_size: 18.0,
+            font_size: 24.0,
             spacing: 12,
             background: "#111827".into(),
             foreground: "#d6deeb".into(),
@@ -115,10 +115,12 @@ pub struct Clock {
     pub format: String,
 }
 
+pub(crate) const DEFAULT_CLOCK: &str = "%d-%m-%Y %H:%M:%S";
+
 impl Default for Clock {
     fn default() -> Self {
         Self {
-            format: "%a %d %b  %H:%M".into(),
+            format: DEFAULT_CLOCK.into(),
         }
     }
 }

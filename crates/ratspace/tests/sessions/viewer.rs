@@ -1732,12 +1732,13 @@ fn spacebar_reserves_cells_only_when_always_visible() {
     until(|| rect()["y"].as_u64().unwrap() > 0);
     let reserved = rect()["height"].as_u64().unwrap();
     // Wait for the client buffer and its first workspace subscription update.
-    let mut pixels = vec![0; 800 * 30 * 4];
+    let height = spacebar::Settings::default().appearance.height as usize;
+    let mut pixels = vec![0; 800 * height * 4];
     let mut top = None;
     for _ in 0..12 {
         file.read_exact_at(&mut pixels, 0).unwrap();
         if pixels.starts_with(&[0x26, 0x40, 0x63])
-            && let Some(x) = pixels[29 * 800 * 4..]
+            && let Some(x) = pixels[(height - 1) * 800 * 4..]
                 .as_chunks::<4>()
                 .0
                 .iter()

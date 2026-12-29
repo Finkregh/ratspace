@@ -87,12 +87,20 @@ fn layout(cols: u16, gap: u16, settings: &Settings, model: &Model) -> Vec<Run> {
         r = runs(&right, inner, gap);
     }
     if span(&r) > max_right
-        && settings.clock.format == "%a %d %b  %H:%M"
+        && matches!(
+            settings.clock.format.as_str(),
+            crate::config::DEFAULT_CLOCK | "%a %d %b  %H:%M"
+        )
         && let [clock] = right.as_mut_slice()
         && model.modules.get("clock").and_then(|v| v.first()) == Some(clock)
-        && let Some((_, time)) = clock.text.rsplit_once("  ")
+        && let Some((_, time)) = clock.text.rsplit_once(' ')
     {
-        clock.text = time.to_owned();
+        clock.text = if max_right < 8 {
+            time.get(..5).unwrap_or(time)
+        } else {
+            time
+        }
+        .to_owned();
         r = runs(&right, inner, gap);
     }
     if left.iter().any(|i| i.selected) && span(&r) + gap >= inner {
@@ -405,7 +413,7 @@ mod tests {
             "panes":[{"id":"a","title":"vim","active":true,"statuses":[{"state":"working","message":"Testing"}]}]
         })), &cfg);
         for (name, text) in [
-            ("clock", "Tue 29 Dec  13:24"),
+            ("clock", "29-12-2026 13:24:52"),
             ("disk", "/ 50G free"),
             ("battery", "▰ 87%"),
         ] {
@@ -417,8 +425,14 @@ mod tests {
             items
                 .iter()
                 .filter(|r| {
-                    ["Tue 29 Dec  13:24", "13:24", "/ 50G free", "▰ 87%"]
-                        .contains(&r.item.text.as_str())
+                    [
+                        "29-12-2026 13:24:52",
+                        "13:24:52",
+                        "13:24",
+                        "/ 50G free",
+                        "▰ 87%",
+                    ]
+                    .contains(&r.item.text.as_str())
                 })
                 .map(|r| (r.start, r.item.text.clone()))
                 .collect::<Vec<_>>()
@@ -430,6 +444,12 @@ mod tests {
             model.panel.notice = Some("Resize".into());
             let details = layout(cols, 2, &cfg, &model);
             assert_eq!(status(&normal), status(&details));
+            let expected = match cols {
+                16 => "13:24",
+                17..=38 => "13:24:52",
+                _ => "29-12-2026 13:24:52",
+            };
+            assert_eq!(normal.last().unwrap().item.text, expected, "{cols} columns");
             assert!(details.windows(2).all(|p| p[0].end <= p[1].start));
             if cols >= 100 {
                 for label in ["✦ Resize", "split", "1 pane", "vim", "Testing"] {

@@ -22,9 +22,9 @@ right = ["network", "memory", "disk", "volume", "battery", "clock"]
 details = ["layout", "panes", "pane"] # while holding the leader
 
 [spacebar.appearance]
-height = 30
+height = 36
 font = "monospace"
-font_size = 18.0
+font_size = 24.0
 spacing = 12
 stars = true
 background = "#111827"
@@ -52,7 +52,7 @@ paths = ["/"]
 format = "{path} {available} free"
 
 [spacebar.clock]
-format = "%a %d %b  %H:%M"
+format = "%d-%m-%Y %H:%M:%S"
 
 [spacebar.i3status]
 command = ["i3status"]
@@ -78,7 +78,7 @@ center = ["clock"]
 right = ["cpu", "memory", "battery"]
 
 [clock]
-format = "%a %d %b  %H:%M"
+format = "%d-%m-%Y %H:%M:%S"
 ```
 
 ## Modules
