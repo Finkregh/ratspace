@@ -70,9 +70,11 @@ impl Scene {
     pub fn size(&self) -> (i32, i32) {
         (self.w, self.h)
     }
+
     pub fn pixels(&self) -> &[u32] {
         &self.pixels
     }
+
     pub fn bytes(&self) -> &[u8] {
         bytemuck::cast_slice(&self.pixels)
     }

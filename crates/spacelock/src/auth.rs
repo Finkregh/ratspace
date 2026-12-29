@@ -36,6 +36,7 @@ impl Password {
     pub fn is_empty(&self) -> bool {
         self.used == 0
     }
+
     pub fn len(&self) -> usize {
         self.bytes.0[..self.used]
             .iter()

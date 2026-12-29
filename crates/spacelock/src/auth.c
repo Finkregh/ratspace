@@ -1,5 +1,6 @@
 // Keep the Linux-PAM ABI and ownership of the conversation replies in C.
 #define _GNU_SOURCE
+#include <errno.h>
 #include <pwd.h>
 #include <security/pam_appl.h>
 #include <stdlib.h>
@@ -53,7 +54,11 @@ int spacelock_authenticate(const char *password) {
     struct attempt attempt = { password, 0 };
     struct pam_conv conv = { converse, &attempt };
     pam_handle_t *pam = NULL;
-    const char *service = access("/etc/pam.d/spacelock", F_OK) == 0 ? "spacelock" : "login";
+    const char *service = "spacelock";
+    if (access("/etc/pam.d/spacelock", F_OK) != 0) {
+        if (errno != ENOENT) return 0;
+        service = "login";
+    }
     if (pam_start(service, user->pw_name, &conv, &pam) != PAM_SUCCESS) return 0;
     int status = pam_authenticate(pam, PAM_DISALLOW_NULL_AUTHTOK);
     const void *name = NULL;

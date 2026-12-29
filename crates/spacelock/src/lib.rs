@@ -58,7 +58,7 @@ impl Lock {
 
     pub fn clear(&mut self) {
         self.password.clear();
-        if matches!(self.prompt, Prompt::Password(_) | Prompt::Rejected) {
+        if matches!(self.prompt, Prompt::Password(_)) {
             self.prompt = Prompt::Hidden;
         }
     }
@@ -121,7 +121,7 @@ impl Lock {
         let age = self.changed.elapsed();
         match self.prompt {
             Prompt::Accepted => return age >= Duration::from_millis(320),
-            Prompt::Rejected if age >= Duration::from_secs(3) => self.clear(),
+            Prompt::Rejected if age >= Duration::from_secs(3) => self.prompt = Prompt::Hidden,
             Prompt::Password(_) if age >= Duration::from_secs(15) => self.clear(),
             _ => {}
         }
@@ -152,6 +152,20 @@ mod tests {
         assert!(lock.password.is_empty());
         assert!(!lock.poll());
     }
+
+    #[test]
+    fn focus_changes_cannot_skip_the_retry_delay() {
+        let mut lock = Lock::new(Animation::Warp);
+        lock.prompt = Prompt::Rejected;
+        lock.clear();
+        lock.press(Keysym::a, None);
+        assert!(lock.password.is_empty());
+        assert_eq!(lock.prompt, Prompt::Rejected);
+        lock.changed -= Duration::from_secs(4);
+        assert!(!lock.poll());
+        assert_eq!(lock.prompt, Prompt::Hidden);
+    }
+
     #[test]
     fn only_a_successful_check_can_unlock() {
         for success in [true, false] {

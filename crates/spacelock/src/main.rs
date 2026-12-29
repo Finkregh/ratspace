@@ -156,9 +156,11 @@ fn main() -> Result<()> {
 
 impl SessionLockHandler for App {
     fn locked(&mut self, _: &Connection, _: &QueueHandle<Self>, _: SessionLock) {}
+
     fn finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: SessionLock) {
         self.finished = true;
     }
+
     fn configure(
         &mut self,
         _: &Connection,
@@ -192,6 +194,7 @@ impl CompositorHandler for App {
         _: i32,
     ) {
     }
+
     fn transform_changed(
         &mut self,
         _: &Connection,
@@ -200,6 +203,7 @@ impl CompositorHandler for App {
         _: wayland_client::protocol::wl_output::Transform,
     ) {
     }
+
     fn surface_enter(
         &mut self,
         _: &Connection,
@@ -208,6 +212,7 @@ impl CompositorHandler for App {
         _: &WlOutput,
     ) {
     }
+
     fn surface_leave(
         &mut self,
         _: &Connection,
@@ -216,6 +221,7 @@ impl CompositorHandler for App {
         _: &WlOutput,
     ) {
     }
+
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &WlSurface, _: u32) {
         if let Some(screen) = self
             .screens
@@ -231,6 +237,7 @@ impl OutputHandler for App {
     fn output_state(&mut self) -> &mut OutputState {
         &mut self.outputs
     }
+
     fn new_output(&mut self, _: &Connection, qh: &QueueHandle<Self>, output: WlOutput) {
         if self.screens.iter().any(|s| s.output == output) {
             return;
@@ -251,6 +258,7 @@ impl OutputHandler for App {
             ready: false,
         });
     }
+
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlOutput) {}
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: WlOutput) {
         self.screens.retain(|s| s.output != output);
@@ -261,6 +269,7 @@ impl SeatHandler for App {
     fn seat_state(&mut self) -> &mut SeatState {
         &mut self.seats
     }
+
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat) {}
     fn new_capability(
         &mut self,
@@ -275,6 +284,7 @@ impl SeatHandler for App {
             self.keyboards.push((seat, keyboard));
         }
     }
+
     fn remove_capability(
         &mut self,
         _: &Connection,
@@ -293,6 +303,7 @@ impl SeatHandler for App {
             self.lock.clear();
         }
     }
+
     fn remove_seat(&mut self, c: &Connection, q: &QueueHandle<Self>, s: WlSeat) {
         self.remove_capability(c, q, s, Capability::Keyboard);
     }
@@ -310,6 +321,7 @@ impl KeyboardHandler for App {
         _: &[Keysym],
     ) {
     }
+
     fn leave(
         &mut self,
         _: &Connection,
@@ -320,6 +332,7 @@ impl KeyboardHandler for App {
     ) {
         self.lock.clear();
     }
+
     fn press_key(
         &mut self,
         _: &Connection,
@@ -333,6 +346,7 @@ impl KeyboardHandler for App {
         }
         event.utf8.zeroize();
     }
+
     fn repeat_key(
         &mut self,
         _: &Connection,
@@ -343,6 +357,7 @@ impl KeyboardHandler for App {
     ) {
         event.utf8.zeroize();
     }
+
     fn release_key(
         &mut self,
         _: &Connection,
@@ -353,6 +368,7 @@ impl KeyboardHandler for App {
     ) {
         event.utf8.zeroize();
     }
+
     fn update_modifiers(
         &mut self,
         _: &Connection,
