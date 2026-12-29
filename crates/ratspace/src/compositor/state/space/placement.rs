@@ -1,5 +1,95 @@
 //! Find a slot only when opening a pane. Never move a user's existing arrangement.
 use super::{PaneId, Space, SpaceItem, State, Target};
+use ratatui::layout::Rect;
+use rustc_hash::FxHashMap;
+
+/// Lay out a workflow from the multiplexer in reading order. An unrelated
+/// split or popup keeps the user's existing arrangement. This runs on
+/// layout changes only, and saved Space positions still win.
+pub(super) fn workflow(mux: &super::Multiplexer, tab: usize, panes: &mut [(PaneId, Rect)]) -> bool {
+    if panes.len() < 2
+        || !panes
+            .iter()
+            .any(|(id, _)| mux.pane(*id).is_some_and(|p| p.data_scope().is_some()))
+        || mux.tab_has_floating(tab)
+    {
+        return false;
+    }
+    let edges = panes
+        .iter()
+        .flat_map(|(id, _)| {
+            mux.pane(*id)
+                .into_iter()
+                .flat_map(move |p| p.sources.iter().map(move |&s| (s, *id)))
+        })
+        .collect::<Vec<_>>();
+    columns(panes, &edges)
+}
+
+fn columns(panes: &mut [(PaneId, Rect)], edges: &[(PaneId, PaneId)]) -> bool {
+    if edges.is_empty() {
+        return false;
+    }
+    let index: FxHashMap<_, _> = panes
+        .iter()
+        .enumerate()
+        .map(|(i, (id, _))| (*id, i))
+        .collect();
+    let mut incoming = vec![0usize; panes.len()];
+    let mut children = vec![Vec::new(); panes.len()];
+    for (a, b) in edges {
+        if let (Some(&source), Some(&target)) = (index.get(a), index.get(b)) {
+            children[source].push(target);
+            incoming[target] += 1;
+        }
+    }
+    let mut levels = vec![0usize; panes.len()];
+    let mut ready = Vec::new();
+    for (i, &n) in incoming.iter().enumerate() {
+        if n == 0 {
+            if children[i].is_empty() {
+                return false;
+            }
+            ready.push(i);
+        }
+    }
+    let mut visited = 0;
+    while let Some(i) = ready.pop() {
+        visited += 1;
+        for &child in &children[i] {
+            levels[child] = levels[child].max(levels[i] + 1);
+            incoming[child] -= 1;
+            if incoming[child] == 0 {
+                ready.push(child);
+            }
+        }
+    }
+    if visited != panes.len() {
+        return false;
+    }
+    let mut sizes = vec![(0u32, 0u32); levels.iter().copied().max().unwrap_or(0) + 1];
+    for ((_, rect), &level) in panes.iter().zip(&levels) {
+        let size = &mut sizes[level];
+        size.0 = size.0.max(u32::from(rect.width));
+        size.1 += u32::from(rect.height) + 3;
+    }
+    let height = sizes.iter().map(|&(_, h)| h).max().unwrap_or(0);
+    let mut x = 0;
+    for size in &mut sizes {
+        let (w, h) = *size;
+        *size = (x, (height - h) / 2);
+        x += w + 6;
+    }
+    if x > u16::MAX as u32 || height > u16::MAX as u32 {
+        return false;
+    }
+    for ((_, rect), level) in panes.iter_mut().zip(levels) {
+        let (x, y) = &mut sizes[level];
+        (rect.x, rect.y) = (*x as u16, *y as u16);
+        *y += u32::from(rect.height) + 3;
+    }
+    true
+}
 
 impl Space {
     pub(super) fn vacant_slot(
@@ -92,6 +182,19 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn branches_align_and_joins_follow_the_last_input() {
+        let [a, b, c, d] = [1, 2, 3, 4].map(|i| PaneId::from_external(i).unwrap());
+        let mut panes = [a, b, c, d].map(|id| (id, Rect::new(0, 0, 20, 6)));
+        assert!(!columns(&mut panes, &[(a, b)]));
+        assert!(columns(&mut panes, &[(a, b), (a, c), (c, d), (b, d)]));
+        let [first, second, third, last] = panes.map(|(_, r)| r);
+        assert!(first.right() < second.left() && third.right() < last.left());
+        assert_eq!(second.x, third.x);
+        assert!(second.bottom() < third.top());
+        assert_eq!(first.y, last.y);
+    }
+
     #[test]
     fn branches_avoid_siblings_and_full_viewports() {
         let mut space = Space::default();

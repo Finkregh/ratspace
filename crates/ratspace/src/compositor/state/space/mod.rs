@@ -20,7 +20,7 @@ fn spaced_tabs(mux: &Multiplexer, area: Rect) -> Vec<(usize, Vec<(PaneId, Rect)>
     mux.space_tabs(area)
         .into_iter()
         .map(|(tab, mut panes)| {
-            if imported_layout(mux, &mut panes) {
+            if imported_layout(mux, &mut panes) || placement::workflow(mux, tab, &mut panes) {
                 return (tab, panes);
             }
             let mut xs: Vec<_> = panes
