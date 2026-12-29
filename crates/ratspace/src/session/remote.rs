@@ -26,8 +26,16 @@ fn is_paired(key: &str) -> Result<bool> {
     }
 }
 
-pub(crate) fn connect(key: &str) -> Result<Client> {
-    dial(key, is_paired(key)?)
+pub(crate) fn terminal(key: &str, leader: &str) -> Result<()> {
+    let paired = is_paired(key)?;
+    let target = key.to_owned();
+    ratspace_tui::run_reconnecting(leader, move || {
+        let client = dial(&target, paired)?;
+        if !target.starts_with("local:") {
+            client.monitor()?;
+        }
+        Ok(client)
+    })
 }
 
 fn dial(key: &str, _paired: bool) -> Result<Client> {
@@ -100,6 +108,9 @@ impl Opened {
             bail!("missing remote workspace")
         };
         client.socket().set_read_timeout(None)?;
+        if !key.starts_with("local:") {
+            client.monitor()?;
+        }
         ensure!(
             !meta.generation.is_empty(),
             "missing remote session identity"
@@ -372,6 +383,13 @@ impl Connection {
                     if let Some(mut active) = client.take() {
                         while let Ok(change) = active.receive() {
                             let change = match change {
+                                // The client has already updated the latency sample.
+                                // An idle desktop doesn't need a compositor wakeup.
+                                Change::Other(packet)
+                                    if packet.kind == ratspace_protocol::Kind::Ping =>
+                                {
+                                    continue;
+                                }
                                 Change::Other(packet)
                                     if packet.kind == ratspace_protocol::Kind::SourceReply =>
                                 {

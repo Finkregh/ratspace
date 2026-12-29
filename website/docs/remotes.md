@@ -60,6 +60,8 @@ To start a new shell, select a session, tab or pane and press <kbd>Shift</kbd>+<
 
 The programs keep running on the server. Each pane title shows its source. You can import from several sessions at once.
 
+Remotes and `ratspace workspace imports` show the round-trip time in milliseconds for active SSH and P2P connections.
+
 Press <kbd>Super</kbd>+<kbd>Q</kbd> to remove a pane locally (<kbd>R</kbd>) or close it on the server (<kbd>C</kbd>).
 
 <details>
@@ -123,6 +125,8 @@ ratspace attach work
 
 Use <kbd>Alt</kbd>+<kbd>Space</kbd> to arrange panes and <kbd>Alt</kbd>+<kbd>D</kbd> to detach. Your programs keep running.
 
+To keep the terminal viewer running through a network outage, run `ratspace attach --tui server:work` **locally**. It reconnects to the same session and discards input while offline. If you ran the viewer inside SSH and lost that shell, SSH in and attach again.
+
 <details>
 <summary>Terminal controls and graphics</summary>
 
@@ -142,6 +146,21 @@ Set the [terminal leader](configuration.md#key-bindings) separately. Force termi
 Graphical apps use colored blocks and accept clicks and typing. For a sharper focused app on terminals with Kitty Unicode placeholders, try `RATSPACE_TUI_GRAPHICS=kitty ratspace attach --tui work`.
 
 </details>
+
+## Move files between machines
+
+Drag a file from [Explorer](components.md#explorer) onto an imported terminal. Ratspace copies it to the other machine and pastes its path. Drag from an imported Explorer onto a local terminal to copy in reverse.
+
+- Files go to `Downloads/Ratspace` on the receiving machine. Existing files are kept. The limit is 256 MiB per file.
+- To download from a remote host, add `"read-file"` to [`components.remote_reads`](component-sdk.md#read-local-and-remote-inputs) there and run `ratspace reload`.
+
+You can also [send or receive files from the CLI](api.md#transfer-files).
+
+### Paste a screenshot
+
+Copy an image, focus a remote terminal running Codex and press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd>. Ratspace pastes a path Codex can read on that host. Review your prompt before pressing <kbd>Enter</kbd>.
+
+Images up to 16 MiB work without clipboard sharing. For PNGs copied **outside** a nested Ratspace window, install `wl-paste` on Wayland or `xclip` on X11.
 
 ## Share text or a port
 

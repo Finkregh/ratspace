@@ -322,6 +322,20 @@ pub(crate) enum WorkspaceCommand {
     Retry { target: Option<String> },
     /// Retry the original connection without accepting a replacement session.
     Reconnect { target: String },
+    /// Copy a file to an imported pane's machine. Print its new path.
+    Send {
+        path: PathBuf,
+        #[arg(long)]
+        pane: String,
+        #[arg(long)]
+        paste: bool,
+    },
+    /// Download a file relative to an imported pane's working directory.
+    Receive {
+        path: PathBuf,
+        #[arg(long)]
+        pane: String,
+    },
     /// Forward a remote loopback port to this device.
     Forward {
         target: String,
@@ -472,8 +486,10 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                         || (!crate::output::has_display() && !crate::output::detect_tty())));
             if let Some(target) = name.as_deref().filter(|s| s.contains(':')) {
                 if terminal {
-                    let client = crate::session::remote::connect(target)?;
-                    return ratspace_tui::run(client, &crate::Config::load()?.keyboard.tui_leader);
+                    return crate::session::remote::terminal(
+                        target,
+                        &crate::Config::load()?.keyboard.tui_leader,
+                    );
                 }
                 return session::remote_view(target, tty, pane_socket);
             }
@@ -742,6 +758,18 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
             ("pane.status".into(), Some(pane))
         }
         Command::Workspace {
+            command: WorkspaceCommand::Send { path, pane, paste },
+        } => {
+            params = json!({"path":std::path::absolute(path)?,"paste":paste});
+            ("workspace.send".into(), Some(pane))
+        }
+        Command::Workspace {
+            command: WorkspaceCommand::Receive { path, pane },
+        } => {
+            params = json!({"path":path});
+            ("workspace.receive".into(), Some(pane))
+        }
+        Command::Workspace {
             command:
                 WorkspaceCommand::Forward {
                     target,
@@ -896,7 +924,7 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                 println!("Config reloaded");
                 return Ok(());
             }
-            "pane.screenshot" | "app.capture" => {
+            "workspace.send" | "workspace.receive" | "pane.screenshot" | "app.capture" => {
                 println!("{}", result["path"].as_str().unwrap_or_default());
                 return Ok(());
             }

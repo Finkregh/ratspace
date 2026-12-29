@@ -215,3 +215,14 @@ ratspace -s personal workspace disconnect server:work
 Use `workspace spawn` to open a new shell in the selected remote pane's directory. It prints the new local pane ID.
 
 Run `ratspace retry` when only one workspace is offline. After a server restart, Ratspace imports the selected panes again. Disconnect removes local copies and leaves remote programs running.
+
+### Transfer files
+
+Use the **local** ID of an imported pane from `ratspace workspace imports`. Both commands print the saved path.
+
+```sh
+ratspace workspace send ./screenshot.png --pane pane-3 --paste
+ratspace workspace receive reports/build.log --pane pane-3
+```
+
+Omit `--paste` to copy without inserting anything. Downloads use paths relative to the remote pane's working directory and require [file access](remotes.md#move-files-between-machines) on the source host.

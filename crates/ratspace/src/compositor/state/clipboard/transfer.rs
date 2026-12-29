@@ -34,7 +34,10 @@ pub(super) enum Input {
 pub(super) enum Destination {
     Host,
     Client(OwnedFd),
-    Terminal(PaneId),
+    Terminal(PaneId, u64),
+    PasteClient(OwnedFd),
+    Paste(PaneId, u64),
+    Image(PaneId, u64),
     Share(u64),
 }
 
@@ -63,6 +66,32 @@ impl Worker {
                         }
                         Job::Transfer(input, destination) => (input, destination),
                     };
+                    if let Destination::PasteClient(fd) = destination {
+                        // Only the explicit paste shortcut can ask the outer desktop for an image.
+                        // Ordinary clipboard reads and sharing remain text only.
+                        let text = host.as_mut().and_then(|host| host.get_contents().ok());
+                        if let Some(text) = text.filter(|t| !t.is_empty()) {
+                            if text.len() <= MAX_BYTES {
+                                let _ = write_client(fd, text.as_bytes());
+                            }
+                        } else if let Ok(png) = desktop_png() {
+                            let _ = write_client(fd, &png);
+                        }
+                        continue;
+                    }
+                    if let Destination::Paste(id, generation) | Destination::Image(id, generation) =
+                        destination
+                    {
+                        if let Input::Client(reader) = input {
+                            let _ = sender.send(read_paste(
+                                reader,
+                                id,
+                                generation,
+                                matches!(destination, Destination::Paste(..)),
+                            ));
+                        }
+                        continue;
+                    }
                     let text = match input {
                         Input::Host => host.as_mut().and_then(|host| host.get_contents().ok()),
                         Input::Client(reader) => read_client(reader).ok(),
@@ -84,6 +113,9 @@ impl Worker {
                         continue;
                     };
                     match destination {
+                        Destination::Image(..)
+                        | Destination::Paste(..)
+                        | Destination::PasteClient(_) => unreachable!(),
                         Destination::Host => {
                             if let Some(host) = host.as_mut() {
                                 let _ = host.set_contents(text);
@@ -92,8 +124,8 @@ impl Worker {
                         Destination::Share(g) => {
                             let _ = sender.send(Message::Share(g, text));
                         }
-                        Destination::Terminal(id) => {
-                            let _ = sender.send(Message::Paste(id, text));
+                        Destination::Terminal(id, generation) => {
+                            let _ = sender.send(Message::Paste(id, generation, text));
                         }
                         Destination::Client(fd) => {
                             let _ = write_client(fd, text.as_bytes());
@@ -129,7 +161,62 @@ impl Drop for Worker {
     }
 }
 
-pub(super) fn read_client(mut reader: UnixStream) -> io::Result<String> {
+fn read_paste(reader: UnixStream, id: PaneId, generation: u64, from_viewer: bool) -> Message {
+    // Native selections have an image MIME type. A nested viewer returns a
+    // PNG or plain UTF-8. A PNG signature can never prefix valid UTF-8.
+    match read_bytes(reader, 16 * 1024 * 1024) {
+        Ok(data) if from_viewer && !data.starts_with(b"\x89PNG\r\n\x1a\n") => {
+            if data.len() > MAX_BYTES {
+                return Message::Image(
+                    id,
+                    generation,
+                    Err(io::Error::from(io::ErrorKind::FileTooLarge).into()),
+                );
+            }
+            Message::Paste(id, generation, String::from_utf8(data).unwrap_or_default())
+        }
+        Ok(data) => Message::Image(id, generation, Ok(data.into())),
+        Err(error) => Message::Image(id, generation, Err(error.into())),
+    }
+}
+
+// copypasta only exposes text. Ask the outer display for PNG data on demand,
+// never at startup or while updating another client's clipboard selection.
+fn desktop_png() -> io::Result<Vec<u8>> {
+    use std::process::{Command, Stdio};
+    let (reader, writer) = UnixStream::pair()?;
+    let mut command = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        let mut cmd = Command::new("wl-paste");
+        cmd.args(["--no-newline", "--type", "image/png"]);
+        cmd
+    } else {
+        let mut cmd = Command::new("xclip");
+        cmd.args(["-selection", "clipboard", "-t", "image/png", "-o"]);
+        cmd
+    };
+    let mut child = command
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(OwnedFd::from(writer))
+        .spawn()?;
+    drop(command);
+    let bytes = read_bytes(reader, 16 * 1024 * 1024);
+    let _ = child.kill();
+    let _ = child.wait();
+    bytes.and_then(|data| {
+        if data.starts_with(b"\x89PNG\r\n\x1a\n") {
+            Ok(data)
+        } else {
+            Err(io::ErrorKind::InvalidData.into())
+        }
+    })
+}
+
+pub(super) fn read_client(reader: UnixStream) -> io::Result<String> {
+    String::from_utf8(read_bytes(reader, MAX_BYTES)?).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
+fn read_bytes(mut reader: UnixStream, limit: usize) -> io::Result<Vec<u8>> {
     let deadline = Instant::now() + TIMEOUT;
     let mut bytes = Vec::new();
     let mut buf = [0; 8192];
@@ -139,12 +226,12 @@ pub(super) fn read_client(mut reader: UnixStream) -> io::Result<String> {
         if n == 0 {
             break;
         }
-        if bytes.len() + n > MAX_BYTES {
+        if bytes.len() + n > limit {
             return Err(io::ErrorKind::FileTooLarge.into());
         }
         bytes.extend_from_slice(&buf[..n]);
     }
-    String::from_utf8(bytes).map_err(|_| io::ErrorKind::InvalidData.into())
+    Ok(bytes)
 }
 
 pub(super) fn write_client(fd: OwnedFd, mut data: &[u8]) -> io::Result<()> {

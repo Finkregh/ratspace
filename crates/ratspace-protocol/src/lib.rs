@@ -24,6 +24,9 @@ pub const SPAWN: u32 = 128;
 pub const SOURCE_READS: u32 = 256;
 /// Extended directory reads, streaming operations and per-request credits.
 pub const SOURCE_STREAMS: u32 = 512;
+/// Negotiated exclusively on short-lived, authenticated file sockets.
+pub const FILE_STREAM: u32 = 2048;
+pub const LATENCY: u32 = 1024;
 pub const CAPABILITIES: u32 = CELLS
     | GRAPHICS
     | INPUT
@@ -33,7 +36,8 @@ pub const CAPABILITIES: u32 = CELLS
     | TERMINAL
     | SPAWN
     | SOURCE_READS
-    | SOURCE_STREAMS;
+    | SOURCE_STREAMS
+    | LATENCY;
 pub const MAX_FRAME: usize = 8 * 1024 * 1024 + 4;
 pub const MAX_SOURCE: usize = 512 * 1024;
 pub const MAX_CONTROL: usize = 1024 * 1024;
@@ -79,6 +83,8 @@ pub enum Kind {
     Source = 14,
     SourceReply = 15,
     SourceCredit = 16,
+    Ping = 17,
+    File = 18,
 }
 
 impl Kind {
@@ -101,15 +107,19 @@ impl Kind {
             14 => Source,
             15 => SourceReply,
             16 => SourceCredit,
+            17 => Ping,
+            18 => File,
             _ => return Err(ErrorKind::InvalidData.into()),
         })
     }
 
-    fn limit(self) -> usize {
+    /// Maximum uncompressed payload accepted by the wire codec.
+    pub fn limit(self) -> usize {
         match self {
             Self::Grid | Self::Terminal => MAX_FRAME,
-            Self::Ack | Self::Close => 0,
+            Self::Ping | Self::Ack | Self::Close => 0,
             Self::Subscribe | Self::Component | Self::Source => 4096,
+            Self::File => 128 * 1024,
             Self::SourceCredit => 1,
             Self::SourceReply => MAX_SOURCE + 1,
             _ => MAX_CONTROL,
@@ -158,7 +168,7 @@ impl Packet {
         }
         let compressed;
         let mut data = &self.bytes;
-        if size >= 512 {
+        if size >= 512 && worth_compressing(self.kind, data) {
             compressed = lz4_flex::block::compress(data);
             if compressed.len() < size {
                 data = &compressed;
@@ -173,6 +183,22 @@ impl Packet {
         out.write_all(data)?;
         out.flush()
     }
+}
+
+// Bulk reads often carry PNGs or archives. Sample three windows before
+// allocating a second full block. Keep compressing mixed and small frames.
+fn worth_compressing(kind: Kind, data: &[u8]) -> bool {
+    if !matches!(kind, Kind::SourceReply | Kind::File) || data.len() < 128 * 1024 {
+        return true;
+    }
+    const N: usize = 1024;
+    let mut scratch = [0; lz4_flex::block::get_maximum_output_size(N)];
+    [0, data.len() / 2, data.len() - N]
+        .into_iter()
+        .any(|offset| {
+            lz4_flex::block::compress_into(&data[offset..offset + N], &mut scratch)
+                .is_ok_and(|size| size < N)
+        })
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

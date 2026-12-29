@@ -141,7 +141,9 @@ pub fn request(
     params: &Value,
 ) -> io::Result<(Value, BufReader<UnixStream>)> {
     stream.set_read_timeout(Some(
-        if matches!(
+        if matches!(method, "workspace.send" | "workspace.receive") {
+            Duration::from_secs(150)
+        } else if matches!(
             method,
             "workspace.import"
                 | "component.source"

@@ -156,6 +156,17 @@ fn same_sdk_reads_local_and_imported_inputs_with_owner_permission() {
         until(|| dir.join(name).join("only-here").is_file());
     }
     local(&["workspace", "import", "local:work", "--pane", "pane-1"]);
+    let download = [
+        "-s",
+        "desk",
+        "workspace",
+        "receive",
+        "only-here",
+        "--pane",
+        "pane-2",
+    ];
+    home.fails(&download);
+    assert!(!dir.join("Downloads/Ratspace/only-here").exists());
     let probe = |name, pane| run_probe(dir, &info, name, pane);
     assert_eq!(probe("local-result", "pane-1"), "desk");
     let denied = probe("denied-result", "pane-2");
@@ -164,6 +175,12 @@ fn same_sdk_reads_local_and_imported_inputs_with_owner_permission() {
     home.run(&["-s", "work", "reload"]);
     local(&["reload"]);
     assert_eq!(probe("local-allowed", "pane-1"), "desk");
+    let path = home.run(&download);
+    assert_eq!(fs::read(path["path"].as_str().unwrap()).unwrap(), b"work");
+    std::os::unix::fs::symlink("only-here", dir.join("work/link")).unwrap();
+    let mut link = download;
+    link[4] = "link";
+    home.fails(&link);
     for n in 0..6 {
         fs::write(dir.join(format!("work/item-{n}")), [n]).unwrap();
     }
@@ -281,6 +298,8 @@ fn paired_component_can_read_a_bounded_file_then_keep_using_the_session() {
     let info = viewer.run(&["session", "create", "desk"]);
     viewer.run(&["workspace", "import", "server:work", "--pane", "pane-1"]);
     assert_eq!(run_probe(viewer.0.path(), &info, "paired", "pane-2"), "p2p");
+    transfer_files(&viewer);
+    until(|| viewer.run(&["workspace", "imports"])[0]["latency_ms"].is_u64());
 }
 
 #[test]
@@ -321,6 +340,8 @@ fn streamed_queries_cross_the_ssh_stdio_bridge() {
         "pane-1",
     ]);
     assert_eq!(run_probe(dir, &info, "via-bridge", "pane-2"), "ssh");
+    transfer_files(&home);
+    until(|| home.run(&["-s", "desk", "workspace", "imports"])[0]["latency_ms"].is_u64());
 }
 
 #[test]
@@ -365,4 +386,122 @@ fn every_builtin_draws_for_local_and_imported_terminals_without_sdk_grants() {
             until(|| desk(&["pane", "list"]).as_array().unwrap().len() == 2);
         }
     }
+}
+
+fn transfer_files(home: &Home) {
+    let source = home.0.path().join("photo 1.png");
+    let bytes = (0..1_000_123).map(|i| (i % 251) as u8).collect::<Vec<_>>();
+    fs::write(&source, &bytes).unwrap();
+    let send = home.run(&[
+        "-s",
+        "desk",
+        "workspace",
+        "send",
+        source.to_str().unwrap(),
+        "--pane",
+        "pane-2",
+    ]);
+    assert_eq!(fs::read(send["path"].as_str().unwrap()).unwrap(), bytes);
+    let received = home.run(&[
+        "-s",
+        "desk",
+        "workspace",
+        "receive",
+        "large",
+        "--pane",
+        "pane-2",
+    ]);
+    assert_eq!(
+        fs::read(received["path"].as_str().unwrap()).unwrap(),
+        vec![7; ratspace_protocol::MAX_SOURCE + 10]
+    );
+    home.fails(&[
+        "-s",
+        "desk",
+        "workspace",
+        "receive",
+        "../outside",
+        "--pane",
+        "pane-2",
+    ]);
+}
+
+/// End-to-end companion to the packet benchmark. No SSH keys or external
+/// relay required. Compare runs on the same machine and build profile.
+#[cfg(feature = "p2p")]
+#[test]
+#[ignore = "P2P transfer and interactive latency benchmark"]
+fn p2p_transfer_benchmark() {
+    use std::{
+        io::Read,
+        thread,
+        time::{Duration, Instant},
+    };
+    let server = Home::new();
+    let viewer = Home::new();
+    let _a = super::streams::peer(&server, "server");
+    let _b = super::streams::peer(&viewer, "viewer");
+    let invite = server.run(&["pair"]);
+    viewer.run(&["join", invite["invitation"].as_str().unwrap()]);
+    server.run(&["session", "create", "work"]);
+    let info = viewer.run(&["session", "create", "desk"]);
+    viewer.run(&["workspace", "import", "server:work"]);
+    let socket = info["socket"].as_str().unwrap();
+    let call = |method, params| {
+        request(UnixStream::connect(socket).unwrap(), method, &params)
+            .unwrap()
+            .0
+    };
+    let echo = |index| {
+        let marker = format!("input-{index:04}");
+        let start = Instant::now();
+        call(
+            "pane.send",
+            json!({"id":"pane-2","text":format!("echo {marker}"),"submit":true}),
+        );
+        loop {
+            let frame = call("pane.capture", json!({"id":"pane-2"}));
+            if frame["text"].as_str().unwrap().contains(&marker) {
+                return start.elapsed();
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "no echo for {marker}"
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
+    };
+    echo(0);
+    let measure = |name, mut samples: Vec<Duration>| {
+        samples.sort_unstable();
+        let n = samples.len();
+        println!(
+            "{name}: {n} input-to-grid samples, median {:?}, p95 {:?}",
+            samples[n / 2],
+            samples[n * 95 / 100]
+        );
+    };
+    measure("idle", (1..=20).map(echo).collect());
+    let source = viewer.0.path().join("random.bin");
+    let mut bytes = vec![0; 32 * 1024 * 1024];
+    fs::File::open("/dev/urandom")
+        .unwrap()
+        .read_exact(&mut bytes)
+        .unwrap();
+    fs::write(&source, &bytes).unwrap();
+    thread::scope(|scope| {
+        let copy = scope.spawn(|| {
+            let start = Instant::now();
+            let reply = call("workspace.send", json!({"id":"pane-2","path":source}));
+            (reply, start.elapsed())
+        });
+        let mut times = Vec::new();
+        while !copy.is_finished() || times.is_empty() {
+            times.push(echo(21 + times.len()));
+        }
+        let (reply, elapsed) = copy.join().unwrap();
+        measure("uploading", times);
+        println!("32 MiB upload: {:.1} MiB/s", 32.0 / elapsed.as_secs_f64());
+        assert!(fs::read(reply["path"].as_str().unwrap()).unwrap() == bytes);
+    });
 }

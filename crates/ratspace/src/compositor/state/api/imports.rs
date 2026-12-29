@@ -221,7 +221,7 @@ impl State {
                 };
                 json!({"target":key, "profile":self.api.profiles.get(host),
                 "catalog_revision":c.catalog_revision, "connected":c.sender.is_some(), "clipboard":c.clipboard,
-                "transport":transport, "forwards":forwards,
+                "latency_ms":c.sender.as_ref().and_then(|s| s.latency_ms()), "transport":transport, "forwards":forwards,
                 "all": c.selection.all, "tabs":c.selection.tabs, "panes":panes})
             })
             .collect();

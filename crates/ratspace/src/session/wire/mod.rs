@@ -37,6 +37,9 @@ pub enum Request {
         /// Only a viewer advertising its DRM render node can receive GPU frames.
         #[serde(default)]
         render_node: Option<u64>,
+        /// The viewer can return a PNG on an explicit paste request.
+        #[serde(default)]
+        image_paste: bool,
     },
     Ready,
     /// Reject the pending buffer and use shared memory for this attachment.
@@ -86,6 +89,7 @@ pub enum Reply {
     /// Ask a TTY viewer to re-read its own local pointer settings.
     ReloadPointer,
     ReadClipboard,
+    ReadPaste,
     WriteClipboard,
 }
 

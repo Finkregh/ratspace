@@ -3,6 +3,7 @@ mod graphics;
 mod help;
 mod input;
 mod layout;
+mod reconnect;
 mod render;
 
 use anyhow::{Result, bail};
@@ -29,6 +30,8 @@ enum Message {
     Input(Event),
     Update(Change),
     Closed(anyhow::Error),
+    Offline,
+    Resumed(Sender, std::os::unix::net::UnixStream, Workspace),
 }
 
 #[derive(Default)]
@@ -57,6 +60,8 @@ struct View {
     follow_new: bool,
     focus: Option<u64>,
     blurred: bool,
+    latency: Option<u64>,
+    offline: bool,
     subscribed: Option<(Vec<u64>, u16, u16)>,
     regions: Vec<layout::Region>,
     bounds: Rect,
@@ -77,15 +82,28 @@ impl Drop for Restore {
     }
 }
 
-pub fn run(mut client: Client, leader: &str) -> Result<()> {
+pub fn run(client: Client, leader: &str) -> Result<()> {
+    run_inner(client, leader, None)
+}
+
+/// Dial on the reader thread, keeping the terminal usable during outages.
+pub fn run_reconnecting(
+    leader: &str,
+    dial: impl Fn() -> Result<Client> + Send + 'static,
+) -> Result<()> {
+    run_inner(dial()?, leader, Some(Box::new(dial)))
+}
+
+fn run_inner(client: Client, leader: &str, dial: Option<reconnect::Dial>) -> Result<()> {
+    let reconnecting = dial.is_some();
     let leader = match leader.to_ascii_lowercase().as_str() {
         "alt" => KeyModifiers::ALT,
         "ctrl" | "control" => KeyModifiers::CONTROL,
         "super" => KeyModifiers::SUPER,
         _ => bail!("TUI leader must be alt, ctrl or super"),
     };
-    let sender = client.sender.clone();
-    let socket = client.socket().try_clone()?;
+    let mut sender = client.sender.clone();
+    let mut socket = client.socket().try_clone()?;
     let (tx, rx) = mpsc::sync_channel(16);
     let inputs = tx.clone();
     let mut term = ratatui::try_init()?;
@@ -96,19 +114,10 @@ pub fn run(mut client: Client, leader: &str) -> Result<()> {
         EnableMouseCapture,
         EnableBracketedPaste
     )?;
+    let (cancel, stopped_network) = mpsc::channel();
     thread::spawn(move || {
-        loop {
-            match client.receive() {
-                Ok(c) => {
-                    if tx.send(Message::Update(c)).is_err() {
-                        break;
-                    }
-                }
-                Err(e) => {
-                    let _ = tx.send(Message::Closed(e));
-                    break;
-                }
-            }
+        if let Err(e) = reconnect::read(client, dial, &tx, stopped_network) {
+            let _ = tx.send(Message::Closed(e));
         }
     });
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -159,14 +168,44 @@ pub fn run(mut client: Client, leader: &str) -> Result<()> {
             for msg in first.into_iter().chain(rx.try_iter().take(31)) {
                 match msg {
                     Message::Closed(e) => return Err(e),
+                    Message::Offline => {
+                        view.offline = true;
+                        view.mode = None;
+                        view.drag = None;
+                        view.help_offset = None;
+                        view.follow_new = false;
+                    }
+                    Message::Resumed(next, handle, meta) => {
+                        sender = next;
+                        socket = handle;
+                        view.frames.clear();
+                        view.focus = None;
+                        view.subscribed = None;
+                        view.offline = false;
+                        view.notice = Some(("Reconnected".into(), Instant::now()));
+                        view.update(&sender, Change::Workspace(meta))?;
+                    }
                     Message::Input(Event::FocusGained) => view.blurred = false,
                     Message::Input(Event::FocusLost) => view.blurred = true,
-                    Message::Input(event) => {
-                        if !view.input(&sender, event)? {
+                    Message::Input(event) if view.offline => {
+                        if let Event::Key(key) = event
+                            && key.modifiers.contains(leader)
+                            && key.code == event::KeyCode::Char('d')
+                        {
                             return Ok(());
                         }
                     }
-                    Message::Update(change) => view.update(&sender, change)?,
+                    Message::Input(event) => {
+                        if !view
+                            .input(&sender, event)
+                            .or_else(|e| disconnected(e, reconnecting).map(|_| true))?
+                        {
+                            return Ok(());
+                        }
+                    }
+                    Message::Update(change) => view
+                        .update(&sender, change)
+                        .or_else(|e| disconnected(e, reconnecting))?,
                 }
             }
             if view
@@ -181,18 +220,36 @@ pub fn run(mut client: Client, leader: &str) -> Result<()> {
                 view.arrange(bounds);
                 view.draw(frame.buffer_mut());
             })?;
-            view.subscribe(&sender)?;
+            if !view.offline {
+                view.subscribe(&sender)
+                    .or_else(|e| disconnected(e, reconnecting))?;
+            }
         }
     })();
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     drop(rx);
+    drop(cancel);
     let _ = socket.shutdown(Shutdown::Both);
     let _ = reader.join();
     result
 }
 
+// A send may notice EOF just before the network reader reports it.
+fn disconnected(error: anyhow::Error, reconnecting: bool) -> Result<()> {
+    if reconnecting
+        && error
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::NotConnected)
+    {
+        Ok(())
+    } else {
+        Err(error)
+    }
+}
+
 impl View {
     fn update(&mut self, tx: &Sender, change: Change) -> Result<()> {
+        self.latency = tx.latency_ms();
         match change {
             Change::Workspace(meta) => {
                 if meta.panes.is_empty() {

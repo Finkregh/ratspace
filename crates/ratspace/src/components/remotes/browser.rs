@@ -80,6 +80,9 @@ fn session_detail(c: &Value) -> String {
         _ => "session",
     }
     .to_owned();
+    if let Some(ms) = c["latency_ms"].as_u64() {
+        detail.push_str(&format!(" · {ms} ms"));
+    }
     if c["clipboard"] == true {
         detail.push_str(" · clipboard")
     }

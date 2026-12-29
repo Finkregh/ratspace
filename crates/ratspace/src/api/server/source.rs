@@ -5,6 +5,7 @@ mod pending;
 pub(crate) use pending::PendingReads;
 mod queue;
 mod read;
+pub(super) use read::open_file;
 mod transfer;
 pub(super) use transfer::Flows;
 

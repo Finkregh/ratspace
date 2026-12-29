@@ -39,6 +39,7 @@ pub(in crate::compositor::state) struct Attachment {
     refresh_mhz: u32,
     render_node: Option<u64>,
     tty: bool,
+    image_paste: bool,
     switching: bool,
     pending: bool,
     dirty: bool,
@@ -55,6 +56,13 @@ struct FrameStats {
 }
 
 impl State {
+    pub(in crate::compositor::state) fn viewer_paste(&self) -> Option<UnixStream> {
+        let peer = self.attachment.as_ref().filter(|a| a.image_paste)?;
+        let (reader, writer) = UnixStream::pair().ok()?;
+        wire::send(&peer.socket, &Reply::ReadPaste, Some(writer.as_fd())).ok()?;
+        Some(reader)
+    }
+
     pub(in crate::compositor::state) fn frame_rate_mhz(&self) -> u32 {
         self.attachment
             .as_ref()
@@ -177,6 +185,7 @@ impl State {
             refresh_mhz: 60_000,
             render_node: None,
             tty: false,
+            image_paste: false,
             switching: false,
             pending: false,
             dirty: false,
@@ -234,7 +243,9 @@ impl State {
                 tty,
                 render_node,
                 refresh_mhz,
+                image_paste,
             } => {
+                attachment.image_paste = image_paste;
                 shared::check_size(width, height)?;
                 ensure!(width >= 320 && height >= 200, "viewer resolution too small");
                 ensure!((0.5..=8.).contains(&scale), "invalid display scale");
@@ -563,6 +574,7 @@ impl State {
                     height,
                     scale,
                     tty: peer.tty,
+                    image_paste: peer.image_paste,
                     render_node: peer.render_node,
                     refresh_mhz: peer.refresh_mhz,
                 },

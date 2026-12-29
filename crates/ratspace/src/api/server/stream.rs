@@ -78,8 +78,16 @@ pub(super) fn serve(mut socket: UnixStream, tx: DispatchSender) -> Result<()> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     socket.set_read_timeout(Some(Duration::from_secs(10)))?;
-    wire::hello(&mut socket, wire::CAPABILITIES)?;
-    let caps = wire::negotiate(&mut socket, wire::CAPABILITIES)?;
+    let supported = wire::CAPABILITIES | wire::FILE_STREAM;
+    wire::hello(&mut socket, supported)?;
+    let caps = wire::negotiate(&mut socket, supported)?;
+    if caps & wire::FILE_STREAM != 0 {
+        ensure!(
+            caps & wire::INPUT != 0,
+            "file transfer requires input permission"
+        );
+        return super::files::serve(socket, &tx);
+    }
     socket.set_read_timeout(None)?;
     let (samples, rx) = mpsc::sync_channel(64);
     let reader = socket.try_clone()?;
@@ -113,6 +121,12 @@ fn read(
         let packet = Packet::read(&mut socket)?;
         let p = packet.pane;
         let msg = match packet.kind {
+            Kind::Ping if caps & wire::LATENCY != 0 => {
+                samples
+                    .send(Sample::Source(packet))
+                    .map_err(|_| anyhow::anyhow!("session ended"))?;
+                continue;
+            }
             Kind::Source if caps & wire::SOURCE_READS != 0 => {
                 super::source::serve(id, packet, tx, &samples, &mut flows)?;
                 continue;

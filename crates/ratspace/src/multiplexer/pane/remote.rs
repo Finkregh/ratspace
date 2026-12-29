@@ -289,6 +289,10 @@ impl RemotePane {
             .or(self.grid.as_ref())
     }
 
+    pub(crate) fn source_row(&self, row: u16) -> u16 {
+        row.saturating_add(self.origin.1)
+    }
+
     pub fn send(&self, mut event: Event) -> bool {
         if self.dimmed() || self.pending.is_some() || self.review.is_some() {
             return false;
@@ -307,7 +311,7 @@ impl RemotePane {
                 mouse.row = (y * 65535.) as u16;
             } else {
                 mouse.column = mouse.column.saturating_add(self.origin.0);
-                mouse.row = mouse.row.saturating_add(self.origin.1);
+                mouse.row = self.source_row(mouse.row);
             }
         }
         self.sender

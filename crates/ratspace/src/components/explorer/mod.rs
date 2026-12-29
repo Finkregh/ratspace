@@ -7,6 +7,10 @@ use project::{Entry, Project};
 use ratspace_component::prelude::*;
 use std::{path::Path, sync::Arc};
 
+// Keep the pressed row stable while the pointer crosses the tree. A drop
+// must never copy the last row the pointer happened to pass over.
+const DRAG_FILE: Port<serde_json::Value> = Port::state("drag-file");
+
 const MUTED: Color = Color::Rgb(142, 158, 181);
 const TEXT: Color = Color::Rgb(213, 223, 236);
 const BLUE: Color = Color::Rgb(147, 193, 240);
@@ -324,6 +328,7 @@ impl Component for Explorer {
             .input(super::SCREENSHOT)
             .input(super::DIFF)
             .output(super::FILE)
+            .output(DRAG_FILE)
             .output(super::REFRESH)
     }
 
@@ -394,6 +399,24 @@ impl Component for Explorer {
     }
 
     fn event(&mut self, mut event: Event) -> bool {
+        if let Event::Mouse(mouse) = &event
+            && mouse.kind == MouseEventKind::Down(MouseButton::Left)
+        {
+            let path = if self.document.is_none()
+                && self.preview.is_none()
+                && (1..=self.rows).contains(&usize::from(mouse.row))
+            {
+                let index = self.tree.offset + usize::from(mouse.row) - 1;
+                self.tree
+                    .entries
+                    .get(index)
+                    .filter(|e| !e.directory)
+                    .map(|e| self.project.root.join(&e.path))
+            } else {
+                None
+            };
+            let _ = DRAG_FILE.send(&serde_json::json!({"row":mouse.row,"path":path}));
+        }
         if super::output::shortcut(&event, &["file"]) {
             return true;
         }

@@ -55,4 +55,15 @@ The [notification feed](../../crates/ratspace/src/notifications/remote.rs) start
 
 If the link drops, native imports dim and [retry](../../crates/ratspace/src/session/remote.rs) with increasing delays. The session **generation** identifies a particular run of `work`. If it matches, the viewer resubscribes and gets fresh frames. If it changed, run `ratspace retry server:work` to import the selection with fresh local pane IDs. Queued input, local connections, clipboard sharing and forwarded ports do not carry over to a replacement session.
 
-For a disconnected terminal viewer, run [attach](remotes.md#from-an-ssh-terminal) again.
+[Terminal viewers](remotes.md#from-an-ssh-terminal) retry with delays from 1 to 30 seconds. They discard input during outages and stop if a different session takes the same name.
+
+File copies use separate authenticated streams with 128 KiB chunks. They never queue file data ahead of keyboard events on the interactive stream.
+
+## Measure network performance
+
+The first benchmark measures packet round trips on loopback. The second pairs two local sessions and measures how long a keystroke takes to appear while transferring a 32 MiB file.
+
+```sh
+cargo test -p ratspace-protocol --release --test network -- --ignored --nocapture
+cargo test -p ratspace --test sessions p2p_transfer_benchmark -- --ignored --nocapture
+```

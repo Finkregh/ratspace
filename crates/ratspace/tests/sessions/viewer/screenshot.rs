@@ -133,3 +133,140 @@ fn pane_screenshot_clips_at_the_space_viewport() {
     let (w, h) = image::image_dimensions(capture(&info, &viewer)).unwrap();
     assert!(w < 600 && h < 480, "{w}x{h}");
 }
+
+#[test]
+fn pasting_a_screenshot_copies_pixels_to_the_imported_terminal_host_without_submitting() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    home.run(&["open", "work"]);
+    let info = home.run(&["open", "desk"]);
+    let desk = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    let viewer = Viewer::attach(&info);
+    desk(&["workspace", "import", "local:work"]);
+    desk(&["pane", "focus", "pane-2"]);
+    viewer.key(PRINT, true);
+    viewer.key(PRINT, false);
+    let png = capture(&info, &viewer);
+    for key in [37, 64, 55] {
+        viewer.key(key, true);
+    }
+    for key in [55, 64, 37] {
+        viewer.key(key, false);
+    }
+    let path = home.0.path().join("Downloads/Ratspace/clipboard.png");
+    until(|| path.is_file());
+    assert_eq!(std::fs::read(path).unwrap(), std::fs::read(png).unwrap());
+    until(|| {
+        home.run(&["-s", "work", "capture", "-b", "pane-1"])["text"]
+            .as_str()
+            .unwrap()
+            .replace('\n', "")
+            .trim_end()
+            .ends_with("clipboard.png")
+    });
+}
+
+#[test]
+fn send_paste_delivers_image_bytes_to_a_headless_wayland_client() {
+    let home = Home::new();
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    home.run(&["open", "desk"]);
+    let path = home.0.path().join("input.png");
+    image::RgbaImage::new(8, 8).save(&path).unwrap();
+    let pastes = client::exercise_paste(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        |roundtrip| {
+            home.run(&["-s", "desk", "workspace", "import", "local:work"]);
+            for n in 1..=2 {
+                home.run(&[
+                    "-s",
+                    "desk",
+                    "workspace",
+                    "send",
+                    path.to_str().unwrap(),
+                    "--pane",
+                    "pane-2",
+                    "--paste",
+                ]);
+                until(|| roundtrip() == n);
+                roundtrip();
+            }
+            home.run(&["-s", "work", "close", "pane-1"]);
+        },
+    );
+    let expected = std::fs::read(path).unwrap();
+    for mut stream in pastes {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut bytes = Vec::new();
+        stream.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, expected);
+    }
+}
+
+#[test]
+fn nested_viewer_can_supply_an_image_or_text_on_explicit_paste() {
+    use std::io::Write;
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let info = home.run(&["open", "desk"]);
+    let desk = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    let viewer = Viewer::connect(&info);
+    assert_eq!(viewer.receive().0, json!({"Hello":1}));
+    viewer.send(json!("Clipboard"));
+    viewer.send(json!({"Focus":true}));
+    viewer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0,"image_paste":true}}));
+    desk(&["workspace", "import", "local:work"]);
+    desk(&["pane", "focus", "pane-2"]);
+    let png = home.0.path().join("input.png");
+    image::RgbaImage::new(8, 8).save(&png).unwrap();
+    let data = std::fs::read(png).unwrap();
+    let request = || {
+        for key in [37, 64, 55] {
+            viewer.key(key, true);
+        }
+        for key in [55, 64, 37] {
+            viewer.key(key, false);
+        }
+        loop {
+            let (msg, fd) = viewer.receive();
+            if msg == "ReadPaste" {
+                break fd.unwrap();
+            }
+        }
+    };
+    // A clipboard provider can finish after the viewer has lost focus.
+    let mut pending = request();
+    viewer.send(json!({"Focus":false}));
+    viewer.send(json!({"Resize":{"width":900,"height":480,"scale":1.0,"image_paste":true}}));
+    viewer.send(json!("Ready"));
+    until(|| desk(&["workspace", "snapshot"])["output"]["width"] == 900);
+    pending.write_all(&data).unwrap();
+    drop(pending);
+    viewer.send(json!({"Focus":true}));
+    for (bytes, expected) in [(&data[..], "clipboard.png"), (b"hello".as_slice(), "hello")] {
+        request().write_all(bytes).unwrap();
+        until(|| {
+            home.run(&["-s", "work", "capture", "-b", "pane-1"])["text"]
+                .as_str()
+                .unwrap()
+                .replace('\n', "")
+                .trim_end()
+                .ends_with(expected)
+        });
+    }
+    assert_eq!(
+        std::fs::read(home.0.path().join("Downloads/Ratspace/clipboard.png")).unwrap(),
+        data
+    );
+    assert_eq!(
+        home.0
+            .path()
+            .join("Downloads/Ratspace")
+            .read_dir()
+            .unwrap()
+            .count(),
+        1
+    );
+}
