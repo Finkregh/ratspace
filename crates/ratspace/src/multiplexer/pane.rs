@@ -58,6 +58,7 @@ pub(crate) struct Pane {
     title: String,
     content: Content,
     editor: Option<Box<editor::Editor>>,
+    pub(crate) collapsed: bool,
     open: bool,
 }
 
@@ -101,6 +102,7 @@ impl Pane {
                 statuses: Box::default(),
             },
             editor: None,
+            collapsed: false,
             open: true,
         }
     }
@@ -151,6 +153,7 @@ impl Pane {
                 reaped: false,
             },
             editor: None,
+            collapsed: false,
             open: true,
         })
     }
@@ -176,6 +179,7 @@ impl Pane {
             output: serde_json::Value::Null,
             content: Content::Component(Box::new(component)),
             editor: None,
+            collapsed: false,
             open: true,
         })
     }
@@ -471,6 +475,9 @@ impl Pane {
 
     /// Fit the pane's own grid inside its allocated workspace cells.
     pub(crate) fn fit(&mut self, width: u16, height: u16, global_scale: f32) -> Result<()> {
+        if self.collapsed {
+            return Ok(());
+        }
         let (cols, rows) = grid_size(width, height, self.font_scale * global_scale);
         if self.size() != (cols, rows) {
             self.resize(cols, rows)?;

@@ -50,6 +50,33 @@ impl<'a> From<&'a Pane> for Title<'a> {
 }
 
 impl TerminalRenderer {
+    pub(super) fn folded_header(&mut self, pane: &Pane, at: (i32, i32), width: u16, focused: bool) {
+        let name = pane.header_title().split(" • ").next().unwrap_or_default();
+        let summary = pane.compact().unwrap_or(name);
+        let text = if summary.starts_with(name) {
+            format!("▸ {summary}")
+        } else {
+            format!("▸ {name} · {summary}")
+        };
+        self.draw_header(
+            at,
+            width,
+            false,
+            (focused, false),
+            text.as_str().into(),
+            None,
+        );
+        if focused
+            && width > 13
+            && let Ok(x) = u16::try_from(at.0 + i32::from(width) - 10)
+            && let Ok(y) = u16::try_from(at.1)
+            && self.cells.area.contains((x, y).into())
+        {
+            self.cells
+                .set_string(x, y, " e expand ", self.ui.header(true, false));
+        }
+    }
+
     pub(super) fn draw_grid_frame(&mut self, pane: &Pane, area: Rect, active: bool, grabbed: bool) {
         self.pane_style
             .frame(active, grabbed)

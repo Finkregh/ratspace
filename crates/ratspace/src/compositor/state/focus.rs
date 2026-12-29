@@ -30,6 +30,34 @@ impl State {
         mux.pane(id)?.is_open().then_some(id)
     }
 
+    pub(super) fn fold_component(&mut self, id: PaneId, fold: bool) -> Result<()> {
+        if self.focused_pane_id() != Some(id) {
+            return Ok(());
+        }
+        if !self
+            .multiplexer
+            .as_ref()
+            .and_then(|m| m.pane(id))
+            .is_some_and(|p| p.data_scope().is_some() && p.collapsed != fold)
+        {
+            return Ok(());
+        }
+        self.exit_fullscreen()?;
+        let Some(pane) = self.multiplexer.as_mut().and_then(|m| m.pane_mut(id)) else {
+            return Ok(());
+        };
+        pane.collapsed = fold;
+        if fold {
+            self.space.collapsed.insert(id);
+        } else {
+            self.space.collapsed.remove(&id);
+        }
+        self.pane_animations.clear();
+        self.resize_terminal()?;
+        self.request_redraw();
+        Ok(())
+    }
+
     /// Deliver both initial and repeated keys through the same focus checks.
     pub(super) fn send_pane_key(
         &mut self,
@@ -63,6 +91,31 @@ impl State {
             r.confirm = false;
             r.fit();
             self.queue_terminal_redraw();
+            return Ok(None);
+        }
+        if pane.collapsed {
+            if event.modifiers.is_empty() && event.code == crossterm::event::KeyCode::Char('e') {
+                self.fold_component(id, false)?;
+            }
+            return Ok(None);
+        }
+        if event.modifiers.is_empty()
+            && event.code == crossterm::event::KeyCode::Char('c')
+            && pane.data_scope().is_some()
+            && !matches!(
+                pane.component_name(),
+                Some(
+                    "watcher"
+                        | "runner"
+                        | "prompt-builder"
+                        | "remotes"
+                        | "sessions"
+                        | "snapshots"
+                        | "picker"
+                )
+            )
+        {
+            self.fold_component(id, true)?;
             return Ok(None);
         }
         if let Some(r) = pane.remote_mut()

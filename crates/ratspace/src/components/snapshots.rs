@@ -55,6 +55,7 @@ impl Snapshots {
             (Mode::Browse, Down | Char('j')) => {
                 self.selected = (self.selected + 1).min(self.names.len().saturating_sub(1))
             }
+            (Mode::Browse, Char('c')) => super::collapse(),
             (Mode::Browse, Char('n')) => {
                 workspace::call("snapshot.select", &json!({}))?;
             }

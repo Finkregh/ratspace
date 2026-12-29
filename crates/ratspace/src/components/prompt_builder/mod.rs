@@ -434,6 +434,9 @@ impl Component for Builder {
             }
             KeyCode::Down => self.scroll = self.scroll.saturating_add(1),
             KeyCode::Up => self.scroll = self.scroll.saturating_sub(1),
+            KeyCode::Char('c') if self.review.is_some() && key.modifiers.is_empty() => {
+                super::collapse()
+            }
             _ if self.review.is_some() => return false,
             KeyCode::Char(c)
                 if !key

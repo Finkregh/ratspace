@@ -161,6 +161,7 @@ pub(in crate::compositor) struct Space {
     pub(in crate::compositor) handle: Option<links::Hover>,
     pub(in crate::compositor) wire: Option<links::Wire>,
     pub(in crate::compositor) guides: links::Guides,
+    pub(super) collapsed: rustc_hash::FxHashSet<PaneId>,
     pub(in crate::compositor) items: Vec<SpaceItem>,
     saved: FxHashMap<PaneId, (f64, f64, u16, u16)>,
     saved_layout: Vec<(usize, Vec<(PaneId, ratatui::layout::Rect)>)>,
@@ -278,6 +279,12 @@ impl Space {
         item: &SpaceItem,
         now: Instant,
     ) -> (f64, f64, u16, u16) {
+        if let Target::Terminal(id) = item.target
+            && !self.collapsed.is_empty()
+            && self.collapsed.contains(&id)
+        {
+            return (item.x, item.y, item.width, 1);
+        }
         let Some((clock, _)) = self.transition else {
             if let Target::Terminal(id) = item.target
                 && let Some(entrance) = self.terminal_entrances.get(&id)

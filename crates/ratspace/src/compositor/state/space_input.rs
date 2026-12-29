@@ -16,6 +16,9 @@ impl State {
     ) -> Option<(u16, u16)> {
         let item = self.space.item(target)?;
         let (x, y, width, height) = self.space.geometry(item);
+        if height == 1 {
+            return None;
+        }
         let (cell_width, cell_height) = self.space_cell_size().unwrap_or((1.0, 1.0));
         let hit_width = (12.0 / cell_width).max(1.0).min(f64::from(width) / 4.0);
         let hit_height = (12.0 / cell_height).max(1.0).min(f64::from(height) / 4.0);

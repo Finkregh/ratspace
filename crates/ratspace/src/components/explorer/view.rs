@@ -182,9 +182,9 @@ impl Explorer {
                 let hint = if !self.project.git {
                     " ↵ open   s sort"
                 } else if self.project.changed_only {
-                    " c tree   d diff   ↵ open"
+                    " C tree   d diff   ↵ open"
                 } else {
-                    " ↵ open   s sort   c changes   d diff"
+                    " ↵ open   s sort   C changes   d diff"
                 };
                 Line::from(hint).fg(MUTED).render(footer, buffer);
             }

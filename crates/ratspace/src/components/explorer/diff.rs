@@ -179,7 +179,7 @@ impl Component for Diff {
                     self.stamp = None;
                     return self.refresh();
                 }
-                KeyCode::Char('c') => {
+                KeyCode::Char('C') => {
                     if self.list {
                         self.browser.filter();
                     }
@@ -236,7 +236,7 @@ impl Component for Diff {
                 .fg(super::BLUE),
                 format!("+{plus} ").fg(super::GREEN),
                 format!("-{minus}").fg(super::RED),
-                "   [ ] files   c tree   d diff".fg(super::MUTED),
+                "   [ ] files   C tree   d diff".fg(super::MUTED),
             ])
             .render(row, buf);
         }
@@ -262,7 +262,7 @@ mod tests {
         std::fs::write(&path, "first").unwrap();
         let mut diff = Diff::new(dir.path());
         assert_eq!(diff.browser.preview.as_ref().unwrap().lines, ["+first"]);
-        assert!(diff.event(Event::Key(KeyCode::Char('c').into())));
+        assert!(diff.event(Event::Key(KeyCode::Char('C').into())));
         assert!(diff.list && diff.browser.preview.is_none());
         assert!(diff.event(Event::Key(KeyCode::Char('d').into())));
         assert!(!diff.list && diff.browser.preview.is_some());

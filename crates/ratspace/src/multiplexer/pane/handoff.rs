@@ -96,6 +96,7 @@ impl LiveShell {
                 reaped: false,
             },
             editor: None,
+            collapsed: false,
             open: true,
         })
     }

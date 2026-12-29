@@ -53,6 +53,11 @@ impl State {
 
     pub(super) fn enter_fullscreen(&mut self) -> Result<()> {
         self.exit_fullscreen()?;
+        if let Some(mux) = &self.multiplexer
+            && mux.active_pane().is_some_and(|p| p.collapsed)
+        {
+            self.fold_component(mux.active_pane_id(), false)?;
+        }
         if self.space.visible {
             self.finish_space_animations()?;
             self.space.pending_zoom = 0.0;

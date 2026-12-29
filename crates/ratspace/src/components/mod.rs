@@ -54,6 +54,16 @@ pub(crate) fn check_executable(name: &str) -> Result<(), crate::api::RpcError> {
     Ok(())
 }
 
+// Editors decide when a plain c is a command rather than typed text.
+fn collapse() {
+    if let Ok(id) = std::env::var("RATSPACE_PANE") {
+        let _ = ratspace_component::workspace::call(
+            "component.collapse",
+            &serde_json::json!({"id":id}),
+        );
+    }
+}
+
 const DIFF: Port<String> = Port::state("diff");
 const TEXT_INPUT: Port<String> = Port::state("text");
 const SCREENSHOT: Port<String> = Port::state("screenshot");

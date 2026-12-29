@@ -402,7 +402,8 @@ impl Multiplexer {
 
     /// Returns every pane identifier with its terminal-cell rectangle.
     pub(crate) fn arrange(&self, area: Rect) -> Vec<(PaneId, Rect)> {
-        self.active_tab().arrange(area)
+        self.active_tab()
+            .arrange_visible(area, |id| self.pane(id).is_some_and(|p| p.collapsed))
     }
 
     pub(crate) fn tab_arrangements(
@@ -1037,19 +1038,36 @@ impl Tab {
     }
 
     fn arrange(&self, area: Rect) -> Vec<(PaneId, Rect)> {
+        self.arrange_visible(area, |_| false)
+    }
+
+    fn arrange_visible(
+        &self,
+        area: Rect,
+        collapsed: impl Fn(PaneId) -> bool,
+    ) -> Vec<(PaneId, Rect)> {
         let ids = self.layout.pane_ids();
-        let tiled: Vec<_> = ids
-            .iter()
-            .copied()
-            .filter(|id| !self.floating.contains(id))
-            .collect();
+        // Keep the split tree and ratios intact. Reserve just one row for summaries.
+        let mut folded = Vec::new();
+        let mut tiled = Vec::with_capacity(ids.len());
+        for &id in &ids {
+            if collapsed(id) {
+                folded.push(id);
+            } else if !self.floating.contains(&id) {
+                tiled.push(id);
+            }
+        }
+        let strip = area.bottom().saturating_sub(1);
+        let area = Rect {
+            height: area.height.saturating_sub(u16::from(!folded.is_empty())),
+            ..area
+        };
+        let excluded = |id| self.floating.contains(&id) || folded.contains(&id);
         let mut panes = if let Some(layout) = &self.resized_layout {
-            layout.arrange_excluding(area, |id| self.floating.contains(&id))
+            layout.arrange_excluding(area, excluded)
         } else {
             match self.mode {
-                LayoutMode::Bsp => self
-                    .layout
-                    .arrange_excluding(area, |id| self.floating.contains(&id)),
+                LayoutMode::Bsp => self.layout.arrange_excluding(area, excluded),
                 LayoutMode::Grid => arrange_grid(&tiled, area),
                 LayoutMode::MasterStack => arrange_master_stack(&tiled, area),
                 LayoutMode::Scrolling => {
@@ -1059,7 +1077,7 @@ impl Tab {
                         .iter()
                         .rev()
                         .skip_while(|&&id| id != self.active_pane)
-                        .find(|id| !self.floating.contains(id))
+                        .find(|id| !excluded(**id))
                         .copied()
                         .unwrap_or(self.active_pane);
                     arrange_scrolling(&tiled, area, active, self.scrolling_width)
@@ -1069,7 +1087,7 @@ impl Tab {
 
         let mut floating: Vec<_> = ids
             .into_iter()
-            .filter(|id| self.floating.contains(id))
+            .filter(|id| self.floating.contains(id) && !folded.contains(id))
             .collect();
         floating.sort_by_key(|id| *id == self.active_pane);
         for (index, id) in floating.into_iter().enumerate() {
@@ -1112,6 +1130,11 @@ impl Tab {
                     .saturating_add(area.height.saturating_sub(float_height)),
             );
             panes.push((id, Rect::new(x, y, float_width, float_height)));
+        }
+        let n = folded.len();
+        for (i, id) in folded.into_iter().enumerate() {
+            let col = |i: usize| area.x + (i * usize::from(area.width) / n) as u16;
+            panes.push((id, Rect::new(col(i), strip, col(i + 1) - col(i), 1)));
         }
         panes
     }
@@ -1253,6 +1276,34 @@ impl Multiplexer {
 #[cfg(test)]
 mod floating_tests {
     use super::*;
+
+    #[test]
+    fn folding_frees_tiles_without_changing_the_split_tree() {
+        let mut tab = Tab::new(PaneId(0), 1);
+        assert!(tab.split(PaneId(0), PaneId(1), SplitAxis::LeftRight));
+        assert!(tab.split(PaneId(1), PaneId(2), SplitAxis::TopBottom));
+        let area = Rect::new(0, 1, 81, 20);
+        let initial = tab.arrange(area);
+        for mode in [
+            LayoutMode::Bsp,
+            LayoutMode::Grid,
+            LayoutMode::MasterStack,
+            LayoutMode::Scrolling,
+        ] {
+            tab.mode = mode;
+            let rects = tab.arrange_visible(area, |id| id != PaneId(0));
+            assert_eq!(rects[0].1.height, 19);
+            assert_eq!(
+                rects[1..],
+                [
+                    (PaneId(1), Rect::new(0, 20, 40, 1)),
+                    (PaneId(2), Rect::new(40, 20, 41, 1))
+                ]
+            );
+        }
+        tab.mode = LayoutMode::Bsp;
+        assert_eq!(tab.arrange(area), initial);
+    }
 
     #[test]
     fn a_floating_pane_opens_over_the_tiles_without_moving_them() {

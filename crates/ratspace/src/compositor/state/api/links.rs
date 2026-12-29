@@ -363,6 +363,10 @@ impl State {
                 }
                 Ok(Value::Array(inputs))
             }
+            "component.collapse" => {
+                self.fold_component(id, true)?;
+                Ok(json!({}))
+            }
             "component.title" => {
                 let title = request.params["title"]
                     .as_str()

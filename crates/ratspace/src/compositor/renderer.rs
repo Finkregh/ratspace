@@ -482,6 +482,11 @@ impl TerminalRenderer {
                     cell.reset();
                 }
             }
+            let Some(pane) = mux.pane(*id) else { continue };
+            if pane.collapsed {
+                self.folded_header(pane, (x, y), width, focused);
+                continue;
+            }
             let (inset_x, inset_y, content_width, content_height) =
                 self.pane_style.space_content(width, height);
             if let Some((symbols, border)) = self.pane_style.space_frame(focused) {
@@ -495,7 +500,6 @@ impl TerminalRenderer {
                     border,
                 );
             }
-            let Some(pane) = mux.pane(*id) else { continue };
             self.renderer.cover_edges(x, y, width, height);
             self.draw_header(
                 (x + i32::from(inset_x), y),
@@ -777,6 +781,15 @@ impl TerminalRenderer {
                     self.clear_area(frame);
                 }
                 if hidden {
+                    continue;
+                }
+                if pane.collapsed {
+                    self.folded_header(
+                        pane,
+                        (frame.x.into(), frame.y.into()),
+                        frame.width,
+                        id == active_pane,
+                    );
                     continue;
                 }
                 cursor = self

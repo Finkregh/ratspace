@@ -243,6 +243,10 @@ impl Component for Watcher {
                 self.start();
                 return true;
             }
+            KeyCode::Char('c') if self.watch.is_some() && key.modifiers.is_empty() => {
+                super::collapse();
+                return true;
+            }
             _ if self.watch.is_some() => return false,
             KeyCode::Up => {
                 self.offset = self.offset.saturating_sub(1);

@@ -407,6 +407,7 @@ impl Component for Runner {
             {
                 self.start()
             }
+            KeyCode::Char('c') if !self.editing && key.modifiers.is_empty() => super::collapse(),
             KeyCode::Char('a') if !self.editing || ctrl => self.toggle_auto_run(),
             KeyCode::Char('t') if !self.editing => {
                 if let Some(period) = self.saved_period.take() {

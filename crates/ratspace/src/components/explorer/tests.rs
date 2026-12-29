@@ -81,7 +81,7 @@ fn nested_git_project_reports_staged_unstaged_deleted_and_new_files() {
     fs::remove_file(root.join("removed")).unwrap();
     let mut app = Explorer::new(Project::new(&root.join("src")));
     assert_eq!(app.project.root, root);
-    app.event(press(KeyCode::Char('c')));
+    app.event(press(KeyCode::Char('C')));
     assert_eq!(app.tree.entries.len(), 3);
     fs::write(root.join("new"), "untracked\n").unwrap();
     assert!(app.tick());

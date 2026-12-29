@@ -220,6 +220,21 @@ impl Capture {
 }
 
 impl Component for Capture {
+    fn compact(&self) -> Option<String> {
+        let target = self
+            .windows
+            .get(self.index)
+            .map(|(_, name)| name.as_str())
+            .unwrap_or("No target");
+        let state = if self.auto_capture {
+            "Auto"
+        } else if self.path.is_some() {
+            "Captured"
+        } else {
+            "Waiting"
+        };
+        Some(format!("{state} · {target}"))
+    }
     fn ports(&self) -> Ports {
         Ports::new()
             .input(CHANGED)

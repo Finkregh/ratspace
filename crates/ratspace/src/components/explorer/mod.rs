@@ -475,7 +475,7 @@ impl Component for Explorer {
                     self.rebuild();
                     return true;
                 }
-                KeyCode::Char('c') => {
+                KeyCode::Char('C') => {
                     self.filter();
                     return true;
                 }

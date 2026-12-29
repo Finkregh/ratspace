@@ -214,7 +214,7 @@ impl Remotes {
                     });
                 }
             }
-            'c' if !current.is_null() => {
+            'y' if !current.is_null() => {
                 workspace::call(
                     "workspace.clipboard",
                     &json!({"target":target,"enabled":current["clipboard"]!=true}),
@@ -352,6 +352,7 @@ impl Remotes {
             },
             Char('?') | F(1) => self.help_offset = Some(0),
             Delete => self.forget_remote()?,
+            Char('c') => super::collapse(),
             Char('S') => self.toggle_ssh()?,
             Char('e') | F(2) => self.edit_profile(),
             Char(c @ ('n' | '+' | 'f' | 's' | 'x' | 'g' | 'C')) => {

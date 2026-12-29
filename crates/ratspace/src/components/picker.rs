@@ -252,6 +252,7 @@ impl Component for Picker {
         match event {
             Event::Key(key) if key.kind != crossterm::event::KeyEventKind::Release => {
                 match (key.code, &mut self.query) {
+                    (KeyCode::Char('c'), None) => super::collapse(),
                     (KeyCode::Char('/'), None) => self.query = Some(String::new()),
                     (KeyCode::Esc, Some(_)) => self.cancel_search(),
                     (KeyCode::Esc | KeyCode::Char('h') | KeyCode::Left, None) => {

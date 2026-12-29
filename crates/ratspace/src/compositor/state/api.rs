@@ -622,6 +622,7 @@ impl State {
             | "component.disconnect"
             | "component.received"
             | "component.inputs"
+            | "component.collapse"
             | "component.title"
             | "component.publish"
             | "component.snapshot" => self.api_links(request),

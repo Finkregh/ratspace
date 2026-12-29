@@ -298,7 +298,7 @@ impl Remotes {
             }
         }
         if matches!(current.map(|r| &r.item), Some(Item::Session)) && !link.is_null() {
-            keys.extend([("d", "Disconnect"), ("c", "Clipboard")]);
+            keys.extend([("d", "Disconnect"), ("y", "Clipboard")]);
             if !local {
                 keys.extend([("f", "Forward port"), ("s", "Stop forwarding")]);
             }

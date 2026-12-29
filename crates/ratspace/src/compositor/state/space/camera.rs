@@ -229,7 +229,12 @@ impl State {
                     item.x,
                     item.y,
                     item.x + f64::from(item.width),
-                    item.y + f64::from(item.height),
+                    item.y
+                        + f64::from(if self.space.collapsed.contains(&id) {
+                            1
+                        } else {
+                            item.height
+                        }),
                 ))
             })
             .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
@@ -308,7 +313,12 @@ impl State {
                     item.x,
                     item.y,
                     item.x + f64::from(item.width),
-                    item.y + f64::from(item.height),
+                    item.y
+                        + f64::from(if self.space.collapsed.contains(&id) {
+                            1
+                        } else {
+                            item.height
+                        }),
                 ))
             })
             .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))

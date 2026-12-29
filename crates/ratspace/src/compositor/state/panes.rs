@@ -333,7 +333,9 @@ impl State {
             .find(|(_, area)| area.contains(point))?;
         let inner = self.pane_style.inner_area(area);
         // Dialog buttons can extend into the cells reserved for terminal borders.
-        let part = if inner.contains(point) || multiplexer.pane(id).is_some_and(Pane::is_dialog) {
+        let part = if multiplexer.pane(id).is_some_and(|p| p.collapsed) {
+            PanePart::Header
+        } else if inner.contains(point) || multiplexer.pane(id).is_some_and(Pane::is_dialog) {
             PanePart::Content
         } else if row == area.y && (inner.x..inner.right()).contains(&col) {
             PanePart::Header
