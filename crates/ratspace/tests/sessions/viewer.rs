@@ -3569,12 +3569,13 @@ fn dragging_capture_to_a_terminal_pastes_the_png_path() {
 }
 
 #[test]
-fn capture_pastes_the_png_once_into_the_connected_app() {
+fn capture_pastes_once_then_ctrl_v_uses_the_latest_screenshot() {
     let home = Home::new();
     let info = home.run(&["open", "work", "--size", "1280x720"]);
     let mut viewer = None;
     let mut expected = Vec::new();
-    let mut pastes = client::exercise_paste(
+    let mut clipboard = Vec::new();
+    let pastes = client::exercise_paste(
         UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
         |roundtrip| {
             let peer = viewer.insert(Viewer::attach(&info));
@@ -3583,6 +3584,11 @@ fn capture_pastes_the_png_once_into_the_connected_app() {
             let image = || home.run(&["component", "ports", id])["state"]["screenshot"].clone();
             until(|| image().is_string());
             expected = std::fs::read(image().as_str().unwrap()).unwrap();
+            // Copy a different PNG so the next manual paste cannot be
+            // mistaken for a second delivery of the connected image.
+            let latest = home.run(&["screenshot", id]);
+            clipboard = std::fs::read(latest["path"].as_str().unwrap()).unwrap();
+            assert!(clipboard != expected);
             home.run(&["pane", "focus", id]);
             home.run(&["component", "connect", id, "pane-1"]);
             until(|| roundtrip() == 1);
@@ -3591,16 +3597,25 @@ fn capture_pastes_the_png_once_into_the_connected_app() {
             peer.key(55, true);
             peer.key(55, false);
             peer.key(37, false);
+            until(|| roundtrip() == 2);
+            roundtrip();
             peer.shortcut(25, false);
         },
     );
-    assert_eq!(pastes.len(), 1);
-    let mut received = Vec::new();
-    pastes[0]
-        .set_read_timeout(Some(Duration::from_secs(3)))
-        .unwrap();
-    pastes[0].read_to_end(&mut received).unwrap();
-    assert!(received == expected);
+    assert_eq!(pastes.len(), 2);
+    for (mut stream, png) in pastes.into_iter().zip([expected, clipboard]) {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut received = Vec::new();
+        stream.read_to_end(&mut received).unwrap();
+        assert!(
+            received == png,
+            "received {} bytes, expected {}",
+            received.len(),
+            png.len()
+        );
+    }
 }
 
 #[test]

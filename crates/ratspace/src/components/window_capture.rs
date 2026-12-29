@@ -13,6 +13,7 @@ use ratspace_component::prelude::*;
 use serde_json::json;
 
 enum Trigger {
+    Initial,
     Manual,
     Region,
     Signal,
@@ -124,7 +125,7 @@ impl Capture {
         if self.waiting_for_frame || !std::mem::take(&mut self.initial) {
             return false;
         }
-        if let Err(e) = self.grab(Trigger::Signal) {
+        if let Err(e) = self.grab(Trigger::Initial) {
             self.status = e.to_string();
         }
         true
@@ -181,7 +182,7 @@ impl Capture {
             anyhow::bail!("Window changed. Select a window again");
         }
         if self.waiting_for_frame {
-            if matches!(trigger, Trigger::Signal) {
+            if matches!(trigger, Trigger::Initial | Trigger::Signal) {
                 self.initial = true;
                 return Ok(());
             }
@@ -201,10 +202,10 @@ impl Capture {
                 "app.capture"
             },
             // Streaming frames and an unfinished crop must never replace a user copy.
-            &json!({"id":id, "clipboard":matches!(trigger, Trigger::Manual)}),
+            &json!({"id":id, "clipboard":matches!(trigger, Trigger::Initial | Trigger::Manual)}),
         )?;
         let path = serde_json::from_value::<String>(result["path"].clone())?;
-        if matches!(trigger, Trigger::Signal) {
+        if matches!(trigger, Trigger::Initial | Trigger::Signal) {
             self.automatic.remember(&path);
         }
         let image = images::png(path.as_ref());

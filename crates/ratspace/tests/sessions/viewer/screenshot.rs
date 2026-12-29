@@ -206,7 +206,7 @@ fn send_paste_delivers_image_bytes_to_a_headless_wayland_client() {
 }
 
 #[test]
-fn cli_screenshot_exports_the_exact_png_to_the_focused_nested_viewer() {
+fn cli_and_window_capture_export_the_exact_png_to_the_focused_nested_viewer() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);
     let viewer = Viewer::connect(&info);
@@ -215,21 +215,32 @@ fn cli_screenshot_exports_the_exact_png_to_the_focused_nested_viewer() {
     viewer.send(json!({"Focus":true}));
     viewer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0,"image_paste":true}}));
     until(|| home.run(&["workspace", "snapshot"])["output"]["width"] == 800);
-    let result = home.run(&["screenshot", "pane-1"]);
-    let expected = std::fs::read(result["path"].as_str().unwrap()).unwrap();
-    let mut actual = Vec::new();
-    loop {
-        let (msg, fd) = viewer.receive();
-        if msg == "WriteClipboard" {
-            let mut reader = UnixStream::from(std::os::fd::OwnedFd::from(fd.unwrap()));
-            reader
-                .set_read_timeout(Some(Duration::from_secs(3)))
-                .unwrap();
-            reader.read_to_end(&mut actual).unwrap();
-            break;
+    let assert_copied = |path: &Value| {
+        let mut actual = Vec::new();
+        loop {
+            let (msg, fd) = viewer.receive();
+            if msg == "WriteClipboard" {
+                let mut reader = UnixStream::from(std::os::fd::OwnedFd::from(fd.unwrap()));
+                reader
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                reader.read_to_end(&mut actual).unwrap();
+                break;
+            }
         }
-    }
-    assert_eq!(actual, expected);
+        assert_eq!(actual, std::fs::read(path.as_str().unwrap()).unwrap());
+    };
+    assert_copied(&home.run(&["screenshot", "pane-1"])["path"]);
+    let capture = home.run(&["component", "run", "window-capture", "--pane", "pane-1"]);
+    let id = capture["id"].as_str().unwrap();
+    let path = || home.run(&["component", "ports", id])["state"]["screenshot"].clone();
+    until(|| path().is_string());
+    let first = path();
+    assert_copied(&first);
+    home.run(&["send", "-b", id, "--key", "r"]);
+    home.run(&["send", "-b", id, "--key", "Enter"]);
+    until(|| path() != first);
+    assert_copied(&path());
 }
 
 #[test]

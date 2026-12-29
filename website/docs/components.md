@@ -111,7 +111,7 @@ To run on each matching save, press <kbd>Ctrl</kbd>+<kbd>A</kbd> while editing o
 
 ### Window Capture
 
-Open Window Capture from an app, terminal or component to screenshot just that pane. <kbd>Tab</kbd> switches targets, <kbd>Enter</kbd> captures again and <kbd>a</kbd> captures changes.
+Open Window Capture from an app, terminal or component to save and copy a screenshot of that pane. <kbd>Tab</kbd> switches targets, <kbd>Enter</kbd> captures again and <kbd>a</kbd> captures changes without replacing your clipboard.
 
 <div class="component-demo" data-example="window-capture"></div>
 
