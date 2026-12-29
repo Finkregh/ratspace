@@ -91,6 +91,7 @@ impl Config {
     pub(crate) fn builtin() -> Result<Self> {
         let mut config: Self = toml::from_str(DEFAULT_CONFIG).context("parse built-in config")?;
         config.resolve_bar(false, Table::new())?;
+        config.validate()?;
         Ok(config)
     }
 

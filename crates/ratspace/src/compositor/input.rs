@@ -9,6 +9,7 @@ use crate::{
 
 /// Resolve every mode together so an invalid shortcut cannot partially replace the live set.
 pub(super) struct Bindings {
+    pub(super) system: Vec<SystemBinding>,
     pub(super) terminal: Vec<KeyBinding>,
     pub(super) multiplexer: ModeBindings,
     pub(super) space: ModeBindings,
@@ -42,12 +43,61 @@ impl Bindings {
             "ExecPopup shortcuts belong in multiplexer bindings"
         );
         Ok(Self {
+            system: SystemBinding::resolve(&bindings.system, multiplexer.leader)
+                .context("load system key bindings")?,
             terminal,
             multiplexer,
             space,
             resize,
             movement,
         })
+    }
+}
+
+pub(super) struct SystemBinding {
+    pub(super) key: Keysym,
+    pub(super) modifiers: KeyModifiers,
+    pub(super) repeat: bool,
+    pub(super) lock: bool,
+    pub(super) command: std::sync::Arc<[String]>,
+}
+
+impl SystemBinding {
+    fn resolve(config: &crate::config::SystemKeys, leader: KeyModifiers) -> Result<Vec<Self>> {
+        use smithay::input::keyboard::xkb;
+        let mut keys = Vec::new();
+        for entry in &config.keys {
+            anyhow::ensure!(!entry.key.contains('\0'), "invalid system key");
+            let key = xkb::keysym_from_name(&entry.key, xkb::KEYSYM_CASE_INSENSITIVE);
+            anyhow::ensure!(
+                key != Keysym::NoSymbol,
+                "unknown system key {:?}",
+                entry.key
+            );
+            let mut modifiers = parse_modifiers(&entry.with)?;
+            if entry.leader != Some(false) {
+                modifiers |= leader;
+            }
+            if keys
+                .iter()
+                .any(|b: &Self| b.key == key && b.modifiers == modifiers)
+            {
+                bail!("duplicate system key {:?}", entry.key);
+            }
+            anyhow::ensure!(
+                !entry.lock || !entry.repeat,
+                "a lock shortcut cannot repeat"
+            );
+            crate::config::validate_command(&entry.command)?;
+            keys.push(Self {
+                key,
+                modifiers,
+                repeat: entry.repeat,
+                lock: entry.lock,
+                command: entry.command.clone().into(),
+            });
+        }
+        Ok(keys)
     }
 }
 
@@ -642,6 +692,33 @@ mod tests {
             (Keysym::KP_4, KeyCode::Char('4')),
         ] {
             assert_eq!(super::crossterm_key(keypad), Some(key));
+        }
+    }
+
+    #[test]
+    fn only_suspend_follows_the_multiplexer_leader() {
+        let mut config = Config::builtin().unwrap();
+        config.bindings.multiplexer.leader = "alt".into();
+        let bindings = super::Bindings::resolve(&config.bindings).unwrap();
+        let suspend = bindings.system.iter().find(|b| b.lock).unwrap();
+        assert_eq!(suspend.key, super::Keysym::s);
+        assert_eq!(suspend.modifiers, KeyModifiers::ALT | KeyModifiers::SHIFT);
+        assert!(!suspend.repeat);
+        let media = bindings.system.iter().filter(|b| !b.lock);
+        assert!(media.clone().all(|b| b.modifiers.is_empty()));
+        assert_eq!(media.filter(|b| b.repeat).count(), 4);
+    }
+
+    #[test]
+    fn invalid_system_shortcuts_are_rejected() {
+        for entry in [
+            r#"{ key = "NonexistentXF86Key", command = ["test"] }"#,
+            r#"{ key = "s", command = [] }"#,
+            r#"{ key = "s", command = ["test"], repeat = true, lock = true }"#,
+            r#"{ key = "s", command = ["test"] }, { key = "s", command = ["other"] }"#,
+        ] {
+            let config = toml::from_str(&format!("system.keys = [{entry}]")).unwrap();
+            assert!(super::Bindings::resolve(&config).is_err(), "{entry}");
         }
     }
 

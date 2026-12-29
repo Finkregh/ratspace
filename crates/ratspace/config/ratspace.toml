@@ -199,6 +199,18 @@ white = "#ffffff"
 # Key bindings #
 ################
 
+# Short commands on the machine with the keyboard, even in a remote session.
+[bindings.system]
+keys = [
+  { key = "s", with = "shift", lock = true, command = ["systemctl", "suspend"] },
+  { key = "XF86AudioRaiseVolume", leader = false, repeat = true, command = ["wpctl", "set-volume", "--limit", "1.0", "@DEFAULT_AUDIO_SINK@", "1%+"] },
+  { key = "XF86AudioLowerVolume", leader = false, repeat = true, command = ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "1%-"] },
+  { key = "XF86AudioMute", leader = false, command = ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"] },
+  { key = "XF86AudioMicMute", leader = false, command = ["wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"] },
+  { key = "XF86MonBrightnessUp", leader = false, repeat = true, command = ["light", "-A", "5"] },
+  { key = "XF86MonBrightnessDown", leader = false, repeat = true, command = ["light", "-U", "5"] },
+]
+
 [bindings.terminal]
 keys = [
   { key = "c", with = "ctrl|alt", action = "Copy" },

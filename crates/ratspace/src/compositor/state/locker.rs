@@ -25,6 +25,7 @@ use std::{
 
 struct Screen {
     lock: Lock,
+    after_lock: Option<Arc<[String]>>,
     compose: Option<compose::State>,
     scene: Scene,
     pixels: MemoryRenderBuffer,
@@ -47,6 +48,7 @@ impl Screen {
             .map(|table| compose::State::new(&table, 0));
         Self {
             compose,
+            after_lock: None,
             lock: Lock::new(config.animation),
             scene,
             pixels,
@@ -88,6 +90,12 @@ fn now() -> Duration {
 }
 
 impl Locker {
+    pub(super) fn after_lock(&mut self, args: Arc<[String]>) {
+        if let Some(screen) = &mut self.screen {
+            screen.after_lock = Some(args);
+        }
+    }
+
     pub(super) fn new(config: Config) -> Self {
         Self {
             config,
@@ -170,6 +178,10 @@ impl State {
             reload(&config.pointer)?;
         }
         self.reload_keymap(&config.keyboard)?;
+        self.system_keys.cancel_repeat();
+        self.keyboard_repeat_rate = config.keyboard.repeat_rate.max(0);
+        self.keyboard_repeat_delay =
+            Duration::from_millis(config.keyboard.repeat_delay.max(0) as u64);
         self.bindings = bindings;
         self.locker.config = config.spacelock;
         self.locker.arm()?;
@@ -194,6 +206,7 @@ impl State {
         if self.locked() {
             return;
         }
+        self.system_keys.cancel_repeat();
         let mut screen = Box::new(Screen::new(self.locker.config, self.output_size));
         screen.draw(self.output_size);
         self.locker.screen = Some(screen);
@@ -253,6 +266,20 @@ impl State {
             }
         }
         self.locked() && !matches!(event, InputEvent::Keyboard { .. })
+    }
+
+    /// Suspend only after the display has accepted an opaque lock frame.
+    pub(crate) fn lock_frame_presented(&mut self) {
+        if let Some(args) = self
+            .locker
+            .screen
+            .as_mut()
+            .and_then(|s| s.after_lock.take())
+        {
+            let mut command = std::process::Command::new(&args[0]);
+            command.args(&args[1..]);
+            super::PaneHost::launch_background(command);
+        }
     }
 
     pub(crate) fn lock_frame(&self) -> Option<(&MemoryRenderBuffer, (i32, i32))> {

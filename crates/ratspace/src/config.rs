@@ -230,12 +230,33 @@ pub(crate) fn validate_command(args: &[String]) -> anyhow::Result<()> {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct BindingsConfig {
+    pub(crate) system: SystemKeys,
     pub(crate) terminal: Option<BindingList>,
     pub(crate) multiplexer: LeaderBindings,
     pub(crate) space: LeaderBindings,
     pub(crate) resize: LeaderBindings,
     #[serde(rename = "move")]
     pub(crate) movement: LeaderBindings,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct SystemKeys {
+    pub(crate) keys: Vec<SystemKey>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SystemKey {
+    pub(crate) key: String,
+    pub(crate) leader: Option<bool>,
+    #[serde(default)]
+    pub(crate) with: String,
+    #[serde(default)]
+    pub(crate) repeat: bool,
+    #[serde(default)]
+    pub(crate) lock: bool,
+    pub(crate) command: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]

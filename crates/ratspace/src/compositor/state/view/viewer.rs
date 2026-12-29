@@ -335,6 +335,7 @@ impl State {
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
         let mut vt = None;
         let mut lock = false;
+        let mut system = None;
         let was_locked = self.locked();
         keyboard.input::<(), _>(
             self,
@@ -348,23 +349,34 @@ impl State {
                         desktop.lock_key(sym.modified_sym());
                         return FilterResult::Intercept(());
                     }
-                    lock = desktop.lock_shortcut(mods, sym.raw_latin_sym_or_raw_current_sym());
-                }
-                if allow_vt_switch && state == KeyState::Pressed {
-                    vt = crate::compositor::input::vt_switch_target(
-                        sym.raw_latin_sym_or_raw_current_sym(),
-                        mods.ctrl,
-                        mods.alt,
-                    );
+                    let raw = sym.raw_latin_sym_or_raw_current_sym();
+                    lock = desktop.lock_shortcut(mods, raw);
+                    let held = crate::compositor::input::held_modifiers(mods);
+                    system = desktop
+                        .bindings
+                        .system
+                        .iter()
+                        .position(|b| b.modifiers == held && Some(b.key) == raw);
+                    if allow_vt_switch {
+                        vt = crate::compositor::input::vt_switch_target(raw, mods.ctrl, mods.alt);
+                    }
                 }
                 FilterResult::Intercept(())
             },
         );
-        if was_locked || (self.locker.suppress_release(key) && state == KeyState::Released) {
+        let consumed = state == KeyState::Released && self.system_keys.release(key);
+        if was_locked
+            || self.locker.suppress_release(key) && state == KeyState::Released
+            || consumed
+        {
             return None;
         }
         if lock {
             self.lock_screen();
+            return None;
+        }
+        if let Some(index) = system {
+            self.system_key(key, index);
             return None;
         }
         if vt.is_none() {

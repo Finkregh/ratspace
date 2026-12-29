@@ -86,7 +86,7 @@ impl Compositor {
         state.install_lock_timer(&event_loop)?;
         // A session ending behind the lock must not return to a logged-in VT.
         while !state.stopped || state.locked() {
-            let timeout = state.tick_lock();
+            let timeout = state.tick_lock().or_else(|| state.tick_system_keys());
             if state.stopped && !state.locked() {
                 break;
             }

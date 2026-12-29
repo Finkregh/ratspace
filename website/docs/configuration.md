@@ -47,6 +47,7 @@ The [terminal viewer](remotes.md#from-an-ssh-terminal) uses <kbd>Alt</kbd> by de
 | <kbd>Shift</kbd> + <kbd>F</kbd> in Space | Fit the connected workflow or restore the previous view |
 | <kbd>S</kbd> in Space | [Draw a snapshot](snapshots.md) |
 | <kbd>Shift</kbd> + <kbd>L</kbd> | [Lock the screen](#screen-lock) |
+| <kbd>Shift</kbd> + <kbd>S</kbd> | Lock Ratspace and suspend the local machine |
 | <kbd>Shift</kbd> + <kbd>D</kbd> | Detach from your [session](sessions.md) |
 | <kbd>Shift</kbd> + <kbd>R</kbd> | Reconnect the focused pane's [remote session](remotes.md) (`ReconnectRemote`) |
 
@@ -125,6 +126,12 @@ To toggle a [component](components.md#open-a-component) as a popup in either vie
 ```toml
 { key = "e", with = "shift", action = "ToggleComponent", component = "explorer", popup = true, width = 70, height = 80 },
 ```
+
+## System keys
+
+Volume keys adjust sound by 1%. Speaker and microphone mute keys toggle independently. Brightness keys adjust the display by 5%. Hold a volume or brightness key to repeat.
+
+These shortcuts run locally, even when viewing a remote session. The defaults use `wpctl` for audio, `light` for brightness and `systemctl suspend` for sleep. Edit `[bindings.system].keys` to change the commands. Set `lock = true` to lock Ratspace before running a command.
 
 ## Autostart
 

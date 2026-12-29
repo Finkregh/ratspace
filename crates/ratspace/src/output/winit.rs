@@ -225,6 +225,7 @@ impl WinitOutput {
             backend
                 .submit(Some(&damage))
                 .context("submit Winit frame")?;
+            state.lock_frame_presented();
         }
 
         state.send_frame_callbacks(output);

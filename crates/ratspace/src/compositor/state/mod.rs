@@ -70,6 +70,7 @@ mod pointer;
 mod polling;
 mod popups;
 mod reload;
+mod system_keys;
 mod workflows;
 pub(crate) use reload::Reload;
 pub(super) mod space;
@@ -229,6 +230,7 @@ pub(crate) struct State {
     /// Schedule a frame at the given millihertz limit. None marks a detached session.
     redraw_requester: Option<RedrawRequester>,
     locker: locker::Locker,
+    system_keys: system_keys::SystemKeys,
     /// Validated keyboard bindings for shell pane actions.
     bindings: compositor_input::Bindings,
     pane_mode: Option<PaneMode>,
@@ -543,6 +545,7 @@ impl State {
             keyboard_repeat_delay: Duration::from_millis(config.keyboard.repeat_delay.max(0) as u64),
             keyboard_repeat_rate: config.keyboard.repeat_rate.max(0),
             redraw_requester: None,
+            system_keys: Default::default(),
             locker: locker::Locker::new(config.spacelock),
             bindings,
             pane_mode: None,

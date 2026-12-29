@@ -77,20 +77,26 @@ impl PaneHost {
             Some(id) => self.set_pane_env(&mut command, id),
             None => self.set_workspace_env(&mut command),
         }
-        command.stdin(Stdio::null()).stdout(Stdio::null());
+        Self::launch_background(command);
+    }
+
+    pub(crate) fn launch_background(command: Command) {
         if let Err(error) = std::thread::Builder::new()
             .name("ratspace-exec".into())
-            .spawn(move || {
-                let status = command.status();
-                let program = command.get_program().to_string_lossy();
-                match status {
-                    Ok(status) if status.success() => {}
-                    Ok(status) => eprintln!("ratspace: {program} exited with {status}"),
-                    Err(error) => eprintln!("ratspace: run {program}: {error}"),
-                }
-            })
+            .spawn(move || Self::wait_background(command))
         {
             eprintln!("ratspace: launch command: {error}");
+        }
+    }
+
+    pub(crate) fn wait_background(mut command: Command) {
+        command.stdin(Stdio::null()).stdout(Stdio::null());
+        let status = command.status();
+        let program = command.get_program().to_string_lossy();
+        match status {
+            Ok(status) if status.success() => {}
+            Ok(status) => eprintln!("ratspace: {program} exited with {status}"),
+            Err(error) => eprintln!("ratspace: run {program}: {error}"),
         }
     }
 
