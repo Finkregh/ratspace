@@ -1,8 +1,12 @@
 //! Exercise recovery in fresh hosts, including the loss of the runtime directory.
-use super::{Home, until};
+use super::{Home, client, until};
 use serde_json::{Value, json};
 use smithay::reexports::rustix::process::{Pid, Signal, kill_process};
-use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
+use std::{
+    fs,
+    os::unix::{fs::PermissionsExt, net::UnixStream},
+    path::PathBuf,
+};
 
 impl Home {
     fn checkpoint(&self) -> PathBuf {
@@ -670,6 +674,66 @@ fn restart_survives_the_calling_pane_closing() {
     });
     home.send("pane-1", "echo restart-$((30 + 12))");
     until(|| home.captured("pane-1").contains("restart-42"));
+}
+
+#[test]
+fn upgrade_lists_wayland_clients_and_gracefully_closes_only_windows() {
+    let home = Home::new();
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let shell = home.run(&["pane", "list"])[0]["pid"].clone();
+    let mut upgrade = None;
+    client::exercise(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        || {
+            let blocked = home
+                .command(&["session", "upgrade", "work"])
+                .output()
+                .unwrap();
+            let message = String::from_utf8_lossy(&blocked.stderr);
+            assert!(!blocked.status.success());
+            assert!(
+                message.contains(&format!("PID {}", std::process::id())),
+                "{message}"
+            );
+            assert!(message.contains("--close-apps"), "{message}");
+            assert_eq!(home.run(&["app", "list"]).as_array().unwrap().len(), 1);
+            home.config("[font");
+            home.fails(&["session", "upgrade", "work", "--close-apps"]);
+            home.config("");
+            upgrade = Some(
+                home.command(&["session", "upgrade", "work", "--close-apps"])
+                    .stdout(std::process::Stdio::piped())
+                    .spawn()
+                    .unwrap(),
+            );
+        },
+    );
+    let result = upgrade.unwrap().wait_with_output().unwrap();
+    assert!(result.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()["terminals"],
+        1
+    );
+    assert_eq!(home.run(&["app", "list"]), json!([]));
+    assert_eq!(home.run(&["pane", "list"])[0]["pid"], shell);
+    home.send("pane-1", "echo live-$((6*7))");
+    until(|| home.captured("pane-1").contains("live-42"));
+}
+
+#[test]
+fn upgrade_requires_opt_in_to_disconnect_unknown_background_clients() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let socket = UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap();
+    let client = wayland_client::Connection::from_socket(socket).unwrap();
+    client.roundtrip().unwrap();
+    home.fails(&["session", "upgrade", "work"]);
+    let upgraded = home.run(&["session", "upgrade", "work", "--close-apps"]);
+    assert_eq!(upgraded["terminals"], 1);
+    assert_eq!(
+        home.run(&["session", "inspect", "work"])["pid"],
+        info["pid"]
+    );
 }
 
 #[test]

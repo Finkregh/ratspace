@@ -1,6 +1,6 @@
 //! Smithay protocol handler implementations for compositor state.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use smithay::{
     backend::allocator::dmabuf::Dmabuf,
@@ -127,19 +127,21 @@ delegate_cursor_shape!(State);
 /// Stores surface bookkeeping for each connected Wayland client.
 pub(super) struct ClientState {
     pub(super) managed_panel: bool,
-    connected: std::sync::Arc<AtomicUsize>,
+    connected: Arc<Mutex<Vec<u32>>>,
+    pid: u32,
     /// Smithay state associated with the client's compositor surfaces.
     compositor_state: CompositorClientState,
 }
 
 impl ClientState {
-    pub(super) fn new(connected: std::sync::Arc<AtomicUsize>, managed_panel: bool) -> Self {
+    pub(super) fn new(connected: Arc<Mutex<Vec<u32>>>, pid: u32, managed_panel: bool) -> Self {
         // The system Wayland backend does not call ClientData::initialized.
         if !managed_panel {
-            connected.fetch_add(1, Ordering::Relaxed);
+            connected.lock().unwrap().push(pid);
         }
         Self {
             connected,
+            pid,
             managed_panel,
             compositor_state: Default::default(),
         }
@@ -150,7 +152,10 @@ impl ClientState {
 impl ClientData for ClientState {
     fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {
         if !self.managed_panel {
-            self.connected.fetch_sub(1, Ordering::Relaxed);
+            let mut clients = self.connected.lock().unwrap();
+            if let Some(i) = clients.iter().position(|&pid| pid == self.pid) {
+                clients.swap_remove(i);
+            }
         }
     }
 }

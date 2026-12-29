@@ -54,7 +54,12 @@ pub(crate) enum SessionCommand {
     /// Print the API socket, Wayland display and virtual output size.
     Inspect { name: Name },
     /// Replace a running host with the installed binary and keep terminal jobs alive.
-    Upgrade { name: Name },
+    Upgrade {
+        name: Name,
+        /// Ask graphical apps to close and disconnect remaining background Wayland clients.
+        #[arg(long)]
+        close_apps: bool,
+    },
     /// Save the layout, close programs and start a detached session with this binary.
     Restart { name: Name },
     /// End the named session and close its panes and apps.
@@ -260,15 +265,22 @@ pub(super) fn run(command: SessionCommand, json: bool) -> Result<()> {
             Ok(())
         }
         SessionCommand::Inspect { name } => describe(&existing(&name)?, json),
-        SessionCommand::Upgrade { name } => {
+        SessionCommand::Upgrade { name, close_apps } => {
             let info = existing(&name)?;
             let (result, _) = request(
                 UnixStream::connect(&info.socket)?,
                 "session.upgrade",
-                &serde_json::json!({"name": name}),
+                &serde_json::json!({"name": name, "close_apps": close_apps}),
             ).map_err(|e| {
                 if e.to_string() == "method not found" {
                     anyhow::anyhow!("the running host predates live upgrades. Save your work before a one-time session restart, which closes programs")
+                } else if e.to_string().starts_with("close Wayland apps first") {
+                    let apps = if info.app_names.is_empty() {
+                        "a background Wayland client (possibly the desktop portal)".to_owned()
+                    } else {
+                        info.app_names.join(", ")
+                    };
+                    anyhow::anyhow!("This older host requires manually closing {apps} before upgrading. It does not support --close-apps yet.")
                 } else {
                     e.into()
                 }

@@ -107,8 +107,8 @@ pub(crate) struct State {
     layer_insets: [i32; 4],
     /// Handle for publishing globals and managing connected clients.
     display_handle: DisplayHandle,
-    /// Count connections rather than windows. Smithay can keep client data after disconnect.
-    wayland_clients: Arc<std::sync::atomic::AtomicUsize>,
+    /// One PID per connection, including background services without windows.
+    wayland_clients: Arc<std::sync::Mutex<Vec<u32>>>,
     dispatching_clients: bool,
     pub(super) stopped: bool,
     /// Time origin used for Wayland frame callbacks.
@@ -383,18 +383,19 @@ impl State {
                     Generic::new(listener, Interest::READ, Mode::Level),
                     |_, listener, state| {
                         while let Some(stream) = listener.accept()? {
-                            let managed = state
-                                .status_provider
-                                .as_ref()
-                                .and_then(bar::Source::pid)
-                                .is_some_and(|pid| {
-                                    rustix::net::sockopt::socket_peercred(&stream).is_ok_and(
-                                        |cred| cred.pid.as_raw_nonzero().get() as u32 == pid,
-                                    )
-                                });
+                            let pid = rustix::net::sockopt::socket_peercred(&stream)?
+                                .pid
+                                .as_raw_nonzero()
+                                .get() as u32;
+                            let managed = state.status_provider.as_ref().and_then(bar::Source::pid)
+                                == Some(pid);
                             state.display_handle.insert_client(
                                 stream,
-                                Arc::new(ClientState::new(state.wayland_clients.clone(), managed)),
+                                Arc::new(ClientState::new(
+                                    state.wayland_clients.clone(),
+                                    pid,
+                                    managed,
+                                )),
                             )?;
                         }
                         Ok(PostAction::Continue)

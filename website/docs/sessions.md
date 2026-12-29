@@ -26,11 +26,13 @@ To use two sessions side by side, [import panes](remotes.md#import-into-your-cur
 
 ## Upgrade a running session
 
-Install the new binary at the same path. Close graphical apps, then run this on the machine hosting the session.
+Install the new binary at the same path, then run this on the machine hosting the session.
 
 ```sh
 ratspace session upgrade work
 ```
+
+If apps are open, Ratspace lists them. Use `ratspace session upgrade work --close-apps` to ask them to close. Answer any save prompts within 12 seconds or the upgrade stops. Remaining background Wayland clients disconnect.
 
 Shells and terminal jobs keep running. The local viewer stays attached, built-in components reopen and imported panes reconnect. Relaunch graphical apps from their original shells. Detach and reattach to update the viewer itself.
 

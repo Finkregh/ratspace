@@ -1,6 +1,8 @@
 //! Linux live upgrade. Keep the PID (and parenthood of the PTY jobs), the
 //! session lease and the socket identities. No PID or descriptor from a disk
 //! checkpoint is ever adopted. The new image validates the handoff before exec.
+mod apps;
+
 use super::{Display, EventLoop, PaneId, State, TerminalRenderer, view::LiveViewer};
 use crate::{
     api::{Request, Response, server},
@@ -47,11 +49,9 @@ struct Transfer {
 }
 
 impl State {
-    pub(super) fn upgrade(
-        &mut self,
-        req: &Request,
-        reply: &UnixStream,
-    ) -> Result<std::convert::Infallible> {
+    // Success here means a graceful close is pending. A completed upgrade
+    // replaces the process image and replies from the new host.
+    fn upgrade(&mut self, req: &Request, reply: &UnixStream, ask_to_close: bool) -> Result<()> {
         self.sync_session();
         let info = &self.lease.as_ref().context("missing lease")?.info;
         ensure!(
@@ -72,24 +72,27 @@ impl State {
             (peer.dev(), peer.ino()) == (target.dev(), target.ino()),
             "run the upgrade with the Ratspace binary installed at the original path"
         );
-        ensure!(
-            self.wayland_clients
-                .load(std::sync::atomic::Ordering::Relaxed)
-                == 0
-                && self.window_panes.is_empty(),
-            "close Wayland apps first. Shells and terminal jobs can stay open"
-        );
         ensure!(!self.cast.active(), "stop screen sharing first");
         self.api.check_upgrade()?;
         let mux = self.multiplexer.as_ref().context("no workspace")?;
         ensure!(
-            mux.panes()
-                .all(|(_, p)| !p.editing_scrollback() && !p.is_window_only()),
-            "close scrollback editors and graphical windows first"
+            mux.panes().all(|(_, p)| !p.editing_scrollback()),
+            "close scrollback editors first"
         );
         ensure!(
             self.pty_reapers.iter().all(|t| t.is_finished()),
             "a terminal is closing, try again"
+        );
+        let close_apps = req.params["close_apps"] == true;
+        if close_apps && ask_to_close && self.has_app_windows() {
+            Config::load().context("check configuration before closing apps")?;
+            self.close_app_windows();
+            return Ok(self.flush_clients()?);
+        }
+        self.check_app_windows(close_apps)?;
+        ensure!(
+            mux.panes().all(|(_, p)| !p.is_window_only()),
+            "a graphical window is closing, try again"
         );
         // Flush the ordinary recovery checkpoint before freezing the readers.
         let (tx, rx) = mpsc::sync_channel(1);

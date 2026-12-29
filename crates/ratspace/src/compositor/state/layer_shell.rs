@@ -145,20 +145,16 @@ impl State {
         (area.width, area.height)
     }
 
-    fn managed_layer(layer: &LayerSurface) -> bool {
-        layer
-            .layer_surface()
-            .wl_surface()
-            .client()
-            .is_some_and(|client| {
-                client
-                    .get_data::<ClientState>()
-                    .is_some_and(|data| data.managed_panel)
-            })
+    pub(super) fn managed_layer(layer: &WlrSurface) -> bool {
+        layer.wl_surface().client().is_some_and(|client| {
+            client
+                .get_data::<ClientState>()
+                .is_some_and(|data| data.managed_panel)
+        })
     }
 
     fn layer_visible(&self, layer: &LayerSurface) -> bool {
-        self.panel_visible() || !Self::managed_layer(layer)
+        self.panel_visible() || !Self::managed_layer(layer.layer_surface())
     }
 
     fn layer_margins(&self) -> [i32; 4] {
@@ -183,7 +179,9 @@ impl State {
             return insets;
         }
         if self.bar.visibility != crate::config::BarVisibility::Always
-            && map.layers().all(Self::managed_layer)
+            && map
+                .layers()
+                .all(|layer| Self::managed_layer(layer.layer_surface()))
         {
             return [0; 4];
         }

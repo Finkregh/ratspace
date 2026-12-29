@@ -88,6 +88,10 @@ impl WorkspaceApi {
         Ok(())
     }
 
+    pub(super) fn has_window_for_pid(&self, pid: u32) -> bool {
+        self.apps.values().any(|app| app.pid == Some(pid))
+    }
+
     pub(super) fn window_pid(&self, surface: &WlSurface) -> Option<u32> {
         self.apps.get(surface)?.pid
     }
@@ -142,12 +146,10 @@ impl State {
             .handle()
             .insert_source(receiver, move |event, _, state| {
                 if let channel::Event::Msg(dispatch) = event {
-                    if let server::Dispatch::Upgrade(request, mut socket) = dispatch {
-                        let error = state.upgrade(&request, &socket).unwrap_err();
-                        let _ = server::write_response(
-                            &mut socket,
-                            &Response::error(request.id, -32000, format!("{error:#}")),
-                        );
+                    if let server::Dispatch::Upgrade(request, socket) = dispatch {
+                        if let Some(handle) = handle.upgrade() {
+                            state.request_upgrade(&handle, request, socket);
+                        }
                         return;
                     }
                     if let server::Dispatch::PickSource(pid, stream) = dispatch {
