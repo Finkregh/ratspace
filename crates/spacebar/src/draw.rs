@@ -68,6 +68,7 @@ pub struct Painter {
     size: (u32, u32, i32),
     runs: Vec<Run>,
     cell: u32,
+    tab_pad: u32,
     palette: [[u8; 3]; 6],
     stars: Vec<Star>,
 }
@@ -92,6 +93,11 @@ impl Painter {
             size: (width, height, scale),
             runs: vec![],
             cell: cw as u32,
+            tab_pad: if a.spacing == 0 {
+                0
+            } else {
+                (cw as u32 / 3).min(5 * scale as u32)
+            },
             stars: if a.stars {
                 starfield(width, height, scale as u32)
             } else {
@@ -121,6 +127,18 @@ impl Painter {
             Tone::Warning => 4,
             Tone::Color(c) => return c,
         }]
+    }
+
+    fn tab_background(&self, item: &Item) -> Option<[u8; 3]> {
+        if !matches!(item.action, Action::Api("tab.focus", _)) {
+            return None;
+        }
+        let strength = if item.selected { 22 } else { 10 };
+        let ink = self.color(item.tone);
+        let base = self.palette[5];
+        Some(std::array::from_fn(|i| {
+            ((u16::from(base[i]) * (100 - strength) + u16::from(ink[i]) * strength) / 100) as u8
+        }))
     }
 
     fn run_at(&self, x: f64) -> Option<&Run> {
@@ -155,6 +173,12 @@ impl Painter {
         let mut buf = Buffer::empty(Rect::new(0, 0, cols, 1));
         for run in &next {
             let [r, g, b] = self.color(run.item.tone);
+            if let Some([r, g, b]) = self.tab_background(&run.item) {
+                buf.set_style(
+                    Rect::new(run.start, 0, run.end - run.start, 1),
+                    Style::default().bg(Color::Rgb(r, g, b)),
+                );
+            }
             buf.set_stringn(
                 run.start,
                 0,
@@ -263,6 +287,19 @@ impl Painter {
                     }
                 }
             };
+            if let Some(bg) = self.tab_background(item) {
+                let pad = self.tab_pad;
+                let height = (self.renderer.cell_pixel_size().1 as u32).min(h);
+                let top = (h - height) / 2;
+                rect(
+                    left.saturating_sub(pad),
+                    top,
+                    pad.min(left),
+                    height,
+                    Tone::Color(bg),
+                );
+                rect(right, top, pad, height, Tone::Color(bg));
+            }
             if let Some(end) = previous
                 && left > end
                 && left - end <= self.cell * 3
@@ -454,7 +491,7 @@ mod tests {
             }
             assert!(details.windows(2).all(|p| p[0].end <= p[1].start));
             if cols >= 100 {
-                for label in ["✦ Resize", "Testing"] {
+                for label in ["Resize ✦", "Testing"] {
                     assert!(details.iter().any(|r| r.item.text == label), "{label}");
                 }
             }
@@ -525,7 +562,7 @@ mod tests {
         for (name, text) in [
             ("network", "↗ 192.168.10.13"),
             ("disk", "/ 57G free"),
-            ("memory", "RAM 8.6G"),
+            ("memory", "🧠 8.6G"),
             ("volume", "♫ 41%"),
             ("battery", "   89%"),
             ("clock", "29-12-2026 13:24:52"),

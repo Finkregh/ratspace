@@ -101,7 +101,7 @@ impl Default for Theme {
             height: 36,
             font: "monospace".into(),
             font_size: 24.0,
-            spacing: 12,
+            spacing: 32,
             background: "#111827".into(),
             foreground: "#d6deeb".into(),
             accent: "#f6c453".into(),

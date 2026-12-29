@@ -194,7 +194,7 @@ fn memory(history: &mut History) -> Option<Item> {
     let used = total.saturating_sub(number("MemAvailable:")?) as f64 / 1048576.;
     let value = format!("{used:.1} / {:.1} GiB", total as f64 / 1048576.);
     Some(
-        Item::new(format!("RAM {used:.1}G"), Tone::Normal)
+        Item::new(format!("🧠 {used:.1}G"), Tone::Normal)
             .preview(history.record("Memory", value, used)),
     )
 }

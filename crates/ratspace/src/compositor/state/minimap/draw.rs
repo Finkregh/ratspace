@@ -9,10 +9,7 @@ struct Canvas<'a> {
 
 impl Canvas<'_> {
     fn fill(&mut self, x: i32, y: i32, w: i32, h: i32, [r, g, b]: Color) {
-        self.paint_rect(x, y, w, h, [r, g, b, 255]);
-    }
-
-    fn paint_rect(&mut self, x: i32, y: i32, w: i32, h: i32, pixel: [u8; 4]) {
+        let pixel = [r, g, b, 255];
         let start = x.max(0);
         let end = (x + w).min(self.width);
         if start >= end {
@@ -97,22 +94,15 @@ impl Minimap {
             };
             for tile in &scene.tiles {
                 let r = tile.rect;
-                // Smithay expects premultiplied RGBA. Keep the gaps transparent.
-                let alpha = if tile.active { 196 } else { 168 };
-                let [red, g, b] = blend(bg, tile.color, if tile.active { 36 } else { 12 })
-                    .map(|c| (u16::from(c) * alpha / 255) as u8);
-                canvas.paint_rect(
-                    r.loc.x,
-                    r.loc.y,
-                    r.size.w,
-                    r.size.h,
-                    [red, g, b, alpha as u8],
-                );
+                let fill = blend(bg, tile.color, if tile.active { 36 } else { 12 });
+                canvas.fill(r.loc.x, r.loc.y, r.size.w, r.size.h, fill);
                 canvas.outline(r, unit, tile.color);
             }
             for (i, tab) in scene.tabs.iter().enumerate() {
                 let Some(x) = tab.center else { continue };
-                canvas.label(tab.number, x + 1, unit + 1, bg);
+                let digit = unit + 1;
+                let width = (tab.number.max(1).ilog10() as i32 * 4 + 5) * digit;
+                canvas.fill(x - width / 2, height - 7 * digit, width, 7 * digit, bg);
                 canvas.label(
                     tab.number,
                     x,
