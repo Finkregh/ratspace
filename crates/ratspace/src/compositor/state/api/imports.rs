@@ -6,6 +6,8 @@ mod review;
 mod saved;
 mod snapshot;
 mod spawn;
+mod suspend;
+pub(super) use suspend::SuspendClock;
 
 use super::{Kind, PaneId, State, Value, json};
 use crate::session::profiles::{self, Profiles};
@@ -328,11 +330,15 @@ impl State {
                 Ok(())
             }
             Message::Offline | Message::Replaced => {
+                let restarted = matches!(message, Message::Replaced);
+                let refreshing = c.refreshing && !restarted;
                 c.sender = None;
                 c.follow_new = None;
                 let pending = !c.launches.is_empty();
                 c.launches.clear();
-                c.forwards.clear();
+                if !refreshing {
+                    c.forwards.clear();
+                }
                 c.visible.clear();
                 c.focus = None;
                 c.ports.clear();
@@ -353,19 +359,22 @@ impl State {
                     }
                 }
                 self.queue_terminal_redraw();
-                self.notify(
-                    Kind::Warning,
-                    if matches!(message, Message::Replaced) {
-                        "Session restarted. Retry in Remotes"
-                    } else {
-                        "Workspace offline"
-                    },
-                    &key,
-                    None,
-                );
+                if !refreshing {
+                    self.notify(
+                        Kind::Warning,
+                        if restarted {
+                            "Session restarted. Retry in Remotes"
+                        } else {
+                            "Workspace offline"
+                        },
+                        &key,
+                        None,
+                    );
+                }
                 Ok(())
             }
             Message::Resumed(sender, meta, caps) => {
+                c.refreshing = false;
                 c.capabilities = caps;
                 if c.clipboard {
                     let _ = sender.send(ratspace_protocol::Kind::Clipboard, 0, &true);
@@ -666,6 +675,13 @@ impl State {
     }
 
     pub(super) fn update_subscriptions(&mut self) {
+        if self.api.suspend.resumed() {
+            for (key, connection) in &mut self.api.imports {
+                if !key.starts_with("local:") {
+                    let _ = connection.refresh();
+                }
+            }
+        }
         let Some(mux) = &self.multiplexer else { return };
         let focused = self
             .focused_pane_id()

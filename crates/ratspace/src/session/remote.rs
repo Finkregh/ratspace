@@ -164,6 +164,7 @@ pub(crate) struct Connection {
     pub launches: Vec<Launch>,
     socket: Arc<Mutex<Option<UnixStream>>>,
     pub sender: Option<Sender>,
+    pub refreshing: bool,
     pub generation: String,
     pub visible: Vec<u64>,
     pub focus: Option<u64>,
@@ -260,9 +261,25 @@ impl Connection {
 
     pub fn reconnect(&self) -> Result<()> {
         ensure!(self.sender.is_none(), "already connected");
-        self.stop
-            .try_send(true)
-            .map_err(|_| anyhow::anyhow!("reconnect pending or session replaced"))
+        self.wake_reader()
+    }
+
+    fn wake_reader(&self) -> Result<()> {
+        match self.stop.try_send(true) {
+            Ok(()) | Err(mpsc::TrySendError::Full(_)) => Ok(()),
+            Err(mpsc::TrySendError::Disconnected(_)) => bail!("Retry the session in Remotes"),
+        }
+    }
+
+    /// A transport can look connected long after the network disappeared.
+    /// Wake the existing reader, keeping its transport and session identity pinned.
+    pub fn refresh(&mut self) -> Result<()> {
+        self.wake_reader()?;
+        if self.sender.is_some() {
+            self.refreshing = true;
+            self.interrupt();
+        }
+        Ok(())
     }
 
     pub fn start(opened: Opened, tx: channel::Sender<Dispatch>) -> Result<Self> {
@@ -315,6 +332,7 @@ impl Connection {
             launches: Vec::new(),
             socket: socket.clone(),
             sender: client.as_ref().map(|c| c.sender.clone()),
+            refreshing: false,
             generation: meta.generation.clone(),
             visible: vec![],
             focus: None,
@@ -361,16 +379,20 @@ impl Connection {
                         delay = Duration::from_secs(1);
                     }
                     loop {
-                        if !matches!(
-                            rx.recv_timeout(delay),
-                            Ok(true) | Err(mpsc::RecvTimeoutError::Timeout)
-                        ) {
-                            return;
+                        match rx.recv_timeout(delay) {
+                            Ok(true) => delay = Duration::ZERO,
+                            Err(mpsc::RecvTimeoutError::Timeout) => {}
+                            _ => return,
                         }
                         delay = (delay * 2).clamp(Duration::from_secs(1), Duration::from_secs(30));
                         let Ok(next) = Opened::with_transport(&key, paired) else {
                             continue;
                         };
+                        // A retry requested during a successful dial is already satisfied.
+                        match rx.try_recv() {
+                            Ok(true) | Err(mpsc::TryRecvError::Empty) => {}
+                            _ => return,
+                        }
                         if next.meta.generation != generation {
                             send(Message::Replaced);
                             return;

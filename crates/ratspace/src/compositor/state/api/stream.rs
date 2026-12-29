@@ -341,6 +341,8 @@ impl State {
     pub(in crate::compositor) fn publish_streams(&mut self, now: Instant) -> Option<Instant> {
         if !self.api.imports.is_empty() {
             self.update_subscriptions();
+        } else {
+            self.api.suspend = Default::default();
         }
         if self.api.peers.is_empty() {
             return None;

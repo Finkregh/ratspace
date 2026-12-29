@@ -52,6 +52,7 @@ pub(super) struct WorkspaceApi {
     profile_watch: Option<notify::RecommendedWatcher>,
     dispatch: Option<channel::Sender<server::Dispatch>>,
     imports: FxHashMap<String, crate::session::remote::Connection>,
+    suspend: imports::SuspendClock,
     pending_return_hint: Option<String>,
     costs: crate::api::cost::Ledger,
     ports: ports::Router,
