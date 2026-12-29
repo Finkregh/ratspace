@@ -126,15 +126,22 @@ Shortcuts use unshifted characters. On AZERTY, rebind the tab shortcuts to the s
 
 ## Status bar
 
-Hold <kbd>Super</kbd> for tab numbers or <kbd>Super</kbd>+<kbd>Shift</kbd> for the full bar.
-Use [i3status](https://i3wm.org/docs/i3status.html) or any [i3bar-compatible](https://i3wm.org/docs/i3bar-protocol.html) command.
+Ratspace includes Spacebar. Click or scroll over a tab to switch, click an activity to focus its pane or hold the leader for details.
 
 ```toml
 [bar]
-command = ["i3status"]
-position = "bottom"
-font_size = 18.0
+visibility = "always"
+position = "top"
+
+[spacebar]
+left = ["tabs", "session", "remotes"]
+center = ["activity"]
+right = ["network", "volume", "battery", "clock"]
 ```
+
+Choose `always` to reserve space, `auto` to reveal the bar at the screen edge, `leader` to show it while holding the leader or `hidden` to disable it. Fullscreen hides the bar.
+
+Add `command = ["waybar"]` or `command = ["i3status"]` under `[bar]` to replace Spacebar. See [Spacebar settings](https://github.com/orhun/ratspace/tree/main/crates/spacebar) for modules, colors and standalone use.
 
 ## Animations
 
