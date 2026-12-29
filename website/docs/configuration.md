@@ -46,6 +46,7 @@ The [terminal viewer](remotes.md#from-an-ssh-terminal) uses <kbd>Alt</kbd> by de
 | <kbd>Shift</kbd> + <kbd>C</kbd> in Space | [Connect or disconnect panes](components.md#connect-panes) with the keyboard |
 | <kbd>Shift</kbd> + <kbd>F</kbd> in Space | Fit the connected workflow or restore the previous view |
 | <kbd>S</kbd> in Space | [Draw a snapshot](snapshots.md) |
+| <kbd>Shift</kbd> + <kbd>L</kbd> | [Lock the screen](#screen-lock) |
 | <kbd>Shift</kbd> + <kbd>D</kbd> | Detach from your [session](sessions.md) |
 | <kbd>Shift</kbd> + <kbd>R</kbd> | Reconnect the focused pane's [remote session](remotes.md) (`ReconnectRemote`) |
 
@@ -136,6 +137,22 @@ options = "caps:escape" # map Caps Lock to Escape, or e.g. "ctrl:nocaps,compose:
 ```
 
 Shortcuts use unshifted characters. On AZERTY, rebind the tab shortcuts to the symbols on the number row.
+
+## Screen lock
+
+Press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> in either view. Start typing to show the password prompt. Press <kbd>Enter</kbd> to unlock with your local Linux password or <kbd>Esc</kbd> to clear it.
+
+```toml
+[spacelock]
+idle_seconds = 300   # 0 turns off automatic locking
+animation = "random" # warp, aurora, rain or random
+```
+
+To change the shortcut, edit the `LockScreen` entry in `[bindings.multiplexer].keys`. If you maintain your own list, add `{ key = "l", with = "shift", action = "LockScreen" }`. In Space, use <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>→</kbd> to move a pane right.
+
+The lock covers the local Ratspace display. In a window it covers only that window. Other connected devices keep their own access. On a TTY, launch with `exec ratspace` to avoid leaving a signed-in shell underneath.
+
+Spacelock uses PAM (`/etc/pam.d/spacelock` or the system `login` policy) and supports one password prompt. Check your policy before enabling automatic locking on a system that requires a second factor.
 
 ## Status bar
 

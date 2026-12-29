@@ -14,11 +14,11 @@ Ratspace is a Wayland desktop for Linux with a built-in terminal multiplexer. A 
 cargo install ratspace
 ```
 
-TTY support is on by default. Cargo needs the development libraries for libinput, libseat and libudev.
+TTY support is on by default. Cargo needs the development libraries for libinput, libseat, libudev and PAM (`libpam0g-dev` on Debian or Ubuntu).
 
 **[Release binary](https://github.com/orhun/ratspace/releases)** (x86-64 Linux, when available)
 
-Install the libseat and libinput runtime libraries first, even on a headless server.
+Install the libseat, libinput and PAM runtime libraries first, even on a headless server.
 
 ```sh
 curl -fsSLO https://ratspace.io/install.sh && sh install.sh
