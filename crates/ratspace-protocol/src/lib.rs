@@ -162,7 +162,7 @@ impl Packet {
         }
         let compressed;
         let mut data = &self.bytes;
-        if size >= 512 {
+        if size >= 512 && worth_compressing(self.kind, data) {
             compressed = lz4_flex::block::compress(data);
             if compressed.len() < size {
                 data = &compressed;
@@ -177,6 +177,22 @@ impl Packet {
         out.write_all(data)?;
         out.flush()
     }
+}
+
+// Bulk reads often carry PNGs or archives. Sample three windows before
+// allocating a second full block. Keep compressing mixed and small frames.
+fn worth_compressing(kind: Kind, data: &[u8]) -> bool {
+    if kind != Kind::SourceReply || data.len() < 128 * 1024 {
+        return true;
+    }
+    const N: usize = 1024;
+    let mut scratch = [0; lz4_flex::block::get_maximum_output_size(N)];
+    [0, data.len() / 2, data.len() - N]
+        .into_iter()
+        .any(|offset| {
+            lz4_flex::block::compress_into(&data[offset..offset + N], &mut scratch)
+                .is_ok_and(|size| size < N)
+        })
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
