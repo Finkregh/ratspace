@@ -427,7 +427,7 @@ const remoteSteps = {
   named: [['', 'Restart example', 'online']]
 }
 pane('remotes', 'online', state => remoteSteps[state], (lines, state, draw) => {
-  // The picker centers its tree and adds a wordmark in taller panes.
+  // The picker centers its tree at each width.
   const row = label => lines.find(line => line.textContent.includes(label))
   if (state === 'online') {
     clickable(row('work'), () => draw('tabs'))

@@ -181,7 +181,7 @@ impl Book {
                 .count();
             let text = workspace.normalize(row[x..x + n].iter().map(|c| c.symbol()).collect());
 
-            let text = if cell.bg == Color::Rgb(22, 31, 46) || cell.bg == Color::Reset {
+            let text = if cell.bg == Color::Rgb(17, 24, 39) || cell.bg == Color::Reset {
                 text.trim_end()
             } else {
                 &text
