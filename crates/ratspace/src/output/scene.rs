@@ -27,6 +27,8 @@ smithay::backend::renderer::element::render_elements! {
     Beam=smithay::backend::renderer::element::solid::SolidColorRenderElement,
     Terminal=MemoryRenderBufferRenderElement<R>,
     Window=RelocateRenderElement<crate::compositor::state::PaneWindowRenderElement<R>>,
+    ZoomTerminal=RescaleRenderElement<MemoryRenderBufferRenderElement<R>>,
+    ZoomWindow=RescaleRenderElement<crate::compositor::state::PaneWindowRenderElement<R>>,
     Thumbnail=Thumbnail<R>,
     Session=TextureRenderElement<<R as RendererSuper>::TextureId>,
     Layer=smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement<R>,
@@ -69,6 +71,14 @@ where
         state.tab_transition()
     };
     let incoming_offset = transition.map_or(0, |(_, _, _, incoming)| incoming);
+    // Transform only the content. The pointer, notifications and panels stay fixed.
+    let zoom = state.fullscreen_zoom();
+    let terminal = |element| match zoom {
+        Some((anchor, factor)) => {
+            OutputElement::ZoomTerminal(RescaleRenderElement::from_element(element, anchor, factor))
+        }
+        None => OutputElement::Terminal(element),
+    };
     let memory = state.terminal_pixels();
     let gpu = state.gpu_frame();
     let terminal_element = if memory.is_some() || gpu.is_some() {
@@ -130,7 +140,7 @@ where
             ))
         } else {
             let terminal_pixels = memory.context("missing terminal pixels")?;
-            Some(OutputElement::Terminal(
+            Some(terminal(
                 MemoryRenderBufferRenderElement::from_buffer(
                     renderer,
                     position,
@@ -386,6 +396,11 @@ where
     }
     // Application surfaces render above their pane terminals.
     elements.extend(app_elements.into_iter().map(|element| {
+        if let Some((anchor, factor)) = zoom {
+            return OutputElement::ZoomWindow(RescaleRenderElement::from_element(
+                element, anchor, factor,
+            ));
+        }
         OutputElement::Window(RelocateRenderElement::from_element(
             element,
             (incoming_offset, 0),
@@ -396,7 +411,7 @@ where
         state
             .render_font_layers(renderer, incoming_offset, false)?
             .into_iter()
-            .map(OutputElement::Terminal),
+            .map(terminal),
     );
     elements.extend(meteor);
     elements.extend(terminal_element);

@@ -3949,6 +3949,21 @@ fn app_fullscreen_requests_and_shortcuts_restore_the_split_in_both_views() {
 }
 
 #[test]
+fn fullscreen_presents_intermediate_frames_in_both_directions() {
+    let home = Home::new();
+    home.config("compositor.animations.window_ms = 600\nbar.command = []");
+    let peer = Viewer::attach(&home.run(&["open", "work", "--size", "800x480"]));
+    for _ in 0..2 {
+        peer.shortcut(52, false); // Super+Z
+        for _ in 0..3 {
+            peer.send(json!("Ready"));
+            let frame = peer.receive().0;
+            assert!(frame["Frame"]["damage"].is_array(), "{frame}");
+        }
+    }
+}
+
+#[test]
 fn fullscreen_component_restores_its_size_and_position() {
     let home = Home::new();
     home.config("compositor.animations.enabled = false\nbar.command = []");

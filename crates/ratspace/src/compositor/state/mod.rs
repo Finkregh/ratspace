@@ -176,6 +176,7 @@ pub(crate) struct State {
     /// Current application keyboard focus, or none while typing into the shell.
     app_focus: Option<WlSurface>,
     fullscreen: Option<fullscreen::Fullscreen>,
+    fullscreen_zoom: Option<fullscreen::Zoom>,
     /// Panes whose terminal is shown instead of their graphical windows.
     terminal_visible_panes: HashSet<PaneId>,
     window_fade: Option<WindowFade>,
@@ -509,6 +510,7 @@ impl State {
             pty_reapers: Vec::new(),
             app_focus: None,
             fullscreen: None,
+            fullscreen_zoom: None,
             terminal_visible_panes: HashSet::new(),
             window_fade: None,
             pointer_location: None,
@@ -642,6 +644,7 @@ impl State {
         self.pane_animations.clear();
         self.floating_exit = None;
         self.tab_transition = None;
+        self.fullscreen_zoom = None;
         self.pending_pane_geometry = None;
         self.dragged_pane = None;
         self.resize_drag = None;
@@ -923,6 +926,7 @@ impl State {
         self.bar_key = None;
         self.pane_repeat = None;
         self.tab_transition = None;
+        self.fullscreen_zoom = None;
         self.pane_animations.clear();
         self.pending_pane_geometry = None;
         self.window_fade = None;

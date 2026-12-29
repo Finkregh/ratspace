@@ -924,12 +924,7 @@ impl State {
                 }
             }
             Some(MultiplexerAction::TogglePaneFullscreen) => {
-                let result = if self.fullscreen.is_some() {
-                    self.exit_fullscreen()
-                } else {
-                    self.enter_fullscreen()
-                };
-                if let Err(error) = result {
+                if let Err(error) = self.set_pane_fullscreen(self.fullscreen.is_none()) {
                     self.stop_with_error(error.context("toggle pane fullscreen"));
                 }
             }

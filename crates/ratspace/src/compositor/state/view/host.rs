@@ -469,6 +469,7 @@ impl State {
         self.pane_animations.clear();
         self.floating_exit = None;
         self.tab_transition = None;
+        self.fullscreen_zoom = None;
         self.window_fade = None;
         if self.space.visible
             && let Err(e) = self.animate_space()

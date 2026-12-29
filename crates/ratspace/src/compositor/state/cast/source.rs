@@ -63,6 +63,7 @@ impl Source {
                     return Gone;
                 }
                 if state.tab_transition.is_some()
+                    || state.fullscreen_zoom.is_some()
                     || state.space.transition.is_some()
                     || state.window_fade.is_some()
                     || !state.pane_animations.is_empty()
