@@ -294,6 +294,9 @@ impl WindowFade {
     }
 }
 
+type TabPaneBounds = ((i32, i32), Size<i32, Logical>);
+type TabTransitionWindow = (WlSurface, TabPaneBounds, bool);
+
 struct TabTransition {
     clock: Animation,
     direction: isize,
@@ -301,7 +304,7 @@ struct TabTransition {
     font_layers: Vec<super::renderer::FontLayer>,
     cell_pixels: (usize, usize),
     source_size: (f64, f64),
-    windows: Vec<(WlSurface, ((i32, i32), Size<i32, Logical>), bool)>,
+    windows: Vec<TabTransitionWindow>,
 }
 
 struct Splash {
