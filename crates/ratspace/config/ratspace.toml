@@ -111,13 +111,28 @@ remote_colors = true
 [spacebar.activity]
 max_length = 40
 
+# Set warning = 0 to disable a warning or override its color with warning_color.
+[spacebar.cpu]
+warning = 90 # percent used
+# warning_color = "#f6c453"
+
+[spacebar.memory]
+warning = 90 # percent used
+
+[spacebar.temperature]
+warning = 80 # °C
+
 [spacebar.battery]
 format = "{icon} {percent}% {remaining}"
-warning = 20
+warning = 20 # percent remaining
 
 [spacebar.disk]
 paths = ["/"]
 format = "{path} {available} free"
+warning = 5 # percent free
+
+[spacebar.volume]
+warning = 101 # percent
 
 [spacebar.clock]
 format = "%d-%m-%Y %H:%M:%S"

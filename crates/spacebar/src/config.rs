@@ -15,6 +15,10 @@ pub struct Settings {
     pub theme: Theme,
     pub tabs: Tabs,
     pub clock: Clock,
+    pub cpu: Gauge<90>,
+    pub memory: Gauge<90>,
+    pub temperature: Gauge<80>,
+    pub volume: Volume,
     pub battery: Battery,
     pub disk: Disk,
     pub activity: Activity,
@@ -58,6 +62,10 @@ impl Default for Settings {
             theme: Theme::default(),
             tabs: Tabs::default(),
             clock: Clock::default(),
+            cpu: Gauge::default(),
+            memory: Gauge::default(),
+            temperature: Gauge::default(),
+            volume: Gauge::default(),
             battery: Battery::default(),
             disk: Disk::default(),
             activity: Activity::default(),
@@ -158,10 +166,29 @@ impl Default for Clock {
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default = "Default::default", deny_unknown_fields)]
+pub struct Gauge<const DEFAULT: u16> {
+    pub warning: u16,
+    pub warning_color: Option<String>,
+}
+
+pub type Volume = Gauge<101>;
+
+impl<const DEFAULT: u16> Default for Gauge<DEFAULT> {
+    fn default() -> Self {
+        Self {
+            warning: DEFAULT,
+            warning_color: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Battery {
     pub format: String,
     pub warning: u8,
+    pub warning_color: Option<String>,
 }
 
 impl Default for Battery {
@@ -169,6 +196,7 @@ impl Default for Battery {
         Self {
             format: "{icon} {percent}% {remaining}".into(),
             warning: 20,
+            warning_color: None,
         }
     }
 }
@@ -177,6 +205,8 @@ impl Default for Battery {
 #[serde(default, deny_unknown_fields)]
 pub struct Disk {
     pub paths: Vec<String>,
+    pub warning: u8,
+    pub warning_color: Option<String>,
     pub format: String,
 }
 
@@ -184,6 +214,8 @@ impl Default for Disk {
     fn default() -> Self {
         Self {
             paths: names("/"),
+            warning: 5,
+            warning_color: None,
             format: "{path} {available} free".into(),
         }
     }
@@ -299,10 +331,27 @@ impl Settings {
         ] {
             rgb(color)?;
         }
-        ensure!(
-            self.battery.warning <= 100 && self.activity.max_length > 0,
-            "invalid warning threshold or activity length"
-        );
+        for (name, color) in [
+            ("battery", &self.battery.warning_color),
+            ("disk", &self.disk.warning_color),
+            ("cpu", &self.cpu.warning_color),
+            ("memory", &self.memory.warning_color),
+            ("temperature", &self.temperature.warning_color),
+            ("volume", &self.volume.warning_color),
+        ] {
+            if let Some(color) = color {
+                rgb(color).with_context(|| format!("invalid {name}.warning_color"))?;
+            }
+        }
+        for (name, percent) in [
+            ("battery", u16::from(self.battery.warning)),
+            ("disk", u16::from(self.disk.warning)),
+            ("cpu", self.cpu.warning),
+            ("memory", self.memory.warning),
+        ] {
+            ensure!(percent <= 100, "{name}.warning must be between 0 and 100");
+        }
+        ensure!(self.activity.max_length > 0, "invalid activity length");
         ensure!(
             !chrono::format::StrftimeItems::new(&self.clock.format)
                 .any(|i| i == chrono::format::Item::Error),
@@ -368,6 +417,12 @@ mod tests {
             "clock.format = '%Q'",
             "theme.accent = 'λ'",
             "theme.height = 0",
+            "battery.warning = 101",
+            "disk.warning = 101",
+            "cpu.warning = 101",
+            "memory.warning = 101",
+            "volume.warning_color = 'red'",
+            "temperature.warning_color = '#abc'",
         ] {
             assert!(Settings::from_path(None, toml::from_str(text).unwrap()).is_err());
         }

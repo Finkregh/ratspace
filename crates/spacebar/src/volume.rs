@@ -1,6 +1,7 @@
 //! Listen for default sink changes on PulseAudio or PipeWire's Pulse socket.
 use super::{
     Item, Tone, Update,
+    config::Volume,
     preview::{Meter, Preview},
 };
 use anyhow::{Context, Result};
@@ -38,7 +39,15 @@ fn connect() -> Result<(BufReader<UnixStream>, u16)> {
     Ok((io, version))
 }
 
-fn watch(tx: &SyncSender<Update>) -> Result<()> {
+fn tone(cfg: &Volume, percent: u16, muted: bool) -> Tone {
+    if muted {
+        Tone::Normal
+    } else {
+        cfg.tone(f64::from(percent))
+    }
+}
+
+fn watch(tx: &SyncSender<Update>, cfg: &Volume) -> Result<()> {
     let (mut events, v) = connect()?;
     p::write_command_message(
         events.get_mut(),
@@ -78,6 +87,7 @@ fn watch(tx: &SyncSender<Update>) -> Result<()> {
         } else {
             format!("♪ {percent}%")
         };
+        let tone = tone(cfg, percent, sink.muted);
         let meter = Meter {
             name: if sink.muted {
                 "Volume · muted"
@@ -92,16 +102,14 @@ fn watch(tx: &SyncSender<Update>) -> Result<()> {
                 .unwrap_or_else(|| "Default output".into()),
             tone: if sink.muted {
                 Tone::Muted
-            } else if percent > 100 {
-                Tone::Warning
             } else {
-                Tone::Accent
+                tone.highlight()
             },
         };
         if tx
             .send(Update::Module(
                 "volume".into(),
-                Some(Item::new(text, Tone::Normal).preview(Preview::Meters(vec![meter]))),
+                Some(Item::new(text, tone).preview(Preview::Meters(vec![meter]))),
             ))
             .is_err()
         {
@@ -111,11 +119,11 @@ fn watch(tx: &SyncSender<Update>) -> Result<()> {
     }
 }
 
-pub fn start(tx: SyncSender<Update>) -> std::io::Result<()> {
+pub fn start(tx: SyncSender<Update>, cfg: Volume) -> std::io::Result<()> {
     thread::Builder::new()
         .name("spacebar-volume".into())
         .spawn(move || {
-            while watch(&tx).is_err() {
+            while watch(&tx, &cfg).is_err() {
                 if tx.send(Update::Module("volume".into(), None)).is_err() {
                     break;
                 }
@@ -123,4 +131,12 @@ pub fn start(tx: SyncSender<Update>) -> std::io::Result<()> {
             }
         })?;
     Ok(())
+}
+
+#[test]
+fn muted_output_does_not_warn() {
+    let cfg = Volume::default();
+    assert_eq!(tone(&cfg, 100, false), Tone::Normal);
+    assert_eq!(tone(&cfg, 101, false), Tone::Warning);
+    assert_eq!(tone(&cfg, 101, true), Tone::Normal);
 }

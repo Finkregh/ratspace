@@ -39,6 +39,16 @@ fn remaining(path: &Path) -> Option<String> {
         .then(|| format!("{}h{:02}", minutes / 60, minutes % 60))
 }
 
+fn battery_tone(cfg: &Settings, percent: u8, charging: bool) -> Tone {
+    if charging {
+        Tone::Success
+    } else if cfg.battery.warning > 0 && percent <= cfg.battery.warning {
+        Tone::warning(cfg.battery.warning_color.as_deref())
+    } else {
+        Tone::Normal
+    }
+}
+
 fn battery(cfg: &Settings) -> Option<Item> {
     let path = first_device("/sys/class/power_supply", |p| {
         read(p, "type").as_deref() == Some("Battery")
@@ -59,16 +69,7 @@ fn battery(cfg: &Settings) -> Option<Item> {
         .format
         .replace("{percent}", &percent.to_string())
         .replace("{remaining}", time.as_deref().unwrap_or(""));
-    let mut item = Item::new(
-        text.trim(),
-        if percent <= cfg.battery.warning && !charging {
-            Tone::Warning
-        } else if charging {
-            Tone::Success
-        } else {
-            Tone::Normal
-        },
-    );
+    let mut item = Item::new(text.trim(), battery_tone(cfg, percent, charging));
     if let Some((before, _)) = item.text.split_once("{icon}") {
         item.battery = Some(super::BatteryMeter {
             column: unicode_width::UnicodeWidthStr::width(before) as u16,
@@ -79,11 +80,7 @@ fn battery(cfg: &Settings) -> Option<Item> {
     }
     let state = status.unwrap_or_else(|| "Battery".to_owned());
     let caption = time.map_or_else(|| state.clone(), |t| format!("{state} · {t} left"));
-    let tone = if item.tone == Tone::Normal {
-        Tone::Accent
-    } else {
-        item.tone
-    };
+    let tone = item.tone.highlight();
     Some(item.preview(Preview::Meters(vec![Meter {
         name: "Battery".into(),
         percent: percent.into(),
@@ -100,8 +97,13 @@ fn capacity(bytes: u64) -> String {
     }
 }
 
+fn disk_warning(cfg: &Settings, available: u64, total: u64) -> bool {
+    cfg.disk.warning > 0
+        && u128::from(available) * 100 <= u128::from(total) * u128::from(cfg.disk.warning)
+}
+
 fn disk(cfg: &Settings) -> Option<Item> {
-    let mut low = false;
+    let mut tone = Tone::Normal;
     let mut labels = Vec::new();
     let mut meters = Vec::new();
     for path in &cfg.disk.paths {
@@ -118,8 +120,10 @@ fn disk(cfg: &Settings) -> Option<Item> {
             format!("{}M", bytes >> 20)
         };
         let used = 100 * stats.f_blocks.saturating_sub(stats.f_bfree) / stats.f_blocks;
-        let warning = stats.f_bavail < stats.f_blocks / 20;
-        low |= warning;
+        let warning = disk_warning(cfg, stats.f_bavail, stats.f_blocks);
+        if warning {
+            tone = Tone::warning(cfg.disk.warning_color.as_deref());
+        }
         if meters.len() < 3 {
             meters.push(Meter {
                 name: format!("Disk · {path}"),
@@ -129,7 +133,7 @@ fn disk(cfg: &Settings) -> Option<Item> {
                     capacity(bytes),
                     capacity(stats.f_blocks.saturating_mul(stats.f_frsize))
                 ),
-                tone: if warning { Tone::Warning } else { Tone::Accent },
+                tone: if warning { tone } else { Tone::Accent },
             });
         }
         labels.push(
@@ -140,13 +144,8 @@ fn disk(cfg: &Settings) -> Option<Item> {
                 .replace("{path}", path),
         );
     }
-    (!labels.is_empty()).then(|| {
-        Item::new(
-            labels.join("  "),
-            if low { Tone::Warning } else { Tone::Normal },
-        )
-        .preview(Preview::Meters(meters))
-    })
+    (!labels.is_empty())
+        .then(|| Item::new(labels.join("  "), tone).preview(Preview::Meters(meters)))
 }
 
 #[derive(Default)]
@@ -157,7 +156,7 @@ struct Samples {
     temperature: History,
 }
 
-fn cpu(samples: &mut Samples) -> Option<Item> {
+fn cpu(cfg: &Settings, samples: &mut Samples) -> Option<Item> {
     let raw = fs::read_to_string("/proc/stat").ok()?;
     let values = raw
         .lines()
@@ -174,13 +173,14 @@ fn cpu(samples: &mut Samples) -> Option<Item> {
     let delta = total.saturating_sub(a).max(1);
     let usage = 100. * delta.saturating_sub(idle.saturating_sub(b)) as f64 / delta as f64;
     let value = format!("{usage:.0}%");
+    let tone = cfg.cpu.tone(usage.round_ties_even());
     Some(
-        Item::new(format!("CPU {value}"), Tone::Normal)
-            .preview(samples.cpu.record("CPU", value, usage)),
+        Item::new(format!("CPU {value}"), tone)
+            .preview(samples.cpu.record("CPU", value, usage, tone)),
     )
 }
 
-fn memory(history: &mut History) -> Option<Item> {
+fn memory(cfg: &Settings, history: &mut History) -> Option<Item> {
     let data = fs::read_to_string("/proc/meminfo").ok()?;
     let number = |key: &str| {
         data.lines()
@@ -191,11 +191,13 @@ fn memory(history: &mut History) -> Option<Item> {
             .ok()
     };
     let total = number("MemTotal:")?;
-    let used = total.saturating_sub(number("MemAvailable:")?) as f64 / 1048576.;
+    let used = total.saturating_sub(number("MemAvailable:")?) as f64;
+    let tone = cfg.memory.tone(100. * used / total.max(1) as f64);
+    let used = used / 1048576.;
     let value = format!("{used:.1} / {:.1} GiB", total as f64 / 1048576.);
     Some(
-        Item::new(format!("🧠 {used:.1}G"), Tone::Normal)
-            .preview(history.record("Memory", value, used)),
+        Item::new(format!("🧠 {used:.1}G"), tone)
+            .preview(history.record("Memory", value, used, tone)),
     )
 }
 
@@ -287,8 +289,8 @@ fn sample(
         )));
     }
     match name {
-        "cpu" => cpu(samples),
-        "memory" => memory(&mut samples.memory),
+        "cpu" => cpu(cfg, samples),
+        "memory" => memory(cfg, &mut samples.memory),
         "disk" => disk(cfg),
         "battery" => battery(cfg),
         "network" => {
@@ -332,11 +334,13 @@ fn sample(
             let path = first_device("/sys/class/thermal", |p| p.join("temp").exists())?;
             let degrees = read(&path, "temp")?.parse::<i32>().ok()? as f64 / 1000.;
             let value = format!("{degrees:.0}°C");
+            let tone = cfg.temperature.tone(degrees.round_ties_even());
             Some(
-                Item::new(&value, Tone::Normal).preview(samples.temperature.record(
+                Item::new(&value, tone).preview(samples.temperature.record(
                     "Temperature",
                     value,
                     degrees,
+                    tone,
                 )),
             )
         }
@@ -411,7 +415,7 @@ pub fn start(
             })?;
     }
     if cfg.has("volume") {
-        super::volume::start(tx.clone())?;
+        super::volume::start(tx.clone(), cfg.volume.clone())?;
     }
     if jobs.is_empty() {
         return Ok(());
@@ -439,4 +443,46 @@ pub fn start(
             }
         })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn warnings_follow_thresholds_and_widget_colors() {
+        let cfg = Settings::from_path(
+            None,
+            toml::from_str(
+                r##"
+            cpu.warning_color = "#12ab34"
+            memory.warning = 75
+            temperature.warning = 0
+            battery.warning = 10
+            disk.warning = 15
+        "##,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(cfg.cpu.tone(89.), Tone::Normal);
+        assert_eq!(cfg.cpu.tone(90.), Tone::Color([0x12, 0xab, 0x34]));
+        assert_eq!(cfg.memory.tone(74.9), Tone::Normal);
+        assert_eq!(cfg.memory.tone(75.), Tone::Warning);
+        assert_eq!(cfg.temperature.tone(100.), Tone::Normal);
+        assert_eq!(battery_tone(&cfg, 11, false), Tone::Normal);
+        assert_eq!(battery_tone(&cfg, 10, false), Tone::Warning);
+        assert_eq!(battery_tone(&cfg, 10, true), Tone::Success);
+        assert!(disk_warning(&cfg, 3, 20));
+        assert!(!disk_warning(&cfg, 4, 20));
+    }
+
+    #[test]
+    fn zero_disables_low_resource_warnings_even_when_empty() {
+        let mut cfg = Settings::default();
+        cfg.battery.warning = 0;
+        cfg.disk.warning = 0;
+        assert_eq!(battery_tone(&cfg, 0, false), Tone::Normal);
+        assert!(!disk_warning(&cfg, 0, u64::MAX));
+    }
 }

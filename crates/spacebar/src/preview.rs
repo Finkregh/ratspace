@@ -31,6 +31,7 @@ pub(super) enum Preview {
         name: &'static str,
         value: String,
         points: Vec<(f64, f64)>,
+        tone: Tone,
     },
     List(String, Vec<String>),
     Detail(String, String),
@@ -40,7 +41,13 @@ pub(super) enum Preview {
 pub(super) struct History(VecDeque<(Instant, f64)>);
 
 impl History {
-    pub fn record(&mut self, name: &'static str, value: String, sample: f64) -> Preview {
+    pub fn record(
+        &mut self,
+        name: &'static str,
+        value: String,
+        sample: f64,
+        tone: Tone,
+    ) -> Preview {
         let now = Instant::now();
         // Keep real time on the horizontal axis, including slower sensors.
         while self.0.len() >= 31
@@ -61,6 +68,7 @@ impl History {
             name,
             value,
             points,
+            tone: tone.highlight(),
         }
     }
 }
@@ -144,7 +152,9 @@ impl Preview {
                 name,
                 value,
                 points,
+                tone,
             } => {
+                let accent = color(*tone);
                 heading(buf, 0, name, value, accent);
                 let (min, max) = points
                     .iter()
@@ -238,7 +248,7 @@ mod tests {
         history
             .0
             .push_back((Instant::now() - Duration::from_secs(65), 99.));
-        let first = history.record("CPU", "0%".into(), 0.);
+        let first = history.record("CPU", "0%".into(), 0., Tone::Normal);
         assert_eq!(history.0.len(), 1);
         assert!(
             render(&first)
@@ -247,9 +257,29 @@ mod tests {
                 .any(|cell| cell.symbol() == "•")
         );
         for _ in 0..50 {
-            history.record("CPU", "0%".into(), 0.);
+            history.record("CPU", "0%".into(), 0., Tone::Normal);
         }
         assert_eq!(history.0.len(), 31);
+    }
+
+    #[test]
+    fn trend_uses_the_warning_color_for_the_value_and_chart() {
+        let tone = Tone::Color([42, 24, 42]);
+        let preview = History::default().record("CPU", "95%".into(), 95., tone);
+        let (width, height) = preview.size();
+        let mut buf = Buffer::empty(Rect::new(0, 0, width, height));
+        preview.paint(
+            &mut buf,
+            |t| if t == tone { Color::Red } else { Color::Yellow },
+            Color::Black,
+        );
+        for symbol in ["%", "•"] {
+            assert!(
+                buf.content
+                    .iter()
+                    .any(|cell| cell.symbol() == symbol && cell.fg == Color::Red)
+            );
+        }
     }
 
     #[test]

@@ -35,6 +35,32 @@ enum Tone {
     Color([u8; 3]),
 }
 
+impl Tone {
+    fn warning(color: Option<&str>) -> Self {
+        color
+            .and_then(|c| rgb(c).ok())
+            .map_or(Self::Warning, Self::Color)
+    }
+
+    fn highlight(self) -> Self {
+        if self == Self::Normal {
+            Self::Accent
+        } else {
+            self
+        }
+    }
+}
+
+impl<const DEFAULT: u16> config::Gauge<DEFAULT> {
+    fn tone(&self, value: f64) -> Tone {
+        if self.warning > 0 && value >= f64::from(self.warning) {
+            Tone::warning(self.warning_color.as_deref())
+        } else {
+            Tone::Normal
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct BatteryMeter {
     column: u16,

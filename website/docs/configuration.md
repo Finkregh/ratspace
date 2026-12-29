@@ -211,6 +211,16 @@ right = ["network", "cpu", "memory", "disk", "volume", "battery", "clock"]
 details = []
 ```
 
+Set `warning` under `[spacebar.theme]` for the shared warning color. Each widget can override it.
+
+```toml
+[spacebar.battery]
+warning = 15
+warning_color = "#ff7357"
+```
+
+Battery and disk warn when charge or free space falls to 20% and 5% respectively. CPU and memory warn at 90% usage, temperature at 80°C and volume at 101%. Set a widget's `warning = 0` to disable its warning.
+
 The `live` module shows one-line summaries from open components across tabs. Open Costs to see its total. Click the total to float that pane. Close it to remove the summary. Remote summaries use the color of the [planet you picked in Remotes](remotes.md#give-a-machine-a-name-and-planet).
 
 Add `"costs"` to `left` to keep Costs visible even when closed. The `network` item shows your local IPv4 address. Hover for the interface name and traffic totals.

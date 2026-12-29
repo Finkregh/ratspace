@@ -63,13 +63,28 @@ remote_colors = true
 [spacebar.activity]
 max_length = 40
 
+# Set warning = 0 to disable a warning or override its color with warning_color.
+[spacebar.cpu]
+warning = 90 # percent used
+# warning_color = "#f6c453"
+
+[spacebar.memory]
+warning = 90 # percent used
+
+[spacebar.temperature]
+warning = 80 # °C
+
 [spacebar.battery]
 format = "{icon} {percent}% {remaining}"
-warning = 20
+warning = 20 # percent remaining
 
 [spacebar.disk]
 paths = ["/"]
 format = "{path} {available} free"
+warning = 5 # percent free
+
+[spacebar.volume]
+warning = 101 # percent
 
 [spacebar.clock]
 format = "%d-%m-%Y %H:%M:%S"
@@ -77,6 +92,8 @@ format = "%d-%m-%Y %H:%M:%S"
 [spacebar.i3status]
 command = ["i3status"]
 ```
+
+Warnings use `[spacebar.theme].warning` in the bar and hover previews. Battery and disk warn at or below their thresholds. CPU, memory, temperature and volume warn at or above theirs. Charging and muted audio skip the warning.
 
 Move, Resize, Snapshot and layout changes appear next to the tabs. To show extra details while holding the leader, set `details = ["layout", "panes", "pane"]`. Stars twinkle in the gaps between labels. Under `[spacebar.theme]`, set `twinkle = false` to keep them still or `stars = false` for a plain background.
 
