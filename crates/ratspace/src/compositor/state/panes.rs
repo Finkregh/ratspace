@@ -497,9 +497,10 @@ impl State {
         let axis = axis
             .unwrap_or_else(|| SplitAxis::for_pane(active_area, self.output_size, (cols, rows)));
         let popup = match split {
-            Split::Component(launch, Some(size)) => {
-                Some(size.cells((area.width, area.height), launch.name == "picker"))
-            }
+            Split::Component(launch, Some(size)) => Some(size.cells(
+                (area.width, area.height),
+                matches!(launch.name, "picker" | "emoji"),
+            )),
             _ => None,
         };
         let dimension = match axis {

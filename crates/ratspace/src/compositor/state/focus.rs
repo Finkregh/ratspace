@@ -134,6 +134,7 @@ impl State {
                         | "snapshots"
                         | "picker"
                         | "clipboard"
+                        | "emoji"
                 )
             )
         {

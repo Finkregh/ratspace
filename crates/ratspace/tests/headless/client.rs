@@ -27,6 +27,7 @@ use wayland_protocols::xdg::shell::client::{
 struct Client {
     selection: Option<wl_data_offer::WlDataOffer>,
     pasted: Vec<UnixStream>,
+    paste_mime: Option<&'static str>,
     exported: Option<String>,
     mode: Option<(i32, i32, i32)>,
     scale: Option<i32>,
@@ -178,7 +179,7 @@ pub(super) fn exercise(socket: UnixStream, inspect: impl FnOnce()) {
 
 #[allow(dead_code)]
 pub(super) fn exercise_touch(socket: UnixStream, inspect: impl FnOnce()) -> Vec<wl_touch::Event> {
-    exercise_client(socket, (1280, 720), false, |_| inspect()).touches
+    exercise_client(socket, (1280, 720), None, |_| inspect()).touches
 }
 
 pub(super) fn exercise_with_buffer(
@@ -186,7 +187,7 @@ pub(super) fn exercise_with_buffer(
     (width, height): (i32, i32),
     inspect: impl FnOnce(&mut dyn FnMut() -> (i32, i32)),
 ) -> Vec<u32> {
-    exercise_client(socket, (width, height), false, |roundtrip| {
+    exercise_client(socket, (width, height), None, |roundtrip| {
         inspect(&mut || roundtrip(false).window_size)
     })
     .keys
@@ -197,7 +198,7 @@ pub(super) fn exercise_paste(
     socket: UnixStream,
     inspect: impl FnOnce(&mut dyn FnMut() -> usize),
 ) -> Vec<UnixStream> {
-    let client = exercise_client(socket, (64, 64), true, |roundtrip| {
+    let client = exercise_client(socket, (64, 64), Some("image/png"), |roundtrip| {
         inspect(&mut || roundtrip(false).pastes)
     });
     // Both the transfer and the user's next paste must release Ctrl and V.
@@ -206,11 +207,22 @@ pub(super) fn exercise_paste(
 }
 
 #[allow(dead_code)]
+pub(super) fn exercise_text_paste(
+    socket: UnixStream,
+    inspect: impl FnOnce(&mut dyn FnMut() -> usize),
+) -> Vec<UnixStream> {
+    exercise_client(socket, (64, 64), Some("text/plain"), |roundtrip| {
+        inspect(&mut || roundtrip(false).pastes)
+    })
+    .pasted
+}
+
+#[allow(dead_code)]
 pub(super) fn exercise_frames(
     socket: UnixStream,
     inspect: impl FnOnce(&mut dyn FnMut(bool) -> u32),
 ) {
-    exercise_client(socket, (64, 64), false, |roundtrip| {
+    exercise_client(socket, (64, 64), None, |roundtrip| {
         inspect(&mut |request| roundtrip(request).frames)
     });
 }
@@ -224,7 +236,7 @@ struct Progress {
 fn exercise_client(
     socket: UnixStream,
     (width, height): (i32, i32),
-    clipboard: bool,
+    paste_mime: Option<&'static str>,
     inspect: impl FnOnce(&mut dyn FnMut(bool) -> Progress),
 ) -> Client {
     let connection = Connection::from_socket(socket).unwrap();
@@ -236,7 +248,7 @@ fn exercise_client(
     let shm: wl_shm::WlShm = registry.bind(&handle, bind.clone(), ()).unwrap();
     let seat: wl_seat::WlSeat = registry.bind(&handle, bind.clone(), ()).unwrap();
     let _keyboard = seat.get_keyboard(&handle, ());
-    if clipboard {
+    if paste_mime.is_some() {
         let manager: wl_data_device_manager::WlDataDeviceManager =
             registry.bind(&handle, 1..=3, ()).unwrap();
         manager.get_data_device(&seat, &handle, ());
@@ -248,7 +260,10 @@ fn exercise_client(
     window.set_title("Virtual window".into());
     window.set_app_id("org.ratspace.Test".into());
     surface.commit();
-    let mut client = Client::default();
+    let mut client = Client {
+        paste_mime,
+        ..Default::default()
+    };
     queue.roundtrip(&mut client).unwrap();
     assert!(client.configured);
     assert_eq!(client.mode, Some((1280, 720, 60000)));
@@ -524,7 +539,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
                     && let Some(offer) = &state.selection
                 {
                     let (reader, writer) = UnixStream::pair().unwrap();
-                    offer.receive("image/png".into(), writer.as_fd());
+                    offer.receive(state.paste_mime.unwrap().into(), writer.as_fd());
                     state.pasted.push(reader);
                 }
                 state.keys.push(key)

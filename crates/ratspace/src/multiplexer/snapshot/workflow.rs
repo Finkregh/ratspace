@@ -158,6 +158,7 @@ impl Workflow {
                     !matches!(
                         c.name.as_str(),
                         "clipboard"
+                            | "emoji"
                             | "picker"
                             | "sessions"
                             | "snapshots"

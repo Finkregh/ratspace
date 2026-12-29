@@ -52,6 +52,70 @@ impl State {
         }
     }
 
+    // The popup owns focus until the user picks a glyph. Recheck its original
+    // target so a closed window never sends the emoji into the shell below it.
+    pub(super) fn choose_emoji(
+        &mut self,
+        picker: PaneId,
+        source: Option<PaneId>,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        let text = params["emoji"]
+            .as_str()
+            .and_then(emojis::get)
+            .ok_or_else(|| RpcError::invalid("expected one emoji"))?
+            .as_str();
+        if self.closing_panes.contains(&picker) || self.focused_pane_id() != Some(picker) {
+            return Err(RpcError::invalid("Focus the emoji picker first"));
+        }
+        if params["copy"] == true {
+            self.copy_text(text);
+            return Ok(json!({}));
+        }
+        let changed = || RpcError::invalid("Target changed. Use Ctrl+Y to copy");
+        let id = source
+            .filter(|p| params["source"] == p.external() && !self.closing_panes.contains(p))
+            .ok_or_else(changed)?;
+        let surface = self.visible_app(id).cloned();
+        let app = surface.as_ref().map(|s| self.api.app_number(s));
+        if params["app"] != json!(app.map(|n| format!("app-{n}"))) {
+            return Err(changed());
+        }
+        if let (Some(surface), Some(app)) = (surface, app) {
+            self.stage_paste(app, Paste::prepare(&json!({"text": text}))?)?;
+            if !self.try_paste_app(id, surface, true) {
+                self.drop_staged_paste(app);
+                self.copy_text(text);
+                self.notify(
+                    super::Kind::Message,
+                    "Emoji copied",
+                    "Paste it with Ctrl+V",
+                    Some(id),
+                );
+            }
+        } else {
+            let pane = self
+                .multiplexer
+                .as_ref()
+                .and_then(|m| m.pane(id))
+                .filter(|p| p.is_open())
+                .ok_or_else(changed)?;
+            if let Some(remote) = pane.remote() {
+                if remote.component.is_some()
+                    || remote.graphical != (params["graphical"] == true)
+                    || !remote.send(crossterm::event::Event::Paste(text.into()))
+                {
+                    return Err(changed());
+                }
+            } else if pane.terminal().is_some() && pane.has_input_capacity(text.len() + 12) {
+                self.stream_input(id, crossterm::event::Event::Paste(text.into()));
+            } else {
+                return Err(changed());
+            }
+        }
+        Ok(json!({}))
+    }
+
     pub(super) fn api_stage_paste(
         &mut self,
         request: &Request,

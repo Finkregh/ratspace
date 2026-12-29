@@ -238,9 +238,10 @@ fn popup_size(binding: &MultiplexerBinding) -> Result<Option<PopupSize>> {
         bail!("popup is only valid for ToggleComponent");
     }
     let component_popup = binding.action == MultiplexerAction::ToggleComponent
-        && binding
-            .popup
-            .unwrap_or(binding.component.as_deref() == Some("picker"));
+        && binding.popup.unwrap_or(matches!(
+            binding.component.as_deref(),
+            Some("picker" | "emoji")
+        ));
     if !component_popup && binding.action != MultiplexerAction::ExecPopup {
         if binding.width.is_some() || binding.height.is_some() {
             bail!("width and height require a popup");

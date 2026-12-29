@@ -588,6 +588,24 @@ fn clipboard_selection_shares_only_the_chosen_copy_after_both_sides_opt_in() {
 }
 
 #[test]
+fn emoji_inserts_into_an_import_without_sharing_the_clipboard() {
+    let home = Home::new();
+    home.run(&["open", "server"]);
+    let viewer = project(&home, false);
+    home.run(&["-s", "viewer", "pane", "focus", "pane-2"]);
+    viewer.shortcut(60, false);
+    until(|| home.run(&["-s", "viewer", "pane", "list"])[2]["component_ready"] == true);
+    viewer.key(36, true);
+    viewer.key(36, false);
+    until(|| {
+        home.run(&["-s", "server", "capture", "-b", "pane-1"])["text"]
+            .as_str()
+            .unwrap()
+            .contains("🐀")
+    });
+}
+
+#[test]
 fn explicit_paste_from_history_into_an_import_does_not_require_clipboard_sync() {
     let home = Home::new();
     home.config("clipboard.persist = true");

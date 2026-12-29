@@ -229,6 +229,94 @@ fn a_locked_clipboard_history_does_not_block_other_requests() {
 }
 
 #[test]
+fn emoji_shortcut_inserts_into_the_original_pane_and_can_copy_in_space() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false");
+    let info = home.run(&["open", "work"]);
+    let viewer = Viewer::attach(&info);
+    let press = |code| {
+        viewer.key(code, true);
+        viewer.key(code, false);
+    };
+    let open = || {
+        viewer.shortcut(60, false); // Super+.
+        until(|| home.run(&["pane", "list"])[1]["component_ready"] == true);
+        let picker = &home.run(&["pane", "list"])[1];
+        assert_eq!(picker["component"], "emoji");
+        assert_eq!(picker["floating"], true);
+    };
+    let closed = || {
+        until(|| {
+            let panes = home.run(&["pane", "list"]);
+            panes.as_array().unwrap().len() == 1 && panes[0]["focused"] == true
+        })
+    };
+    let text = || {
+        home.run(&["capture", "-b", "pane-1"])["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    open();
+    for code in [54, 31, 27, 54, 46, 26] {
+        // circle
+        press(code);
+    }
+    for code in [65, 29, 26, 46, 46, 32, 25] {
+        // yellow
+        press(code);
+    }
+    press(36);
+    closed();
+    until(|| text().contains("🟡"));
+    viewer.shortcut(65, false); // Space
+    until(|| home.run(&["workspace", "snapshot"])["mode"] == "space");
+    open();
+    viewer.key(37, true);
+    press(29); // Ctrl+Y copies the first emoji
+    viewer.key(37, false);
+    closed();
+    until(|| {
+        let (entries, _) = request(
+            UnixStream::connect(info["socket"].as_str().unwrap()).unwrap(),
+            "clipboard.list",
+            &json!({}),
+        )
+        .unwrap();
+        entries[0]["text"] == "🐀"
+    });
+    assert!(!text().contains("🐀"));
+}
+
+#[test]
+fn emoji_picker_pastes_once_into_the_launching_app() {
+    let home = Home::new();
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let mut viewer = None;
+    let mut pastes = client::exercise_text_paste(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        |roundtrip| {
+            let peer = viewer.insert(Viewer::attach(&info));
+            peer.shortcut(60, false);
+            until(|| home.run(&["pane", "list"])[1]["component_ready"] == true);
+            peer.key(36, true);
+            peer.key(36, false);
+            until(|| roundtrip() == 1);
+            roundtrip(); // Flush wl_data_offer.receive before closing the app.
+            until(|| home.run(&["pane", "list"]).as_array().unwrap().len() == 1);
+            peer.shortcut(25, false);
+        },
+    );
+    assert_eq!(pastes.len(), 1);
+    let mut received = String::new();
+    pastes[0]
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    pastes[0].read_to_string(&mut received).unwrap();
+    assert_eq!(received, "🐀");
+}
+
+#[test]
 fn holding_delete_removes_one_clipboard_entry() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);

@@ -363,6 +363,12 @@ impl State {
                 }
                 Ok(Value::Array(inputs))
             }
+            "component.emoji" => {
+                if pane.component_name() != Some("emoji") || pane.remote().is_some() {
+                    return Err(RpcError::invalid("expected an emoji picker"));
+                }
+                self.choose_emoji(id, pane.source(), &request.params)
+            }
             "component.collapse" => {
                 self.fold_component(id, true)?;
                 Ok(json!({}))

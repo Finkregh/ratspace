@@ -4,6 +4,7 @@ mod clipboard;
 mod compare;
 mod costs;
 mod document;
+mod emoji;
 mod explorer;
 mod images;
 mod monitor;
@@ -128,6 +129,8 @@ pub(crate) enum Builtin {
     Costs,
     /// Search and reuse recent copies
     Clipboard,
+    /// Find and insert an emoji
+    Emoji,
     /// Switch or create sessions
     Sessions,
     /// Connect to SSH and P2P desktops
@@ -168,6 +171,7 @@ impl Builtin {
             Self::Worktrees => monitor::project("No worktrees", worktrees::rows, worktrees::open),
             Self::Costs => monitor::costs(),
             Self::Clipboard => clipboard::run(),
+            Self::Emoji => emoji::run(),
             Self::Sessions => sessions::run(),
             Self::Remotes => remotes::run(),
             Self::Snapshots => snapshots::run(),

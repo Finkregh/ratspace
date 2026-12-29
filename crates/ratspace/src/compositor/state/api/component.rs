@@ -266,7 +266,7 @@ impl State {
                 self.api_focus_target(target, window)?;
             }
             let popup = popup
-                .unwrap_or(name == "picker")
+                .unwrap_or(matches!(name, "picker" | "emoji"))
                 .then_some(PopupSize::DEFAULT);
             self.split_active_pane(Split::Component(launch, popup), None)?;
             let id = self
