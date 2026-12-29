@@ -235,7 +235,7 @@ impl State {
                             .map_err(RpcError::from),
                         server::Transport::Paste(paste) => state.api_stage_paste(&request, paste),
                         server::Transport::Copy(text) => {
-                            state.offer_text(text);
+                            state.copy_text(text);
                             Ok(json!({"selected": true}))
                         }
                         server::Transport::Capture(reply) => state.queue_capture(&request, reply),

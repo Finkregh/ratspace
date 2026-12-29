@@ -62,6 +62,7 @@ impl State {
     pub(in crate::compositor::state) fn remote_shortcut(
         &mut self,
         action: crate::multiplexer::MultiplexerAction,
+        component: Option<&str>,
     ) -> bool {
         use crate::multiplexer::MultiplexerAction::*;
         let command = match action {
@@ -71,7 +72,10 @@ impl State {
             NewPaneHome => "split-home",
             NewTab => "tab",
             NewTabHome => "tab-home",
-            ToggleComponent => "picker",
+            ToggleComponent => match component {
+                Some(name @ ("picker" | "clipboard")) => name,
+                _ => return false,
+            },
             CycleLayout => "layout",
             _ => return false,
         };

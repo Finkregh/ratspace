@@ -238,15 +238,15 @@ impl Connection {
         use ratspace_protocol::{Kind, NUMBERED_TABS};
         let tx = self.sender.as_ref().context("Waiting for reconnection")?;
         if pane.is_none() && self.capabilities & NUMBERED_TABS != 0 {
-            let prefix = if command == "picker" {
-                "tab-picker"
-            } else {
-                "tab"
+            let prefix = match command {
+                "picker" => "tab-picker",
+                "clipboard" => "tab-clipboard",
+                _ => "tab",
             };
             tx.send(Kind::Action, 0, &format!("{prefix}-{number}"))?;
         } else {
             ensure!(
-                pane.is_some() || command != "picker",
+                pane.is_some() || !matches!(command, "picker" | "clipboard"),
                 "Open a terminal first on this version of the server"
             );
             let id = pane

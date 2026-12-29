@@ -45,6 +45,7 @@ impl State {
             "picker" => {
                 self.toggle_component("picker", Some(crate::compositor::input::PopupSize::DEFAULT))
             }
+            "clipboard" => self.toggle_component("clipboard", None),
             "layout" => self.cycle_layout(),
             _ => Ok(()),
         };
@@ -60,9 +61,11 @@ impl State {
         let Some(suffix) = action.strip_prefix("tab-") else {
             return Ok(());
         };
-        let picker = suffix.strip_prefix("picker-");
-        let Some(number) = picker
-            .unwrap_or(suffix)
+        let (component, number) = match suffix.split_once('-') {
+            Some((name @ ("picker" | "clipboard"), n)) => (Some(name), n),
+            _ => (None, suffix),
+        };
+        let Some(number) = number
             .parse::<usize>()
             .ok()
             .filter(|n| (1..=10).contains(n))
@@ -78,9 +81,10 @@ impl State {
         {
             return Ok(());
         }
-        if picker.is_some() {
+        if let Some(name) = component {
             self.select_numbered_tab(number)?;
-            self.toggle_component("picker", Some(crate::compositor::input::PopupSize::DEFAULT))
+            let popup = (name == "picker").then_some(crate::compositor::input::PopupSize::DEFAULT);
+            self.toggle_component(name, popup)
         } else {
             self.spawn_tab(Some(number), None)
         }

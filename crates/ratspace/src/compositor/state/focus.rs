@@ -112,6 +112,7 @@ impl State {
                         | "sessions"
                         | "snapshots"
                         | "picker"
+                        | "clipboard"
                 )
             )
         {
@@ -693,7 +694,7 @@ impl State {
         if self.splash.is_some() && binding_action.is_none() {
             match splash_key {
                 Some(KeyCode::Enter) if self.idle() => {
-                    if !self.remote_shortcut(MultiplexerAction::SpawnTerminal)
+                    if !self.remote_shortcut(MultiplexerAction::SpawnTerminal, None)
                         && let Err(error) = self.spawn_tab(None, None)
                     {
                         self.stop_with_error(error);
@@ -727,7 +728,7 @@ impl State {
             return None;
         }
         if let Some(action) = binding_action
-            && self.remote_shortcut(action)
+            && self.remote_shortcut(action, component.as_deref())
         {
             return None;
         }

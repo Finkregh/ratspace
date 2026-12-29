@@ -168,7 +168,9 @@ After [importing](#import-into-your-current-desktop), select the session in Remo
 
 ### Share clipboard text
 
-Sharing is off by default. Run `ratspace -s work workspace clipboard on` on the server and press <kbd>c</kbd> in Remotes on your laptop. Only new text up to 128 KiB syncs. Press <kbd>c</kbd> again to stop.
+Sharing is off by default. Run `ratspace -s work workspace clipboard on` on the server and press <kbd>c</kbd> in Remotes on your laptop. Press <kbd>c</kbd> again to stop.
+
+<kbd>Super</kbd>+<kbd>Y</kbd> opens [Clipboard](components.md#clipboard) on your machine for imported panes, or on the host when you attach to its whole desktop. Sharing sends new text copies up to 128 KiB, including entries you copy again with <kbd>Enter</kbd>. It never syncs the history database.
 
 ### Forward a port
 

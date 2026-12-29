@@ -474,3 +474,97 @@ fn explorer_drop_copies_the_pressed_file_between_hosts_in_either_direction() {
         });
     }
 }
+
+#[test]
+fn clipboard_shortcut_uses_the_attached_desktop_but_stays_local_for_imports() {
+    for desktop in [false, true] {
+        let home = Home::new();
+        home.run(&["open", "server"]);
+        let viewer = project(&home, desktop);
+        let owner = if desktop { "server" } else { "viewer" };
+        let panes = |name| home.run(&["-s", name, "pane", "list"]);
+        viewer.shortcut(29, false); // Y
+        let index = if desktop { 1 } else { 2 };
+        until(|| panes("viewer")[index]["component"] == "clipboard");
+        assert_eq!(panes("viewer")[index]["remote"].is_object(), desktop);
+        let clipboard = panes(owner)[index]["id"].as_str().unwrap().to_owned();
+        until(|| {
+            home.run(&["-s", owner, "pane", "inspect", &clipboard])["component_ready"] == true
+        });
+        viewer.key(54, true); // c filters the list instead of collapsing the pane.
+        viewer.key(54, false);
+        until(|| {
+            home.run(&["-s", owner, "component", "inspect", &clipboard])["text"]
+                .as_str()
+                .is_some_and(|s| s.contains("c▏"))
+        });
+        viewer.shortcut(29, false);
+        until(|| panes("viewer").as_array().unwrap().len() == index);
+        assert_eq!(panes("server").as_array().unwrap().len(), 1);
+        if desktop {
+            viewer.shortcut(13, false); // Empty tab 4
+            viewer.shortcut(29, false);
+            until(|| panes("server")[1]["component"] == "clipboard");
+            assert_eq!(home.run(&["-s", "server", "tab", "list"])[1]["number"], "4");
+        }
+    }
+}
+
+#[test]
+fn clipboard_selection_shares_only_the_chosen_copy_after_both_sides_opt_in() {
+    let home = Home::new();
+    // Separate databases stand in for two machines.
+    home.config("clipboard.persist = true");
+    let server = home.run(&["open", "server"]);
+    home.config("clipboard.persist = false");
+    let viewer = home.run(&["open", "viewer"]);
+    let seed = |path: &str, values: &str| {
+        let db = rusqlite::Connection::open(home.0.path().join(path)).unwrap();
+        db.execute_batch(&format!(
+            "INSERT INTO entries (text, lines, position) VALUES {values}"
+        ))
+        .unwrap();
+    };
+    seed(
+        "state/ratspace/clipboard.db",
+        "('private',1,1),('from server',1,2)",
+    );
+    seed(
+        "ratspace/clipboard.db",
+        "('from viewer',1,1),('local only',1,2)",
+    );
+    let call = |info: &Value, method, params| {
+        let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
+        request(socket, method, &params).unwrap().0
+    };
+    let list = |info| call(info, "clipboard.list", json!({}));
+    let select = |info, id| call(info, "clipboard.select", json!({"id":id}));
+    home.run(&["-s", "viewer", "workspace", "import", "local:server"]);
+    home.run(&[
+        "-s",
+        "viewer",
+        "workspace",
+        "clipboard",
+        "on",
+        "--target",
+        "local:server",
+    ]);
+    select(&server, "clip-1");
+    until(|| list(&server)[0]["text"] == "private");
+    home.run(&["-s", "server", "workspace", "clipboard", "on"]);
+    select(&viewer, "clip-1");
+    until(|| list(&server)[0]["text"] == "from viewer");
+    select(&server, "clip-2");
+    until(|| list(&viewer)[0]["text"] == "from server");
+    for (info, secret) in [(&server, "local only"), (&viewer, "private")] {
+        let entries = list(info);
+        assert_eq!(entries.as_array().unwrap().len(), 3);
+        assert!(
+            !entries
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["text"] == secret)
+        );
+    }
+}

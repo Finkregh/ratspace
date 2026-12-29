@@ -267,7 +267,7 @@ impl State {
         self.clipboard.host_focused && !self.viewing_session()
     }
 
-    pub(super) fn offer_text(&mut self, text: Arc<str>) {
+    fn offer_text(&mut self, text: Arc<str>) {
         let export = self.exports_copies();
         self.clipboard.worker.transfer(
             Input::Text(text.clone()),
@@ -304,7 +304,7 @@ impl State {
         self.copy_text(text);
     }
 
-    pub(super) fn copy_text(&mut self, text: String) {
+    pub(super) fn copy_text(&mut self, text: impl Into<Arc<str>>) {
         let text: Arc<str> = text.into();
         self.publish_clipboard(text.clone());
         self.offer_text(text);
