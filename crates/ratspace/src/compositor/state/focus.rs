@@ -466,9 +466,11 @@ impl State {
                     && let Some(binding) = state.bindings.multiplexer.keys.iter().find(|b| {
                         b.key == key
                             && b.modifiers == held
-                            && (b.action == MultiplexerAction::Detach
-                                || ((state.splash.is_some() || state.pane_mode.is_some())
-                                    && b.action.is_screenshot()))
+                            && (matches!(
+                                b.action,
+                                MultiplexerAction::Detach | MultiplexerAction::ReconnectRemote
+                            ) || ((state.splash.is_some() || state.pane_mode.is_some())
+                                && b.action.is_screenshot()))
                     })
                 {
                     state.shell_key_repeat = None;
@@ -653,6 +655,10 @@ impl State {
                 _ => {}
             }
             return vt_switch;
+        }
+        if binding_action == Some(MultiplexerAction::ReconnectRemote) {
+            self.reconnect_focused_remote();
+            return None;
         }
         if let Some(action) = binding_action
             && action.is_screenshot()

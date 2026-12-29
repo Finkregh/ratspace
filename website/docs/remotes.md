@@ -84,7 +84,8 @@ For a session on this machine, use `ratspace workspace import local:work`. To im
 
 - Press <kbd>Enter</kbd> on a ✓ pane to focus it.
 - Terminals and components follow your pane size. A local display on the server takes priority.
-- Offline panes dim while Ratspace reconnects. After a server restart, press <kbd>r</kbd> on the session in Remotes or run `ratspace retry server:work` locally. Press <kbd>d</kbd> to disconnect.
+- After sleep, remote panes dim while Ratspace reconnects. To retry now, focus a pane and press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>. This reconnects all panes from that session.
+- If the server restarted, press <kbd>r</kbd> on the session in Remotes or run `ratspace retry server:work` locally. Press <kbd>d</kbd> in Remotes to disconnect.
 
 </details>
 

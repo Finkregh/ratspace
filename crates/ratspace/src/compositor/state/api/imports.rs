@@ -13,7 +13,7 @@ use super::{Kind, PaneId, State, Value, json};
 use crate::session::profiles::{self, Profiles};
 use crate::{
     api::server::Dispatch,
-    multiplexer::{Pane, SplitAxis},
+    multiplexer::{MultiplexerAction, Pane, SplitAxis},
     session::remote::{
         Connection, Event, Follow, LayoutStamp, Message, Opened, Tile, selection::Pick,
     },
@@ -111,17 +111,7 @@ impl State {
             let shortcut = self
                 .bindings
                 .multiplexer
-                .keys
-                .iter()
-                .find(|key| key.action == crate::multiplexer::MultiplexerAction::Detach)
-                .map(|key| {
-                    let name = key.key.to_string().to_uppercase();
-                    if key.modifiers.is_empty() {
-                        name
-                    } else {
-                        format!("{}+{name}", key.modifiers)
-                    }
-                })
+                .shortcut(MultiplexerAction::Detach)
                 .unwrap_or_else(|| "ratspace detach".into());
             self.notify(
                 Kind::Message,
@@ -348,13 +338,14 @@ impl State {
                 if self.inbox.retire(epoch, None) {
                     self.notifications_changed();
                 }
+                let shortcut = self
+                    .bindings
+                    .multiplexer
+                    .shortcut(MultiplexerAction::ReconnectRemote);
                 if let Some(mux) = &mut self.multiplexer {
                     for p in mux.panes_mut() {
                         if let Some(r) = p.remote_mut().filter(|r| r.key == key) {
-                            r.pending = None;
-                            r.sender = None;
-                            r.viewport.set(None);
-                            r.fit();
+                            r.disconnect(restarted, shortcut.as_deref());
                         }
                     }
                 }

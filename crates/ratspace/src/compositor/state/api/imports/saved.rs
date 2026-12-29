@@ -54,17 +54,22 @@ impl State {
                 Connection::resume(saved.key.clone(), saved.generation, saved.paired, tx)?;
             link.selection = saved.selection;
             link.desktop = saved.desktop;
+            let shortcut = self
+                .bindings
+                .multiplexer
+                .shortcut(MultiplexerAction::ReconnectRemote);
             for (id, remote) in saved.mirrors {
-                existing.insert(
-                    id,
-                    Pane::offline(
-                        &saved.key,
-                        &link.latest.host,
-                        &link.generation,
-                        remote,
-                        &self.api.profiles,
-                    ),
+                let mut pane = Pane::offline(
+                    &saved.key,
+                    &link.latest.host,
+                    &link.generation,
+                    remote,
+                    &self.api.profiles,
                 );
+                if let Some(r) = pane.remote_mut() {
+                    r.update_retry_key(shortcut.as_deref());
+                }
+                existing.insert(id, pane);
             }
             self.api.imports.insert(saved.key, link);
         }

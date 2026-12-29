@@ -22,6 +22,8 @@ pub(crate) struct RemotePane {
     pub generation: String,
     pub id: u64,
     pub sender: Option<Sender>,
+    restarted: bool,
+    retry_key: Option<String>,
     pub confirm: bool,
     pub graphical: bool,
     pub space: Option<model::Area>,
@@ -112,6 +114,8 @@ impl Pane {
             generation: generation.into(),
             id,
             sender: None,
+            restarted: false,
+            retry_key: None,
             confirm: false,
             component: None,
             pane_scoped: false,
@@ -207,6 +211,22 @@ impl RemotePane {
 
     pub fn dimmed(&self) -> bool {
         self.sender.is_none() || self.confirm
+    }
+
+    pub fn disconnect(&mut self, restarted: bool, shortcut: Option<&str>) {
+        self.pending = None;
+        self.sender = None;
+        self.viewport.set(None);
+        self.restarted = restarted;
+        self.retry_key = shortcut.map(str::to_owned);
+        self.fit();
+    }
+
+    pub fn update_retry_key(&mut self, shortcut: Option<&str>) {
+        if self.sender.is_none() && self.retry_key.as_deref() != shortcut {
+            self.retry_key = shortcut.map(str::to_owned);
+            self.fit();
+        }
     }
 
     pub fn update(&mut self, mut update: Update, legacy: bool) -> io::Result<()> {
@@ -381,7 +401,13 @@ impl RemotePane {
                 let host = self.sender.as_ref().map(|_| self.machine.as_str());
                 dialog::confirm(&mut buffer, host, accent);
             } else {
-                dialog::offline(&mut buffer, self.display_name(), accent);
+                dialog::offline(
+                    &mut buffer,
+                    self.display_name(),
+                    accent,
+                    self.restarted,
+                    self.retry_key.as_deref(),
+                );
             }
             self.overlay = Some(buffer);
         }

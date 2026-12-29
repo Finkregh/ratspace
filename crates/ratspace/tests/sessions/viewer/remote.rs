@@ -1,5 +1,68 @@
 use super::{Home, UnixStream, Value, Viewer, json, request, until};
 
+#[test]
+fn retry_shortcut_refreshes_a_stalled_link_without_replacing_the_shell() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let home = Home::new();
+    let dir = home.0.path();
+    let ssh = dir.join("ssh");
+    // Keep the first bridge alive while making subsequent dials fail.
+    fs::write(
+        &ssh,
+        "#!/bin/sh\n[ -f \"$HOME/offline\" ] && exit 1\nexec \"$TEST_RATSPACE\" bridge server\n",
+    )
+    .unwrap();
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o700)).unwrap();
+    home.run(&["open", "server"]);
+    let info = home
+        .command(&["open", "viewer"])
+        .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
+        .env("TEST_RATSPACE", env!("CARGO_BIN_EXE_ratspace"))
+        .output()
+        .unwrap();
+    assert!(info.status.success());
+    let viewer = Viewer::attach(&serde_json::from_slice(&info.stdout).unwrap());
+    viewer.send(json!("Ready"));
+    let local = |args: &[&str]| home.run(&[&["-s", "viewer"][..], args].concat());
+    local(&["workspace", "import", "lab:server", "--pane", "pane-1"]);
+    let screen = || {
+        local(&["component", "inspect", "pane-2"])["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    home.run(&[
+        "-s",
+        "server",
+        "send",
+        "-b",
+        "pane-1",
+        "--submit",
+        "export MARK=survived",
+    ]);
+    until(|| screen().contains("survived"));
+    fs::write(dir.join("offline"), "").unwrap();
+    viewer.shortcut(27, true); // Super+Shift+R
+    until(|| screen().contains("Reconnecting"));
+    assert!(screen().contains("Super+Shift+R"));
+    assert_eq!(local(&["workspace", "imports"])[0]["connected"], false);
+    fs::remove_file(dir.join("offline")).unwrap();
+    viewer.shortcut(27, true);
+    until(|| local(&["workspace", "imports"])[0]["connected"] == true);
+    home.run(&[
+        "-s",
+        "server",
+        "send",
+        "-b",
+        "pane-1",
+        "--submit",
+        "echo link-$MARK",
+    ]);
+    until(|| screen().contains("link-survived"));
+    assert!(!screen().contains("Reconnecting"));
+}
+
 fn project(home: &Home, desktop: bool) -> Viewer {
     let info = home.run(&["open", "viewer"]);
     if desktop {

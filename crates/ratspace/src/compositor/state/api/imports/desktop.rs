@@ -2,6 +2,35 @@
 use super::{Follow, Kind, Pane, PaneId, State};
 
 impl State {
+    pub(in crate::compositor::state) fn reconnect_focused_remote(&mut self) {
+        let focused = self
+            .focused_pane_id()
+            .and_then(|id| self.multiplexer.as_ref()?.pane(id)?.remote());
+        let link = if let Some(pane) = focused {
+            self.api.imports.get_mut(&pane.key)
+        } else {
+            // A full remote desktop can have an empty tab or show the splash.
+            self.api.imports.values_mut().find(|c| c.desktop)
+        };
+        let Some(link) = link else {
+            self.notify(
+                Kind::Message,
+                "Reconnect",
+                "Focus a remote pane first",
+                None,
+            );
+            return;
+        };
+        let offline = link.sender.is_none();
+        let result = link.refresh();
+        if let Err(error) = result {
+            self.notify(Kind::Warning, "Remote workspace", error.to_string(), None);
+        } else if offline {
+            let name = link.latest.host.clone();
+            self.notify(Kind::Message, "Retrying connection", name, None);
+        }
+    }
+
     pub(in crate::compositor::state) fn remote_space_terminal(
         &mut self,
         nearest: Option<PaneId>,

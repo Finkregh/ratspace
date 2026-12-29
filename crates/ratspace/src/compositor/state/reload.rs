@@ -108,6 +108,17 @@ impl State {
         self.max_fps = config.output.max_fps;
         self.detach_on_close = config.compositor.detach_on_close;
         self.bindings = bindings;
+        if let Some(mux) = &mut self.multiplexer {
+            let retry = self
+                .bindings
+                .multiplexer
+                .shortcut(crate::multiplexer::MultiplexerAction::ReconnectRemote);
+            for pane in mux.panes_mut() {
+                if let Some(remote) = pane.remote_mut() {
+                    remote.update_retry_key(retry.as_deref());
+                }
+            }
+        }
         self.touchpad_scroll_speed = config.pointer.touchpad_scroll_speed;
         self.cast.set_pointer(&config.pointer);
         self.terminal_scroll = Default::default();

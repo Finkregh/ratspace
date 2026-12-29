@@ -102,6 +102,21 @@ pub(super) struct ModeBindings {
 }
 
 impl ModeBindings {
+    pub(super) fn shortcut(&self, action: MultiplexerAction) -> Option<String> {
+        let binding = self.keys.iter().find(|b| b.action == action)?;
+        let mut parts = Vec::new();
+        let mut modifiers = binding.modifiers;
+        if modifiers.contains(self.leader) {
+            parts.push(self.leader.to_string());
+            modifiers.remove(self.leader);
+        }
+        if !modifiers.is_empty() {
+            parts.push(modifiers.to_string());
+        }
+        parts.push(binding.key.to_string().to_uppercase());
+        Some(parts.join("+"))
+    }
+
     pub(super) fn resolve(config: &LeaderBindings) -> Result<Self> {
         let leader = parse_modifiers(&config.leader).context("invalid leader modifier")?;
         if leader.is_empty() {
