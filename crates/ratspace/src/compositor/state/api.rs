@@ -361,6 +361,7 @@ impl State {
                 | "pane.focus"
                 | "app.focus"
                 | "component.open"
+                | "component.popup"
                 | "snapshot.select"
                 | "snapshot.save"
                 | "snapshot.close"
@@ -395,6 +396,7 @@ impl State {
                 | "pane.close"
                 | "workspace.mode"
                 | "component.open"
+                | "component.popup"
                 | "component.connect"
                 | "component.disconnect"
                 | "component.scope"
@@ -522,6 +524,7 @@ impl State {
                 {"method":"component.list","description":"List built-in and registered components"},
                 {"method":"component.scope","description":"Set the component lifetime when its data scope changes"},
                 {"method":"component.get", "description":"Inspect a component pane and optionally read its rendered text"},
+                {"method":"component.popup", "description":"Raise an existing component as a popup by pane ID"},
                 {"method":"component.open", "description":"Open or reload a component beside a pane"},
                 {"method":"approval.request","description":"Wait for a one-time decision in Activity"},
                 {"method":"approval.respond","description":"Answer a pending approval"},
@@ -623,6 +626,7 @@ impl State {
             | "component.publish"
             | "component.snapshot" => self.api_links(request),
             "component.open" => self.api_open_component(request),
+            "component.popup" => self.api_component_popup(request),
             "cost.list" => Ok(self.api.costs.list(request.selector()?)),
             "cost.report" => {
                 let id = PaneId::from_external(request.numeric_id("pane")?)

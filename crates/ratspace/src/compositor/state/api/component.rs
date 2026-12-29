@@ -78,6 +78,25 @@ impl State {
         Ok(())
     }
 
+    // A summary refers to a live instance, including its inputs and unsaved state.
+    // Reopening by name would restart it and could select a different machine.
+    pub(super) fn api_component_popup(&mut self, request: &Request) -> Result<Value, RpcError> {
+        let id = PaneId::from_external(request.numeric_id("pane")?)
+            .ok_or_else(|| RpcError::invalid("invalid pane id"))?;
+        let pane = self
+            .multiplexer
+            .as_ref()
+            .and_then(|mux| mux.pane(id))
+            .filter(|p| {
+                p.is_open() && p.data_scope().is_some() && !p.remote().is_some_and(|r| r.dimmed())
+            })
+            .ok_or_else(|| RpcError::not_found("component"))?;
+        let source = pane.source();
+        self.api_focus_target(id, None)?;
+        self.place_component(id, source, true)?;
+        Ok(json!({"id": id.external(), "popup": true}))
+    }
+
     pub(super) fn api_get_component(&self, request: &Request) -> Result<Value, RpcError> {
         let id = PaneId::from_external(request.numeric_id("pane")?)
             .ok_or_else(|| RpcError::invalid("invalid pane id"))?;
