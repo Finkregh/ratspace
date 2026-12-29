@@ -18,6 +18,7 @@ impl State {
         self.space.drag = None;
         self.space.handle = None;
         self.space.wire = None;
+        self.space.guides = Default::default();
         self.space.last_header_click = None;
         self.space.snapshots = None;
         self.space.exits.clear();

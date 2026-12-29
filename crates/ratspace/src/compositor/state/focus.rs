@@ -436,7 +436,8 @@ impl State {
                         FilterResult::Intercept(())
                     };
                 }
-                if (symbol == smithay::input::keyboard::Keysym::Escape && state.cancel_link())
+                if (held.is_empty() && state.wire_key(symbol))
+                    || (symbol == smithay::input::keyboard::Keysym::Escape && state.cancel_link())
                     || (held.is_empty()
                         && symbol == smithay::input::keyboard::Keysym::Delete
                         && state.delete_link())

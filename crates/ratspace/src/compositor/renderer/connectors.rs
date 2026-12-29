@@ -310,9 +310,10 @@ pub(super) fn draw_space(
             if (hidden.contains(&id) && !pane.is_window_only()) || mux.pane(source).is_none() {
                 continue;
             }
-            let focused = space.focus.as_ref().or(space.selected.as_ref());
-            let color = if focused == Some(&item.target) || focused == Some(&parent.target) {
-                ui.muted
+            let active = mux.active_pane_id();
+            let focused = space.focus.is_some() && (active == source || active == target);
+            let color = if focused && space.wire.is_none() {
+                ui.text
             } else {
                 let [r, g, b] = ui.star_medium;
                 Color::Rgb(r, g, b)
@@ -353,6 +354,30 @@ pub(super) fn draw_space(
                         renderer.pane_fonts.layers.push(layer);
                     }
                 }
+                if focused && space.wire.is_none() {
+                    let (other, rect, arrow) = if active == source {
+                        (target, bounds(item), "→")
+                    } else {
+                        (source, bounds(parent), "←")
+                    };
+                    if let Some(neighbor) = mux.pane(other)
+                        && let (Ok(x), Ok(y)) =
+                            (u16::try_from(rect.left.max(0)), u16::try_from(rect.top - 1))
+                        && y < cells.area.height
+                        && x < cells.area.width
+                        && rect.right > i64::from(x) + 2
+                    {
+                        let style = ratatui::style::Style::default().fg(yellow);
+                        cells.set_string(x, y, arrow, style);
+                        cells.set_stringn(
+                            x + 2,
+                            y,
+                            neighbor.label.as_deref().unwrap_or(neighbor.header_title()),
+                            (rect.right - i64::from(x) - 2) as usize,
+                            style,
+                        );
+                    }
+                }
                 let [a, b] = ends;
                 ports.0.extend([(source, a), (target, b)]);
             }
@@ -372,7 +397,23 @@ pub(super) fn draw_space(
     ports
 }
 
-pub(super) fn draw_wire(cells: &mut Buffer, space: &Space, color: Color) {
+pub(super) fn draw_wire(cells: &mut Buffer, space: &Space, color: Color, muted: Color) {
+    let caption = |cells: &mut Buffer, (x, y): (i64, i64), label: &str| {
+        let width = (cells.area.width as usize).min(ratatui::text::Line::raw(label).width());
+        let x = x.clamp(0, i64::from(cells.area.width) - width as i64) as u16;
+        let y = if y > 0 { y - 1 } else { y + 1 };
+        if let Ok(y) = u16::try_from(y)
+            && y < cells.area.height
+        {
+            cells.set_stringn(
+                x,
+                y,
+                label,
+                width,
+                ratatui::style::Style::default().fg(Color::Black).bg(color),
+            );
+        }
+    };
     let local = |(x, y): (i64, i64)| (x - space.x.floor() as i64, y - space.y.floor() as i64);
     let dot = |cells: &mut Buffer, (x, y), symbol| {
         if let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y))
@@ -394,9 +435,34 @@ pub(super) fn draw_wire(cells: &mut Buffer, space: &Space, color: Color) {
             std::mem::swap(&mut a, &mut b)
         }
         draw_step(cells, color, vertical, a, b);
+        for choice in &space.guides.choices {
+            let (x, y) = local(choice.handle.point);
+            if choice.label.is_some() {
+                dot(cells, (x, y), "⬤");
+            } else if let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y))
+                && let Some(cell) = cells.cell_mut((x, y))
+            {
+                cell.set_symbol("·").set_fg(muted);
+            }
+        }
+        if let Some(choice) = space
+            .guides
+            .choices
+            .iter()
+            .find(|c| Some(c.handle.pane) == wire.target)
+            && let Some(label) = &choice.label
+        {
+            caption(cells, start, label);
+        } else if !space.guides.choices.iter().any(|c| c.label.is_some()) {
+            caption(cells, start, " No compatible panes ");
+        }
         dot(cells, start, "●");
         dot(cells, end, if wire.target.is_some() { "⊕" } else { "○" });
-    } else if let Some(hover) = space.handle {
+    } else {
+        if let Some((_, point, label)) = &space.guides.hover {
+            caption(cells, local(*point), label);
+        }
+        let Some(hover) = space.handle else { return };
         dot(
             cells,
             local(hover.handle.point),

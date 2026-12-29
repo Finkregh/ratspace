@@ -56,7 +56,7 @@ impl State {
         self.notifications_changed();
     }
 
-    fn notification_title(&self, id: PaneId) -> String {
+    pub(in crate::compositor::state) fn notification_title(&self, id: PaneId) -> String {
         if let Some(window) = self.focused_window_for_pane(id)
             && let Some(name) = with_states(&window, |states| {
                 let data = states

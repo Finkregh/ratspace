@@ -160,6 +160,7 @@ pub(in crate::compositor) struct Space {
     pub(in crate::compositor) frames: Vec<crate::session::store::SnapshotFrame>,
     pub(in crate::compositor) handle: Option<links::Hover>,
     pub(in crate::compositor) wire: Option<links::Wire>,
+    pub(in crate::compositor) guides: links::Guides,
     pub(in crate::compositor) items: Vec<SpaceItem>,
     saved: FxHashMap<PaneId, (f64, f64, u16, u16)>,
     saved_layout: Vec<(usize, Vec<(PaneId, ratatui::layout::Rect)>)>,
@@ -564,6 +565,7 @@ impl State {
 
     pub(super) fn space_focus(&mut self, target: Option<Target>) {
         self.shell_key_repeat = None;
+        let changed = self.space.focus != target;
         self.space.focus = target.clone();
         match target {
             Some(Target::Terminal(id)) => {
@@ -581,6 +583,17 @@ impl State {
                 self.set_app_focus(Some(surface));
             }
             None => self.set_app_focus(None),
+        }
+        if changed
+            && self.space.focus.is_some()
+            && let (Some(mux), Some(renderer)) = (&self.multiplexer, &mut self.terminal_renderer)
+        {
+            let active = mux.active_pane_id();
+            for (id, pane) in mux.panes() {
+                for (a, b) in pane.links(id).filter(|&(a, _)| a == active) {
+                    renderer.transfers.delivery(a, b);
+                }
+            }
         }
     }
 

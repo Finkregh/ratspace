@@ -152,6 +152,32 @@ impl Router {
         )
     }
 
+    pub(in crate::compositor::state::api) fn shared_names(
+        &self,
+        source: PaneId,
+        target: PaneId,
+        terminal: bool,
+    ) -> Vec<&str> {
+        let mut names = Vec::new();
+        if let Some(inputs) = self.inputs.get(&target) {
+            for port in inputs {
+                if self
+                    .outputs
+                    .get(&source)
+                    .and_then(|ports| ports.get(&port.name))
+                    .is_some_and(|out| out.spec == *port)
+                    || (terminal
+                        && port.name == TERMINAL_OUTPUT.name()
+                        && *port == TERMINAL_OUTPUT.spec())
+                    || super::program_port(&port.name).is_some_and(|p| p.spec() == *port)
+                {
+                    names.push(port.name.as_str());
+                }
+            }
+        }
+        names
+    }
+
     pub(in crate::compositor::state::api) fn describe(&self, id: PaneId, terminal: bool) -> Ports {
         let inputs = self.inputs.get(&id).cloned().unwrap_or_default();
         let mut outputs: Vec<_> = self

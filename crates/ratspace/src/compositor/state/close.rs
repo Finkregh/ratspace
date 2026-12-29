@@ -203,6 +203,8 @@ impl State {
             renderer.transfers.forget(id);
         }
         self.space.handle = None;
+        self.space.guides.hover = None;
+        self.space.guides.choices.retain(|c| c.handle.pane != id);
         if self.space.wire.is_some_and(|wire| {
             wire.from.pane == id
                 || wire.target == Some(id)

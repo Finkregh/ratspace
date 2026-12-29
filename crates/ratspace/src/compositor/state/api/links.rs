@@ -3,6 +3,86 @@ use super::{PaneId, Request, RpcError, State, Value, json};
 use rustc_hash::FxHashSet;
 
 impl State {
+    /// Compute only when entering a connector or starting a wire, never per frame.
+    pub(in crate::compositor::state) fn link_payload(
+        &self,
+        source: PaneId,
+        target: PaneId,
+    ) -> Option<String> {
+        let mux = self.multiplexer.as_ref()?;
+        let a = mux.pane(source)?;
+        let b = mux.pane(target)?;
+        if source == target
+            || b.is_dialog()
+            || !a.is_open()
+            || !b.is_open()
+            || self.closing_panes.contains(&source)
+            || self.closing_panes.contains(&target)
+        {
+            return None;
+        }
+        if let (Some(left), Some(right)) = (a.remote(), b.remote()) {
+            if left.key != right.key
+                || left.dimmed()
+                || right.dimmed()
+                || !self
+                    .api
+                    .imports
+                    .get(&left.key)
+                    .is_some_and(|c| c.capabilities & ratspace_protocol::COMPONENTS != 0)
+            {
+                return None;
+            }
+        } else if (a.remote().is_some() && b.scope().is_none())
+            || b.remote()
+                .is_some_and(|r| r.component.is_none() && r.graphical)
+        {
+            return None;
+        }
+        if b.data_scope().is_none() {
+            return a.can_paste().then(|| {
+                match a.component_name() {
+                    Some("window-capture") => "Screenshot path",
+                    Some("explorer" | "watcher") => "File path",
+                    Some("prompt-builder") => "Prompt",
+                    Some("diff") => "Diff",
+                    _ => "Command output",
+                }
+                .into()
+            });
+        }
+        let terminal = a.data_scope().is_none();
+        let kind = b.component_name()?;
+        let implicit = match kind {
+            "window-capture" => Some("Live capture"),
+            "notifications" | "activity" => Some("Status and alerts"),
+            "costs" => Some("Usage"),
+            "processes" | "ports" => Some("Processes and ports"),
+            "explorer" | "watcher" | "worktrees" | "diff" | "runner" if terminal => {
+                Some("Working directory")
+            }
+            "prompt-builder"
+                if terminal
+                    && !a.is_dialog()
+                    && self.visible_app(source).is_none()
+                    && !a.remote().is_some_and(|r| r.graphical) =>
+            {
+                Some("Terminal output")
+            }
+            _ => None,
+        };
+        let mut names = self.api.ports.shared_names(source, target, terminal);
+        if names.is_empty() {
+            return implicit.map(str::to_owned).or_else(|| {
+                (!crate::components::Builtin::recognizes(kind)).then(|| "Pane context".into())
+            });
+        }
+        if kind == "window-capture" {
+            names.insert(0, "Live capture");
+        }
+        Some(names.join(" · "))
+    }
+
     pub(super) fn surface_title(
         surface: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
     ) -> Option<String> {

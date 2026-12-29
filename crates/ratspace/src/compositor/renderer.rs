@@ -567,7 +567,10 @@ impl TerminalRenderer {
                 }
             }
         }
-        connectors::draw_wire(&mut self.cells, space, self.ui.text);
+        if space.wire.is_some() || space.handle.is_some() || space.guides.hover.is_some() {
+            let yellow = self.palette.resolve_color(Color::Yellow, self.ui.text);
+            connectors::draw_wire(&mut self.cells, space, yellow, self.ui.muted);
+        }
         let rows: Vec<_> = (0..area.height).collect();
         self.palette.resolve_rows(&mut self.cells, &rows);
         self.renderer.draw(&self.cells, &rows, cursor)

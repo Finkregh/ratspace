@@ -25,7 +25,39 @@ pub(in crate::compositor) struct Connection {
     direction: Point,
 }
 
+#[derive(Default)]
+pub(in crate::compositor) struct Guides {
+    pub(in crate::compositor) choices: Vec<Choice>,
+    pub(in crate::compositor) hover: Option<(Connection, Point, String)>,
+}
+
+pub(in crate::compositor) struct Choice {
+    pub(in crate::compositor) handle: Handle,
+    pub(in crate::compositor) label: Option<String>,
+}
+
 impl Connection {
+    // Match the exact three legs of draw_step, including reverse and negative coordinates.
+    fn contains(self, point: Point) -> bool {
+        let transpose = |(x, y)| {
+            if self.direction.0 == 0 {
+                (y, x)
+            } else {
+                (x, y)
+            }
+        };
+        let (mut a, mut b) = (transpose(self.source.point), transpose(self.target.point));
+        if a.0 > b.0 {
+            std::mem::swap(&mut a, &mut b);
+        }
+        let mid = a.0 + (b.0 - a.0) / 2;
+        let (u, v) = transpose(point);
+        (a.0..=b.0).contains(&u)
+            && ((u < mid && v == a.1)
+                || (u > mid && v == b.1)
+                || (u == mid && (a.1.min(b.1)..=a.1.max(b.1)).contains(&v)))
+    }
+
     pub(in crate::compositor) fn new(
         (source, a): (PaneId, Point),
         (target, b): (PaneId, Point),
@@ -199,8 +231,7 @@ impl State {
         })
     }
 
-    fn link_destination(&self, wire: Wire, x: f64, y: f64) -> Option<Handle> {
-        let from = wire.from;
+    fn link_destination(&self, x: f64, y: f64) -> Option<Handle> {
         let pane = match self
             .space
             .at(x, y, &self.window_panes, &self.terminal_visible_panes)
@@ -209,27 +240,113 @@ impl State {
             Some(Target::App(surface)) => self.window_pane_id(&surface)?,
             None => self.link_handle(x, y).filter(|h| h.hit(x, y))?.pane,
         };
-        if pane == from.pane {
-            return None;
+        self.space
+            .guides
+            .choices
+            .iter()
+            .find(|c| c.handle.pane == pane && c.label.is_some())
+            .map(|c| c.handle)
+    }
+
+    fn wire_choices(&self, wire: Wire) -> Vec<Choice> {
+        let from = wire.from;
+        let distance = |&(u, v): &Point| u.abs_diff(from.point.0) + v.abs_diff(from.point.1) * 2;
+        let Some(mux) = &self.multiplexer else {
+            return vec![];
+        };
+        // Check the whole upstream set once for every forward drag.
+        let mut excluded = rustc_hash::FxHashSet::default();
+        let mut stack = vec![from.pane];
+        while let Some(pane) = stack.pop() {
+            if excluded.insert(pane)
+                && let Some(p) = mux.pane(pane)
+            {
+                if wire.moving_source() {
+                    stack.extend(
+                        mux.panes()
+                            .filter_map(|(id, p)| p.sources.contains(&pane).then_some(id)),
+                    );
+                } else {
+                    stack.extend_from_slice(&p.sources);
+                }
+            }
         }
-        let mux = self.multiplexer.as_ref()?;
-        let (source, target) = wire.link(pane);
-        let dest = mux.pane(target)?;
-        if dest.data_scope().is_none() && (dest.is_dialog() || !mux.pane(source)?.can_paste()) {
-            return None;
+        let mut choices = Vec::new();
+        for item in &self.space.items {
+            let Target::Terminal(pane) = item.target else {
+                continue;
+            };
+            if pane == from.pane {
+                continue;
+            }
+            let point = handles(self.space.geometry(item))
+                .into_iter()
+                .min_by_key(distance)
+                .unwrap();
+            let (source, target) = wire.link(pane);
+            let label = if self.connected(source, target)
+                || (excluded.contains(&pane)
+                    && mux.pane(target).is_some_and(|p| p.data_scope().is_some()))
+            {
+                None
+            } else {
+                self.link_payload(source, target).map(|payload| {
+                    format!(" {} · {payload}  j/k ↵ ", self.notification_title(pane))
+                })
+            };
+            choices.push(Choice {
+                handle: Handle { pane, point },
+                label,
+            });
         }
-        // Snap to the closest port facing the source, keeping the draft off the contents.
-        let item = self.space.item(&Target::Terminal(pane))?;
-        let point = handles(self.space.geometry(item))
-            .into_iter()
-            .min_by_key(|&(u, v)| u.abs_diff(from.point.0) + v.abs_diff(from.point.1) * 2)?;
-        Some(Handle { pane, point })
+        choices.sort_by_key(|c| (c.label.is_none(), distance(&c.handle.point)));
+        choices
+    }
+
+    pub(in crate::compositor::state) fn wire_key(
+        &mut self,
+        key: smithay::input::keyboard::Keysym,
+    ) -> bool {
+        use smithay::input::keyboard::Keysym as K;
+        let Some(mut wire) = self.space.wire.filter(|w| w.pressed_at.is_none()) else {
+            return false;
+        };
+        let backwards = match key {
+            K::Return | K::KP_Enter => {
+                if let Some(id) = wire.target {
+                    self.cancel_link();
+                    self.drop_wire(wire, id);
+                }
+                return true;
+            }
+            K::j | K::Down | K::Right => false,
+            K::k | K::Up | K::Left => true,
+            _ => return false,
+        };
+        let choices = &self.space.guides.choices;
+        let count = choices.iter().take_while(|c| c.label.is_some()).count();
+        if count == 0 {
+            return true;
+        }
+        let current = choices
+            .iter()
+            .position(|c| Some(c.handle.pane) == wire.target);
+        let i = if backwards {
+            (current.unwrap_or(0) + count - 1) % count
+        } else {
+            current.map_or(0, |i| (i + 1) % count)
+        };
+        wire.target = Some(choices[i].handle.pane);
+        wire.to = choices[i].handle.point;
+        self.space.wire = Some(wire);
+        self.queue_terminal_redraw();
+        true
     }
 
     pub(in crate::compositor::state) fn link_motion(&mut self, location: (f64, f64)) -> bool {
         let (x, y) = self.space_point(location);
         if let Some(mut wire) = self.space.wire {
-            let dest = self.link_destination(wire, x, y);
+            let dest = self.link_destination(x, y);
             wire.target = dest.map(|h| h.pane);
             wire.to = dest.map_or((x.floor() as i64, y.floor() as i64), |h| h.point);
             if self.space.wire != Some(wire) {
@@ -239,7 +356,39 @@ impl State {
             return true;
         }
         let next = self.link_hover(x, y);
-        if self.space.handle != next {
+        let point = (x.floor() as i64, y.floor() as i64);
+        let connection = next.and_then(|h| h.connection).or_else(|| {
+            let lines = &self.terminal_renderer.as_ref()?.connections;
+            lines
+                .iter()
+                .rev()
+                .find(|c| c.contains(point))
+                .copied()
+                .filter(|_| {
+                    self.space
+                        .at(x, y, &self.window_panes, &self.terminal_visible_panes)
+                        .is_none()
+                })
+        });
+        let changed = self.space.guides.hover.as_ref().map(|(c, ..)| *c) != connection;
+        if changed {
+            self.space.guides.hover = connection.map(|c| {
+                let (a, b) = c.link();
+                let payload = self
+                    .link_payload(a, b)
+                    .unwrap_or_else(|| "Pane context".into());
+                (
+                    c,
+                    point,
+                    format!(
+                        "{} → {} · {payload}",
+                        self.notification_title(a),
+                        self.notification_title(b)
+                    ),
+                )
+            });
+        }
+        if self.space.handle != next || changed {
             self.space.handle = next;
             self.queue_terminal_redraw();
         }
@@ -255,8 +404,18 @@ impl State {
         let (x, y) = self.space_point(location);
         if let Some(mut wire) = self.space.wire.take() {
             if left && !pressed && wire.pick_up(location, (x.floor() as i64, y.floor() as i64)) {
+                if let Some(choice) = self
+                    .space
+                    .guides
+                    .choices
+                    .first()
+                    .filter(|c| c.label.is_some())
+                {
+                    wire.target = Some(choice.handle.pane);
+                    wire.to = choice.handle.point;
+                }
                 self.space.wire = Some(wire);
-            } else if left && let Some(dest) = self.link_destination(wire, x, y) {
+            } else if left && let Some(dest) = self.link_destination(x, y) {
                 self.drop_wire(wire, dest.pane);
             } else if left
                 && pressed
@@ -268,6 +427,9 @@ impl State {
                 && self.link_hover(x, y).is_none()
             {
                 self.edit_connection(old, None);
+            }
+            if self.space.wire.is_none() {
+                self.space.guides.choices.clear();
             }
             self.queue_terminal_redraw();
             return true;
@@ -290,7 +452,10 @@ impl State {
         }
         self.cancel_space_camera();
         self.space.last_blank_click = None;
-        self.space.wire = Some(Wire::start(hover, location));
+        let wire = Wire::start(hover, location);
+        self.space.guides.hover = None;
+        self.space.guides.choices = self.wire_choices(wire);
+        self.space.wire = Some(wire);
         self.queue_terminal_redraw();
         true
     }
@@ -376,6 +541,8 @@ impl State {
 
     pub(in crate::compositor::state) fn cancel_link(&mut self) -> bool {
         self.space.handle = None;
+        self.space.guides.hover = None;
+        self.space.guides.choices.clear();
         if self.space.wire.take().is_none() {
             return false;
         }
@@ -387,6 +554,20 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hit_test_follows_the_rendered_elbow_in_both_directions() {
+        let a = PaneId::first();
+        let b = PaneId::from_external(2).unwrap();
+        for (start, end) in [((-6, -3), (3, 2)), ((3, 2), (-6, -3))] {
+            let line = Connection::new((a, start), (b, end), false);
+            for p in [(-5, -3), (-2, -3), (-2, 0), (-2, 2), (2, 2)] {
+                assert!(line.contains(p));
+            }
+            assert!(!line.contains((0, 0)));
+            assert!(!line.contains(start));
+        }
+    }
 
     #[test]
     fn dragging_either_end_preserves_the_direction_in_a_one_cell_gap() {
