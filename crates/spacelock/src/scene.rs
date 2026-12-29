@@ -123,13 +123,6 @@ impl Scene {
         }
     }
 
-    fn text(&mut self, text: &str, y: i32, color: u32) {
-        let x = self.w / 2 - text.len() as i32 * 8;
-        for (i, c) in text.chars().enumerate() {
-            self.glyph(c, x + i as i32 * 16, y, 2, color);
-        }
-    }
-
     fn stars(&mut self, t: f32, warp: bool) {
         for i in 0..650 {
             let speed = 0.07 + noise(i + 707) * 0.18;
@@ -300,47 +293,48 @@ impl Scene {
             self.wordmark(frame, 0);
             return;
         }
-        if self.h > 300 {
-            self.wordmark(frame, -91);
+        if self.h > 268 {
+            self.wordmark(frame, -73);
         }
+        self.prompt(prompt, t);
+    }
+
+    fn prompt(&mut self, prompt: Prompt, t: f32) {
         let (label, color) = match prompt {
-            Prompt::Checking => ("Checking...", ICE),
+            Prompt::Hidden => return,
+            Prompt::Password(_) => ("Password", GOLD),
+            Prompt::Checking => ("Checking", ICE),
             Prompt::Rejected => ("Try again", 0xffff8888),
             Prompt::Accepted => ("Unlocked", 0xff70edb0),
-            _ => ("Password", GOLD),
         };
-        for j in -31..=31 {
-            for x in self.w / 2 - 176..self.w / 2 + 176 {
-                self.dot(
-                    x,
-                    mid + j,
-                    if j.abs() == 31 {
-                        mix(NIGHT, color, 0.66)
-                    } else {
-                        0xff10192c
-                    },
-                );
-            }
+        let (cx, cy) = (self.w / 2, self.h / 2);
+        let edge = mix(NIGHT, color, 0.66);
+        for y in -12i32..=12 {
+            let start = ((cy + y) * self.w + cx - 44) as usize;
+            self.pixels[start..start + 88].fill(if y.abs() == 12 { edge } else { 0xff10192c });
         }
-        self.text(label, mid - 16, color);
-        if let Prompt::Password(n) = prompt {
-            let n = n.min(24) as i32;
-            for i in 0..n {
-                self.glyph('*', self.w / 2 - n * 6 + i * 12, mid + 9, 1, ICE);
-            }
-            if t.fract() < 0.65 {
-                self.glyph('_', self.w / 2 + n * 6, mid + 9, 1, GOLD);
-            }
+        let x = cx - label.len() as i32 * 4;
+        let y = if matches!(prompt, Prompt::Password(_)) {
+            cy - 8
         } else {
-            self.text(
-                match prompt {
-                    Prompt::Accepted => "OK",
-                    Prompt::Rejected => "!",
-                    _ => "...",
-                },
-                mid + 6,
-                color,
-            );
+            cy - 4
+        };
+        for (i, c) in label.chars().enumerate() {
+            self.glyph(c, x + i as i32 * 8, y, 1, color);
+        }
+        if let Prompt::Password(n) = prompt {
+            let count = n.min(24) as i32;
+            let left = cx - (count * 3 + 2) / 2;
+            for dy in 3..=5 {
+                for i in 0..count {
+                    let x = left + i * 3;
+                    self.dot(x, cy + dy, ICE);
+                    self.dot(x + 1, cy + dy, ICE);
+                }
+                if t.fract() < 0.65 {
+                    self.dot(left + count * 3, cy + dy, GOLD);
+                }
+            }
         }
     }
 }
@@ -348,6 +342,31 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn compact_prompt_keeps_long_passwords_and_feedback_inside_the_box() {
+        let mut scene = Scene::software(1280, 720);
+        for prompt in [
+            Prompt::Password(0),
+            Prompt::Password(usize::MAX),
+            Prompt::Checking,
+            Prompt::Rejected,
+            Prompt::Accepted,
+        ] {
+            scene.pixels.fill(NIGHT);
+            scene.prompt(prompt, 0.);
+            let mut painted = 0;
+            for (i, &pixel) in scene.pixels.iter().enumerate() {
+                if pixel != NIGHT {
+                    let x = i as i32 % scene.w - scene.w / 2;
+                    let y = i as i32 / scene.w - scene.h / 2;
+                    assert!((-44..44).contains(&x) && (-12..=12).contains(&y));
+                    painted += 1;
+                }
+            }
+            assert_eq!(painted, 88 * 25);
+        }
+    }
+
     #[test]
     fn scenes_are_opaque_and_animated() {
         for mode in [Animation::Aurora, Animation::Warp, Animation::Rain] {
