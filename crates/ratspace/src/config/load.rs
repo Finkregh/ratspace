@@ -193,6 +193,37 @@ mod tests {
     }
 
     #[test]
+    fn clipboard_history_defaults_to_100_unsaved_entries_and_can_be_disabled() {
+        let root = tempfile::tempdir().unwrap();
+        let load = || Config::load_from([root.path().to_owned()]).unwrap();
+        assert_eq!(load().clipboard.history_entries, 100);
+        assert!(!load().clipboard.persist);
+        fs::create_dir_all(root.path().join("ratspace")).unwrap();
+        fs::write(
+            root.path().join(CONFIG_FILE),
+            "[clipboard]\nhistory_entries = 0",
+        )
+        .unwrap();
+        assert_eq!(load().clipboard.history_entries, 0);
+    }
+
+    #[test]
+    fn clipboard_history_over_the_limit_is_an_error() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join(CONFIG_FILE);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let load = |entries: usize| {
+            fs::write(&path, format!("clipboard.history_entries = {entries}")).unwrap();
+            Config::load_from([root.path().to_owned()])
+        };
+        assert_eq!(load(1000).unwrap().clipboard.history_entries, 1000);
+        let error = format!("{:#}", load(1001).unwrap_err());
+        assert!(error.contains(path.to_str().unwrap()));
+        assert!(error.contains("history_entries"));
+        assert!(error.contains("must be between 0 and 1000, got 1001"));
+    }
+
+    #[test]
     fn output_scale_accepts_fractional_values_in_range() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join(CONFIG_FILE);

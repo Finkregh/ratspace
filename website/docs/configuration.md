@@ -38,6 +38,7 @@ The [terminal viewer](remotes.md#from-an-ssh-terminal) uses <kbd>Alt</kbd> by de
 | <kbd>Shift</kbd> + <kbd>Enter</kbd> | Switch between an app and its shell |
 | <kbd>W</kbd> | Close the app |
 | <kbd>C</kbd> | Open the [component picker](components.md#open-a-component) |
+| <kbd>Y</kbd> | Open the [clipboard history](components.md#clipboard) |
 | <kbd>Space</kbd> | Toggle Space |
 | <kbd>S</kbd> in Space | [Draw a snapshot](snapshots.md) |
 | <kbd>D</kbd> | Detach from your [session](sessions.md) |
@@ -117,6 +118,19 @@ command = ["i3status"]
 position = "bottom"
 font_size = 18.0
 ```
+
+## Clipboard history
+
+Sessions share clipboard history until logout by default.
+
+```toml
+[clipboard]
+history_entries = 100 # 0 disables the history
+persist = false       # true stores the history unencrypted in ~/.local/state/ratspace/clipboard.db
+```
+
+Restart the session after changing `persist`. Turning it off leaves saved entries on disk.
+To clear them first, set `history_entries = 0` with `persist = true` and run `ratspace reload`.
 
 ## Animations
 

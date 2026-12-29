@@ -36,6 +36,10 @@ position = "top" # top or bottom
 font_size = 22.0
 status_colors = "provider" # theme or provider
 
+[clipboard]
+history_entries = 100 # set to 0 to disable
+persist = false # set to true to keep the history after a reboot, needs a session restart
+
 [notifications]
 enabled = true
 position = "top-right" # top-left, top-right, bottom-left or bottom-right
@@ -62,6 +66,7 @@ keys = [
   { key = "p", action = "TogglePin" },
   { key = "e", action = "EditScrollback" },
   { key = "c", action = "ToggleComponent", component = "picker" },
+  { key = "y", action = "ToggleComponent", component = "clipboard" },
   { key = "q", action = "ClosePane" },
   { key = "q", with = "shift", action = "ClosePane" },
   { key = "w", action = "CloseWindow" },

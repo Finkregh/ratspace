@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de::Error};
 
 use crate::multiplexer::MultiplexerAction;
 
@@ -13,6 +13,7 @@ pub(crate) use animations::Animations;
 
 /// Name of the Wayland display environment variable.
 pub(crate) const WAYLAND_DISPLAY: &str = "WAYLAND_DISPLAY";
+const MAX_HISTORY_ENTRIES: usize = 1000;
 
 /// Application settings loaded from the TOML configuration file.
 #[derive(Debug, Deserialize)]
@@ -45,8 +46,40 @@ pub(crate) struct Config {
     /// Command providing status blocks for the leader overlay.
     #[serde(default)]
     pub(crate) bar: BarConfig,
+    /// Clipboard history settings.
+    #[serde(default)]
+    pub(crate) clipboard: ClipboardConfig,
     #[serde(default)]
     pub(crate) notifications: NotificationConfig,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct ClipboardConfig {
+    /// Number of recent copies to keep; zero disables the history.
+    #[serde(deserialize_with = "parse_history_entries")]
+    pub(crate) history_entries: usize,
+    /// Keep the history on disk instead of in the runtime directory.
+    pub(crate) persist: bool,
+}
+
+impl Default for ClipboardConfig {
+    fn default() -> Self {
+        Self {
+            history_entries: 100,
+            persist: false,
+        }
+    }
+}
+
+fn parse_history_entries<'de, D: Deserializer<'de>>(deserializer: D) -> Result<usize, D::Error> {
+    let entries = usize::deserialize(deserializer)?;
+    if entries > MAX_HISTORY_ENTRIES {
+        return Err(D::Error::custom(format!(
+            "must be between 0 and {MAX_HISTORY_ENTRIES}, got {entries}"
+        )));
+    }
+    Ok(entries)
 }
 
 #[derive(Debug, Deserialize)]

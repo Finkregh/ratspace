@@ -38,6 +38,7 @@ use smithay::{
 };
 
 use crate::{
+    clipboard_history::History,
     config::{BarPosition, Config},
     multiplexer::{Multiplexer, PaneHost, PaneId},
 };
@@ -359,7 +360,12 @@ impl State {
             &display_handle,
             [smithay::reexports::wayland_server::protocol::wl_shm::Format::Abgr8888],
         );
-        let clipboard = clipboard::Clipboard::new(event_loop, &display_handle)?;
+        let history = if headless {
+            Some(History::open_shared(&config.clipboard)?)
+        } else {
+            None
+        };
+        let clipboard = clipboard::Clipboard::new(event_loop, &display_handle, history)?;
         let data_device_state = DataDeviceState::new::<Self>(&display_handle);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&display_handle);
         let xdg_shell_state = XdgShellState::new::<Self>(&display_handle);

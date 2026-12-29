@@ -312,6 +312,21 @@ fn render_examples() {
             ],
         );
         record(
+            "clipboard",
+            6,
+            &[
+                ("test", &[]),
+                ("url", &[Down]),
+                ("code", &[Down]),
+                ("build", &[Down]),
+                (
+                    "search",
+                    &"build cargo".chars().map(Char).collect::<Vec<_>>(),
+                ),
+                ("deleted", &[Delete]),
+            ],
+        );
+        record(
             "remotes",
             if width == 38 { 14 } else { 22 },
             &[
