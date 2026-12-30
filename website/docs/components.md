@@ -129,18 +129,23 @@ Check the destination before sending. A connection from Prompt Builder sets the 
 
 Press <kbd>Super</kbd>+<kbd>V</kbd> to start dictating. Press it again to paste into the original pane, even if you switched tabs. Press <kbd>Esc</kbd> to cancel. Dictation never presses Enter.
 
+Press <kbd>b</kbd> in **Voice** to switch engines for this session, including quick dictation. Both run locally. Only the finished text goes to a remote terminal.
+
+| Backend | Live preview | Install separately |
+| --- | --- | --- |
+| [Whisper](https://github.com/ggml-org/whisper.cpp/tree/master/examples/cli) (default) | Revises phrases, starting after one second of speech plus processing time | `whisper-cli` |
+| [Vosk](https://alphacephei.com/vosk/) | Words appear and change as you speak | Python 3 and the `vosk` package |
+
 <details>
-<summary>Set up local speech recognition</summary>
+<summary>Set up your microphone and model</summary>
 
-Install PipeWire's `pw-record` and [whisper.cpp](https://github.com/ggml-org/whisper.cpp/tree/master/examples/cli) (`whisper-cli`). Download a multilingual model once.
+1. Install PipeWire's `pw-record` and one of the engines above.
+2. Open **Voice** with the component picker. Press <kbd>d</kbd> for setup and <kbd>b</kbd> to choose the engine.
+3. Check the download size and location. Press <kbd>Enter</kbd> to download and verify the model, then <kbd>Esc</kbd> to go back.
 
-```sh
-mkdir -p ~/.local/share/ratspace/voice
-curl -fL https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin \
-  -o ~/.local/share/ratspace/voice/ggml-base.bin
-```
+Setup uses `curl`, `sha256sum` and, for Vosk, `unzip`. It creates the model directory and leaves existing files alone. Each recording stops after 90 seconds.
 
-The default provider runs locally. When you dictate into a remote terminal, only the text crosses the connection. Each recording stops after 90 seconds.
+Whisper's model is multilingual. The included Vosk download is English. For another language, point `vosk_model` at an unpacked [Vosk model](https://alphacephei.com/vosk/models). If you installed Vosk in a virtual environment, set `vosk_python` to its Python executable.
 
 </details>
 
@@ -155,16 +160,17 @@ For read-aloud, install `espeak-ng` and connect a terminal or component **to Voi
 <details>
 <summary>Languages, history and custom providers</summary>
 
-In `ratspace.toml`, the first language is the shortcut default. Press <kbd>l</kbd> in Voice to cycle languages. History is off by default. Enable it to browse earlier drafts with <kbd>↑</kbd> and <kbd>↓</kbd> while the pane is open.
+Set `backend` in `ratspace.toml` to keep your choice after a reload or restart. Whisper starts with the first language. Press <kbd>l</kbd> to cycle languages. History is off by default. Enable it to browse earlier drafts with <kbd>↑</kbd> and <kbd>↓</kbd> while the pane is open.
 
 ```toml
 [voice]
+backend = "whisper" # or "vosk"
 languages = ["auto", "en", "de", "tr"]
 history = 10
 partials = true
 ```
 
-`recorder` writes raw 16 kHz mono signed 16-bit little-endian PCM. `provider` reads WAV from stdin and prints plain text. Its arguments can include `{model}` and `{language}`. `reader` takes text on stdin. Reopen Voice after changing its settings.
+`recorder` writes raw 16 kHz mono signed 16-bit little-endian PCM. For Whisper, `provider` reads WAV from stdin and prints plain text. Its arguments can include `{model}` and `{language}`. `reader` takes text on stdin. Reopen Voice after changing its settings.
 
 For [whisrs](https://github.com/y0sif/whisrs), enable text-to-speech there and set `reader = ["whisrs", "speak", "--text", "-"]` in Ratspace. Check the backend first. Cloud readers send the text to their provider.
 

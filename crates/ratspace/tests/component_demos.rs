@@ -449,6 +449,14 @@ fn render_examples() {
     for width in [72, 38] {
         let w = fixture::Workspace::new();
         // Demo audio and transcript are local fixtures. Never access a real microphone.
+        use std::os::unix::fs::PermissionsExt;
+        let engine = w.root.path().join("whisper-cli");
+        fs::write(
+            &engine,
+            "#!/bin/sh\nprintf 'Explain why the session expires too early.'\n",
+        )
+        .unwrap();
+        fs::set_permissions(engine, fs::Permissions::from_mode(0o700)).unwrap();
         let config = w.root.path().join(".config/ratspace");
         fs::create_dir_all(&config).unwrap();
         fs::write(
@@ -456,7 +464,7 @@ fn render_examples() {
             r#"
             [voice]
             recorder = ["sh", "-c", "for x in 0 3 6 1 7 5 2 4; do head -c 12000 /dev/zero | tr '\\000' \\\\0${x}0; sleep 0.1; done; sleep 10"]
-            provider = ["printf", "Explain why the session expires too early."]
+            provider = ["whisper-cli"]
         "#,
         )
         .unwrap();
