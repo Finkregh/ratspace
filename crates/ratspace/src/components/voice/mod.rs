@@ -4,7 +4,7 @@ mod draft;
 mod view;
 
 use super::{TEXT_INPUT, automation::LATEST, output, prompt_builder::PROMPT};
-use crate::voice::{Settings, Task, Update, Wave, clean};
+use crate::voice::{Backend, Settings, Setup, Task, Update, Wave, clean};
 use anyhow::{Context, Result, ensure};
 use draft::Draft;
 use ratspace_component::{EventSender, prelude::*};
@@ -22,6 +22,8 @@ type Events = EventSender<(u64, Update)>;
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Ready,
+    Setup,
+    Downloading,
     Recording,
     Transcribing,
     Reading,
@@ -29,6 +31,7 @@ enum Mode {
 
 struct Voice {
     settings: Settings,
+    setup: Option<Setup>,
     events: Events,
     generation: u64,
     task: Option<Task>,
@@ -51,6 +54,7 @@ pub(super) fn run() -> Result<()> {
         |events| Voice {
             events,
             settings,
+            setup: None,
             generation: 0,
             task: None,
             mode: Mode::Ready,
@@ -88,7 +92,28 @@ impl Voice {
         self.mode = mode;
     }
 
+    fn backend(&mut self, next: Option<Backend>) -> Result<()> {
+        let mut params = json!({"id":std::env::var("RATSPACE_PANE")?});
+        if let Some(backend) = next {
+            params["backend"] = json!(backend);
+        }
+        let reply = workspace::call("component.voice", &params)?;
+        if let Some(value) = reply.get("backend") {
+            self.settings.backend = serde_json::from_value(value.clone())?;
+        }
+        Ok(())
+    }
+
+    fn show_setup(&mut self) -> Result<()> {
+        self.setup = Some(self.settings.setup()?);
+        self.note.clear();
+        self.signals = false;
+        self.set_mode(Mode::Setup);
+        Ok(())
+    }
+
     fn record(&mut self) -> Result<()> {
+        self.backend(None)?;
         self.task = Some(Task::record(
             self.settings.clone(),
             self.settings.languages[self.language].clone(),
@@ -133,6 +158,7 @@ impl Voice {
         }
         match event {
             Update::Level(value) => self.wave.push(value),
+            Update::Progress(note) => self.note = note,
             Update::Partial(text) => {
                 let _ = PARTIAL.send(&text);
                 self.partial = text;
@@ -140,7 +166,14 @@ impl Voice {
             Update::Transcribing => self.set_mode(Mode::Transcribing),
             Update::Finished(result) => {
                 let reading = self.mode == Mode::Reading;
+                let download = self.mode == Mode::Downloading;
                 self.task = None;
+                if download {
+                    self.mode = Mode::Setup;
+                    self.setup = self.settings.setup().ok();
+                    self.note = result.err().map(|e| e.to_string()).unwrap_or_default();
+                    return true;
+                }
                 self.set_mode(Mode::Ready);
                 self.partial.clear();
                 self.note = match result {
@@ -236,6 +269,7 @@ impl Voice {
         if let Event::Resize(..) = event {
             if !self.initialized {
                 self.initialized = true;
+                self.backend(None)?;
                 RECORDING.send(&(self.mode == Mode::Recording))?;
             }
             return Ok(true);
@@ -243,6 +277,7 @@ impl Voice {
         if let Event::Key(key) = &event
             && key.code == KeyCode::Char('g')
             && key.modifiers == KeyModifiers::CONTROL
+            && self.mode != Mode::Downloading
         {
             self.disarm();
             return Ok(true);
@@ -264,6 +299,26 @@ impl Voice {
             return Ok(false);
         }
         match (self.mode, key.code) {
+            (Mode::Setup, KeyCode::Esc) => {
+                self.setup = None;
+                self.note.clear();
+                self.set_mode(Mode::Ready);
+            }
+            (Mode::Ready | Mode::Setup, KeyCode::Char('b')) => {
+                self.backend(Some(self.settings.backend.next()))?;
+                if self.mode == Mode::Setup {
+                    self.show_setup()?;
+                } else {
+                    self.note =
+                        format!("{} · also used for quick dictation", self.settings.label());
+                }
+            }
+            (Mode::Ready, KeyCode::Char('d')) => self.show_setup()?,
+            (Mode::Setup, KeyCode::Enter) if self.setup.as_ref().is_some_and(|s| s.download) => {
+                self.task = Some(Task::download(self.settings.clone(), self.callback())?);
+                self.note = "Starting download…".into();
+                self.set_mode(Mode::Downloading);
+            }
             (_, KeyCode::Esc) => {
                 self.disarm();
             }
@@ -271,7 +326,7 @@ impl Voice {
             (Mode::Ready, KeyCode::Char(' ')) => self.record()?,
             (Mode::Ready, KeyCode::Char('s')) => self.read_input(false)?,
             (Mode::Ready, KeyCode::Tab) => self.read_input(true)?,
-            (Mode::Ready, KeyCode::Char('l')) => {
+            (Mode::Ready, KeyCode::Char('l')) if self.settings.backend == Backend::Whisper => {
                 self.language = (self.language + 1) % self.settings.languages.len();
             }
             (Mode::Ready, KeyCode::PageUp) => self.page = self.page.saturating_sub(1),
@@ -366,7 +421,7 @@ impl Component for Voice {
                 Mode::Recording => "● Recording",
                 Mode::Transcribing => "Transcribing",
                 Mode::Reading => "Reading aloud",
-                Mode::Ready => return None,
+                Mode::Ready | Mode::Setup | Mode::Downloading => return None,
             }
             .into(),
         )

@@ -641,6 +641,7 @@ impl State {
             | "component.disconnect"
             | "component.received"
             | "component.inputs"
+            | "component.voice"
             | "component.emoji"
             | "component.collapse"
             | "component.title"

@@ -388,6 +388,16 @@ impl State {
                 }
                 Ok(Value::Array(inputs))
             }
+            "component.voice" => {
+                if pane.component_name() != Some("voice") || pane.remote().is_some() {
+                    return Err(RpcError::invalid("expected a local Voice component"));
+                }
+                if let Some(value) = request.params.get("backend") {
+                    self.voice.backend = serde_json::from_value(value.clone())
+                        .map_err(|_| RpcError::invalid("expected whisper or vosk"))?;
+                }
+                Ok(json!({"backend": self.voice.backend}))
+            }
             "component.emoji" => {
                 if pane.component_name() != Some("emoji") || pane.remote().is_some() {
                     return Err(RpcError::invalid("expected an emoji picker"));

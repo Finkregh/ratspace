@@ -4425,3 +4425,68 @@ fn losing_the_display_cancels_voice_and_disarms_signals() {
         false
     );
 }
+
+#[test]
+fn voice_switches_quick_dictation_backends_without_sending_interim_words() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new();
+    let dir = home.0.path();
+    std::fs::create_dir(dir.join("am")).unwrap();
+    std::fs::write(dir.join("am/final.mdl"), "").unwrap();
+    let recognizer = dir.join("recognizer");
+    std::fs::write(
+        &recognizer,
+        r#"#!/bin/sh
+[ "$#" -lt 5 ] && exit 0
+head -c 100 >/dev/null
+echo 'rough words'
+touch "$HOME/streaming"
+cat >/dev/null
+echo 'correct words'
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&recognizer, std::fs::Permissions::from_mode(0o700)).unwrap();
+    home.config(
+        r#"
+        font.size = 16
+        [voice]
+        provider = ["missing-ratspace-test-provider"]
+        recorder = ["sh","-c","touch \"$HOME/mic\"; yes raw | head -c 16000; sleep 30"]
+        vosk_python = "~/recognizer"
+        vosk_model = "~/"
+    "#,
+    );
+    let peer = Viewer::attach(&home.run(&["open", "work"]));
+    home.run(&["component", "run", "voice", "--pane", "pane-1"]);
+    let key = |k| home.run(&["send", "-b", "pane-2", "--key", k]);
+    let shows = |s: &str| {
+        home.run(&["component", "inspect", "pane-2"])["text"]
+            .as_str()
+            .unwrap()
+            .contains(s)
+    };
+    key("Space");
+    until(|| shows("switch to Vosk"));
+    assert!(!dir.join("mic").exists());
+    key("b");
+    until(|| shows("Vosk"));
+    key("Space");
+    until(|| shows("rough words"));
+    key("Space");
+    until(|| shows("correct words"));
+    std::fs::remove_file(dir.join("streaming")).unwrap();
+    home.run(&["pane", "focus", "pane-1"]);
+    peer.shortcut(55, false);
+    until(|| dir.join("streaming").exists());
+    let capture = || {
+        home.run(&["capture", "-b", "pane-1"])["text"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert!(!capture().contains("words"));
+    peer.shortcut(55, false);
+    until(|| capture().contains("correct words"));
+    assert!(!capture().contains("rough"));
+}

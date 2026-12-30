@@ -1,4 +1,4 @@
-use super::{Mode, Voice};
+use super::{Backend, Mode, Voice};
 use crate::components::monitor::{BLUE, GREEN, MUTED, PANEL, TEXT};
 use ratspace_component::prelude::*;
 
@@ -12,10 +12,46 @@ impl Voice {
         if area.is_empty() {
             return;
         }
+        if matches!(self.mode, Mode::Setup | Mode::Downloading) {
+            let [header, body, note, footer] = Layout::vertical([
+                Constraint::Length(1),
+                Constraint::Fill(1),
+                Constraint::Length(if self.note.is_empty() { 0 } else { 2 }),
+                Constraint::Length(if area.width < 37 { 2 } else { 1 }),
+            ])
+            .areas(area);
+            Line::from(format!("{} · Model setup", self.settings.label()))
+                .fg(GOLD)
+                .bold()
+                .render(header, buf);
+            let wrap = widgets::Wrap { trim: false };
+            if let Some(setup) = &self.setup {
+                Paragraph::new(setup.description.as_str())
+                    .wrap(wrap)
+                    .render(body, buf);
+            }
+            Paragraph::new(self.note.as_str())
+                .fg(GREEN)
+                .wrap(wrap)
+                .render(note, buf);
+            let hint = if self.mode == Mode::Downloading {
+                "Esc cancel"
+            } else if self.setup.as_ref().is_some_and(|s| s.download) {
+                "Enter download   b backend   Esc back"
+            } else {
+                "b backend   Esc back"
+            };
+            Paragraph::new(hint)
+                .wrap(widgets::Wrap { trim: true })
+                .fg(BLUE)
+                .render(footer, buf);
+            return;
+        }
         let editing = self.draft.editing();
         let recording = self.mode == Mode::Recording;
         let waiting = recording || self.mode == Mode::Transcribing;
         let label = match self.mode {
+            Mode::Setup | Mode::Downloading => unreachable!(),
             Mode::Recording => "● Recording",
             Mode::Transcribing => "Transcribing",
             Mode::Reading => "Reading aloud",
@@ -25,10 +61,14 @@ impl Voice {
         };
         let mut keys = match self.mode {
             Mode::Ready if editing => "Enter keep   Esc undo",
-            Mode::Ready => "Space record   e edit   Enter publish   l language   s read   Tab source   a signals",
+            Mode::Setup | Mode::Downloading => unreachable!(),
+            Mode::Ready => "Space record   e edit   Enter publish   b backend   d setup   s read   Tab source   a signals",
             Mode::Recording => "Space stop   Esc discard",
             Mode::Transcribing | Mode::Reading => "Esc cancel",
         }.to_owned();
+        if !editing && self.mode == Mode::Ready && self.settings.backend == Backend::Whisper {
+            keys.push_str("   l language");
+        }
         if self.settings.history > 0 && !editing && self.mode == Mode::Ready {
             keys.push_str("   ↑↓ history");
         }
@@ -60,7 +100,10 @@ impl Voice {
         if self.signals && title.width < 29 {
             heading.push(" • signals on".fg(GOLD));
         } else {
-            heading.push(format!("   {}", self.settings.languages[self.language]).fg(BLUE));
+            heading.push(format!("  {}", self.settings.label()).fg(BLUE));
+            if self.settings.backend == Backend::Whisper {
+                heading.push(format!("  {}", self.settings.languages[self.language]).fg(MUTED));
+            }
             if self.signals {
                 heading.push("   signals on".fg(GOLD));
             }

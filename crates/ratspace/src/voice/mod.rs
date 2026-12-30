@@ -1,9 +1,11 @@
 //! Local, on-demand audio shared by quick dictation and the Voice component.
 mod backend;
 mod process;
+mod setup;
 mod stream;
 
 pub(crate) use backend::Backend;
+pub(crate) use setup::Setup;
 
 use anyhow::{Context, Result, ensure};
 use process::{Filter, Process};
@@ -65,6 +67,7 @@ impl Settings {
 
 pub(crate) enum Update {
     Level(u8),
+    Progress(String),
     Partial(String),
     Transcribing,
     Finished(Result<String>),

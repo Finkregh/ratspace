@@ -199,6 +199,7 @@ impl State {
         let mut changed = false;
         while let Ok(update) = d.updates.try_recv() {
             match update {
+                Update::Progress(_) => continue,
                 Update::Partial(text) => d.partial = text,
                 Update::Level(value) => d.wave.push(value),
                 Update::Transcribing => d.stopping = true,
