@@ -106,15 +106,25 @@ pane('sessions', 'list', state => {
   clickable(lines[first + sessions.length], () => draw('new'))
 })
 
-const emoji = ['rat', 'galaxy', 'cheese', 'thumb']
+const iconSets = [
+  ['rat', 'galaxy', 'cheese', 'thumb'],
+  ['kaomoji', 'flip', 'restore'],
+  ['unicode', 'diamond', 'star'],
+  ['nerd']
+]
 pane('emoji', 'rat', state => {
-  if (state === 'search') return [['Escape', 'Clear search', 'rat']]
-  const actions = navigate(emoji, state === 'tone' ? 'thumb' : state)
-  if (state === 'thumb') actions.push(['ArrowRight', 'Change skin tone', 'tone'])
-  if (state === 'tone') actions.push(['ArrowLeft', 'Reset skin tone', 'thumb'])
-  return [...actions, ['', 'Search yellow circle', 'search']]
+  const set = state === 'search' ? 0 : iconSets.findIndex(items => items.includes(state))
+  const actions = [
+    ['ArrowLeft', 'Previous set', iconSets.at(set - 1)[0]],
+    ['ArrowRight', 'Next set', iconSets[(set + 1) % iconSets.length][0]]
+  ]
+  if (state === 'search') return [...actions, ['', 'Clear search', 'rat']]
+  if (iconSets[set].length > 1) actions.push(...navigate(iconSets[set], state))
+  if (set === 0) actions.push(['', 'Search yellow circle', 'search'])
+  return actions
 }, (lines, state, draw) => {
-  if (state !== 'search') emoji.forEach((name, i) => clickable(lines[i + 2], () => draw(name)))
+  const set = iconSets.find(items => items.includes(state))
+  set?.forEach((name, i) => clickable(lines[i + 2], () => draw(name)))
 })
 
 const clips = ['test', 'url', 'code', 'build']

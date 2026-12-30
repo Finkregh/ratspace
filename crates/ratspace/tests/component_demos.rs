@@ -402,10 +402,24 @@ fn render_examples() {
                 ("galaxy", &[Down]),
                 ("cheese", &[Down]),
                 ("thumb", &[Down]),
-                ("tone", &[Right]),
+                ("kaomoji", &[Right]),
+                ("flip", &[Down]),
+                ("restore", &[Down]),
+                ("unicode", &[Right]),
+                ("diamond", &[Down]),
+                ("star", &[Down]),
+                (
+                    "nerd",
+                    &std::iter::once(Right)
+                        .chain("oct zap".chars().map(Char))
+                        .collect::<Vec<_>>(),
+                ),
                 (
                     "search",
-                    &"yellow circle".chars().map(Char).collect::<Vec<_>>(),
+                    &std::iter::once(Right)
+                        .chain([Backspace; 7])
+                        .chain("yellow circle".chars().map(Char))
+                        .collect::<Vec<_>>(),
                 ),
             ],
         );

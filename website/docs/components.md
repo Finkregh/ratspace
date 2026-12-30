@@ -192,7 +192,9 @@ Copies marked as sensitive by a password manager stay inside Ratspace and aren't
 
 ## Emoji
 
-Press <kbd>Super</kbd>+<kbd>.</kbd> and type a name or shortcode like `:rocket:`. Press <kbd>Enter</kbd> or click to insert it. Use <kbd>Ctrl</kbd>+<kbd>Y</kbd> to copy instead.
+Press <kbd>Super</kbd>+<kbd>.</kbd> to open the picker. Use <kbd>←</kbd> and <kbd>→</kbd> to switch between Emoji, Kaomoji, Unicode and Nerd Font. Type a name, shortcode or code point like `U+2605`.
+
+Select with <kbd>↑</kbd> and <kbd>↓</kbd>. Press <kbd>Enter</kbd> or click to insert, or <kbd>Ctrl</kbd>+<kbd>Y</kbd> to copy. For emoji, use <kbd>Tab</kbd> for categories and <kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> for skin tones.
 
 <div class="component-demo" data-example="emoji"></div>
 
