@@ -1,6 +1,6 @@
 # Using Ratspace
 
-Ratspace starts in the **multiplexer**, where panes tile to fill the screen. Press <kbd>Super</kbd>+<kbd>Space</kbd> to arrange the same panes freely in **Space**. Press it again to return to tiles.
+The **multiplexer** tiles your panes. In **Space**, you can move them freely.
 
 <div id="walkthrough" data-demo="desktop">
 
@@ -8,51 +8,50 @@ Ratspace starts in the **multiplexer**, where panes tile to fill the screen. Pre
 
 </div>
 
-## Open an app
+## Try it yourself
 
-Type `firefox` in a terminal. The browser takes over that pane and the shell stays underneath. Press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> to switch between them.
+1. <span id="open-an-app"></span>Run `firefox` in a terminal. The browser takes over that pane.
+2. Press <kbd>Super</kbd>+<kbd>N</kbd> to open a terminal beside it.
+3. <span id="navigate-space"></span>Press <kbd>Super</kbd>+<kbd>Space</kbd> and drag either pane by its title.
 
-- <kbd>Super</kbd>+<kbd>W</kbd> closes the graphical window.
-- <kbd>Super</kbd>+<kbd>Q</kbd> closes the pane, including its shell.
+<details>
+<summary>Switch between an app and its shell</summary>
 
-## Arrange panes
+Press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> to reveal the shell. Press it again to return to the app. Both keep running.
 
-Split the current pane and choose where the new terminal starts.
+</details>
 
-- <kbd>Super</kbd>+<kbd>N</kbd> opens it in the current directory.
-- <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> opens it in your home directory (`~`).
+<details id="arrange-panes">
+<summary>Split, move or resize panes</summary>
 
-In the multiplexer, press <kbd>Super</kbd>+<kbd>&#92;</kbd> to cycle through Split, Master stack, Grid and Scrolling. Press <kbd>Super</kbd>+<kbd>F</kbd> to float a pane above the tiles or return it to the layout.
+<kbd>Super</kbd>+<kbd>N</kbd> opens a terminal in the current directory. <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> opens one in your home directory (`~`).
 
-| Action | Mouse | Keyboard |
-| --- | --- | --- |
-| Focus a pane | Click it | <kbd>Super</kbd>+<kbd>H</kbd> or <kbd>Super</kbd>+<kbd>L</kbd> |
-| Move | Drag the title bar or hold <kbd>Super</kbd> and drag the pane | <kbd>Super</kbd>+<kbd>M</kbd>, then arrow keys |
-| Resize | Drag a divider or the bottom right corner in Space | <kbd>Super</kbd>+<kbd>R</kbd>, then arrow keys |
+Press <kbd>Super</kbd>+<kbd>&#92;</kbd> to cycle through Split, Master stack, Grid and Scrolling. <kbd>Super</kbd>+<kbd>F</kbd> floats a pane above the tiles.
 
-Press <kbd>Enter</kbd> to finish a keyboard move or resize. <kbd>Super</kbd>+<kbd>Z</kbd> toggles fullscreen in either view.
+Drag a divider to resize a tiled pane. In Space, drag its bottom right corner. Drag the background to pan or pinch to zoom.
 
-### Navigate Space
+</details>
 
-Drag the background to pan. Pinch to zoom. Press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> to fit a connected workflow on screen, or <kbd>Super</kbd>+<kbd>O</kbd> to tidy up the panes.
+<details id="work-with-tabs">
+<summary>Open a tab or move a pane to it</summary>
 
-[Connect components](components.md#connect-panes) to pass data between panes. [Save a snapshot](snapshots.md) to reuse the arrangement later.
+Press <kbd>Super</kbd>+<kbd>T</kbd> to open a tab. Use <kbd>Super</kbd>+<kbd>2</kbd> to switch to tab 2 or <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>2</kbd> to bring the focused pane with you.
 
-## Work with tabs
+If the tab is empty, press <kbd>Super</kbd>+<kbd>Enter</kbd> to start a shell.
 
-Press <kbd>Super</kbd>+<kbd>T</kbd> to open a tab with a terminal. <kbd>Super</kbd>+<kbd>[</kbd> and <kbd>Super</kbd>+<kbd>]</kbd> switch tabs.
+</details>
 
-Use <kbd>Super</kbd>+<kbd>1</kbd> through <kbd>9</kbd> or <kbd>0</kbd> for tabs 1 through 10. Add <kbd>Ctrl</kbd> for tabs 11 through 20. If the tab is empty, press <kbd>Super</kbd>+<kbd>Enter</kbd> to start a shell.
+<details id="sticky-panes">
+<summary>Pin a pane across tabs</summary>
 
-To move a pane and follow it, press <kbd>Super</kbd>+<kbd>Shift</kbd> and a number key. For example, <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>0</kbd> moves the pane and its apps to tab 10.
-
-### Sticky panes
-
-Press <kbd>Super</kbd>+<kbd>P</kbd> to show the same pane on every tab, including new ones. Press it again to keep the pane on the current tab. Closing it closes it everywhere.
+Press <kbd>Super</kbd>+<kbd>P</kbd> to show the same pane on every tab. Press it again to keep it here. Closing it closes it everywhere.
 
 You can also [pin a pane to specific tabs](api.md#sticky-panes).
 
-### Group apps automatically
+</details>
+
+<details id="group-apps-automatically">
+<summary>Open apps on specific tabs</summary>
 
 Find the app's `app_id` with `ratspace app list --json`. Add rules to [your config](configuration.md) and run `ratspace reload`.
 
@@ -60,15 +59,20 @@ Find the app's `app_id` with `ratspace app list --json`. Add rules to [your conf
 [window_groups]
 firefox = 2
 discord = [1, 3]
-spotify = "*"
+spotify = "*" # all tabs
 ```
 
-Firefox opens on tab 2, Discord appears on tabs 1 and 3, and Spotify appears on every tab. Rules apply to the first window from each shell. An explicit `--tab` wins.
+Rules apply to the first window from each shell. An explicit `--tab` wins.
 
-## Screenshots and clipboard
+</details>
 
-Use <kbd>Print Screen</kbd> for the whole desktop, <kbd>Shift</kbd>+<kbd>Print Screen</kbd> to select a region or <kbd>Super</kbd>+<kbd>Print Screen</kbd> for the visible part of a pane. Ratspace copies the image and saves a PNG in `Pictures/Screenshots`.
+<details id="screenshots-and-clipboard">
+<summary>Take a screenshot and paste it</summary>
 
-In a terminal, use <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd> to copy and <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> to paste. Press <kbd>Super</kbd>+<kbd>Y</kbd> to search [clipboard history](components.md#clipboard).
+Press <kbd>Print Screen</kbd> to capture the desktop or <kbd>Shift</kbd>+<kbd>Print Screen</kbd> to select a region. Ratspace copies the image to the clipboard and saves a PNG in `Pictures/Screenshots`.
 
-See [key bindings](key-bindings.md) or [customize your desktop](configuration.md).
+Paste it into an app that accepts images. For a terminal on another machine, see [Paste a screenshot](remotes.md#paste-a-screenshot).
+
+</details>
+
+[Key bindings](key-bindings.md) · [Connect components](components.md#connect-panes) · [Save a snapshot](snapshots.md)
