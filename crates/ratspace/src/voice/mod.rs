@@ -182,6 +182,7 @@ fn record(
     let mut peak = 0u16;
     let mut last_speech = 0;
     let mut pcm = Vec::with_capacity(SECOND * 4);
+    let preview_provider = preview::command(&provider);
     let mut preview = preview::Preview::new();
     let mut chunk = [0; 8192];
     let mut stopping = false;
@@ -227,7 +228,7 @@ fn record(
         if let Some(stream) = &mut stream {
             stream.preview(&pcm, settings.partials, send)?;
         } else if settings.partials {
-            preview.pump(&provider, &pcm, last_speech, send)?;
+            preview.pump(&preview_provider, &pcm, last_speech, send)?;
         }
         match rx.recv_timeout(STEP) {
             Ok(()) => stopping = true,

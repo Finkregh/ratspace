@@ -6,6 +6,28 @@ use anyhow::Result;
 const FIRST: usize = SECOND * 2 / 5;
 const WINDOW: usize = 8 * SECOND;
 
+// Whisper normally encodes a padded 30-second clip. 512 frames cover
+// 10.24 seconds, including the entire preview window and room for padding.
+// Leave custom commands and the final full-quality pass alone.
+pub(super) fn command(provider: &[String]) -> std::borrow::Cow<'_, [String]> {
+    let binary = provider
+        .first()
+        .and_then(|name| std::path::Path::new(name).file_name());
+    if binary != Some("whisper-cli".as_ref())
+        || provider.iter().any(|arg| {
+            matches!(
+                arg.as_str(),
+                "-ac" | "--audio-ctx" | "-bs" | "--beam-size" | "-bo" | "--best-of" | "--"
+            )
+        })
+    {
+        return provider.into();
+    }
+    let mut args = provider.to_vec();
+    args.extend(["-ac", "512", "-bs", "1", "-bo", "1", "-nf"].map(String::from));
+    args.into()
+}
+
 pub(super) struct Preview {
     job: Option<Filter>,
     start: usize,
@@ -128,4 +150,17 @@ fn previews_start_early_and_bound_long_recordings() {
     assert!(preview.job.take().is_some());
     preview.pump(&command, &data, data.len(), &|_| {}).unwrap();
     assert_eq!(preview.end - preview.start, WINDOW);
+}
+
+#[test]
+fn only_standard_whisper_previews_use_the_short_context() {
+    let args = ["/bin/whisper-cli", "-f", "-"].map(String::from);
+    assert!(command(&args).contains(&"-ac".to_owned()));
+    for custom in [
+        ["my-provider", "-f", "-"],
+        ["whisper-cli", "--audio-ctx", "1024"],
+    ] {
+        let custom = custom.map(String::from);
+        assert_eq!(command(&custom).as_ref(), &custom);
+    }
 }
