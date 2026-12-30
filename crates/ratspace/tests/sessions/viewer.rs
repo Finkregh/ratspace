@@ -3,6 +3,8 @@
 mod cast;
 #[path = "viewer/notifications.rs"]
 mod notifications;
+#[path = "viewer/xwayland.rs"]
+mod xwayland;
 use super::{Home, client, until};
 use ratspace_component::workspace::request;
 use rustix::net::{
@@ -16,6 +18,7 @@ use std::{
     mem::MaybeUninit,
     os::unix::{fs::PermissionsExt, net::UnixStream},
     path::Path,
+    thread,
     time::Duration,
 };
 
@@ -117,6 +120,204 @@ impl Viewer {
         self.key(50, false);
         self.key(SUPER_L, false);
     }
+}
+
+#[test]
+fn attaching_does_not_change_the_saved_clipboard_limit() {
+    let home = Home::new();
+    home.config("clipboard.history_entries = 5");
+    home.run(&["open", "work"]);
+    home.config("clipboard.history_entries = 0");
+    let output = home
+        .binary()
+        .args(["attach", "work"])
+        .env("WAYLAND_DISPLAY", "missing")
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("initialize nested Winit output"), "{error}");
+
+    let path = home.0.path().join("ratspace/clipboard.db");
+    let limit: i64 = rusqlite::Connection::open(path)
+        .unwrap()
+        .query_row("SELECT max_entries FROM settings", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(limit, 5);
+}
+
+#[test]
+fn clipboard_history_is_saved_to_disk_only_when_configured() {
+    let home = Home::new();
+    let on_disk = home.0.path().join("state/ratspace/clipboard.db");
+    home.run(&["open", "work"]);
+    assert!(home.0.path().join("ratspace/clipboard.db").exists());
+    assert!(!on_disk.exists());
+
+    home.config("clipboard.persist = true");
+    home.run(&["open", "saved"]);
+    assert!(on_disk.exists());
+
+    // A temporary session must leave another session's active transaction intact.
+    let saved = rusqlite::Connection::open(&on_disk).unwrap();
+    saved
+        .execute_batch(
+            "BEGIN IMMEDIATE; INSERT INTO entries (text, lines, position) VALUES ('saved', 1, 1)",
+        )
+        .unwrap();
+    home.config("clipboard.persist = false");
+    home.run(&["open", "unsaved"]);
+    saved.execute_batch("COMMIT").unwrap();
+
+    let count = |path| {
+        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap()
+            .query_row("SELECT count(*) FROM entries", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap()
+    };
+    assert_eq!(count(on_disk), 1);
+    assert_eq!(count(home.0.path().join("ratspace/clipboard.db")), 0);
+}
+
+#[test]
+fn a_locked_clipboard_history_does_not_block_other_requests() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let call = |method: &str, params: Value| {
+        let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
+        request(socket, method, &params).map(|(result, _)| result)
+    };
+    let ids = || {
+        let entries = call("clipboard.list", json!({})).unwrap();
+        let entries = entries.as_array().unwrap().iter();
+        entries.map(|entry| entry["id"].clone()).collect::<Vec<_>>()
+    };
+    let path = home.0.path().join("ratspace/clipboard.db");
+    let database = rusqlite::Connection::open(path).unwrap();
+    database
+        .execute_batch(
+            "INSERT INTO entries (text, lines, position) VALUES ('one', 1, 1), ('two', 1, 2)",
+        )
+        .unwrap();
+    assert_eq!(ids(), ["clip-2", "clip-1"]);
+    call("clipboard.select", json!({"id": "clip-1"})).unwrap();
+    until(|| ids() == ["clip-1", "clip-2"]);
+
+    database.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    thread::scope(|scope| {
+        for method in ["clipboard.list", "clipboard.select", "clipboard.delete"] {
+            let blocked = scope.spawn(move || call(method, json!({"id": "clip-1"})));
+            thread::sleep(Duration::from_millis(100));
+            call("ping", json!({})).unwrap();
+            assert!(!blocked.is_finished(), "{method} did not wait");
+            assert!(blocked.join().unwrap().is_err(), "{method} hid the error");
+        }
+    });
+    database.execute_batch("COMMIT").unwrap();
+
+    call("clipboard.delete", json!({"id": "clip-1"})).unwrap();
+    assert_eq!(ids(), ["clip-2"]);
+    assert!(call("clipboard.delete", json!({"id": "clip-1"})).is_err());
+    assert!(call("clipboard.select", json!({"id": "clip-1"})).is_err());
+}
+
+#[test]
+fn holding_delete_removes_one_clipboard_entry() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let path = home.0.path().join("ratspace/clipboard.db");
+    let database = rusqlite::Connection::open(path).unwrap();
+    database
+        .execute_batch(
+            "INSERT INTO entries (text, lines, position)
+             VALUES ('one', 1, 1), ('two', 1, 2), ('three', 1, 3)",
+        )
+        .unwrap();
+    let count = || -> i64 {
+        database
+            .query_row("SELECT count(*) FROM entries", [], |row| row.get(0))
+            .unwrap()
+    };
+    let viewer = Viewer::attach(&info);
+    home.run(&["component", "run", "clipboard", "--pane", "pane-1"]);
+    until(|| home.run(&["pane", "inspect", "pane-2"])["component_ready"] == true);
+    viewer.key(119, true); // Delete
+    until(|| count() == 2);
+    thread::sleep(Duration::from_millis(600));
+    viewer.key(119, false);
+    assert_eq!(count(), 2);
+    viewer.key(119, true);
+    viewer.key(119, false);
+    until(|| count() == 1);
+}
+
+#[test]
+fn deleting_a_clipboard_entry_that_is_already_gone_removes_its_row() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let path = home.0.path().join("ratspace/clipboard.db");
+    let database = rusqlite::Connection::open(path).unwrap();
+    database
+        .execute_batch(
+            "INSERT INTO entries (text, lines, position)
+             VALUES ('one', 1, 1), ('two', 1, 2), ('three', 1, 3)",
+        )
+        .unwrap();
+    let texts = || -> Vec<String> {
+        let mut query = database.prepare("SELECT text FROM entries").unwrap();
+        let rows = query.query_map([], |row| row.get(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    };
+    let viewer = Viewer::attach(&info);
+    home.run(&["component", "run", "clipboard", "--pane", "pane-1"]);
+    until(|| home.run(&["pane", "inspect", "pane-2"])["component_ready"] == true);
+    database
+        .execute_batch("DELETE FROM entries WHERE text = 'three'")
+        .unwrap();
+    for _ in 0..2 {
+        viewer.key(119, true); // Delete
+        viewer.key(119, false);
+    }
+    until(|| texts() == ["one"]);
+}
+
+#[test]
+fn reload_changes_the_clipboard_history_only_when_the_config_is_accepted() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    let path = home.0.path().join("ratspace/clipboard.db");
+    let database = rusqlite::Connection::open(path).unwrap();
+    database
+        .execute_batch("INSERT INTO entries (text, lines, position) VALUES ('one', 1, 1)")
+        .unwrap();
+    let saved = || -> (i64, i64) {
+        database
+            .query_row(
+                "SELECT max_entries, (SELECT count(*) FROM entries) FROM settings",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+    };
+    let disabled = "clipboard.history_entries = 0";
+    home.config(&format!(
+        "{disabled}\n[bindings.multiplexer]\nleader = 'bogus'"
+    ));
+    home.fails(&["-s", "work", "reload"]);
+    assert_eq!(saved(), (100, 1));
+
+    home.config(disabled);
+    database.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let output = home.command(&["-s", "work", "reload"]).output().unwrap();
+    database.execute_batch("COMMIT").unwrap();
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("limit was not saved"), "{error}");
+    assert_eq!(saved(), (100, 1));
+
+    home.run(&["-s", "work", "reload"]);
+    assert_eq!(saved(), (0, 0));
 }
 
 #[test]
@@ -2374,7 +2575,7 @@ fn only_the_focused_terminal_can_replace_the_clipboard_with_osc52() {
         home.run(&["capture", "-b", "pane-2"])["text"]
             .as_str()
             .unwrap()
-            .trim_end()
+            .replace('\n', "")
             .ends_with("focused")
     });
 }
@@ -3182,4 +3383,300 @@ fn fullscreen_terminal_refits_the_pty_and_restores_it_on_focus_change() {
     peer.shortcut(43, false); // Super+H
     until(|| home.run(&["pane", "inspect", "pane-1"])["focused"] == true);
     assert_eq!(size(), original);
+}
+
+#[test]
+fn space_super_right_drag_resizes_windows() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nbar.command = []");
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    client::exercise_with_buffer(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        (800, 480),
+        |_| {
+            let peer = Viewer::attach(&info);
+            home.run(&["mode", "space"]);
+            let space_size = |id: &str| {
+                let s = home.run(&["pane", "inspect", id])["space"].clone();
+                (s["width"].as_u64().unwrap(), s["height"].as_u64().unwrap())
+            };
+            let motion = |x: f64, y: f64| {
+                peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x,y]}}}));
+            };
+            let right = |pressed: bool| {
+                peer.send(
+                    json!({"Pointer":{"Button":{"time":2,"data":{"code":273,"pressed":pressed}}}}),
+                );
+            };
+            let initial = space_size("pane-1");
+            // Right-dragging without Super must not resize the window.
+            motion(0.5, 0.5);
+            right(true);
+            motion(0.65, 0.65);
+            right(false);
+            assert_eq!(space_size("pane-1"), initial);
+
+            // Holding Super and right-dragging from the middle shrinks then grows the app.
+            peer.key(SUPER_L, true);
+            motion(0.5, 0.5);
+            right(true);
+            motion(0.35, 0.35);
+            right(false);
+            peer.key(SUPER_L, false);
+            until(|| {
+                let (w, h) = space_size("pane-1");
+                w < initial.0 && h < initial.1
+            });
+            let shrunk = space_size("pane-1");
+
+            peer.key(SUPER_L, true);
+            motion(0.5, 0.5);
+            right(true);
+            motion(0.65, 0.65);
+            right(false);
+            peer.key(SUPER_L, false);
+            until(|| {
+                let (w, h) = space_size("pane-1");
+                w > shrunk.0 && h > shrunk.1
+            });
+            home.run(&["close", "pane-1"]);
+        },
+    );
+
+    // Terminal panes (without a Wayland app) resize the same way.
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nbar.command = []");
+    let info = home.run(&["open", "term", "--size", "800x480"]);
+    let peer = Viewer::attach(&info);
+    home.run(&["mode", "space"]);
+    let space_size = || {
+        let s = home.run(&["pane", "inspect", "pane-1"])["space"].clone();
+        (s["width"].as_u64().unwrap(), s["height"].as_u64().unwrap())
+    };
+    let initial = space_size();
+    peer.key(SUPER_L, true);
+    peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[0.5,0.5]}}}));
+    peer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":273,"pressed":true}}}}));
+    peer.send(json!({"Pointer":{"Motion":{"time":3,"data":[0.35,0.35]}}}));
+    peer.send(json!({"Pointer":{"Button":{"time":4,"data":{"code":273,"pressed":false}}}}));
+    peer.key(SUPER_L, false);
+    until(|| {
+        let (w, h) = space_size();
+        w < initial.0 && h < initial.1
+    });
+}
+
+#[test]
+fn space_wire_drop_launches_components_and_mouse_selects_then_launches() {
+    use std::os::unix::fs::FileExt;
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nbar.command = []");
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    client::exercise_with_buffer(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        (800, 480),
+        |_| {
+            let peer = Viewer::connect(&info);
+            assert_eq!(peer.receive().0, json!({"Hello":1}));
+            peer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0}}));
+            let (_, file) = peer.receive();
+            let file = file.unwrap();
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            let frame = || {
+                peer.send(json!("Ready"));
+                loop {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "timed out waiting for picker frame"
+                    );
+                    let msg = peer.receive().0;
+                    if msg["Frame"].is_object() {
+                        break;
+                    }
+                }
+                let mut bytes = vec![0; 800 * 480 * 4];
+                file.read_exact_at(&mut bytes, 0).unwrap();
+                bytes
+            };
+            home.run(&["mode", "space"]);
+            let motion = |x: f64, y: f64| {
+                peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x,y]}}}));
+            };
+            let button = |code: u32, pressed: bool| {
+                peer.send(
+                    json!({"Pointer":{"Button":{"time":2,"data":{"code":code,"pressed":pressed}}}}),
+                );
+            };
+            // Shrink pane-1 so there is ample empty space to its right for the wire drop.
+            let initial_w = home.run(&["pane", "inspect", "pane-1"])["space"]["width"]
+                .as_u64()
+                .unwrap();
+            peer.key(SUPER_L, true);
+            motion(0.5, 0.5);
+            button(273, true);
+            motion(0.25, 0.5);
+            button(273, false);
+            peer.key(SUPER_L, false);
+            until(|| {
+                home.run(&["pane", "inspect", "pane-1"])["space"]["width"]
+                    .as_u64()
+                    .unwrap()
+                    < initial_w
+            });
+
+            // Locate the rightmost app pixel on the center scanline to hit the right handle.
+            let pixels = frame();
+            let sky = &pixels[0..4];
+            let right_edge = (400..800)
+                .rev()
+                .find(|&x| {
+                    let i = (240 * 800 + x) * 4;
+                    &pixels[i..i + 4] != sky
+                })
+                .expect("app visible in space");
+            let handle_x = (right_edge as f64 + 4.0) / 800.0;
+            let drop_x = (handle_x + 0.08).min(0.95);
+
+            // Drag connection into empty space -> automatically launches Components picker.
+            motion(handle_x, 0.5);
+            button(272, true);
+            motion(drop_x, 0.5);
+            button(272, false);
+            until(|| {
+                home.run(&["pane", "list"])
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|p| p["component"] == "picker" && p["component_ready"] == true)
+            });
+            let picker_pane = home
+                .run(&["pane", "list"])
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["component"] == "picker")
+                .unwrap()
+                .clone();
+            let picker_id = picker_pane["id"].as_str().unwrap().to_owned();
+            assert_eq!(picker_pane["source_panes"], json!(["pane-1"]));
+            let app_space = home.run(&["pane", "inspect", "pane-1"])["space"].clone();
+            assert!(
+                picker_pane["space"]["x"].as_f64().unwrap()
+                    >= app_space["x"].as_f64().unwrap() + app_space["width"].as_f64().unwrap()
+            );
+
+            // Click an unselected item (item 1) directly in Space mode -> selects without launching.
+            let text = home.run(&["component", "inspect", &picker_id])["text"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let second_component = text
+                .lines()
+                .nth(2)
+                .unwrap()
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .to_owned();
+            // Find the bottom-most full-width SELECTED row (excluding the pane header strip).
+            let selected_row = |pixels: &[u8]| {
+                let mut rows: Vec<(usize, usize, usize)> = Vec::new();
+                for y in 0..480 {
+                    let mut x0 = usize::MAX;
+                    let mut x1 = 0;
+                    let mut count = 0;
+                    for x in 0..800 {
+                        let i = (y * 800 + x) * 4;
+                        let p = &pixels[i..i + 3];
+                        if p == [41, 58, 79] || p == [79, 58, 41] {
+                            x0 = x0.min(x);
+                            x1 = x1.max(x);
+                            count += 1;
+                        }
+                    }
+                    if count > 100 {
+                        rows.push((y, x0, x1));
+                    }
+                }
+                let &(y1, mut x0, mut x1) = rows.last()?;
+                let mut y0 = y1;
+                for &(y, lx0, lx1) in rows.iter().rev().skip(1) {
+                    if y + 1 == y0 {
+                        y0 = y;
+                        x0 = x0.min(lx0);
+                        x1 = x1.max(lx1);
+                    } else {
+                        break;
+                    }
+                }
+                Some((x0, y0, x1, y1))
+            };
+            let (sx0, sy0, sx1, sy1) = loop {
+                if let Some(band) = selected_row(&frame()) {
+                    break band;
+                }
+            };
+            let row_h = (sy1 - sy0 + 1).max(1);
+            let click_x = ((sx0 + sx1) / 2) as f64 / 800.0;
+            let click_y = (sy1 + 1 + row_h / 2) as f64 / 480.0;
+            // Hold the button briefly before releasing (matching real human click timing).
+            motion(click_x, click_y);
+            button(272, true);
+            std::thread::sleep(Duration::from_millis(30));
+            button(272, false);
+            // Selection moved down to item 1 without launching.
+            let (_, next_y0, _, _) = loop {
+                if let Some(band) = selected_row(&frame())
+                    && band.1 > sy0
+                {
+                    break band;
+                }
+            };
+            assert!(next_y0 > sy0);
+            assert_eq!(
+                home.run(&["pane", "inspect", &picker_id])["component"],
+                "picker"
+            );
+            // Clicking the now-selected item (even while holding down briefly) launches on release.
+            motion(click_x, click_y);
+            button(272, true);
+            std::thread::sleep(Duration::from_millis(30));
+            button(272, false);
+            until(|| home.run(&["pane", "inspect", &picker_id])["component"] == second_component);
+            assert_eq!(
+                home.run(&["pane", "inspect", &picker_id])["source_panes"],
+                json!(["pane-1"])
+            );
+
+            // With a component already connected to pane-1, dragging a wire into empty space
+            // must not open another Components picker.
+            home.run(&["mode", "multiplexer"]);
+            home.run(&["pane", "focus", "pane-1"]);
+            home.run(&["mode", "space"]);
+            let pixels = frame();
+            let sky = &pixels[0..4];
+            let left_edge = (0..400)
+                .find(|&x| {
+                    let i = (240 * 800 + x) * 4;
+                    &pixels[i..i + 4] != sky
+                })
+                .expect("app visible in space");
+            let left_handle = (left_edge as f64 - 4.0).max(1.0) / 800.0;
+            motion(left_handle, 0.5);
+            button(272, true);
+            motion((left_handle - 0.08).max(0.01), 0.5);
+            button(272, false);
+            std::thread::sleep(Duration::from_millis(50));
+            assert_eq!(home.run(&["pane", "list"]).as_array().unwrap().len(), 2);
+            assert!(
+                !home
+                    .run(&["pane", "list"])
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|p| p["component"] == "picker")
+            );
+            home.run(&["close", "pane-1"]);
+        },
+    );
 }

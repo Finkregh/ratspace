@@ -18,7 +18,7 @@ Press <kbd>Super</kbd>+<kbd>C</kbd>. Browse with the arrows or search with <kbd>
 
 ## Connect panes
 
-In Space (<kbd>Super</kbd>+<kbd>Space</kbd>), drag **⊕** from sender to receiver. Yellow dots show updates. Click **⊖**, then a new pane to reconnect or empty space to disconnect.
+In Space (<kbd>Super</kbd>+<kbd>Space</kbd>), drag **⊕** from sender to receiver. Drag from an unconnected local pane to empty Space to choose a component. Yellow dots show updates. Click **⊖**, then a new pane to reconnect or empty space to disconnect.
 
 </section>
 </div>
@@ -155,6 +155,16 @@ Track Codex and Claude Code token usage, estimated costs and [reported totals](a
 [Switch desktops](sessions.md#switch-sessions) while your programs keep running.
 
 <div class="component-demo" data-example="sessions"></div>
+
+## Clipboard
+
+Press <kbd>Super</kbd>+<kbd>Y</kbd> to search [text you copied](configuration.md#clipboard-history). <kbd>Enter</kbd> copies an entry again and <kbd>Delete</kbd> removes it.
+
+<div class="component-demo" data-example="clipboard"></div>
+
+Type words in any order to filter. Search covers the first 1 KiB of each entry.
+
+Copies marked as sensitive by a password manager stay inside Ratspace and aren't saved.
 
 ## Remotes
 

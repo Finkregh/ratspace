@@ -5,6 +5,7 @@ size = 32.0
 [keyboard]
 tui_leader = "alt"
 # layout = "fr" # XKB layout, e.g. "de" or "us(dvorak)"
+# options = "caps:escape" # XKB options, e.g. "caps:escape"
 repeat_delay = 180
 repeat_rate = 80
 
@@ -13,6 +14,7 @@ repeat_rate = 80
 cursor_size = 32
 touchpad_acceleration = 0.3 # from -1.0 to 1.0
 mouse_acceleration = 0.0
+mouse_acceleration_profile = "adaptive" # or "flat": the same distance at every speed
 touchpad_scroll_speed = 1.5
 hover_focus = false # Change focus after hovering a different pane.
 hover_focus_delay_ms = 0 # 0 to 5000 ms; 0 focuses immediately.
@@ -36,6 +38,10 @@ command = ["i3status"]
 position = "top" # top or bottom
 font_size = 22.0
 status_colors = "provider" # theme or provider
+
+[clipboard]
+history_entries = 100 # set to 0 to disable
+persist = false # set to true to keep the history after a reboot, needs a session restart
 
 [notifications]
 enabled = true
@@ -63,6 +69,7 @@ keys = [
   { key = "p", action = "TogglePin" },
   { key = "e", action = "EditScrollback" },
   { key = "c", action = "ToggleComponent", component = "picker" },
+  { key = "y", action = "ToggleComponent", component = "clipboard" },
   { key = "q", action = "ClosePane" },
   { key = "q", with = "shift", action = "ClosePane" },
   { key = "w", action = "CloseWindow" },

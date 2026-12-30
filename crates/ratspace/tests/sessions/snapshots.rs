@@ -46,6 +46,21 @@ fn copies_have_private_links_and_preserve_relative_geometry() {
 }
 
 #[test]
+fn clipboard_menu_is_rejected_in_imported_snapshots() {
+    let home = Home::new();
+    home.run(&["open", "work"]);
+    home.run(&["component", "run", "explorer", "--pane", "pane-1"]);
+    home.run(&["mode", "space", "--fit"]);
+    home.run(&["snapshot", "save", "review", "--panes", "pane-1,pane-2"]);
+    home.run(&["snapshot", "export", "review", "review.json"]);
+    let path = home.0.path().join("review.json");
+    let mut data: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    data["panes"][1]["component"]["name"] = json!("clipboard");
+    fs::write(&path, serde_json::to_vec(&data).unwrap()).unwrap();
+    home.fails(&["snapshot", "import", "review.json", "menu"]);
+}
+
+#[test]
 fn importing_a_command_never_runs_it() {
     let home = Home::new();
     home.run(&["open", "work"]);

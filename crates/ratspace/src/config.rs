@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de::Error};
 
 use crate::multiplexer::MultiplexerAction;
 
@@ -13,6 +13,7 @@ pub(crate) use animations::Animations;
 
 /// Name of the Wayland display environment variable.
 pub(crate) const WAYLAND_DISPLAY: &str = "WAYLAND_DISPLAY";
+const MAX_HISTORY_ENTRIES: usize = 1000;
 
 /// Application settings loaded from the TOML configuration file.
 #[derive(Debug, Deserialize)]
@@ -45,8 +46,40 @@ pub(crate) struct Config {
     /// Command providing status blocks for the leader overlay.
     #[serde(default)]
     pub(crate) bar: BarConfig,
+    /// Clipboard history settings.
+    #[serde(default)]
+    pub(crate) clipboard: ClipboardConfig,
     #[serde(default)]
     pub(crate) notifications: NotificationConfig,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct ClipboardConfig {
+    /// Number of recent copies to keep; zero disables the history.
+    #[serde(deserialize_with = "parse_history_entries")]
+    pub(crate) history_entries: usize,
+    /// Keep the history on disk instead of in the runtime directory.
+    pub(crate) persist: bool,
+}
+
+impl Default for ClipboardConfig {
+    fn default() -> Self {
+        Self {
+            history_entries: 100,
+            persist: false,
+        }
+    }
+}
+
+fn parse_history_entries<'de, D: Deserializer<'de>>(deserializer: D) -> Result<usize, D::Error> {
+    let entries = usize::deserialize(deserializer)?;
+    if entries > MAX_HISTORY_ENTRIES {
+        return Err(D::Error::custom(format!(
+            "must be between 0 and {MAX_HISTORY_ENTRIES}, got {entries}"
+        )));
+    }
+    Ok(entries)
 }
 
 #[derive(Debug, Deserialize)]
@@ -100,12 +133,25 @@ pub(crate) struct PointerConfig {
     /// Libinput acceleration in the range -1.0 to 1.0.
     pub(crate) touchpad_acceleration: f64,
     pub(crate) mouse_acceleration: f64,
+    /// Adaptive is libinput's default. Flat moves the pointer the same
+    /// distance at every speed.
+    pub(crate) mouse_acceleration_profile: AccelerationProfile,
     /// Multiplier for continuous scrolling, independent of cursor acceleration.
     pub(crate) touchpad_scroll_speed: f64,
     /// Change keyboard focus after hovering a different pane.
     pub(crate) hover_focus: bool,
     /// Delay in milliseconds before hover focus changes.
     pub(crate) hover_focus_delay_ms: u64,
+}
+
+/// Libinput pointer acceleration profile.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(not(feature = "tty"), allow(dead_code))]
+pub(crate) enum AccelerationProfile {
+    #[default]
+    Adaptive,
+    Flat,
 }
 
 impl Default for PointerConfig {
@@ -115,6 +161,7 @@ impl Default for PointerConfig {
             cursor_size: None,
             touchpad_acceleration: 0.3,
             mouse_acceleration: 0.0,
+            mouse_acceleration_profile: AccelerationProfile::Adaptive,
             touchpad_scroll_speed: 1.5,
             hover_focus: false,
             hover_focus_delay_ms: 0,
@@ -182,13 +229,15 @@ pub(crate) struct FontConfig {
     pub(crate) size: f32,
 }
 
-/// Keyboard key-repeat settings.
+/// Keyboard layout, options, and key-repeat settings.
 #[derive(Debug, Deserialize)]
 #[serde(default)]
 pub(crate) struct KeyboardConfig {
     pub(crate) tui_leader: String,
     /// XKB layout; if empty, defaults to XKB_DEFAULT_LAYOUT or the system default.
     pub(crate) layout: String,
+    /// XKB options; if empty, defaults to XKB_DEFAULT_OPTIONS or the system default.
+    pub(crate) options: String,
     /// Delay in milliseconds before a held key begins repeating.
     pub(crate) repeat_delay: i32,
     /// Repeated key events per second; zero disables key repeat.
@@ -199,6 +248,7 @@ impl Default for KeyboardConfig {
     fn default() -> Self {
         Self {
             layout: String::new(),
+            options: String::new(),
             tui_leader: "alt".into(),
             repeat_delay: 200,
             repeat_rate: 25,

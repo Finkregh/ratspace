@@ -139,6 +139,7 @@ pub(in crate::compositor) enum Drag {
         changed: bool,
     },
     Resize {
+        button: u32,
         target: Target,
         start: (f64, f64),
         original: (u16, u16),

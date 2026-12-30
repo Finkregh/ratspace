@@ -190,6 +190,16 @@ Slow socket readers disconnect. Up to eight watchers and event subscribers
 can share a workspace. Closing or replacing a source ends its subscriptions
 and clears its state. Session recovery restores links, never payloads.
 
+## Clipboard
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `clipboard.list` | None | Entries, newest first |
+| `clipboard.select` | `id` | Make the entry the current clipboard |
+| `clipboard.delete` | `id` | Remove the entry from the history |
+
+Entries include an `id`, the number of `lines` and up to 1 KiB of `text`.
+
 ## Program status
 
 Use `pane.status` with a pane `id` and a `status` object. The result indicates
