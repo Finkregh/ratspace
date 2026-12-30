@@ -109,13 +109,17 @@ Shortcuts use unshifted characters. On AZERTY, rebind the tab shortcuts to the s
 
 ## Mouse and touchpad
 
-Here is how you can change your mouse acceleration. Touchpads always use the `"adaptive"` profile, and you can set their speed with `touchpad_acceleration`.
+Mouse acceleration defaults to `"adaptive"`. Choose `"flat"` for a constant speed. Touchpads always use adaptive acceleration.
+
+To focus a pane by hovering over it, enable `hover_focus` (off by default). Set a delay from 0 to 5000 milliseconds. Zero focuses immediately.
 
 ```toml
 [pointer]
-mouse_acceleration = -0.2 # -1.0 (slowest) to 1.0 (fastest)
-mouse_acceleration_profile = "flat" # or "adaptive", the default
+mouse_acceleration = -0.2 # -1.0 to 1.0
+mouse_acceleration_profile = "flat"
 touchpad_acceleration = 0.3
+hover_focus = true
+hover_focus_delay_ms = 250
 ```
 
 ## Status bar

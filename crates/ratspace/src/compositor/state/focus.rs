@@ -142,7 +142,7 @@ impl State {
     }
 
     /// Focus a pane of the active tab and the app it shows, outside Space.
-    fn focus_layout_pane(&mut self, id: PaneId) -> Result<()> {
+    pub(super) fn focus_layout_pane(&mut self, id: PaneId) -> Result<()> {
         let Some(mux) = &self.multiplexer else {
             return Ok(());
         };
@@ -1073,6 +1073,7 @@ impl State {
 
     /// Moves keyboard focus between a Wayland app and the shell.
     pub(super) fn set_app_focus(&mut self, surface: Option<WlSurface>) {
+        self.pending_hover = None;
         self.shell_key_repeat = None;
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
         let layer = self.exclusive_layer();

@@ -116,6 +116,15 @@ impl State {
         self.detach_on_close = config.compositor.detach_on_close;
         self.bindings = bindings;
         self.touchpad_scroll_speed = config.pointer.touchpad_scroll_speed;
+        let hover_focus = config.pointer.hover_focus;
+        if !hover_focus {
+            self.pending_hover = None;
+        } else if let Some(pending) = &mut self.pending_hover {
+            pending.deadline =
+                pending.entered_at + Duration::from_millis(config.pointer.hover_focus_delay_ms);
+        }
+        self.hover_focus_enabled = hover_focus;
+        self.hover_focus_delay_ms = config.pointer.hover_focus_delay_ms;
         self.cast.set_pointer(&config.pointer);
         self.terminal_scroll = Default::default();
         self.shell_key_repeat = None;
