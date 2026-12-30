@@ -159,6 +159,7 @@ pub(super) fn choices(section: &str, key: &str) -> Vec<String> {
             .collect()
     }
     let items: &[&str] = match (section, key) {
+        ("pointer", "mouse_acceleration_profile") => &["adaptive", "flat"],
         ("spacelock", "animation") => return scenes(spacelock::Animation::ALL),
         ("spacelock", "shader") => return scenes(spacelock::Shader::ALL),
         ("spacelock", "position") => &[

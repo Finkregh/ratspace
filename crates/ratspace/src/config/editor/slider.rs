@@ -30,6 +30,7 @@ impl Editor {
             }
             ("pointer", "touchpad_scroll_speed") => range(0.1, 10., 0.1, true),
             ("pointer", "cursor_size") => integer(8., 256.),
+            ("pointer", "hover_focus_delay_ms") => integer(0., 5000.),
             ("compositor.animations", name) if name.ends_with("_ms") => {
                 let current = self.doc.get(section, key)?.as_integer()?;
                 integer(0., current.max(1000) as f64)

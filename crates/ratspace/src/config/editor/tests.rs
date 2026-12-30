@@ -585,3 +585,23 @@ fn saving_inside_a_lock_checklist_keeps_favorites_and_comments() {
         [spacelock::Shader::Stardust, spacelock::Shader::Solar]
     );
 }
+
+#[test]
+fn pointer_controls_cycle_profiles_and_bound_the_hover_delay() {
+    let mut app = editor();
+    app.select(3, 1).unwrap();
+    key(&mut app, Enter);
+    app.field = app
+        .fields
+        .iter()
+        .position(|k| k == "mouse_acceleration_profile")
+        .unwrap();
+    assert_eq!(app.value().as_str(), Some("adaptive"));
+    key(&mut app, Enter);
+    assert_eq!(app.value().as_str(), Some("flat"));
+    key(&mut app, Enter);
+    assert_eq!(app.value().as_str(), Some("adaptive"));
+    let delay = app.slider("hover_focus_delay_ms").unwrap();
+    assert_eq!(delay.at(0.).as_integer(), Some(0));
+    assert_eq!(delay.at(1.).as_integer(), Some(5000));
+}
