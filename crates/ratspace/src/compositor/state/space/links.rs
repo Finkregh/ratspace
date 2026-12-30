@@ -18,6 +18,7 @@ impl From<PaneId> for Endpoint {
         Self::Pane(id)
     }
 }
+
 type Link = (Endpoint, PaneId);
 
 impl Endpoint {
@@ -537,14 +538,19 @@ impl State {
         true
     }
 
+    fn prepare_wire(&mut self, wire: Wire) {
+        self.space.wire = Some(wire);
+        self.position_widgets();
+        self.space.guides.choices = self.wire_choices(wire);
+    }
+
     fn begin_wire(&mut self, hover: Hover, location: (f64, f64)) {
         self.cancel_space_camera();
         self.space.last_blank_click = None;
         self.space.handle = None;
         let wire = Wire::start(hover, location);
         self.space.guides.hover = None;
-        self.space.guides.choices = self.wire_choices(wire);
-        self.space.wire = Some(wire);
+        self.prepare_wire(wire);
         self.queue_terminal_redraw();
     }
 

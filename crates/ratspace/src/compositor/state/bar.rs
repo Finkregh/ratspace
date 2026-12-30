@@ -399,7 +399,9 @@ impl State {
         if self.fullscreen.is_some() || self.splash.is_some() || self.attachment.is_none() {
             return false;
         }
-        if self.integrated_panel() && self.panel_notice().is_some() {
+        // Keep the panel available until a pending link is dropped, including
+        // after releasing the leader with auto-hidden bars.
+        if self.integrated_panel() && (self.panel_notice().is_some() || self.space.wire.is_some()) {
             return true;
         }
         if self.space.snapshots.is_some() {

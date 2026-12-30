@@ -55,8 +55,7 @@ impl State {
             self.follow_space_pane();
         }
         self.space.last_blank_click = None;
-        self.space.guides.choices = self.wire_choices(wire);
-        self.space.wire = Some(wire);
+        self.prepare_wire(wire);
         self.wire_key(Keysym::Right);
     }
 
