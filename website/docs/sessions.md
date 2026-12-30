@@ -78,4 +78,6 @@ ratspace -s work wait build
 ratspace -s work capture -b build
 ```
 
+To set the initial display size, use `ratspace open work --headless --size 2560x1440` when creating the session.
+
 Attach locally with `ratspace attach work` or [connect from another computer](remotes.md). One local display and multiple remote viewers can share the session.
