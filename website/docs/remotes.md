@@ -54,11 +54,17 @@ Use `ratspace devices` for full device IDs and `ratspace devices --revoke laptop
 
 [Open Remotes](#from-ratspace), expand a machine and press <kbd>i</kbd> on a session, tab or pane. Press <kbd>w</kbd> anywhere inside a session to import it all.
 
-To start a new shell, select a session, tab or pane and press <kbd>Shift</kbd>+<kbd>N</kbd> or click **New pane**. The shell runs on the server and opens in your current desktop. Select a pane to start in its directory.
+To start a shell from **Remotes**, select a session, tab or pane and press <kbd>Shift</kbd>+<kbd>N</kbd> or click **New pane**.
 
 <div data-remote-demo="import"></div>
 
-The programs keep running on the server. Each pane title shows its source. You can import from several sessions at once.
+You can import from several sessions at once. Focus an imported pane to open another shell on the same machine and in the same session.
+
+| Shortcut | Where the new shell starts |
+| --- | --- |
+| <kbd>Super</kbd>+<kbd>Ctrl</kbd>+<kbd>N</kbd> | The focused pane's remote directory |
+| <kbd>Super</kbd>+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> | Your home directory on that remote |
+| <kbd>Super</kbd>+<kbd>N</kbd> | Your local machine |
 
 Remotes and `ratspace workspace imports` show the round-trip time in milliseconds for active SSH and P2P connections.
 

@@ -28,6 +28,7 @@ Hold <kbd>Super</kbd> and press a key below. To change the modifier, edit `leade
 | Key | Action |
 | --- | --- |
 | <kbd>N</kbd> or <kbd>Enter</kbd> | Open a terminal in the current tab. On the welcome screen, <kbd>Enter</kbd> alone works too. |
+| <kbd>Ctrl</kbd> + <kbd>N</kbd> | Open a shell in the [focused remote pane's directory](remotes.md#import-into-your-current-desktop). Add <kbd>Shift</kbd> for the remote home directory. |
 | <kbd>Q</kbd> or <kbd>Shift</kbd> + <kbd>Q</kbd> | Close the pane |
 | <kbd>H</kbd> / <kbd>L</kbd> | Previous or next pane. In Space, cycle across tabs. |
 | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Focus the pane in that direction. In Space, pan the view. |
