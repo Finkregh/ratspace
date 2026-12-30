@@ -43,7 +43,12 @@ use crate::{
 };
 
 use super::input::PaneMode;
-use super::{input as compositor_input, pane_style::PaneStyle, renderer::TerminalRenderer, status};
+use super::{
+    input as compositor_input,
+    pane_style::PaneStyle,
+    renderer::{TerminalRenderer, intro},
+    status,
+};
 
 mod api;
 mod bar;
@@ -896,7 +901,7 @@ impl State {
             .terminal_renderer
             .as_mut()
             .context("terminal renderer not initialized")?;
-        let logo_step = if self.animations.enabled { 0 } else { 4 };
+        let logo_step = intro::step(Duration::ZERO, self.animations.startup);
         renderer.start_splash(self.output_size.0, self.output_size.1, logo_step, 0)?;
         let now = Instant::now();
         self.splash = Some(Splash {
@@ -973,13 +978,13 @@ impl State {
             return Ok(());
         }
         let (step, star_tick) = if self.animations.enabled {
-            let step = (elapsed.as_millis() / 50).min(4) as u8;
+            let step = intro::step(elapsed, self.animations.startup);
             let tick = self.star_interval.map_or(0, |interval| {
                 (elapsed.as_millis() / interval.as_millis()).wrapping_mul(2) as u8
             });
             (step, tick)
         } else {
-            (4, 0)
+            (intro::END, 0)
         };
         if step != splash.logo_step || star_tick != splash.star_tick {
             splash.logo_step = step;

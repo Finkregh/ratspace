@@ -1,5 +1,6 @@
 mod connectors;
 mod header;
+pub(super) mod intro;
 mod pane_fonts;
 mod snapshots;
 pub(super) mod toast;
@@ -354,7 +355,7 @@ impl TerminalRenderer {
         self.draw_splash(step, star_tick)
     }
 
-    /// Fade the wordmark into the same starfield used by Space.
+    /// Keep the menu interactive while the wordmark forms.
     pub(super) fn draw_splash(&mut self, step: u8, star_tick: u8) -> Result<()> {
         let Some(renderer) = &mut self.splash_renderer else {
             return Ok(());
@@ -362,12 +363,13 @@ impl TerminalRenderer {
         let area = Self::area(renderer);
         let mut cells = RatatuiBuffer::empty(area);
         self.ui.sky(&mut cells, star_tick);
+        let step = step.min(intro::END);
         let fade = |color| match color {
             Color::Rgb(r, g, b) => {
                 let blend = |background: u8, foreground: u8| {
                     (i32::from(background)
-                        + (i32::from(foreground) - i32::from(background)) * i32::from(step.min(4))
-                            / 4) as u8
+                        + (i32::from(foreground) - i32::from(background)) * i32::from(step.min(5))
+                            / 5) as u8
                 };
                 Color::Rgb(
                     blend(self.ui.space_background[0], r),
@@ -380,11 +382,12 @@ impl TerminalRenderer {
         let style = Style::default()
             .fg(fade(self.ui.text))
             .bg(self.ui.background());
+        let yellow = self.palette.resolve_color(Color::Yellow, self.ui.text);
         let prompt_y = splash_menu_row(area.height);
         let logo_height = LOGO.len() as u16;
         if area.width >= ui::logo_width() && prompt_y >= logo_height {
             let y = ((area.height - logo_height) / 2).min(prompt_y - logo_height);
-            ui::wordmark(&mut cells, y, style);
+            intro::wordmark(&mut cells, y, style, yellow, step);
         } else if area.width > 0 && prompt_y > 0 {
             let text = "ratspace";
             let width = usize::from(area.width).min(text.len());
@@ -393,7 +396,6 @@ impl TerminalRenderer {
             cells.set_stringn(x, y, text, width, style);
         }
         if prompt_y < area.height {
-            let yellow = self.palette.resolve_color(Color::Yellow, self.ui.text);
             draw_splash_menu(&mut cells, prompt_y, style, fade(yellow));
         }
         let rows: Vec<_> = (0..area.height).collect();

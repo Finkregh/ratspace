@@ -20,6 +20,7 @@ inactive_border_color = "#465363"
 
 [compositor.animations]
 enabled = true
+startup = true
 transfer_style = "rat" # rat or dot
 pane_ms = 220
 tab_ms = 220

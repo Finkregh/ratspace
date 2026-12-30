@@ -14,6 +14,7 @@ pub(crate) enum TransferStyle {
 #[serde(from = "Settings")]
 pub(crate) struct Animations {
     pub enabled: bool,
+    pub startup: bool,
     pub pane: Duration,
     pub tab: Duration,
     pub window: Duration,
@@ -32,6 +33,7 @@ pub(crate) struct Animations {
 #[serde(deny_unknown_fields)]
 struct Settings {
     enabled: bool,
+    startup: bool,
     pane_ms: u16,
     tab_ms: u16,
     window_ms: u16,
@@ -53,6 +55,7 @@ impl From<Settings> for Animations {
         let ms = |value: u16| Duration::from_millis(value.into());
         Self {
             enabled: true,
+            startup: settings.startup,
             pane: ms(settings.pane_ms),
             tab: ms(settings.tab_ms),
             window: ms(settings.window_ms),
