@@ -12,8 +12,18 @@ In Space, banners appear beside the source pane when possible. Otherwise they ap
 
 [Imported panes](remotes.md#import-into-your-current-desktop) show alerts here. If you click an action, it runs on the server. For graphical apps, Ratspace must handle desktop notifications on that machine.
 
-> [!TIP]
-> Want a sound for each new alert? Connect **Notifications → [Runner](components.md#runner)** in Space. Enter `mpv --no-video ~/Sounds/ping.ogg` in Runner, using your own file path. Press <kbd>Ctrl</kbd>+<kbd>A</kbd> to play it for new messages that match your filter.
+## Sound
+
+Open Notifications and press <kbd>s</kbd>. Select **Sound** with <kbd>↓</kbd>, then use <kbd>←</kbd> or <kbd>→</kbd> to choose a mode. Press <kbd>r</kbd> to preview and <kbd>Enter</kbd> to save.
+
+| Sound | What you hear |
+| --- | --- |
+| `space` | A short chime (default) |
+| `voice` | The title and message read aloud by [`voice.reader`](components.md#voice) |
+| `file` | Your own sound. Press <kbd>e</kbd>, enter a path such as `~/Sounds/ping.ogg` and press <kbd>Enter</kbd>. |
+| `off` | Silent banners |
+
+The chime and custom files use `pw-play`. Speech defaults to `espeak-ng`. A cloud reader will receive notification text.
 
 ## Read and respond
 
@@ -26,7 +36,7 @@ Click a banner to focus its source and run the default action. Right-click to di
 | <kbd>y</kbd> / <kbd>n</kbd> | Approve or deny a request |
 | <kbd>o</kbd> / <kbd>d</kbd> | Open the source app or dismiss the message |
 | <kbd>f</kbd> | Filter by source or type |
-| <kbd>s</kbd> | Preview and change banner settings |
+| <kbd>s</kbd> | Preview banners and sounds |
 | <kbd>Tab</kbd> | Switch between connected panes and the whole workspace |
 
 ## Configuration
@@ -36,6 +46,8 @@ Settings save to [ratspace.toml](configuration.md). Run `ratspace reload` after 
 ```toml
 [notifications]
 enabled = true
+sound = "space"        # space, voice, file or off
+sound_file = ""        # used with sound = "file"
 position = "top-right" # top-left, top-right, bottom-left or bottom-right
 timeout = 5            # seconds
 font_size = 26         # pixels, 12 to 48

@@ -180,7 +180,7 @@ For automation, press <kbd>a</kbd> to allow connected panes to send `record`, `s
 
 ### Notifications
 
-Press <kbd>Enter</kbd> to review a message or [approval](api.md#ask-for-approval). Press <kbd>f</kbd> to filter messages or <kbd>s</kbd> for [notification settings](notifications.md#configuration).
+Press <kbd>Enter</kbd> to review a message or [approval](api.md#ask-for-approval). Press <kbd>f</kbd> to filter messages or <kbd>s</kbd> to change [banners and sounds](notifications.md#sound).
 
 <div class="component-demo" data-example="notifications"></div>
 
