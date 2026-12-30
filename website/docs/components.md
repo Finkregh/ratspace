@@ -99,7 +99,9 @@ Pick a sender and a receiver to see what passes between them.
 
 ### Explorer
 
-Browse the terminal's directory. <kbd>Enter</kbd> previews text, Markdown and images. <kbd>Esc</kbd> goes back. Use <kbd>Shift</kbd>+<kbd>C</kbd> for Git changes, <kbd>d</kbd> for a diff and <kbd>s</kbd> to sort by date or name.
+Press <kbd>t</kbd> to open a terminal in the selected folder or a file's parent directory, locally or on the remote host.
+
+<kbd>Enter</kbd> previews text, Markdown and images. <kbd>Esc</kbd> goes back. Use <kbd>Shift</kbd>+<kbd>C</kbd> for Git changes, <kbd>d</kbd> for a diff and <kbd>s</kbd> to sort by date or name.
 
 <div class="component-demo" data-example="explorer"></div>
 
