@@ -199,7 +199,7 @@ Click a tab to switch. A green dot marks recent output, a pulsing dot means work
 
 `activity` shows task names, progress and requests for input. Click a task to focus its pane. Completion alerts go to [Notifications](notifications.md).
 
-Hover over a tab or remote to see its panes. Hover over the clock for a calendar or CPU and memory usage for the last minute of readings. Set `previews = false` under `[spacebar.theme]` to disable previews.
+Hover over a tab or remote to see its panes. Hover over the clock for a calendar or CPU and memory usage for the last minute of readings. Set `previews = false` under `[spacebar.theme]` to disable previews or `particles = false` to turn off sparks around changed items.
 
 Hold the leader to open the **minimap**. Click a pane to focus it. In Space, click empty space to jump there or drag the yellow viewport to pan. Remote panes use their machine colors.
 

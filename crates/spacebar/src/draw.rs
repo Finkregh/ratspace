@@ -10,6 +10,7 @@ use ratatui::{
 use ratatui_smithay::RatatuiSmithay;
 use unicode_width::UnicodeWidthStr;
 
+mod particles;
 mod stars;
 use stars::{Star, starfield};
 
@@ -71,6 +72,7 @@ pub struct Painter {
     tab_pad: u32,
     palette: [[u8; 3]; 6],
     stars: Vec<Star>,
+    particles: particles::Particles,
 }
 
 impl Painter {
@@ -98,6 +100,7 @@ impl Painter {
             } else {
                 (cw as u32 / 3).min(5 * scale as u32)
             },
+            particles: Default::default(),
             stars: if a.stars {
                 starfield(width, height, scale as u32)
             } else {
@@ -199,11 +202,31 @@ impl Painter {
                 right = right.max(run.end.saturating_add(2).min(cols));
             }
         }
+        if settings.theme.particles {
+            self.particles
+                .update(&self.runs, &next, self.cell, std::time::Instant::now());
+        }
         self.runs = next;
         Ok(Some((
             (left as u32 * self.cell) as i32,
             ((right - left) as u32 * self.cell) as i32,
         )))
+    }
+
+    pub fn animating(&self) -> bool {
+        self.particles.active()
+    }
+
+    pub fn paint_particles(&mut self, canvas: &mut [u8]) -> Option<(i32, i32)> {
+        if !self.animating() {
+            return None;
+        }
+        self.particles.paint(
+            canvas,
+            self.size,
+            self.color(Tone::Accent),
+            std::time::Instant::now(),
+        )
     }
 
     // Fade only the cached notice pixels. No reshaping the bar at frame rate.

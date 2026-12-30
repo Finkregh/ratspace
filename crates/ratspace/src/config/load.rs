@@ -105,6 +105,7 @@ impl Config {
             panel.theme.twinkle &= self.compositor.animations.enabled;
             panel.theme.animate_previews &= self.compositor.animations.enabled;
             panel.theme.animate_notices &= self.compositor.animations.enabled;
+            panel.theme.particles &= self.compositor.animations.enabled;
             if position_set {
                 panel.position = self.bar.position;
             } else {
@@ -211,6 +212,19 @@ mod tests {
         let config: Config = toml::from_str(DEFAULT_CONFIG).unwrap();
         let panel = spacebar::Settings::from_path(None, config.spacebar).unwrap();
         assert_eq!(panel, spacebar::Settings::default());
+    }
+
+    #[test]
+    fn spacebar_sparkles_respect_both_animation_switches() {
+        for (global, particles) in [(true, true), (true, false), (false, true)] {
+            let text = format!(
+                "compositor.animations.enabled = {global}\nspacebar.theme.particles = {particles}\nspacebar.theme.twinkle = true"
+            );
+            let config = Config::from_source(Some((CONFIG_FILE.into(), text))).unwrap();
+            let theme = config.bar.panel.unwrap().theme;
+            assert_eq!(theme.particles, global && particles);
+            assert_eq!(theme.twinkle, global);
+        }
     }
 
     #[test]

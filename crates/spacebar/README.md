@@ -16,7 +16,7 @@ Hover over a tab or remote to see its panes, or the session name for a list of t
 
 Hover over the clock for a calendar, volume for the output device or battery for the remaining charge. Disk shows usage and free space. Network shows received and sent totals. Hover over CPU or memory to see the last minute of readings. Add `"temperature"` for a similar chart.
 
-Set `previews = false` under `[spacebar.theme]` to turn off previews, or `animate_previews = false` to skip the animation. Use `animate_notices = false` to disable mode and layout fades.
+Set `previews = false` under `[spacebar.theme]` to turn off previews, or `animate_previews = false` to skip the animation. Use `animate_notices = false` to disable mode and layout fades. Set `particles = false` to turn off sparks around changed items.
 
 ## Inside Ratspace
 
@@ -45,6 +45,7 @@ twinkle = true
 previews = true
 animate_previews = true
 animate_notices = true
+particles = true
 background = "#111827"
 foreground = "#d6deeb"
 accent = "#f6c453"
