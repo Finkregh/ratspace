@@ -621,8 +621,13 @@ impl Multiplexer {
             .filter(|_| tab.floating.contains(&id))
     }
 
-    /// Retain the picker's ID and source while changing its placement.
-    pub(crate) fn set_component_popup(&mut self, id: PaneId, size: Option<(u16, u16)>) {
+    /// Keep the picker's split position even when launching without a connection.
+    pub(crate) fn set_component_popup(
+        &mut self,
+        id: PaneId,
+        size: Option<(u16, u16)>,
+        anchor: Option<PaneId>,
+    ) {
         let Some(i) = self.tab_for_pane(id) else {
             return;
         };
@@ -637,8 +642,7 @@ impl Multiplexer {
             if let Some(layout) = &mut tab.resized_layout
                 && !layout.contains(id)
             {
-                let source = self.panes.get(&id).and_then(Pane::source);
-                if !source.is_some_and(|parent| layout.split(parent, id, SplitAxis::LeftRight)) {
+                if !anchor.is_some_and(|parent| layout.split(parent, id, SplitAxis::LeftRight)) {
                     tab.resized_layout = None;
                 }
             }

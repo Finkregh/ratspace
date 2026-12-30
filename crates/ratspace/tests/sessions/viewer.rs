@@ -1432,6 +1432,59 @@ fn picker_floats_and_opens_tiled_or_popup_components_in_both_views() {
 }
 
 #[test]
+fn picker_can_open_an_independent_component_and_keep_it_after_the_shell_closes() {
+    for mode in ["multiplexer", "space"] {
+        let home = Home::new();
+        home.config("compositor.animations.enabled=false");
+        let peer = Viewer::attach(&home.run(&["open", "work"]));
+        home.run(&["mode", mode]);
+        let panes = || home.run(&["pane", "list"]);
+        peer.shortcut(54, false);
+        until(|| panes()[1]["component_ready"] == true);
+        for key in [65, 61, 27, 30, 57, 36] {
+            // Space, /run, Enter
+            peer.key(key, true);
+            peer.key(key, false);
+        }
+        until(|| {
+            let list = panes();
+            list[1]["component"] == "runner" && list[1]["component_ready"] == true
+        });
+        assert_eq!(panes()[1]["source_panes"], json!([]));
+        assert_eq!(home.run(&["component", "inputs", "pane-2"]), json!([]));
+        home.run(&["close", "pane-1"]);
+        until(|| panes().as_array().unwrap().len() == 1);
+        assert_eq!(panes()[0]["component"], "runner");
+    }
+}
+
+#[test]
+fn independent_picker_launch_from_an_import_keeps_runner_local() {
+    let home = Home::new();
+    home.run(&["session", "create", "work"]);
+    let info = home.run(&["open", "desk"]);
+    let desk = |args: &[&str]| home.run(&[&["-s", "desk"][..], args].concat());
+    desk(&["workspace", "import", "local:work", "--pane", "pane-1"]);
+    let picker = desk(&["component", "run", "picker", "--pane", "pane-2"]);
+    let (result, _) = request(
+        UnixStream::connect(info["socket"].as_str().unwrap()).unwrap(),
+        "component.open",
+        &json!({"id":picker["id"], "component":"runner", "standalone":true, "popup":true}),
+    )
+    .unwrap();
+    assert_eq!(result["id"], picker["id"]);
+    assert_eq!(result["source_panes"], json!([]));
+    assert!(result["pid"].is_number());
+    assert_eq!(
+        home.run(&["-s", "work", "pane", "list"])
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
 fn shift_click_in_the_picker_opens_a_popup_over_a_graphical_app() {
     let home = Home::new();
     home.config("compositor.animations.enabled = false");
@@ -2409,6 +2462,59 @@ echo "$RATSPACE_WIDGET $RATSPACE_TEXT" >> runs
     button(true);
     button(false);
     until(|| dir.join("clicked").exists());
+}
+
+#[test]
+fn spacebar_drop_on_empty_space_connects_only_the_widget() {
+    let home = Home::new();
+    home.config(
+        r#"compositor.animations.enabled = false
+        font.size = 18
+        spacebar.left = []
+        spacebar.center = ["custom.gauge"]
+        spacebar.right = []
+        [spacebar.custom.gauge]
+        command = "echo 43%"
+        interval = 1
+    "#,
+    );
+    let peer = Viewer::attach(&home.run(&["open", "work"]));
+    peer.send(json!("Ready"));
+    let panes = || home.run(&["pane", "list"]);
+    until(|| panes()[0]["geometry"]["y"].as_u64().unwrap() > 0);
+    home.run(&["mode", "space", "--fit"]);
+    peer.key(37, true);
+    for _ in 0..3 {
+        peer.shortcut(20, false); // Zoom out to expose empty Space.
+    }
+    peer.key(37, false);
+    until(|| {
+        while !peer.receive().0["Frame"].is_object() {}
+        peer.send(json!("Ready"));
+        thread::sleep(Duration::from_millis(80));
+        peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[0.5,0.03]}}}));
+        peer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":true}}}}));
+        peer.send(json!({"Pointer":{"Motion":{"time":3,"data":[0.96,0.70]}}}));
+        peer.send(json!({"Pointer":{"Button":{"time":4,"data":{"code":272,"pressed":false}}}}));
+        panes()[1]["component"] == "picker"
+    });
+    until(|| panes()[1]["component_ready"] == true);
+    assert_eq!(panes()[1]["source_panes"], json!([]));
+    assert_eq!(panes()[1]["spacebar_sources"], json!(["custom.gauge"]));
+    peer.key(36, true);
+    peer.key(36, false);
+    until(|| {
+        let list = panes();
+        list[1]["component"] == "runner" && list[1]["component_ready"] == true
+    });
+    let inputs = home.run(&["component", "inputs", "pane-2"]);
+    assert_eq!(inputs.as_array().unwrap().len(), 1);
+    assert_eq!(inputs[0]["id"], "spacebar:custom.gauge");
+    until(|| {
+        home.run(&["component", "inspect", "pane-2"])["text"]
+            .as_str()
+            .is_some_and(|s| s.contains("$RATSPACE_TEXT") && s.contains("43%"))
+    });
 }
 
 #[test]

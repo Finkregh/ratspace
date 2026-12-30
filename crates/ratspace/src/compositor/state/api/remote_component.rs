@@ -79,7 +79,9 @@ impl State {
         else {
             return Ok(false);
         };
-        if req.params.get("scope").is_some_and(|s| s != "pane") {
+        if req.params.get("scope").is_some_and(|s| s != "pane")
+            || req.params.get("standalone").is_some_and(|s| s != false)
+        {
             return Ok(false);
         }
         let Some(mux) = &self.multiplexer else {

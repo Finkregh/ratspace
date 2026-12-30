@@ -64,7 +64,7 @@ impl State {
             .multiplexer
             .as_mut()
             .context("multiplexer unavailable")?;
-        mux.set_component_popup(id, size);
+        mux.set_component_popup(id, size, source);
         self.finish_pane_animation();
         if self.space.visible {
             self.cancel_space_camera();
@@ -166,7 +166,49 @@ impl State {
                 .context("multiplexer unavailable")?
                 .active_pane_id(),
         };
-        self.open_component_for_pane(launch, target, popup_requested(request)?)
+        let standalone = match request.params.get("standalone") {
+            None => false,
+            Some(Value::Bool(value)) => *value,
+            _ => return Err(RpcError::invalid("standalone must be a boolean")),
+        };
+        self.open_component(launch, target, popup_requested(request)?, standalone)
+    }
+
+    pub(in crate::compositor::state) fn split_component(
+        &mut self,
+        launch: crate::components::Launch<'_>,
+        popup: Option<PopupSize>,
+        widget: Option<&str>,
+    ) -> Result<PaneId, RpcError> {
+        let id = self
+            .multiplexer
+            .as_ref()
+            .context("multiplexer unavailable")?
+            .next_pane_id();
+        self.split_active_pane(
+            Split::Component {
+                launch,
+                popup,
+                widget,
+            },
+            None,
+        )?;
+        if self
+            .multiplexer
+            .as_ref()
+            .is_none_or(|m| m.active_pane_id() != id)
+        {
+            return Err(RpcError::new(-32000, "pane is too small to split"));
+        }
+        if self.space.visible {
+            self.sync_space_layout();
+            self.update_space_placements(true)?;
+            let target = super::Target::Terminal(id);
+            self.space.selected = Some(target.clone());
+            self.space_focus(Some(target));
+            self.request_redraw();
+        }
+        Ok(id)
     }
 
     pub(in crate::compositor::state) fn open_component_for_pane(
@@ -174,6 +216,16 @@ impl State {
         launch: crate::components::Launch<'_>,
         target: PaneId,
         popup: Option<bool>,
+    ) -> Result<Value, RpcError> {
+        self.open_component(launch, target, popup, false)
+    }
+
+    fn open_component(
+        &mut self,
+        launch: crate::components::Launch<'_>,
+        target: PaneId,
+        popup: Option<bool>,
+        standalone: bool,
     ) -> Result<Value, RpcError> {
         let name = launch.name;
         let mux = self
@@ -186,6 +238,13 @@ impl State {
             .ok_or_else(|| RpcError::not_found("pane"))?;
         if !target_pane.is_open() || self.closing_panes.contains(&target) {
             return Err(RpcError::new(-32000, "pane is closing"));
+        }
+        if standalone
+            && (target_pane.remote().is_some() || target_pane.component_name() != Some("picker"))
+        {
+            return Err(RpcError::invalid(
+                "standalone requires a local component picker",
+            ));
         }
 
         // Re-running a project from its launching shell or the component itself
@@ -209,14 +268,18 @@ impl State {
                 return Err(RpcError::new(-32000, "component is closing"));
             }
             let pane = mux.pane(id).context("component unavailable")?;
-            let source = pane.source();
+            // Keep the original split anchor independent of the new component's inputs.
+            let anchor = pane.source();
+            let source = anchor.filter(|_| !standalone);
             let from_picker = pane.component_name() == Some("picker") && name != "picker";
-            let cwd = launch.directory(
+            let cwd = launch.directory(if standalone {
+                dirs::home_dir()
+            } else {
                 source
                     .and_then(|id| mux.pane(id))
                     .and_then(Pane::working_directory)
-                    .or_else(|| pane.working_directory()),
-            )?;
+                    .or_else(|| pane.working_directory())
+            })?;
             let mut next = Pane::component(launch, &cwd, &self.host, id, source)?;
             // The confirmation pane for a restored external component holds its
             // settings until the user approves the actual executable.
@@ -225,7 +288,10 @@ impl State {
             {
                 next.restore_component_config(config.clone())?;
             }
-            next.sources.clone_from(&pane.sources);
+            if !standalone {
+                next.sources.clone_from(&pane.sources);
+                next.widget_sources.clone_from(&pane.widget_sources);
+            }
             next.font_scale = pane.font_scale;
             let (cols, rows) = pane.size();
             next.resize(cols, rows)?;
@@ -247,7 +313,7 @@ impl State {
             let visible = self.space.visible && self.space_pane_in_view(id);
             self.api_focus_target(id, None)?;
             if from_picker || popup.is_some() {
-                self.place_component(id, source, popup.unwrap_or(false))?;
+                self.place_component(id, anchor, popup.unwrap_or(false))?;
             }
             if visible && !from_picker && popup.is_none() {
                 self.cancel_space_camera();
@@ -268,24 +334,7 @@ impl State {
             let popup = popup
                 .unwrap_or(matches!(name, "picker" | "emoji"))
                 .then_some(PopupSize::DEFAULT);
-            self.split_active_pane(Split::Component(launch, popup), None)?;
-            let id = self
-                .multiplexer
-                .as_ref()
-                .context("multiplexer unavailable")?
-                .active_pane_id();
-            if id == target {
-                return Err(RpcError::new(-32000, "pane is too small to split"));
-            }
-            if self.space.visible {
-                self.sync_space_layout();
-                self.update_space_placements(true)?;
-                let target = super::Target::Terminal(id);
-                self.space.selected = Some(target.clone());
-                self.space_focus(Some(target));
-                self.request_redraw();
-            }
-            id
+            self.split_component(launch, popup, None)?
         };
         let pane = self
             .multiplexer

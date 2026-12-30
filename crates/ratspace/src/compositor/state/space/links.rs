@@ -529,10 +529,11 @@ impl State {
                     .at(x, y, &self.window_panes, &self.terminal_visible_panes)
                     .is_none()
                 && self.panel_handle(location).is_none()
-                && let Endpoint::Pane(source) = wire.from.endpoint
-                && self.can_launch_wire_picker(source)
             {
-                self.launch_wire_picker(source, (x, y));
+                match wire.from.endpoint {
+                    Endpoint::Pane(id) if !self.can_launch_wire_picker(id) => {}
+                    source => self.launch_wire_picker(source, (x, y)),
+                }
             } else if left
                 && pressed
                 && self.panel_handle(location).is_none()
@@ -597,11 +598,9 @@ impl State {
         })
     }
 
-    fn launch_wire_picker(&mut self, source: PaneId, drop: (f64, f64)) {
-        let source_bounds = self
-            .space
-            .item(&Target::Terminal(source))
-            .map(|item| self.space.geometry(item));
+    fn open_wire_picker(&mut self, source: Endpoint) -> Result<PaneId, crate::api::RpcError> {
+        use crate::api::RpcError;
+
         let launch = crate::components::Launch {
             name: "picker",
             confirm: false,
@@ -609,8 +608,36 @@ impl State {
             file: None,
             position: None,
         };
-        let result = match self.open_component_for_pane(launch, source, Some(false)) {
-            Ok(result) => result,
+        match source {
+            Endpoint::Pane(source) => {
+                self.open_component_for_pane(launch, source, Some(false))?;
+                self.multiplexer
+                    .as_ref()
+                    .map(|mux| mux.active_pane_id())
+                    .ok_or_else(|| RpcError::not_found("picker"))
+            }
+            Endpoint::Widget(widget) => {
+                let name = self
+                    .space
+                    .widgets
+                    .get(widget)
+                    .ok_or_else(|| RpcError::not_found("Spacebar item"))?
+                    .item
+                    .name
+                    .clone();
+                self.split_component(launch, None, Some(&name))
+            }
+        }
+    }
+
+    fn launch_wire_picker(&mut self, source: Endpoint, drop: (f64, f64)) {
+        let source_bounds = source.pane().and_then(|id| {
+            self.space
+                .item(&Target::Terminal(id))
+                .map(|item| self.space.geometry(item))
+        });
+        let id = match self.open_wire_picker(source) {
+            Ok(id) => id,
             Err(error) => {
                 self.notify(
                     Kind::Warning,
@@ -621,27 +648,24 @@ impl State {
                 return;
             }
         };
-        let Some(id) = result["id"]
-            .as_str()
-            .and_then(|s| s.strip_prefix("pane-"))
-            .and_then(|n| n.parse().ok())
-            .and_then(PaneId::from_external)
-        else {
-            return;
-        };
-        if let Some(bounds) = source_bounds
-            && let Some((px, py, w, h)) = self
-                .space
-                .items
-                .iter_mut()
-                .find(|item| item.target == Target::Terminal(id))
-                .map(|item| {
-                    let (px, py) = wire_picker_position(bounds, drop, (item.width, item.height));
-                    item.x = px;
-                    item.y = py;
-                    item.moved = true;
-                    (px, py, item.width, item.height)
-                })
+        if let Some((px, py, w, h)) = self
+            .space
+            .items
+            .iter_mut()
+            .find(|item| item.target == Target::Terminal(id))
+            .map(|item| {
+                let (px, py) = match source_bounds {
+                    Some(bounds) => wire_picker_position(bounds, drop, (item.width, item.height)),
+                    None => (
+                        (drop.0 - f64::from(item.width) / 2.0).round(),
+                        (drop.1 - f64::from(item.height) / 2.0).round(),
+                    ),
+                };
+                item.x = px;
+                item.y = py;
+                item.moved = true;
+                (px, py, item.width, item.height)
+            })
         {
             let (cols, rows) = self.terminal_size();
             let in_view = px >= self.space.x.floor()

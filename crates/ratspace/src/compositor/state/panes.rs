@@ -16,7 +16,11 @@ use crate::compositor::input::PopupSize;
 pub(super) enum Split<'a> {
     Shell(Option<&'a CommandSpec>),
     Popup(&'a CommandSpec, PopupSize),
-    Component(Launch<'a>, Option<PopupSize>),
+    Component {
+        launch: Launch<'a>,
+        popup: Option<PopupSize>,
+        widget: Option<&'a str>,
+    },
 }
 
 pub(super) struct PaneHit {
@@ -466,8 +470,8 @@ impl State {
             return Ok(());
         }
         self.split_active_pane(
-            Split::Component(
-                Launch {
+            Split::Component {
+                launch: Launch {
                     name,
                     scope: Default::default(),
                     confirm: false,
@@ -475,7 +479,8 @@ impl State {
                     position: None,
                 },
                 popup,
-            ),
+                widget: None,
+            },
             None,
         )
     }
@@ -531,7 +536,11 @@ impl State {
             .unwrap_or_else(|| SplitAxis::for_pane(active_area, self.output_size, (cols, rows)));
         let popup = match split {
             Split::Popup(_, size) => Some(size.cells(self.popup_grid(), false)),
-            Split::Component(launch, Some(size)) => Some(size.cells(
+            Split::Component {
+                launch,
+                popup: Some(size),
+                ..
+            } => Some(size.cells(
                 (area.width, area.height),
                 matches!(launch.name, "picker" | "emoji"),
             )),
@@ -574,7 +583,17 @@ impl State {
             )
         };
         let pane = match split {
-            Split::Component(launch, _) => {
+            Split::Component {
+                launch,
+                widget: Some(name),
+                ..
+            } => {
+                let cwd = launch.directory(None)?;
+                let mut pane = Pane::component(launch, &cwd, &self.host, id, None)?;
+                pane.widget_sources.push(name.to_owned());
+                pane
+            }
+            Split::Component { launch, .. } => {
                 // Local tools linked to an import use the SDK to inspect its
                 // source. Never use a remote path as the local process cwd.
                 let cwd = launch.directory(multiplexer.active_pane().and_then(|pane| {
@@ -604,10 +623,14 @@ impl State {
                 item.moved = true;
             }
         }
-        if let Split::Component(launch, _) = split {
+        if let Split::Component { launch, widget, .. } = split {
             crate::components::remember(launch.name);
             self.api.record(
-                if empty { id } else { active_id },
+                if empty || widget.is_some() {
+                    id
+                } else {
+                    active_id
+                },
                 "Component opened",
                 launch.name,
             );

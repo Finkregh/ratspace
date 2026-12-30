@@ -19,6 +19,9 @@ struct Picker {
     rows: Vec<Rect>,
     pressed: Option<(usize, bool)>,
     error: Option<String>,
+    link: Option<bool>,
+    link_button: Rect,
+    widget: Option<String>,
 }
 
 pub(super) fn run() -> anyhow::Result<()> {
@@ -27,6 +30,16 @@ pub(super) fn run() -> anyhow::Result<()> {
     // Ports remains a direct launch shortcut into the Processes pane.
     entries.retain(|entry| !matches!(entry.name.as_str(), "picker" | "ports"));
     let inputs = workspace::inputs().unwrap_or_default();
+    let widget = inputs.first().and_then(|i| i.id.strip_prefix("spacebar:"));
+    if let Some(name) = widget {
+        // Only offer tools with a widget input. Avoid feeding an inbox its own summary.
+        entries.retain(|entry| match entry.name.as_str() {
+            "notifications" => name.split('.').next() != Some("notifications"),
+            "runner" | "prompt-builder" | "voice" | "explorer" | "diff" | "worktrees"
+            | "processes" | "window-capture" => true,
+            _ => false,
+        });
+    }
     let suggested = inputs.first().map(suggestions).unwrap_or_default();
     let mut has_recent = false;
     entries.sort_by_cached_key(|e| {
@@ -37,12 +50,17 @@ pub(super) fn run() -> anyhow::Result<()> {
     rank(&mut entries, has_recent, suggested);
     ratspace_component::run(Picker {
         entries,
+        link: (widget.is_none() && !inputs.is_empty()).then_some(true),
+        widget: widget.map(str::to_owned),
         ..Default::default()
     })?;
     Ok(())
 }
 
 fn suggestions(input: &workspace::Input) -> &'static [&'static str] {
+    if input.id.starts_with("spacebar:") {
+        return &["runner", "notifications", "prompt-builder"];
+    }
     if input.app.is_some() || input.remote.as_ref().is_some_and(|r| r.graphical) {
         return &["window-capture", "notifications", "processes"];
     }
@@ -131,6 +149,13 @@ impl Picker {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.error = None;
                 let point = (mouse.column, mouse.row).into();
+                if self.link_button.contains(point)
+                    && let Some(link) = &mut self.link
+                {
+                    self.pressed = None;
+                    *link = !*link;
+                    return MouseOutcome::Redraw;
+                }
                 let Some(index) = self.choice_at(point) else {
                     self.pressed = None;
                     return MouseOutcome::Ignore;
@@ -211,7 +236,11 @@ impl Picker {
         };
         self.error = workspace::call(
             "component.open",
-            &json!({"id":std::env::var("RATSPACE_PANE").ok(),"component":entry.name, "scope":scope, "popup":popup}),
+            &json!({
+                "id": std::env::var("RATSPACE_PANE").ok(),
+                "component": entry.name, "scope": scope, "popup": popup,
+                "standalone": self.link == Some(false),
+            }),
         )
         .err()
         .map(|e| e.to_string());
@@ -221,6 +250,7 @@ impl Picker {
 impl Component for Picker {
     fn render(&mut self, buf: &mut Buffer) {
         self.rows.clear();
+        self.link_button = Rect::default();
         let area = buf.area;
         if area.is_empty() {
             return;
@@ -230,11 +260,34 @@ impl Component for Picker {
             Some(query) => format!("/{query}▏").fg(BLUE),
             None => "/ Search".fg(MUTED),
         };
+        let mut header = area.rows().next().unwrap();
+        let source = if let Some(link) = self.link {
+            let key = if self.query.is_none() && area.width >= 30 {
+                "Space "
+            } else {
+                ""
+            };
+            format!("{key}[{}] Link pane", if link { "x" } else { " " })
+        } else if let Some(widget) = &self.widget {
+            format!("Spacebar · {widget}")
+        } else {
+            String::new()
+        };
+        let source = Line::from(source).fg(BLUE);
+        if source.width() > 0 && header.width >= 20 {
+            let width = source.width().min(usize::from(header.width - 9)) as u16;
+            let button = Rect::new(header.right() - width, header.y, width, 1);
+            if self.link.is_some() {
+                self.link_button = button;
+            }
+            source.render(button, buf);
+            header.width -= width + 1;
+        }
         let mut search = Line::from(search);
-        if search.width() > usize::from(area.width) {
+        if search.width() > usize::from(header.width) {
             search = search.right_aligned();
         }
-        search.render(area.rows().next().unwrap(), buf);
+        search.render(header, buf);
 
         let footer = u16::from(area.height >= 5);
         let height = area.height - 1 - footer;
@@ -312,6 +365,11 @@ impl Component for Picker {
                 self.error = None;
                 self.pressed = None;
                 match (key.code, &mut self.query) {
+                    (KeyCode::Char(' '), None) if self.link.is_some() => {
+                        if key.kind == crossterm::event::KeyEventKind::Press {
+                            self.link = self.link.map(|link| !link);
+                        }
+                    }
                     (KeyCode::Char('c'), None) => super::collapse(),
                     (KeyCode::Char('/'), None) => self.query = Some(String::new()),
                     (KeyCode::Esc, Some(_)) => self.cancel_search(),
@@ -368,6 +426,30 @@ mod tests {
                 .into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn link_checkbox_works_with_mouse_and_keyboard_without_consuming_search_spaces() {
+        let mut picker = picker();
+        picker.link = Some(true);
+        let mut buf = Buffer::empty(Rect::new(0, 0, 40, 6));
+        picker.render(&mut buf);
+        let space = || Event::Key(KeyCode::Char(' ').into());
+        picker.event(space());
+        assert_eq!(picker.link, Some(false));
+        picker.event(Event::Key(KeyCode::Char('/').into()));
+        picker.event(space());
+        assert_eq!(picker.query.as_deref(), Some(" "));
+        assert_eq!(picker.link, Some(false));
+        picker.render(&mut buf);
+        picker.event(Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 34,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        }));
+        assert_eq!(picker.link, Some(true));
+        assert_eq!(picker.pressed, None);
     }
 
     #[test]
