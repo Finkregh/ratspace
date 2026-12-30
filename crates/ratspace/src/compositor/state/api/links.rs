@@ -45,6 +45,7 @@ impl State {
                     Some("window-capture") => "Screenshot path",
                     Some("explorer" | "watcher") => "File path",
                     Some("prompt-builder") => "Prompt",
+                    Some("voice") => "Transcript",
                     Some("diff") => "Diff",
                     _ => "Command output",
                 }
@@ -55,6 +56,14 @@ impl State {
         let kind = b.component_name()?;
         let implicit = match kind {
             "window-capture" => Some("Live capture"),
+            "voice"
+                if terminal
+                    && !a.is_dialog()
+                    && self.visible_app(source).is_none()
+                    && !a.remote().is_some_and(|r| r.graphical) =>
+            {
+                Some("Read aloud")
+            }
             "notifications" | "activity" => Some("Status and alerts"),
             "costs" => Some("Usage"),
             "processes" | "ports" => Some("Processes and ports"),

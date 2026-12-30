@@ -682,3 +682,40 @@ fn explicit_paste_from_history_into_an_import_does_not_require_clipboard_sync() 
         0
     );
 }
+
+#[test]
+fn voice_and_quick_dictation_send_only_text_to_imported_and_attached_terminals() {
+    for desktop in [false, true] {
+        let home = Home::new();
+        home.run(&["open", "server"]);
+        home.config(
+            r#"
+            [voice]
+            recorder = ["sh","-c","yes sound | head -c 16000; touch \"$HOME/live\"; sleep 30"]
+            provider = ["printf", "draft"]
+        "#,
+        );
+        let viewer = project(&home, desktop);
+        let local = |args: &[&str]| home.run(&[&["-s", "viewer"][..], args].concat());
+        local(&["pane", "focus", "pane-2"]);
+        let remote = || {
+            home.run(&["-s", "server", "capture", "-b", "pane-1"])["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        viewer.shortcut(55, false);
+        until(|| home.0.path().join("live").exists());
+        viewer.shortcut(55, false);
+        until(|| remote().contains("draft"));
+        if !desktop {
+            let opened = local(&["component", "run", "voice", "--pane", "pane-2"]);
+            let id = opened["id"].as_str().unwrap();
+            local(&["component", "connect", id, "pane-2"]);
+            for key in ["e", "x", "Enter", "Enter"] {
+                local(&["send", "-b", id, "--key", key]);
+            }
+            until(|| remote().contains("draftx"));
+        }
+    }
+}

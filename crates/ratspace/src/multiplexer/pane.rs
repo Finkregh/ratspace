@@ -288,7 +288,15 @@ impl Pane {
     pub(crate) fn can_paste(&self) -> bool {
         matches!(
             self.component_name(),
-            Some("window-capture" | "explorer" | "prompt-builder" | "runner" | "diff" | "watcher")
+            Some(
+                "voice"
+                    | "window-capture"
+                    | "explorer"
+                    | "prompt-builder"
+                    | "runner"
+                    | "diff"
+                    | "watcher"
+            )
         )
     }
 

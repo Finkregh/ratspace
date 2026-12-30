@@ -294,8 +294,8 @@ impl Component {
 
 impl Drop for Component {
     fn drop(&mut self) {
-        // Give Runner EOF so it can reap its command group. Pane cleanup runs off-thread.
-        if self.name == "runner" {
+        // Give workers EOF to clean up their child processes. Pane cleanup runs off-thread.
+        if matches!(self.name.as_str(), "runner" | "voice") {
             self.input = mpsc::sync_channel(0).0;
             self.output = mpsc::channel().1;
             for _ in 0..30 {

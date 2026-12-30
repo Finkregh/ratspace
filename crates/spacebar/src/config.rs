@@ -36,6 +36,7 @@ pub(crate) fn component_label(name: &str) -> Option<&str> {
         "processes" => "Processes",
         "worktrees" => "Worktrees",
         "runner" => "Runner",
+        "voice" => "Voice",
         "watcher" => "Watcher",
         "diff" => "Diff",
         _ => name.strip_prefix('@').filter(|id| {

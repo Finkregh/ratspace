@@ -104,6 +104,21 @@ impl State {
         Some(Target::Local(pane.process_id()?))
     }
 
+    pub(in crate::compositor::state) fn silence_voice(&mut self) {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        self.cancel_dictation();
+        if let Some(mux) = &self.multiplexer {
+            for (_, pane) in mux.panes() {
+                if pane.remote().is_none() && pane.component_name() == Some("voice") {
+                    pane.component_event(Event::Key(KeyEvent::new(
+                        KeyCode::Char('g'),
+                        KeyModifiers::CONTROL,
+                    )));
+                }
+            }
+        }
+    }
+
     pub(in crate::compositor::state) fn cancel_dictation(&mut self) -> bool {
         if self.dictation.take().is_none() {
             return false;

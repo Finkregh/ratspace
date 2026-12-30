@@ -18,6 +18,7 @@ mod remotes;
 mod runner;
 mod sessions;
 mod snapshots;
+mod voice;
 mod watcher;
 mod window_capture;
 mod worktrees;
@@ -118,6 +119,8 @@ pub(crate) enum Builtin {
     Notifications,
     /// Compose prompts from inputs
     PromptBuilder,
+    /// Dictate or read text aloud
+    Voice,
     /// Capture an app, terminal or component
     WindowCapture,
     /// Inspect sockets and local services
@@ -167,6 +170,7 @@ impl Builtin {
             Self::Runner => runner::run(),
             Self::Watcher => watcher::run(),
             Self::PromptBuilder => prompt_builder::run(),
+            Self::Voice => voice::run(),
             Self::WindowCapture => window_capture::run(),
             Self::Processes => monitor::system(false),
             Self::Worktrees => monitor::project("No worktrees", worktrees::rows, worktrees::open),

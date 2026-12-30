@@ -4359,3 +4359,69 @@ fn splash_config_edits_the_current_session_and_returns_to_the_menu() {
     assert_eq!(viewer.receive().0, json!("Quit"));
     until(|| host.try_wait().unwrap().is_some());
 }
+
+#[test]
+fn dictation_pastes_once_into_the_original_graphical_app() {
+    let home = Home::new();
+    home.config(
+        r#"
+        [voice]
+        recorder = ["sh","-c","yes audio | head -c 32000; touch \"$HOME/live\"; sleep 30"]
+        provider = ["printf", "hello desktop"]
+    "#,
+    );
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    let mut viewer = None;
+    let mut pastes = client::exercise_text_paste(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        |roundtrip| {
+            let peer = viewer.insert(Viewer::attach(&info));
+            peer.shortcut(55, false);
+            until(|| home.0.path().join("live").exists());
+            peer.shortcut(55, false);
+            until(|| roundtrip() == 1);
+            roundtrip();
+            peer.shortcut(25, false);
+        },
+    );
+    assert_eq!(pastes.len(), 1);
+    let mut received = String::new();
+    pastes[0]
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    pastes[0].read_to_string(&mut received).unwrap();
+    assert_eq!(received, "hello desktop");
+}
+
+#[test]
+fn losing_the_display_cancels_voice_and_disarms_signals() {
+    let home = Home::new();
+    home.config(
+        r#"
+        font.size = 16
+        [voice]
+        recorder = ["sh","-c","yes audio | head -c 32000; touch \"$HOME/live\"; sleep 30"]
+        provider = ["printf", "unused"]
+    "#,
+    );
+    let info = home.run(&["open", "work"]);
+    let peer = Viewer::attach(&info);
+    home.run(&["component", "run", "voice", "--pane", "pane-1"]);
+    let msg = || {
+        home.run(&["component", "inspect", "pane-2"])["text"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    home.run(&["send", "-b", "pane-2", "--key", "a"]);
+    until(|| msg().contains("signals on"));
+    home.run(&["component", "signal", "pane-1", "record"]);
+    until(|| home.0.path().join("live").exists());
+    peer.send(json!({"Focus":false}));
+    until(|| msg().contains("Cancelled"));
+    assert!(!msg().contains("signals on"));
+    assert_eq!(
+        home.run(&["component", "ports", "pane-2"])["state"]["recording"],
+        false
+    );
+}

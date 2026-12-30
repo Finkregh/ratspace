@@ -1117,3 +1117,76 @@ fn diff_compares_published_prompts() {
     send("reviewed");
     until(|| patch().contains("-original") && patch().contains("+reviewed"));
 }
+
+#[test]
+fn voice_controls_partials_review_and_read_aloud() {
+    let home = Home::new();
+    home.config(
+        r#"
+        [voice]
+        languages = ["en", "de"]
+        recorder = ["sh","-c","yes voice | head -c 100000; sleep 30"]
+        provider = ["printf", "hello {language}"]
+        reader = ["sh", "-c", "cat > \"$HOME/read-back\""]
+    "#,
+    );
+    let info = home.run(&["open", "work"]);
+    let id = "pane-2";
+    home.run(&["component", "run", "voice", "--pane", "pane-1"]);
+    let key = |k| home.run(&["send", "-b", id, "--key", k]);
+    let state = || home.run(&["component", "ports", id])["state"].clone();
+    let signal = |kind| home.run(&["component", "signal", "pane-1", kind]);
+    let shows = |s: &str| {
+        home.run(&["component", "inspect", id])["text"]
+            .as_str()
+            .unwrap()
+            .contains(s)
+    };
+    until(|| state()["recording"] == false);
+    signal("record");
+    key("l");
+    until(|| shows("de"));
+    assert_eq!(state()["recording"], false);
+    key("a");
+    until(|| shows("signals on"));
+    signal("record");
+    until(|| state()["recording"] == true);
+    signal("cancel");
+    until(|| state()["recording"] == false);
+    let (_, mut reader) = watch(&info, id, "partial");
+    reader
+        .get_ref()
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    signal("record");
+    until(|| state()["recording"] == true);
+    assert_eq!(next(&mut reader)["params"]["data"], "hello de");
+    signal("stop");
+    until(|| shows("Review before sending"));
+    assert!(state()["text"].is_null());
+    let prompt = home.run(&["component", "run", "prompt-builder", "--pane", id]);
+    for k in ["e", "x", "Enter", "Enter"] {
+        key(k);
+    }
+    until(|| state()["text"] == "hello dex");
+    let prompt = prompt["id"].as_str().unwrap();
+    until(|| {
+        home.run(&["component", "inspect", prompt])["text"]
+            .as_str()
+            .unwrap()
+            .contains("{{text}}")
+    });
+    for k in ["x", "Enter", "Enter"] {
+        home.run(&["send", "-b", prompt, "--key", k]);
+    }
+    until(|| {
+        home.run(&["component", "ports", prompt])["state"]["prompt"]
+            .as_str()
+            .is_some_and(|s| s.contains("hello dex"))
+    });
+    home.run(&["send", "-b", "pane-1", "read this"]);
+    key("s");
+    until(|| {
+        fs::read_to_string(home.0.path().join("read-back")).is_ok_and(|s| s.contains("read this"))
+    });
+}
