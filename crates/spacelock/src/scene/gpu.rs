@@ -9,8 +9,8 @@ use std::{
 
 pub(super) const WIDTH: u32 = 360;
 pub(super) const MAX_HEIGHT: u32 = 720;
-pub(super) const INK_WIDTH: u32 = 40;
-const INK_ROWS: u32 = 8;
+pub(super) const INK_WIDTH: u32 = super::LOGO_WIDTH as u32;
+const INK_ROWS: u32 = super::LOGO_HEIGHT as u32;
 
 fn pixel_count(height: u32) -> usize {
     (WIDTH * height + INK_WIDTH * INK_ROWS) as usize

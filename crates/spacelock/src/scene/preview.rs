@@ -1,5 +1,7 @@
 //! Interactive, unlocked Ratatui preview. Never connects to the compositor or PAM.
-use super::{Animation, Frame, NIGHT, Scene, Shader, Show};
+use super::{
+    Animation, Frame, LOGO, LOGO_HEIGHT, LOGO_WIDTH, NIGHT, Position, Scene, Shader, Show,
+};
 #[cfg(feature = "wayland")]
 use crate::FRAME_INTERVAL;
 #[cfg(feature = "wayland")]
@@ -16,6 +18,7 @@ fn rgb(pixel: u32) -> Color {
 pub struct Preview {
     scene: Scene,
     show: Show,
+    position: Position,
     random: Show,
     start: Instant,
 }
@@ -25,6 +28,7 @@ impl Preview {
         Self {
             scene: Scene::new(16, 9),
             show: Show::configured(config),
+            position: config.position,
             random: Show::new(Animation::Random, Shader::Random),
             start: Instant::now(),
         }
@@ -33,6 +37,7 @@ impl Preview {
     /// Keep the GPU worker and animation clock when the selection changes.
     pub fn configure(&mut self, config: &crate::Config) {
         self.show = Show::configured(config);
+        self.position = config.position;
     }
 
     pub fn render(
@@ -68,22 +73,18 @@ impl Preview {
         }
         self.scene.update(frame);
         self.scene.background(frame);
-        paint(&self.scene, frame, area, buf, false);
-        // Show a wider ink swatch while editing, even on a small terminal.
-        if shader.is_some() && area.height >= 3 && area.width >= 24 {
-            let width = (area.width - 12).min(39);
-            for x in 0..width {
-                let col = usize::from(x) * 39 / usize::from(width);
-                buf[(area.x + 11 + x, area.bottom() - 2)]
-                    .set_char('━')
-                    .set_fg(rgb(self.scene.letter_color(frame, col, 4)))
-                    .set_bg(rgb(NIGHT));
-            }
-        }
+        paint(&self.scene, frame, self.position, area, buf, false);
     }
 }
 
-fn paint(scene: &Scene, frame: Frame, area: Rect, buf: &mut Buffer, controls: bool) {
+fn paint(
+    scene: &Scene,
+    frame: Frame,
+    position: Position,
+    area: Rect,
+    buf: &mut Buffer,
+    controls: bool,
+) {
     if area.is_empty() {
         return;
     }
@@ -102,14 +103,37 @@ fn paint(scene: &Scene, frame: Frame, area: Rect, buf: &mut Buffer, controls: bo
         }
     }
 
-    if rows > 0 && area.width >= 8 {
-        let left = area.x + u16::from(area.width > 8);
-        for (i, c) in "ratspace".chars().enumerate() {
-            let tint = scene.letter_color(frame, i * 5 + 2, 4);
-            buf[(left + i as u16, area.y + rows - 1)]
-                .set_char(c)
-                .set_fg(rgb(tint))
-                .set_bg(rgb(NIGHT));
+    // Keep an ASCII wordmark even in the narrow configuration sidebar.
+    const SMALL: [&str; 3] = [
+        r" _   _ ___  __ _   _   __ __",
+        r"|_) /_\ |  (_ |_) /_\ /  |_",
+        r"| \ | | |  __)|   | | \__|__",
+    ];
+    let (art, width): (&[&str], _) =
+        if i32::from(area.width) >= LOGO_WIDTH && i32::from(rows) >= LOGO_HEIGHT {
+            (&LOGO, LOGO_WIDTH)
+        } else {
+            (&SMALL, SMALL[0].len() as i32)
+        };
+    let dx = i32::from(area.width) - width;
+    let dy = i32::from(rows) - art.len() as i32;
+    if dx >= 0 && dy >= 0 {
+        let (left, top) = position.origin(dx, dy, 1);
+        for (row, line) in art.iter().enumerate() {
+            for (col, ch) in line.chars().enumerate().filter(|&(_, c)| c != ' ') {
+                let tint = scene.letter_color(
+                    frame,
+                    col * LOGO_WIDTH as usize / width as usize,
+                    row * LOGO.len() / art.len(),
+                );
+                buf[(
+                    area.x + left as u16 + col as u16,
+                    area.y + top as u16 + row as u16,
+                )]
+                    .set_char(ch)
+                    .set_fg(rgb(tint))
+                    .set_bg(rgb(NIGHT));
+            }
         }
     }
     let status = if scene.worker.is_none() {
@@ -129,6 +153,11 @@ fn paint(scene: &Scene, frame: Frame, area: Rect, buf: &mut Buffer, controls: bo
 
 #[cfg(feature = "wayland")]
 pub fn preview(animation: Animation, shader: Shader) -> std::io::Result<()> {
+    preview_at(animation, shader, Position::Center)
+}
+
+#[cfg(feature = "wayland")]
+pub fn preview_at(animation: Animation, shader: Shader, position: Position) -> std::io::Result<()> {
     ratatui::run(|terminal| {
         let size = terminal.size()?;
         let mut scene = Scene::new(i32::from(size.width), i32::from(size.height) * 2);
@@ -139,7 +168,7 @@ pub fn preview(animation: Animation, shader: Shader) -> std::io::Result<()> {
             let frame = show.frame(start.elapsed().as_secs_f32());
             scene.update(frame);
             scene.background(frame);
-            terminal.draw(|f| paint(&scene, frame, f.area(), f.buffer_mut(), true))?;
+            terminal.draw(|f| paint(&scene, frame, position, f.area(), f.buffer_mut(), true))?;
             if !event::poll(FRAME_INTERVAL.saturating_sub(tick.elapsed()))? {
                 continue;
             }
@@ -175,12 +204,20 @@ pub fn preview(animation: Animation, shader: Shader) -> std::io::Result<()> {
 fn preview_fits_small_terminals() {
     let scene = Scene::software(1280, 720);
     let frame = Show::new(Animation::Stars, Shader::Chrome).frame(2.);
-    for (w, h) in [(0, 0), (1, 1), (3, 2), (44, 7), (80, 24)] {
+    for (w, h) in [(0, 0), (1, 1), (3, 2), (28, 4), (44, 7), (80, 24)] {
         let mut buf = Buffer::empty(Rect::new(0, 0, w, h));
-        paint(&scene, frame, buf.area, &mut buf, true);
-        if w == 80 {
-            let label: String = (1..9).map(|x| buf[(x, h - 2)].symbol()).collect();
-            assert_eq!(label, "ratspace");
+        paint(&scene, frame, Position::Center, buf.area, &mut buf, true);
+        if w >= LOGO_WIDTH as u16 {
+            let left = (w - LOGO_WIDTH as u16) / 2;
+            let top = (h - 1 - LOGO_HEIGHT as u16) / 2;
+            for (row, line) in LOGO.iter().enumerate() {
+                for (col, ch) in line.chars().enumerate().filter(|&(_, c)| c != ' ') {
+                    assert_eq!(
+                        buf[(left + col as u16, top + row as u16)].symbol(),
+                        ch.to_string()
+                    );
+                }
+            }
         }
     }
 }

@@ -9,7 +9,7 @@ spacelock --preview --animation saturn --shader moonlight
 
 The Ratatui preview leaves your screen unlocked. Press **b** to change the background, **s** to change the lettering, **Space** for both or **q** to quit. Run `spacelock --help` for all names.
 
-Run `spacelock` to lock. Every 15 seconds, the scene fades through a starfield to one of seven backgrounds, with a small animated wordmark in the bottom-left corner. Pass `--animation` or `--shader` to keep either one fixed. To lock after five minutes on Sway, run `swayidle -w timeout 300 'spacelock'`.
+Run `spacelock` to lock. Every 15 seconds, the scene fades through a starfield to one of seven backgrounds, with the Ratspace ASCII logo in the center. Use `--position` to move it to the top, bottom or a corner, for example `--position bottom-left`. Pass `--animation` or `--shader` to keep either one fixed. To lock after five minutes on Sway, run `swayidle -w timeout 300 'spacelock'`.
 
 Type your local account password and press Enter. Escape clears the prompt. Spacelock uses `/etc/pam.d/spacelock` when present and the system `login` service otherwise. It accepts a single hidden password prompt. Check the PAM policy before use on systems that require multiple authentication steps. Run as your regular user.
 

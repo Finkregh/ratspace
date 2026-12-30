@@ -1,4 +1,4 @@
-// Only the small corner signature needs ink. The prompt stays on the CPU.
+// One ink sample per ASCII cell. The prompt stays on the CPU.
 @compute @workgroup_size(8, 8)
 fn render(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= cfg.width || id.y >= cfg.height + INK_ROWS { return; }

@@ -386,18 +386,14 @@ impl Editor {
         }
     }
 
-    fn lock_config(doc: &Document) -> spacelock::Config {
-        let setting = |name| {
-            doc.get("spacelock", name)
-                .and_then(Item::as_value)
-                .map_or_else(|| "\"random\"".to_owned(), ToString::to_string)
-        };
-        toml::from_str(&format!(
-            "animation={}\nshader={}",
-            setting("animation"),
-            setting("shader")
-        ))
-        .unwrap_or_default()
+    pub(super) fn lock_config(doc: &Document) -> spacelock::Config {
+        let mut settings = toml_edit::Table::new();
+        for key in ["animation", "shader", "position"] {
+            if let Some(value) = doc.get("spacelock", key) {
+                settings.insert(key, value.clone());
+            }
+        }
+        toml::from_str(&settings.to_string()).unwrap_or_default()
     }
 
     pub(super) fn refresh_lock(&mut self) {

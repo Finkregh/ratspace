@@ -447,6 +447,27 @@ fn numeric_values_and_comments_have_separate_cells_and_colors() {
 }
 
 #[test]
+fn screen_lock_position_cycles_through_the_supported_anchors() {
+    let mut app = editor();
+    for code in [End, Enter, Down, Down, Down] {
+        key(&mut app, code);
+    }
+    assert_eq!(app.name(), "position");
+    let positions = sections::choices("spacelock", "position");
+    assert_eq!(app.value().as_str(), Some("center"));
+    for expected in positions.iter().cycle().skip(1).take(positions.len()) {
+        key(&mut app, Enter);
+        assert_eq!(app.value().as_str(), Some(expected.as_str()));
+        let parsed =
+            Config::from_source(Some((app.doc.path.clone(), app.doc.draft.to_string()))).unwrap();
+        assert_eq!(
+            parsed.spacelock.position,
+            Editor::lock_config(&app.doc).position
+        );
+    }
+}
+
+#[test]
 fn lock_effect_settings_accept_names_or_nonempty_lists() {
     let parse = |s: &str| toml::from_str::<spacelock::Config>(s);
     let list = parse("animation = ['saturn','eclipse']\nshader = 'solar'").unwrap();

@@ -178,9 +178,12 @@ Press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> in either view. Start typin
 idle_seconds = 300   # 0 turns off automatic locking
 animation = "random" # background
 shader = "random"    # ratspace lettering
+position = "center"  # ASCII logo
 ```
 
 In `ratspace config`, open **Desktop → Screen lock** and select **animation** or **shader**. Use ↑ and ↓ to preview, <kbd>Space</kbd> to check favorites, <kbd>Enter</kbd> to apply and <kbd>Ctrl</kbd>+<kbd>S</kbd> to save.
+
+Place the ASCII logo at `center`, `top`, `bottom` or in a corner (`top-left`, `top-right`, `bottom-left`, `bottom-right`).
 
 Pick one effect to keep it fixed. A list like `animation = ["saturn", "galaxy"]` rotates every 15 seconds. `random` uses the space presets.
 

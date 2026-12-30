@@ -160,6 +160,15 @@ pub(super) fn choices(section: &str, key: &str) -> Vec<String> {
     let items: &[&str] = match (section, key) {
         ("spacelock", "animation") => return scenes(spacelock::Animation::ALL),
         ("spacelock", "shader") => return scenes(spacelock::Shader::ALL),
+        ("spacelock", "position") => &[
+            "center",
+            "top-left",
+            "top",
+            "top-right",
+            "bottom-right",
+            "bottom",
+            "bottom-left",
+        ],
         ("notifications", "position") => &["top-left", "top-right", "bottom-right", "bottom-left"],
         ("bar", "position") => &["top", "bottom"],
         ("bar", "visibility") => &["always", "auto", "leader", "hidden"],

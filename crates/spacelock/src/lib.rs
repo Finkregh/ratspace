@@ -5,9 +5,9 @@ mod scene;
 
 #[cfg(feature = "preview")]
 pub use scene::Preview;
+pub use scene::{Animation, LOGO, Position, Scene, Shader};
 #[cfg(feature = "wayland")]
-pub use scene::preview;
-pub use scene::{Animation, LOGO, Scene, Shader};
+pub use scene::{preview, preview_at};
 use std::time::{Duration, Instant};
 use xkeysym::Keysym;
 
@@ -18,6 +18,7 @@ const UNLOCK_DURATION: Duration = Duration::from_millis(320);
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub idle_seconds: u32,
+    pub position: Position,
     #[serde(deserialize_with = "selection")]
     pub animation: Vec<Animation>,
     #[serde(deserialize_with = "selection")]
@@ -62,6 +63,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             idle_seconds: 300,
+            position: Position::default(),
             animation: vec![Animation::Random],
             shader: vec![Shader::Random],
         }
@@ -80,6 +82,7 @@ enum Prompt {
 pub struct Lock {
     started: Instant,
     show: scene::Show,
+    position: Position,
     prompt: Prompt,
     changed: Instant,
     password: auth::Password,
@@ -92,19 +95,20 @@ impl Lock {
     }
 
     pub fn with_shader(animation: Animation, shader: Shader) -> Self {
-        Self::start(scene::Show::new(animation, shader))
+        Self::start(scene::Show::new(animation, shader), Position::default())
     }
 
     pub fn from_config(config: &Config) -> Self {
-        Self::start(scene::Show::configured(config))
+        Self::start(scene::Show::configured(config), config.position)
     }
 
-    fn start(show: scene::Show) -> Self {
+    fn start(show: scene::Show, position: Position) -> Self {
         let started = Instant::now();
         Self {
             started,
             changed: started,
             show,
+            position,
             prompt: Prompt::Hidden,
             password: auth::Password::new(),
             pending: None,
@@ -195,12 +199,13 @@ impl Lock {
         // Sweep across the last locked frame. No desktop readback or shader work.
         if self.prompt == Prompt::Accepted {
             let progress = self.changed.elapsed().as_secs_f32() / UNLOCK_DURATION.as_secs_f32();
-            scene.unlock(progress);
+            scene.unlock(progress, self.position);
             return;
         }
         scene.draw(
             self.show.frame(self.started.elapsed().as_secs_f32()),
             self.prompt,
+            self.position,
         );
     }
 }

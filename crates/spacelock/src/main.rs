@@ -17,7 +17,7 @@ use smithay_client_toolkit::{
     },
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
-use spacelock::{Animation, Lock, Scene, Shader};
+use spacelock::{Animation, Config, Lock, Position, Scene, Shader};
 use std::time::Instant;
 use wayland_client::{
     Connection, QueueHandle,
@@ -43,6 +43,9 @@ struct Options {
     /// Animated colour effect applied to the ratspace lettering.
     #[arg(long, value_enum, default_value = "random")]
     shader: Shader,
+    /// Position of the ASCII wordmark.
+    #[arg(long, value_enum, default_value = "center")]
+    position: Position,
 }
 
 struct Screen {
@@ -112,7 +115,11 @@ struct App {
 fn main() -> Result<()> {
     let opts = Options::parse();
     if opts.preview {
-        return Ok(spacelock::preview(opts.animation, opts.shader)?);
+        return Ok(spacelock::preview_at(
+            opts.animation,
+            opts.shader,
+            opts.position,
+        )?);
     }
     let conn = Connection::connect_to_env().context("connect to the Wayland compositor")?;
     let (globals, queue) = registry_queue_init::<App>(&conn)?;
@@ -135,7 +142,12 @@ fn main() -> Result<()> {
             .lock(&qh)
             .context("this compositor does not support ext-session-lock-v1")?,
         screens: vec![],
-        lock: Lock::with_shader(opts.animation, opts.shader),
+        lock: Lock::from_config(&Config {
+            animation: vec![opts.animation],
+            shader: vec![opts.shader],
+            position: opts.position,
+            ..Config::default()
+        }),
         finished: false,
     };
     for output in app.outputs.outputs().collect::<Vec<_>>() {
