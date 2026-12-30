@@ -3710,3 +3710,59 @@ fn french_dead_keys_compose_in_the_terminal_and_reset_on_blur() {
             .ends_with("êëe")
     });
 }
+
+#[test]
+#[ignore = "requires EGL software rendering, wl-clipboard and timeout"]
+fn nested_png_clipboard_is_lazy_and_tracks_selection_changes() {
+    use std::process::{Command, Stdio};
+    let home = Home::new();
+    let outer = home.run(&["open", "outer"]);
+    let inner = home.run(&["open", "inner"]);
+    let outer_display = outer["wayland_display"].as_str().unwrap();
+    let mut viewer = home
+        .binary()
+        .env("WAYLAND_DISPLAY", outer_display)
+        .env("LIBGL_ALWAYS_SOFTWARE", "1")
+        .env_remove("SSH_TTY")
+        .args(["attach", "inner"])
+        .spawn()
+        .unwrap();
+    until(|| home.run(&["-s", "outer", "app", "list"])[0]["title"] == "Ratspace");
+
+    let copy = |mime: &str, data: &[u8]| {
+        let mut source = Command::new("wl-copy")
+            .env("WAYLAND_DISPLAY", outer_display)
+            .args(["--foreground", "--type", mime])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        source.stdin.take().unwrap().write_all(data).unwrap();
+        source
+    };
+    let paste = |args: &[&str]| {
+        Command::new("timeout")
+            .env(
+                "WAYLAND_DISPLAY",
+                inner["wayland_display"].as_str().unwrap(),
+            )
+            .args(["2", "wl-paste"])
+            .args(args)
+            .output()
+            .unwrap()
+            .stdout
+    };
+    // Opaque binary bytes must survive without text conversion.
+    let bytes = b"\x89PNG\r\n\x1a\n\x00\xff";
+    let mut image = copy("image/png", bytes);
+    until(|| paste(&["-l"]) == b"image/png\n");
+    assert_eq!(paste(&["--type", "image/png"]), bytes);
+    let mut text = copy("text/plain", b"after");
+    until(|| paste(&["-l"]).starts_with(b"text/plain"));
+    assert_eq!(paste(&["-n"]), b"after");
+    home.run(&["detach", "inner"]);
+    until(|| viewer.try_wait().unwrap().is_some_and(|s| s.success()));
+    for child in [&mut text, &mut image] {
+        let _ = child.kill();
+        child.wait().unwrap();
+    }
+}

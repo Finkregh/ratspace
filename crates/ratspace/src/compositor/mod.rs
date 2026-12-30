@@ -87,6 +87,7 @@ impl Compositor {
             event_loop
                 .dispatch(None, &mut state)
                 .context("dispatch session viewer")?;
+            state.sync_host_selection(false);
         }
         state.failure.take().map_or(Ok(()), Err)
     }
