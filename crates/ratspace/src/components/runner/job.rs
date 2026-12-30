@@ -22,30 +22,10 @@ impl Job {
         command: &str,
         directory: &Path,
         events: &EventSender<Wake>,
-        widget: Option<&serde_json::Value>,
+        inputs: &super::Variables,
     ) -> io::Result<Self> {
         let mut shell = Command::new("/bin/sh");
-        // Widget text may come from an external program. Never interpolate it into argv.
-        for key in [
-            "RATSPACE_WIDGET",
-            "RATSPACE_TEXT",
-            "RATSPACE_VALUE",
-            "RATSPACE_PERCENT",
-        ] {
-            shell.env_remove(key);
-        }
-        if let Some(data) = widget {
-            shell
-                .env(
-                    "RATSPACE_WIDGET",
-                    data["widget"].as_str().unwrap_or_default(),
-                )
-                .env("RATSPACE_TEXT", data["text"].as_str().unwrap_or_default())
-                .env("RATSPACE_VALUE", data["value"].to_string());
-            if let Some(percent) = data["value"]["percent"].as_u64() {
-                shell.env("RATSPACE_PERCENT", percent.to_string());
-            }
-        }
+        inputs.apply(&mut shell);
         let child = shell
             .arg("-c")
             .arg(command)

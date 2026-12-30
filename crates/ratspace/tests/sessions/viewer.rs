@@ -2365,6 +2365,12 @@ echo "$RATSPACE_WIDGET $RATSPACE_TEXT" >> runs
     assert_eq!(inputs[1]["id"], "spacebar:custom.gauge");
     assert_eq!(inputs[1]["state"]["text"], "43%");
     assert!(!dir.join("clicked").exists());
+    let shows = |needle: &str| {
+        home.run(&["component", "inspect", "pane-2"])["text"]
+            .as_str()
+            .is_some_and(|text| text.contains(needle))
+    };
+    until(|| shows("$RATSPACE_TEXT") && shows("43%"));
     home.run(&["pane", "focus", "pane-2"]);
     let tap = |code| {
         peer.key(code, true);
@@ -2374,6 +2380,10 @@ echo "$RATSPACE_WIDGET $RATSPACE_TEXT" >> runs
         // ./hook
         tap(code);
     }
+    tap(36); // Enter uses the initial sample without waiting for a change.
+    until(|| fs::read_to_string(&runs).is_ok_and(|s| s == "custom.gauge 43%\n") && shows("Exit 0"));
+    fs::remove_file(&runs).unwrap();
+    tap(26); // Edit
     peer.key(37, true);
     tap(38); // Ctrl+A enables auto-run.
     peer.key(37, false);
@@ -2383,6 +2393,9 @@ echo "$RATSPACE_WIDGET $RATSPACE_TEXT" >> runs
     until(|| fs::read_to_string(&runs).is_ok_and(|s| s == "custom.gauge 42%\n"));
     home.run(&["component", "disconnect", "spacebar:custom.gauge", "pane-2"]);
     assert!(!linked());
+    until(|| shows("Exit 0"));
+    tap(26);
+    until(|| shows("ctrl+a") && !shows("$RATSPACE_TEXT"));
     // Left wraps from the first pane connection to the only visible widget.
     peer.shortcut(54, true);
     tap(113);

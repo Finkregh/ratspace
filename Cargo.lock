@@ -4798,6 +4798,7 @@ dependencies = [
  "toml_edit 0.22.27",
  "tui-markdown",
  "tui-piechart",
+ "unicode-segmentation",
  "unicode-width",
  "unicode_names2",
  "wayland-client",
