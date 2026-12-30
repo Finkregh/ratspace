@@ -308,7 +308,7 @@ fn sample(
                 (path, label)
             };
             let interface = path.file_name()?.to_str()?;
-            let mut item = Item::new(format!("↗ {label}"), Tone::Normal)
+            let item = Item::new(format!("↗ {label}"), Tone::Normal)
                 .value(serde_json::json!({"interface":interface,"address":label}));
             let mut rows = vec![];
             for (file, label) in [("rx_bytes", "Received"), ("tx_bytes", "Sent")] {
@@ -318,10 +318,11 @@ fn sample(
                     rows.push(format!("{label:<10} {}", capacity(bytes)));
                 }
             }
-            if !rows.is_empty() {
-                item = item.preview(Preview::List(format!("Network · {interface}"), rows));
-            }
-            Some(item)
+            Some(item.preview(Preview::Network {
+                interface: interface.to_owned(),
+                traffic: rows,
+                sessions: vec![],
+            }))
         }
         "bluetooth" => {
             let path = first_device("/sys/class/rfkill", |p| {

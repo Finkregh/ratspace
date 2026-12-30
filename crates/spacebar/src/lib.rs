@@ -23,6 +23,7 @@ enum Action {
     None,
     Api(&'static str, Value),
     Command(String),
+    ReadLatency,
     Status(usize),
 }
 
@@ -143,6 +144,7 @@ pub struct PanelState<S = String> {
 enum Update {
     Module(String, Option<Item>),
     Workspace(Value),
+    Latencies(Vec<preview::Latency>),
     Panel(PanelState),
     Exit,
 }
@@ -152,6 +154,7 @@ struct Model {
     workspace: Workspace,
     modules: HashMap<String, Vec<Item>>,
     panel: PanelState,
+    latencies: Vec<preview::Latency>,
 }
 
 impl Model {
@@ -176,6 +179,7 @@ impl Model {
                 self.modules.insert(name, item.into_iter().collect());
             }
             Update::Panel(state) => self.panel = state,
+            Update::Latencies(values) => self.latencies = values,
             Update::Exit => {}
         }
     }

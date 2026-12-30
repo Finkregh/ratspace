@@ -23,6 +23,7 @@ pub(super) struct Hover {
     subs: Option<SubcompositorState>,
     pub pointer: Option<f64>,
     pub next: Option<Instant>,
+    pub latency_due: Option<Instant>,
     target: Option<Target>,
     card: Option<Card>,
     opacity: f32,
@@ -35,6 +36,7 @@ impl Hover {
             subs,
             pointer: None,
             next: None,
+            latency_due: None,
             target: None,
             card: None,
             opacity: 0.,
@@ -46,6 +48,13 @@ impl Hover {
         self.next.is_some_and(|t| t <= now)
     }
 
+    pub fn refresh(&mut self) {
+        if let Some(card) = &mut self.card {
+            card.rendered = None;
+        }
+        self.next = Some(Instant::now());
+    }
+
     pub fn leave(&mut self) {
         self.pointer = None;
         self.target(None, Instant::now());
@@ -54,6 +63,14 @@ impl Hover {
     fn target(&mut self, target: Option<Target>, now: Instant) {
         if self.target == target {
             return;
+        }
+        if matches!(
+            target.as_ref().map(|(_, p)| p.as_ref()),
+            Some(Preview::Network { .. })
+        ) {
+            self.latency_due.get_or_insert(now + DELAY);
+        } else {
+            self.latency_due = None;
         }
         self.target = target;
         if self.opacity > 0. {
@@ -177,7 +194,21 @@ impl Panel {
         if let Some(target) = &self.hover.target
             && card.rendered.as_ref() != Some(target)
         {
-            card.render(&target.1, bg, |tone| painter.color(tone))?;
+            let network;
+            let preview = match target.1.as_ref() {
+                Preview::Network {
+                    interface, traffic, ..
+                } if !self.model.latencies.is_empty() => {
+                    network = Preview::Network {
+                        interface: interface.clone(),
+                        traffic: traffic.clone(),
+                        sessions: self.model.latencies.clone(),
+                    };
+                    &network
+                }
+                preview => preview,
+            };
+            card.render(preview, bg, |tone| painter.color(tone))?;
             card.rendered = Some(target.clone());
         }
         let Some((mid, _)) = &card.rendered else {
@@ -281,6 +312,22 @@ mod tests {
 
     fn target(text: &str) -> Option<Target> {
         Some((42, Arc::new(Preview::List(text.to_owned(), vec![]))))
+    }
+
+    #[test]
+    fn network_refresh_is_delayed_and_stops_when_the_pointer_leaves() {
+        let mut hover = Hover::new(None);
+        let now = Instant::now();
+        let network = Arc::new(Preview::Network {
+            interface: "eth0".into(),
+            traffic: vec![],
+            sessions: vec![],
+        });
+        hover.target(Some((42, network.clone())), now);
+        hover.target(Some((44, network)), now + FRAME);
+        assert_eq!(hover.latency_due, Some(now + DELAY));
+        hover.leave();
+        assert_eq!(hover.latency_due, None);
     }
 
     #[test]

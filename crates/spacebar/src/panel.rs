@@ -153,7 +153,8 @@ pub(super) fn run(
     }
     let report = provider.is_some() && settings.integration;
     let mut previous = Vec::new();
-    system::start(&settings, socket.clone(), tx, provider)?;
+    system::start(&settings, socket.clone(), tx.clone(), provider)?;
+    let integrated = socket.is_some();
     let (actions, commands) = mpsc::sync_channel(8);
     thread::Builder::new()
         .name("spacebar-clicks".into())
@@ -165,6 +166,16 @@ pub(super) fn run(
                             && let Err(error) = workspace::call(path, method, params)
                         {
                             eprintln!("spacebar: {method}: {error}");
+                        }
+                    }
+                    Action::ReadLatency => {
+                        if let Some(path) = &socket {
+                            let rows = workspace::call(path, "workspace.imports", json!({}))
+                                .map(|v| workspace::latencies(&v))
+                                .unwrap_or_default();
+                            if tx.send(Update::Latencies(rows)).is_err() {
+                                break;
+                            }
                         }
                     }
                     Action::Command(cmd) => {
@@ -232,6 +243,13 @@ pub(super) fn run(
             if let channel::Event::Msg(mut msg) = ev {
                 if matches!(msg, Update::Exit) {
                     panel.exit = true;
+                    return;
+                }
+                if let Update::Latencies(rows) = &msg {
+                    if panel.hover.latency_due.is_some() && *rows != panel.model.latencies {
+                        panel.model.update(msg, &panel.settings);
+                        panel.hover.refresh();
+                    }
                     return;
                 }
                 if panel.settings.theme.animate_notices
@@ -309,8 +327,15 @@ pub(super) fn run(
         if !panel.pending && panel.hover.due(now) {
             panel.draw_hover(&qh, now)?;
         }
+        if panel.hover.latency_due.is_none() {
+            panel.model.latencies.clear();
+        } else if integrated && panel.hover.latency_due.is_some_and(|at| at <= now) {
+            let _ = panel.actions.try_send(Action::ReadLatency);
+            panel.hover.latency_due = Some(now + Duration::from_secs(5));
+        }
         let wait = clock
             .into_iter()
+            .chain(panel.hover.latency_due.filter(|_| integrated))
             .chain(panel.hover.next.filter(|_| !panel.pending))
             .chain(panel.twinkle.filter(|_| !panel.pending))
             .min()

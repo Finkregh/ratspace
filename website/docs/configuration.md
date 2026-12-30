@@ -240,7 +240,7 @@ In Space, [drag a bar item onto a component](components.md#connect-spacebar) to 
 
 The `live` module shows one-line summaries from open components across tabs. Open Costs to see its total. Click the total to float that pane. Close it to remove the summary. Remote summaries use the color of the [planet you picked in Remotes](remotes.md#give-a-machine-a-name-and-planet).
 
-Add `"costs"` to `left` to keep Costs visible even when closed. The `network` item shows your local IPv4 address. Hover for the interface name and traffic totals.
+Add `"costs"` to `left` to keep Costs visible even when closed. The `network` item shows your local IPv4 address. Hover to see the interface, traffic totals and round-trip time in milliseconds for each connected remote session.
 
 Choose `always` to reserve space, `auto` to reveal the bar at the screen edge, `leader` to show it while holding the leader or `hidden` to disable it. Fullscreen hides the bar.
 

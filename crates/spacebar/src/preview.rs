@@ -23,6 +23,12 @@ pub(super) struct Meter {
     pub tone: Tone,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Latency {
+    pub name: String,
+    pub ms: Option<u64>,
+}
+
 #[derive(Debug, PartialEq)]
 pub(super) enum Preview {
     Calendar(Date),
@@ -32,6 +38,11 @@ pub(super) enum Preview {
         value: String,
         points: Vec<(f64, f64)>,
         tone: Tone,
+    },
+    Network {
+        interface: String,
+        traffic: Vec<String>,
+        sessions: Vec<Latency>,
     },
     List(String, Vec<String>),
     Detail(String, String),
@@ -73,18 +84,22 @@ impl History {
     }
 }
 
-fn heading(buf: &mut Buffer, row: u16, title: &str, value: &str, color: Color) {
+fn heading(buf: &mut Buffer, row: u16, title: Line<'_>, value: &str, color: Color) {
     let area = Rect::new(1, row, buf.area.width.saturating_sub(2), 1);
     let value = Line::from(value).fg(color).bold().right_aligned();
-    let space = area.width.saturating_sub(value.width() as u16 + 1);
-    Line::from(title).bold().render(
+    let value_width = area.width.min(value.width() as u16);
+    let space = area.width.saturating_sub(value_width + 1);
+    title.render(
         Rect {
             width: space,
             ..area
         },
         buf,
     );
-    value.render(area, buf);
+    value.render(
+        Rect::new(area.right() - value_width, row, value_width, 1),
+        buf,
+    );
 }
 
 fn wrapped(text: &str) -> Paragraph<'_> {
@@ -111,6 +126,16 @@ impl Preview {
             ),
             Self::Detail(_, text) => (32, 1 + wrapped(text).line_count(30).clamp(1, 6) as u16),
             Self::Trend { .. } => (32, 7),
+            Self::Network {
+                traffic, sessions, ..
+            } => {
+                let extra = if sessions.is_empty() {
+                    0
+                } else {
+                    2 + sessions.len() as u16
+                };
+                (32, 1 + traffic.len() as u16 + extra)
+            }
             Self::List(_, rows) => (32, rows.len() as u16 + 1),
         }
     }
@@ -132,7 +157,13 @@ impl Preview {
                 let mut y = 0;
                 for row in rows {
                     let highlight = color(row.tone);
-                    heading(buf, y, &row.name, &format!("{}%", row.percent), highlight);
+                    heading(
+                        buf,
+                        y,
+                        Line::from(row.name.as_str()).bold(),
+                        &format!("{}%", row.percent),
+                        highlight,
+                    );
                     LineGauge::default()
                         .label("")
                         .ratio(f64::from(row.percent.min(100)) / 100.)
@@ -155,7 +186,7 @@ impl Preview {
                 tone,
             } => {
                 let accent = color(*tone);
-                heading(buf, 0, name, value, accent);
+                heading(buf, 0, Line::from(*name).bold(), value, accent);
                 let (min, max) = points
                     .iter()
                     .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &(_, v)| {
@@ -204,6 +235,34 @@ impl Preview {
                     .render(Rect::new(1, 0, width - 2, 1), buf);
                 wrapped(text).render(Rect::new(1, 1, width - 2, buf.area.height - 1), buf);
             }
+            Self::Network {
+                interface,
+                traffic,
+                sessions,
+            } => {
+                let row = |y| Rect::new(1, y, width - 2, 1);
+                Line::from(format!("Network · {interface}"))
+                    .bold()
+                    .fg(accent)
+                    .render(row(0), buf);
+                for (i, label) in traffic.iter().enumerate() {
+                    Line::from(label.as_str()).render(row(i as u16 + 1), buf);
+                }
+                if !sessions.is_empty() {
+                    let top = traffic.len() as u16 + 2;
+                    Line::from("Session latency")
+                        .bold()
+                        .fg(accent)
+                        .render(row(top), buf);
+                    for (i, session) in sessions.iter().enumerate() {
+                        let time = session
+                            .ms
+                            .map_or_else(|| "…".into(), |ms| format!("{ms} ms"));
+                        let label = Line::from(session.name.as_str()).fg(color(Tone::Normal));
+                        heading(buf, top + i as u16 + 1, label, &time, accent);
+                    }
+                }
+            }
             Self::List(title, rows) => {
                 Line::from(title.as_str())
                     .bold()
@@ -240,6 +299,36 @@ mod tests {
         let mut buf = Buffer::empty(Rect::new(0, 0, width, height));
         preview.paint(&mut buf, |_| Color::Yellow, Color::Black);
         buf
+    }
+
+    #[test]
+    fn network_card_keeps_latency_visible_after_long_session_names() {
+        let mut network = Preview::Network {
+            interface: "eth0".into(),
+            traffic: vec!["Received   2 GiB".into(), "Sent       4 MiB".into()],
+            sessions: vec![],
+        };
+        assert_eq!(network.size(), (32, 3));
+        if let Preview::Network { sessions, .. } = &mut network {
+            sessions.push(Latency {
+                name: "workstation:very-long-session-name".into(),
+                ms: Some(126),
+            });
+            sessions.push(Latency {
+                name: "home:build".into(),
+                ms: None,
+            });
+        }
+        let buf = render(&network);
+        let line = |y| {
+            (0..buf.area.width)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+        };
+        assert_eq!(line(4).trim(), "Session latency");
+        assert!(line(5).trim_end().ends_with("126 ms"));
+        assert!(line(6).contains("home:build"));
+        assert!(line(6).trim_end().ends_with('…'));
     }
 
     #[test]

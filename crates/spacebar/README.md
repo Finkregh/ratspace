@@ -10,11 +10,11 @@ In Ratspace, hold the leader to see a map of your panes. Click a miniature to fo
 
 A green dot under a tab marks recent terminal output. A pulsing dot marks a running task. A check mark means it finished and an exclamation mark means it failed or needs attention.
 
-The `network` module shows the local IPv4 address. Hover for the interface name and traffic totals.
+The `network` module shows the local IPv4 address. Hover to see the interface, traffic totals and round-trip time in milliseconds for each connected remote session.
 
 Hover over a tab or remote to see its panes, or the session name for a list of tabs. Hover over a task or live component to read a longer summary.
 
-Hover over the clock for a calendar, volume for the output device or battery for the remaining charge. Disk shows usage and free space. Network shows received and sent totals. Hover over CPU or memory to see the last minute of readings. Add `"temperature"` for a similar chart.
+Hover over the clock for a calendar, volume for the output device or battery for the remaining charge. Disk shows usage and free space. Hover over CPU or memory to see the last minute of readings. Add `"temperature"` for a similar chart.
 
 Set `previews = false` under `[spacebar.theme]` to turn off previews, or `animate_previews = false` to skip the animation. Use `animate_notices = false` to disable mode and layout fades. Set `particles = false` to turn off sparks around changed items.
 

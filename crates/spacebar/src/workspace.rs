@@ -3,7 +3,7 @@ mod activity;
 pub use activity::task_label;
 mod details;
 
-use crate::preview::Preview;
+use crate::preview::{Latency, Preview};
 use details::Overview;
 
 use super::{Action, Item, Settings, Tile, Tone, Update};
@@ -91,6 +91,25 @@ fn remote_label(target: &str, name: Option<&str>) -> String {
         (Some(host), Some((_, session))) => format!("{host}:{session}"),
         _ => target.to_owned(),
     }
+}
+
+// One row per live session, regardless of how many panes it imports.
+// The host already measures round trips on each SSH and P2P connection.
+pub(super) fn latencies(imports: &Value) -> Vec<Latency> {
+    let mut rows: Vec<_> = list(imports)
+        .iter()
+        .filter(|v| v["connected"] == true && v["transport"] != "local")
+        .filter_map(|v| {
+            let target = v["target"].as_str()?;
+            let name = v["profile"]["name"].as_str().filter(|s| !s.is_empty());
+            Some(Latency {
+                name: remote_label(target, name),
+                ms: v["latency_ms"].as_u64(),
+            })
+        })
+        .collect();
+    rows.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+    rows
 }
 
 fn remote_color(remote: &Value) -> Option<[u8; 3]> {
@@ -470,6 +489,24 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn latency_includes_only_live_remote_sessions_and_uses_profile_names() {
+        let rows = latencies(&json!([
+            {"target":"dev:z","connected":true,"transport":"ssh","profile":{"name":"lab"},"latency_ms":34},
+            {"target":"dev:a","connected":true,"transport":"p2p","profile":{"name":"lab"}},
+            {"target":"cloud:web","connected":true,"transport":"ssh","profile":{"name":""},"latency_ms":8},
+            {"target":"local:logs","connected":true,"transport":"local","latency_ms":1},
+            {"target":"dev:lost","connected":false,"transport":"ssh","latency_ms":70}
+        ]));
+        assert_eq!(
+            rows.iter()
+                .map(|r| (r.name.as_str(), r.ms))
+                .collect::<Vec<_>>(),
+            [("cloud:web", Some(8)), ("lab:a", None), ("lab:z", Some(34))]
+        );
+    }
+
     #[test]
     fn previews_follow_visible_apps_and_omit_hidden_windows() {
         let v = json!({
