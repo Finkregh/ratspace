@@ -129,19 +129,19 @@ Check the destination before sending. A connection from Prompt Builder sets the 
 
 Press <kbd>Super</kbd>+<kbd>V</kbd> to start dictating. Press it again to paste into the original pane, even if you switched tabs. Press <kbd>Esc</kbd> to cancel. Dictation never presses Enter.
 
-Press <kbd>b</kbd> in **Voice** to switch engines for this session, including quick dictation. Both run locally. Only the finished text goes to a remote terminal.
+Open **Voice** to check your setup. Press <kbd>m</kbd> to pick a microphone or <kbd>b</kbd> to switch engines. Both choices apply to quick dictation in this session. Recognition runs locally, even when you dictate into a remote terminal.
 
 | Backend | Live preview | Install separately |
 | --- | --- | --- |
-| [Whisper](https://github.com/ggml-org/whisper.cpp/tree/master/examples/cli) (default) | Revises phrases, starting after one second of speech plus processing time | `whisper-cli` |
+| [Whisper](https://github.com/ggml-org/whisper.cpp/tree/master/examples/cli) (default) | Revises short phrases as you speak | `whisper-cli` |
 | [Vosk](https://alphacephei.com/vosk/) | Words appear and change as you speak | Python 3 and the `vosk` package |
 
 <details>
 <summary>Set up your microphone and model</summary>
 
-1. Install PipeWire's `pw-record` and one of the engines above.
-2. Open **Voice** with the component picker. Press <kbd>d</kbd> for setup and <kbd>b</kbd> to choose the engine.
-3. Check the download size and location. Press <kbd>Enter</kbd> to download and verify the model, then <kbd>Esc</kbd> to go back.
+1. Install one of the engines above and the PipeWire tools `pw-record` and `pw-dump`.
+2. Press <kbd>m</kbd> to list inputs. Use the arrow keys and <kbd>Enter</kbd> to select one. Press <kbd>m</kbd> again in the list to refresh.
+3. Press <kbd>d</kbd> to check the model size and location. Press <kbd>Enter</kbd> to download and verify the model, then <kbd>Esc</kbd> to go back.
 
 Setup uses `curl`, `sha256sum` and, for Vosk, `unzip`. It creates the model directory and leaves existing files alone. Each recording stops after 90 seconds.
 
@@ -149,7 +149,11 @@ Whisper's model is multilingual. The included Vosk download is English. For anot
 
 </details>
 
-Open **Voice** in the component picker to review a draft. Press <kbd>Space</kbd> to start and stop, <kbd>e</kbd> to edit and <kbd>Enter</kbd> to keep the edit. Press <kbd>Enter</kbd> in review to publish to connected components or paste into a connected terminal or app.
+Press <kbd>Space</kbd> to start and stop recording. Press <kbd>?</kbd> for all shortcuts.
+
+- **Edit** with <kbd>e</kbd> and keep the change with <kbd>Enter</kbd>. Or press <kbd>v</kbd> to open `$EDITOR` inside Voice. Save and quit to return to review.
+- **Publish** with <kbd>Enter</kbd> to send the draft to connected components or paste it into a linked terminal or app.
+- **Auto-publish** with <kbd>a</kbd> to send each finished recording automatically. Voice never submits a command or pastes a partial transcript. <kbd>Esc</kbd> turns automation off.
 
 <div class="component-demo" data-example="voice"></div>
 
@@ -165,6 +169,7 @@ Set `backend` in `ratspace.toml` to keep your choice after a reload or restart. 
 ```toml
 [voice]
 backend = "whisper" # or "vosk"
+device = "" # PipeWire node name, empty for the default input
 languages = ["auto", "en", "de", "tr"]
 history = 10
 partials = true
@@ -174,7 +179,7 @@ partials = true
 
 For [whisrs](https://github.com/y0sif/whisrs), enable text-to-speech there and set `reader = ["whisrs", "speak", "--text", "-"]` in Ratspace. Check the backend first. Cloud readers send the text to their provider.
 
-For automation, press <kbd>a</kbd> to allow connected panes to send `record`, `stop` and `cancel` signals. <kbd>Esc</kbd> disables them. Voice exposes `recording` as a boolean and `text` when you publish. Set `partials = false` to disable live previews and the `partial` stream.
+Press <kbd>r</kbd> to let connected panes start, stop or cancel recording with the `record`, `stop` and `cancel` signals. This is off by default. Voice exposes `recording` as a boolean and `text` when you publish. Set `partials = false` to disable live previews and the `partial` stream.
 
 </details>
 
