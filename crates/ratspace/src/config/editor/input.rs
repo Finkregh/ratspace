@@ -23,6 +23,21 @@ impl Editor {
             self.save()?;
             return Ok(false);
         }
+        if let Some(effects) = &mut self.effects {
+            match k.code {
+                Up | Char('k') => effects.navigate(-1),
+                Down | Char('j') => effects.navigate(1),
+                PageUp => effects.navigate(-(self.page as isize)),
+                PageDown => effects.navigate(self.page as isize),
+                Home => effects.navigate(isize::MIN),
+                End => effects.navigate(isize::MAX),
+                Char(' ') => effects.toggle(),
+                Enter => self.accept_effects()?,
+                Esc => self.effects = None,
+                _ => {}
+            }
+            return Ok(false);
+        }
         let slider = (self.edit.is_some() && self.focus == Focus::Fields)
             .then(|| self.slider(self.name()))
             .flatten();
@@ -171,6 +186,9 @@ impl Editor {
                 ));
             }
             Focus::Groups => self.focus = Focus::Fields,
+            Focus::Fields if self.effect_field() => {
+                self.effects = Some(super::effects::Effects::new(self.name(), &self.value()));
+            }
             Focus::Fields if self.name().is_empty() => {
                 if let Some(example) = sections::example(self.section()) {
                     self.edit = Some(Edit::new(Value::from(example), false, true));
@@ -202,6 +220,9 @@ impl Editor {
     }
 
     fn adjust(&mut self, forward: bool) -> Result<bool> {
+        if self.effect_field() {
+            return Ok(false);
+        }
         let value = self.value();
         let delta = if forward { 1 } else { -1 };
         let choices = sections::choices(self.section(), self.name());

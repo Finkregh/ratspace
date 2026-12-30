@@ -8,6 +8,7 @@ use ratatui::{
 use toml_edit::Item;
 
 mod controls;
+mod effects;
 mod settings;
 
 #[derive(Clone, Copy)]
@@ -145,7 +146,123 @@ impl Editor {
         let side = if w < 64 { 14 } else { (w / 4).clamp(18, 24) };
         let nav = Rect::new(1, body.y, side, body.height);
         let main = Rect::new(nav.right() + 1, body.y, body.width - side - 1, body.height);
-        self.groups(buf, nav, p);
+        let preview_h = if self.effects.is_some() {
+            self.effect_panel(buf, body, p);
+            0
+        } else {
+            self.groups(buf, nav, p);
+            self.main_panel(buf, main, p)
+        };
+
+        let hint = if self.effects.is_some() {
+            "↑↓ preview  Space toggle  Enter apply  Esc back"
+        } else if self.recording {
+            "Press the new shortcut without the leader   Esc cancel"
+        } else if self.discard {
+            "Discard unsaved changes?   y discard   n keep editing"
+        } else if let Some(edit) = &self.edit {
+            if edit.channel.is_some() {
+                "Tab palette   ↑↓ RGB   ←→ adjust   # hex   Enter accept   Esc cancel"
+            } else if self.slider(self.name()).is_some() {
+                "Type a number   ↑↓ adjust   Enter accept   Esc cancel"
+            } else {
+                "Type to replace   ←→ edit   Ctrl+U clear   Enter accept   Esc cancel"
+            }
+        } else if self.tab == THEMES {
+            "↑↓ preview   Enter apply   Tab sections   Ctrl+Z undo   q quit"
+        } else if self.focus == Focus::Groups {
+            "↑↓ select   Enter configure   Tab sections   Ctrl+Z undo   q quit"
+        } else if self.focus == Focus::Items && self.name() == "keys" {
+            "r record   Enter edit   n add   Del remove   Esc back"
+        } else if self.focus == Focus::Items {
+            "Enter edit   n add   Del remove   Shift+↑↓ move   Esc back"
+        } else if sections::example(self.section()).is_some() {
+            "Enter edit   n add   Del reset/remove   Esc back"
+        } else {
+            "Enter edit   ←→ change   Del reset   Esc back   Ctrl+Z undo"
+        };
+        if let Some(message) = &self.message {
+            Paragraph::new(message.replace('\n', " "))
+                .style(plain.fg(p.value))
+                .wrap(Wrap { trim: true })
+                .render(Rect::new(1, h - footer, w - 2, footer - 1), buf);
+        } else if let Some(effects) = &self.effects {
+            let help = if effects.checked == [0] {
+                "Random cycles through the space presets."
+            } else if effects.checked.len() == 1 {
+                "Check more to rotate every 15 seconds."
+            } else {
+                "Checked effects rotate every 15 seconds."
+            };
+            line(
+                buf,
+                Rect::new(1, h - 2, w - 2, 1),
+                help,
+                plain.fg(p.comment),
+            );
+        } else if self.focus == Focus::Groups && self.tab != THEMES && preview_h >= 5 {
+            line(
+                buf,
+                Rect::new(1, h - 2, w - 2, 1),
+                "Click a part of the preview to configure it.",
+                plain.fg(p.muted),
+            );
+        } else if self.focus != Focus::Groups && self.edit.is_none() && !self.recording {
+            let comment = [&self.doc.draft, &self.doc.panel, &self.doc.defaults]
+                .into_iter()
+                .find_map(|doc| {
+                    super::document::table(doc, self.section())
+                        .and_then(|t| t.get(self.name()))
+                        .and_then(Item::as_value)
+                        .and_then(|v| v.decor().suffix())
+                        .and_then(|s| s.as_str())
+                        .filter(|s| s.contains('#'))
+                })
+                .unwrap_or("")
+                .trim_start_matches([' ', '#']);
+            let help = match (self.section(), self.name()) {
+                ("spacebar", "left" | "center" | "right" | "details") => {
+                    "Widgets appear in list order. Add one name per row."
+                }
+                ("spacelock", "animation") => "Enter to preview and select backgrounds.",
+                ("spacelock", "shader") => {
+                    "Enter to preview colors for the small ratspace lettering."
+                }
+                ("theme", "background_image") => "Path to a PNG, JPEG or WebP wallpaper",
+                ("theme", "pane_opacity") => "0.0 transparent to 1.0 opaque",
+                (_, "keys") if self.focus == Focus::Items => {
+                    "Record just the keys or edit the whole binding as TOML."
+                }
+                (_, "keys") => "Press Enter to browse, record or add shortcuts.",
+                ("autostart", _) => {
+                    "Add one command per row, for example [\"firefox\", \"--new-window\"]."
+                }
+                ("window_groups", _) => "Assign an app ID to a tab, a list of tabs or \"*\".",
+                _ => comment,
+            };
+            if !help.is_empty() {
+                line(
+                    buf,
+                    Rect::new(1, h - 2, w - 2, 1),
+                    &format!("# {help}"),
+                    plain.fg(p.comment),
+                );
+            }
+        }
+        line(
+            buf,
+            Rect::new(1, h - 1, w - 2, 1),
+            hint,
+            plain.fg(if self.discard || self.recording {
+                p.accent
+            } else {
+                p.text
+            }),
+        );
+    }
+
+    fn main_panel(&mut self, buf: &mut Buffer, main: Rect, p: Palette) -> u16 {
+        let plain = Style::new().fg(p.text);
         let themes = self.tab == THEMES;
         let preview_h = if themes {
             main.height.saturating_sub(2)
@@ -196,91 +313,7 @@ impl Editor {
                 p,
             );
         }
-        let hint = if self.recording {
-            "Press the new shortcut without the leader   Esc cancel"
-        } else if self.discard {
-            "Discard unsaved changes?   y discard   n keep editing"
-        } else if let Some(edit) = &self.edit {
-            if edit.channel.is_some() {
-                "Tab palette   ↑↓ RGB   ←→ adjust   # hex   Enter accept   Esc cancel"
-            } else if self.slider(self.name()).is_some() {
-                "Type a number   ↑↓ adjust   Enter accept   Esc cancel"
-            } else {
-                "Type to replace   ←→ edit   Ctrl+U clear   Enter accept   Esc cancel"
-            }
-        } else if self.tab == THEMES {
-            "↑↓ preview   Enter apply   Tab sections   Ctrl+Z undo   q quit"
-        } else if self.focus == Focus::Groups {
-            "↑↓ select   Enter configure   Tab sections   Ctrl+Z undo   q quit"
-        } else if self.focus == Focus::Items && self.name() == "keys" {
-            "r record   Enter edit   n add   Del remove   Esc back"
-        } else if self.focus == Focus::Items {
-            "Enter edit   n add   Del remove   Shift+↑↓ move   Esc back"
-        } else if sections::example(self.section()).is_some() {
-            "Enter edit   n add   Del reset/remove   Esc back"
-        } else {
-            "Enter edit   ←→ change   Del reset   Esc back   Ctrl+Z undo"
-        };
-        if let Some(message) = &self.message {
-            Paragraph::new(message.replace('\n', " "))
-                .style(plain.fg(p.value))
-                .wrap(Wrap { trim: true })
-                .render(Rect::new(1, h - footer, w - 2, footer - 1), buf);
-        } else if self.focus == Focus::Groups && self.tab != THEMES && preview_h >= 5 {
-            line(
-                buf,
-                Rect::new(1, h - 2, w - 2, 1),
-                "Click a part of the preview to configure it.",
-                plain.fg(p.muted),
-            );
-        } else if self.focus != Focus::Groups && self.edit.is_none() && !self.recording {
-            let comment = [&self.doc.draft, &self.doc.panel, &self.doc.defaults]
-                .into_iter()
-                .find_map(|doc| {
-                    super::document::table(doc, self.section())
-                        .and_then(|t| t.get(self.name()))
-                        .and_then(Item::as_value)
-                        .and_then(|v| v.decor().suffix())
-                        .and_then(|s| s.as_str())
-                        .filter(|s| s.contains('#'))
-                })
-                .unwrap_or("")
-                .trim_start_matches([' ', '#']);
-            let help = match (self.section(), self.name()) {
-                ("spacebar", "left" | "center" | "right" | "details") => {
-                    "Widgets appear in list order. Add one name per row."
-                }
-                ("theme", "background_image") => "Path to a PNG, JPEG or WebP wallpaper",
-                ("theme", "pane_opacity") => "0.0 transparent to 1.0 opaque",
-                (_, "keys") if self.focus == Focus::Items => {
-                    "Record just the keys or edit the whole binding as TOML."
-                }
-                (_, "keys") => "Press Enter to browse, record or add shortcuts.",
-                ("autostart", _) => {
-                    "Add one command per row, for example [\"firefox\", \"--new-window\"]."
-                }
-                ("window_groups", _) => "Assign an app ID to a tab, a list of tabs or \"*\".",
-                _ => comment,
-            };
-            if !help.is_empty() {
-                line(
-                    buf,
-                    Rect::new(1, h - 2, w - 2, 1),
-                    &format!("# {help}"),
-                    plain.fg(p.comment),
-                );
-            }
-        }
-        line(
-            buf,
-            Rect::new(1, h - 1, w - 2, 1),
-            hint,
-            plain.fg(if self.discard || self.recording {
-                p.accent
-            } else {
-                p.text
-            }),
-        );
+        preview_h
     }
 
     fn groups(&mut self, buf: &mut Buffer, area: Rect, p: Palette) {

@@ -47,6 +47,28 @@ impl Editor {
             .rev()
             .find(|(rect, _)| rect.contains((mouse.column, mouse.row).into()))
             .copied();
+        if let Some(effects) = &mut self.effects {
+            self.message = None;
+            match mouse.kind {
+                MouseEventKind::ScrollUp => effects.navigate(-1),
+                MouseEventKind::ScrollDown => effects.navigate(1),
+                MouseEventKind::Down(MouseButton::Left) => match hit.map(|(_, target)| target) {
+                    Some(Target::Effect(i)) => {
+                        effects.cursor = i;
+                        effects.toggle();
+                    }
+                    Some(Target::ApplyEffects) => self.accept_effects()?,
+                    Some(Target::Save) => self.save()?,
+                    Some(Target::Tab(tab)) => {
+                        self.effects = None;
+                        self.select(tab, 0)?;
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+            return Ok(false);
+        }
         if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left))
             && let Some((area, target)) = hit
         {

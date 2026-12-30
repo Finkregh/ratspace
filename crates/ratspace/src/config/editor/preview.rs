@@ -1,6 +1,7 @@
 //! Interactive miniature desktop. Use the draft for visuals without touching the running session.
 use super::{
     Editor, THEMES, Target,
+    document::Document,
     draw::{line, row},
     themes,
 };
@@ -17,20 +18,13 @@ mod panel;
 #[derive(Default)]
 pub(super) struct Sample {
     wallpaper: Option<(PathBuf, Option<image::RgbImage>)>,
-    lock: Option<LockSample>,
+    lock: Option<spacelock::Preview>,
 }
 
 impl Sample {
     pub(super) fn clear_lock(&mut self) {
         self.lock = None;
     }
-}
-
-struct LockSample {
-    animation: String,
-    shader: String,
-    lock: spacelock::Lock,
-    scene: spacelock::Scene,
 }
 
 impl Editor {
@@ -76,12 +70,12 @@ impl Editor {
     }
 
     pub(super) fn desktop(&mut self, buf: &mut Buffer, r: Rect) {
-        self.hits.push((r, Target::Section("theme.space")));
         if self.section() == "spacelock" {
             self.lock_screen(buf, r);
             return;
         }
 
+        self.hits.push((r, Target::Section("theme.space")));
         let space = "theme.space";
         let bg = self.color(space, "background");
         let tick = if self.animate() {
@@ -392,43 +386,37 @@ impl Editor {
         }
     }
 
+    fn lock_config(doc: &Document) -> spacelock::Config {
+        let setting = |name| {
+            doc.get("spacelock", name)
+                .and_then(Item::as_value)
+                .map_or_else(|| "\"random\"".to_owned(), ToString::to_string)
+        };
+        toml::from_str(&format!(
+            "animation={}\nshader={}",
+            setting("animation"),
+            setting("shader")
+        ))
+        .unwrap_or_default()
+    }
+
+    pub(super) fn refresh_lock(&mut self) {
+        if let Some(preview) = &mut self.sample.lock {
+            preview.configure(&Self::lock_config(&self.doc));
+        }
+    }
+
     fn lock_screen(&mut self, buf: &mut Buffer, r: Rect) {
-        let animation = self.text("spacelock", "animation");
-        let shader = self.text("spacelock", "shader");
-        if self
+        let (animation, shader) = match (&self.effects, self.name()) {
+            (Some(list), "animation") => (Some(list.highlighted(spacelock::Animation::ALL)), None),
+            (Some(list), "shader") => (None, Some(list.highlighted(spacelock::Shader::ALL))),
+            _ => (None, None),
+        };
+        let preview = self
             .sample
             .lock
-            .as_ref()
-            .is_none_or(|l| l.animation != animation || l.shader != shader)
-        {
-            let config = toml::from_str::<spacelock::Config>(&format!(
-                "animation={animation:?}\nshader={shader:?}"
-            ))
-            .unwrap_or_default();
-            self.sample.lock = Some(LockSample {
-                animation: animation.into(),
-                shader: shader.into(),
-                lock: spacelock::Lock::from_config(&config),
-                scene: spacelock::Scene::new(r.width.into(), i32::from(r.height) * 2),
-            });
-        }
-        let sample = self.sample.lock.as_mut().unwrap();
-        sample.scene.resize(r.width.into(), i32::from(r.height) * 2);
-        sample.lock.draw(&mut sample.scene);
-        let (w, h) = sample.scene.size();
-        for pos in r.positions() {
-            let col = i32::from(pos.x - r.x) * w / i32::from(r.width);
-            let sample_at = |half: i32| {
-                let y = (i32::from(pos.y - r.y) * 2 + half) * h / (i32::from(r.height) * 2);
-                let [_, red, green, blue] =
-                    sample.scene.pixels()[(y * w + col) as usize].to_be_bytes();
-                Color::Rgb(red, green, blue)
-            };
-            buf[pos]
-                .set_symbol("▀")
-                .set_fg(sample_at(0))
-                .set_bg(sample_at(1));
-        }
+            .get_or_insert_with(|| spacelock::Preview::new(&Self::lock_config(&self.doc)));
+        preview.render(r, buf, animation, shader);
         self.hits.push((r, Target::Section("spacelock")));
     }
 }

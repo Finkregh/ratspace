@@ -175,7 +175,11 @@ animation = "random" # background
 shader = "random"    # ratspace lettering
 ```
 
-Every 15 seconds, `random` fades through the starfield to another scene. Pick a name to keep a scene or wordmark color fixed.
+In `ratspace config`, open **Desktop → Screen lock** and select **animation** or **shader**. Use ↑ and ↓ to preview, <kbd>Space</kbd> to check favorites, <kbd>Enter</kbd> to apply and <kbd>Ctrl</kbd>+<kbd>S</kbd> to save.
+
+Pick one effect to keep it fixed. A list like `animation = ["saturn", "galaxy"]` rotates every 15 seconds. `random` uses the space presets.
+
+Ratspace includes Spacelock. After updating the binary, detach and reattach to refresh the lock screen.
 
 <details>
 <summary>Scenes and shaders</summary>

@@ -2,6 +2,7 @@
 mod document;
 mod draw;
 mod edit;
+mod effects;
 mod input;
 mod mouse;
 mod preview;
@@ -50,7 +51,12 @@ pub(crate) fn run() -> Result<()> {
     loop {
         terminal.draw(|frame| editor.draw(frame.buffer_mut()))?;
         loop {
-            if editor.animate() && !event::poll(Duration::from_millis(150))? {
+            let interval = if editor.section() == "spacelock" {
+                80
+            } else {
+                150
+            };
+            if editor.animate() && !event::poll(Duration::from_millis(interval))? {
                 break;
             }
             let result = match event::read()? {
@@ -104,6 +110,8 @@ enum Target {
     Swatch([u8; 3]),
     Channel(usize),
     Section(&'static str),
+    Effect(usize),
+    ApplyEffects,
     Save,
 }
 
@@ -126,6 +134,7 @@ struct Editor {
     presets: Vec<&'static str>,
     preview: Option<DocumentMut>,
     edit: Option<Edit>,
+    effects: Option<effects::Effects>,
     drag: Option<Drag>,
     recording: bool,
     message: Option<String>,
@@ -152,6 +161,7 @@ impl Editor {
             presets: themes::names(),
             preview: None,
             edit: None,
+            effects: None,
             drag: None,
             recording: false,
             message: None,
@@ -201,6 +211,7 @@ impl Editor {
     }
 
     fn refresh(&mut self) {
+        self.refresh_lock();
         let selected = self.name().to_owned();
         self.fields = sections::fields(&self.doc, self.section());
         if let Some(position) = self.fields.iter().position(|k| *k == selected) {
@@ -268,6 +279,7 @@ impl Editor {
     }
 
     fn save(&mut self) -> Result<()> {
+        self.accept_effects()?;
         if self.edit.is_some() {
             self.accept()?;
         }

@@ -464,3 +464,103 @@ fn lock_effect_settings_accept_names_or_nonempty_lists() {
         assert!(parse(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn effect_checklists_preview_cancel_apply_and_undo_as_one_edit() {
+    let mut app = editor();
+    for code in [End, Enter, Down, Enter, Down, Char(' '), Down, Char(' ')] {
+        key(&mut app, code);
+    }
+    assert_eq!(app.name(), "animation");
+    assert_eq!(app.effects.as_ref().unwrap().checked, [1, 2]);
+    assert!(!app.dirty);
+    key(&mut app, Esc);
+    assert_eq!(app.value().as_str(), Some("random"));
+    for code in [Enter, Down, Char(' '), Down, Char(' '), Enter] {
+        key(&mut app, code);
+    }
+    assert_eq!(app.history.len(), 1);
+    let parsed =
+        Config::from_source(Some((app.doc.path.clone(), app.doc.draft.to_string()))).unwrap();
+    assert_eq!(
+        parsed.spacelock.animation,
+        [spacelock::Animation::Saturn, spacelock::Animation::Eclipse]
+    );
+    for code in [Enter, Home, Char(' '), Enter] {
+        key(&mut app, code);
+    }
+    assert_eq!(app.value().as_str(), Some("random"));
+    app.key(KeyEvent::new(Char('z'), KeyModifiers::CONTROL))
+        .unwrap();
+    key(&mut app, Enter);
+    assert_eq!(app.effects.as_ref().unwrap().checked, [1, 2]);
+    for code in [Char(' '), Down, Char(' '), Enter] {
+        key(&mut app, code);
+    }
+    assert_eq!(app.value().as_str(), Some("random"));
+}
+
+#[test]
+fn shader_checklist_fits_small_windows_and_accepts_mouse_input() {
+    use crossterm::event::{MouseButton, MouseEventKind};
+    let mut app = editor();
+    for code in [End, Enter, Down, Down, Enter] {
+        key(&mut app, code);
+    }
+    assert_eq!(app.name(), "shader");
+    for (w, h) in [(48, 12), (80, 24), (120, 35)] {
+        let mut buf = Buffer::empty(Rect::new(0, 0, w, h));
+        app.draw(&mut buf);
+        assert!(
+            app.hits
+                .iter()
+                .any(|(_, t)| matches!(t, Target::ApplyEffects))
+        );
+    }
+    for button in [false, true] {
+        let hit = app
+            .hits
+            .iter()
+            .find(|(_, t)| {
+                matches!(
+                    (button, t),
+                    (false, Target::Effect(1)) | (true, Target::ApplyEffects)
+                )
+            })
+            .unwrap()
+            .0;
+        mouse(
+            &mut app,
+            MouseEventKind::Down(MouseButton::Left),
+            hit.x,
+            hit.y,
+        );
+    }
+    assert_eq!(app.value().as_str(), Some("moonlight"));
+    assert!(app.effects.is_none());
+}
+
+#[test]
+fn saving_inside_a_lock_checklist_keeps_favorites_and_comments() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ratspace.toml");
+    let text = "[spacelock]\nshader = 'solar' # lettering\n";
+    fs::write(&path, text).unwrap();
+    let mut app =
+        Editor::new(Document::read(path.clone(), Some((path.clone(), text.into()))).unwrap());
+    key(&mut app, End);
+    key(&mut app, Enter);
+    app.field = app.fields.iter().position(|k| k == "shader").unwrap();
+    for code in [Enter, Up, Char(' ')] {
+        key(&mut app, code);
+    }
+    app.accept_effects().unwrap();
+    app.doc.save().unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("# lettering"));
+    let cfg = Config::from_source(Some((path, text))).unwrap();
+    assert_eq!(
+        cfg.spacelock.shader,
+        [spacelock::Shader::Stardust, spacelock::Shader::Solar]
+    );
+}
