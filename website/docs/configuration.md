@@ -3,6 +3,7 @@
 Run `ratspace config` or press <kbd>c</kbd> on the launch screen. Click a pane or the bar in the preview, or use <kbd>Tab</kbd> and the arrow keys to browse settings.
 
 - **Themes** lets you preview 40 presets and the original `ratspace` colors. Press <kbd>Enter</kbd> to apply a palette to your draft.
+- Press <kbd>Enter</kbd> to edit a value in place. Drag a slider or type a number. For colors, pick a swatch, adjust RGB or type a hex code. <kbd>Esc</kbd> cancels the edit.
 - **Shortcuts** lets you select a binding and press <kbd>r</kbd> to record new keys.
 - <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes a change. <kbd>Ctrl</kbd>+<kbd>S</kbd> saves, backs up the previous settings in `backups/` beside the config and reloads the current Ratspace session.
 

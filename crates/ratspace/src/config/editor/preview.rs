@@ -70,11 +70,9 @@ impl Editor {
     }
 
     fn number(&self, section: &str, key: &str) -> u16 {
-        self.doc
-            .get(section, key)
-            .and_then(Item::as_integer)
+        self.numeric(section, key)
             .unwrap_or_default()
-            .clamp(0, 65535) as u16
+            .clamp(0., 65535.) as u16
     }
 
     pub(super) fn desktop(&mut self, buf: &mut Buffer, r: Rect) {
@@ -169,9 +167,7 @@ impl Editor {
             );
             let style = Style::new().fg(self.color("theme", "foreground"));
             let opacity = self
-                .doc
-                .get("theme", "pane_opacity")
-                .and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64)))
+                .numeric("theme", "pane_opacity")
                 .unwrap_or(if self.sample.wallpaper.is_some() {
                     0.8
                 } else {
@@ -242,11 +238,7 @@ impl Editor {
                     style.fg(self.color(ansi, "green")),
                 );
                 if body.height >= 4 {
-                    let size = self
-                        .doc
-                        .get("font", "size")
-                        .and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64)))
-                        .unwrap_or_default();
+                    let size = self.numeric("font", "size").unwrap_or_default();
                     let font = format!(" {size} px  {}", self.text("font", "family"));
                     let font_row = row(body, 2);
                     line(buf, font_row, &font, style);

@@ -314,3 +314,134 @@ fn editor_and_desktop_follow_the_preview_before_applying() {
         Some("#fabd2f")
     );
 }
+
+fn mouse(app: &mut Editor, kind: crossterm::event::MouseEventKind, column: u16, row: u16) {
+    app.mouse(crossterm::event::MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    })
+    .unwrap();
+}
+
+#[test]
+fn drag_previews_then_commits_a_single_change() {
+    use crossterm::event::{MouseButton::Left as Button, MouseEventKind::*};
+    let mut app = editor();
+    app.select(3, 1).unwrap();
+    let mut buf = Buffer::empty(Rect::new(0, 0, 120, 30));
+    app.draw(&mut buf);
+    let r = app
+        .hits
+        .iter()
+        .find(|(_, target)| matches!(target, Target::Slider(1, _)))
+        .unwrap()
+        .0;
+    mouse(&mut app, Down(Button), r.x, r.y);
+    assert_eq!(app.numeric("pointer", "touchpad_acceleration"), Some(-1.));
+    mouse(&mut app, Drag(Button), r.right() - 1, r.y);
+    assert_eq!(app.numeric("pointer", "touchpad_acceleration"), Some(1.));
+    assert!(!app.dirty);
+    mouse(&mut app, Up(Button), r.right() + 5, r.y);
+    assert_eq!(app.value().as_float(), Some(1.));
+    assert_eq!(app.history.len(), 1);
+    app.key(KeyEvent::new(Char('z'), KeyModifiers::CONTROL))
+        .unwrap();
+    assert_eq!(app.value().as_float(), Some(0.3));
+    assert!(!app.dirty);
+}
+
+#[test]
+fn picker_previews_swatches_and_channels_without_writing_until_enter() {
+    use crossterm::event::{MouseButton, MouseEventKind};
+    let mut app = editor();
+    for code in [Enter, Down, Enter] {
+        key(&mut app, code);
+    }
+    let before = app.value();
+    for (w, h) in [(48, 12), (48, 16), (70, 20), (80, 24), (120, 30)] {
+        app.draw(&mut Buffer::empty(Rect::new(0, 0, w, h)));
+        assert_eq!(
+            app.hits
+                .iter()
+                .filter(|(_, t)| matches!(t, Target::Swatch(_)))
+                .count(),
+            16
+        );
+    }
+    let blue = themes::swatches(&app.doc)[5];
+    let (r, _) = *app
+        .hits
+        .iter()
+        .find(|(_, t)| matches!(t,Target::Swatch(rgb) if rgb==&blue))
+        .unwrap();
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), r.x, r.y);
+    assert_eq!(
+        app.color("compositor.style", "active_border_color"),
+        ratatui::style::Color::Rgb(blue[0], blue[1], blue[2])
+    );
+    let r = app
+        .hits
+        .iter()
+        .find(|(_, t)| matches!(t, Target::Channel(1)))
+        .unwrap()
+        .0;
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), r.x, r.y);
+    mouse(&mut app, MouseEventKind::Up(MouseButton::Left), r.x, r.y);
+    assert_eq!(
+        themes::rgb(&app.edit.as_ref().unwrap().text),
+        Some([blue[0], 0, blue[2]])
+    );
+    key(&mut app, Esc);
+    assert_eq!(app.value().as_str(), before.as_str());
+    assert!(!app.dirty);
+    for code in [Enter, Tab, Enter] {
+        key(&mut app, code);
+    }
+    assert_eq!(app.value().as_str(), Some("#011627"));
+}
+
+#[test]
+fn numeric_values_and_comments_have_separate_cells_and_colors() {
+    let mut app = editor();
+    app.select(3, 1).unwrap();
+    let mut buf = Buffer::empty(Rect::new(0, 0, 140, 28));
+    app.draw(&mut buf);
+    let y = app
+        .hits
+        .iter()
+        .find(|(_, t)| matches!(t, Target::Row(1)))
+        .unwrap()
+        .0
+        .y;
+    let text = (0..buf.area.width)
+        .map(|x| buf[(x, y)].symbol())
+        .collect::<String>();
+    assert!(text.contains("0.3 "));
+    assert!(!text.contains("0.3 #"));
+    let x = text.find("# from").unwrap();
+    let col = unicode_width::UnicodeWidthStr::width(&text[..x]) as u16;
+    assert_ne!(buf[(col, y)].fg, buf[(col, y + 1)].fg);
+    for code in [
+        Enter,
+        Down,
+        Enter,
+        Char('-'),
+        Char('0'),
+        Char('.'),
+        Char('5'),
+    ] {
+        key(&mut app, code);
+    }
+    let mut buf = Buffer::empty(buf.area);
+    app.draw(&mut buf);
+    assert!(
+        (0..buf.area.width)
+            .map(|x| buf[(x, y)].symbol())
+            .collect::<String>()
+            .contains("-0.5")
+    );
+    key(&mut app, Enter);
+    assert_eq!(app.value().as_float(), Some(-0.5));
+}

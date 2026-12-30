@@ -5,8 +5,10 @@ use ratatui::{
     style::{Color, Style},
     widgets::{Block, BorderType, Paragraph, Widget, Wrap},
 };
-use toml_edit::{Item, Value};
-use unicode_width::UnicodeWidthStr;
+use toml_edit::Item;
+
+mod controls;
+mod settings;
 
 #[derive(Clone, Copy)]
 struct Palette {
@@ -66,43 +68,6 @@ fn window(selected: usize, count: usize, height: usize) -> usize {
     selected
         .saturating_sub(height / 2)
         .min(count.saturating_sub(height))
-}
-
-fn short(value: &Value) -> String {
-    if let Some(t) = value.as_inline_table()
-        && let Some(key) = t.get("key").and_then(Value::as_str)
-    {
-        let mods = t
-            .get("with")
-            .and_then(Value::as_str)
-            .map_or_else(String::new, |m| format!("{}+", m.replace('|', "+")));
-        let action = t
-            .get("action")
-            .and_then(Value::as_str)
-            .or_else(|| t.get("command")?.as_array()?.get(0)?.as_str())
-            .unwrap_or_default();
-        let component = t
-            .get("component")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        format!("{:<21}  {action} {component}", format!("{mods}{key}"))
-    } else if let Some(text) = value.as_str() {
-        text.to_owned()
-    } else if let Some(flag) = value.as_bool() {
-        if flag { "on" } else { "off" }.into()
-    } else if let Some(array) = value.as_array() {
-        if array.iter().all(Value::is_str) && !array.is_empty() {
-            array
-                .iter()
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
-                .join(" · ")
-        } else {
-            format!("{} entries", array.len())
-        }
-    } else {
-        value.to_string().trim().to_owned()
-    }
 }
 
 impl Editor {
@@ -175,9 +140,8 @@ impl Editor {
             self.hits.push((rect, Target::Tab(i)));
             x += rect.width;
         }
-        let edit_height = if self.edit.is_some() { 2 } else { 0 };
         let footer = if self.message.is_some() { 3 } else { 2 };
-        let body = Rect::new(1, 4, w - 2, h - 4 - footer - edit_height);
+        let body = Rect::new(1, 4, w - 2, h - 4 - footer);
         let side = if w < 64 { 14 } else { (w / 4).clamp(18, 24) };
         let nav = Rect::new(1, body.y, side, body.height);
         let main = Rect::new(nav.right() + 1, body.y, body.width - side - 1, body.height);
@@ -186,9 +150,19 @@ impl Editor {
         let preview_h = if themes {
             main.height.saturating_sub(2)
         } else if self.tab < 3 && main.height >= 10 {
-            (main.height / 2 + 1).clamp(7, main.height - 3)
+            let need = if self.edit.as_ref().is_some_and(|e| e.channel.is_some()) {
+                7
+            } else {
+                3
+            };
+            (main.height / 2 + 1).max(7).min(main.height - need)
         } else {
             0
+        };
+        let preview_h = if !themes && preview_h < 7 {
+            0
+        } else {
+            preview_h
         };
         if preview_h >= 5 {
             let frame = Block::bordered()
@@ -222,54 +196,15 @@ impl Editor {
                 p,
             );
         }
-        if let Some(edit) = &self.edit {
-            let area = Rect::new(1, body.bottom(), w - 2, 1);
-            let name = if edit.assignment {
-                "New entry"
-            } else {
-                self.name()
-            };
-            let mut label = format!("{name}  ");
-            if let Some(ch) = edit.channel {
-                label.push_str(&format!("[{}]  ", ["Red", "Green", "Blue"][ch]));
-                if let Some([red, green, blue]) = themes::rgb(&edit.text) {
-                    let swatch = Rect::new(1, body.bottom() + 1, w - 2, 1);
-                    buf.set_style(swatch, Style::new().bg(Color::Rgb(red, green, blue)));
-                }
-            }
-            line(buf, area, &label, plain.fg(p.accent));
-            let x = area.x + label.width().min(usize::from(w / 2)) as u16;
-            let width = (w - 1 - x) as usize;
-            let mut start = 0;
-            let mut col = edit.text[..edit.cursor].width();
-            for c in edit.text[..edit.cursor].chars() {
-                if col < width {
-                    break;
-                }
-                start += c.len_utf8();
-                col = col.saturating_sub(unicode_width::UnicodeWidthChar::width(c).unwrap_or(0));
-            }
-            let r = Rect::new(x, area.y, width as u16, 1);
-            buf.set_style(r, plain.bg(p.panel));
-            line(
-                buf,
-                r,
-                &edit.text[start..],
-                if edit.selected() {
-                    plain.bg(p.selected)
-                } else {
-                    plain
-                },
-            );
-            buf[(x + col as u16, r.y)].set_style(plain.bg(p.accent).fg(p.bg));
-        }
         let hint = if self.recording {
             "Press the new shortcut without the leader   Esc cancel"
         } else if self.discard {
             "Discard unsaved changes?   y discard   n keep editing"
         } else if let Some(edit) = &self.edit {
             if edit.channel.is_some() {
-                "Type #RRGGBB   ↑↓ channel   ←→ adjust   Enter accept   Esc cancel"
+                "Tab palette   ↑↓ RGB   ←→ adjust   # hex   Enter accept   Esc cancel"
+            } else if self.slider(self.name()).is_some() {
+                "Type a number   ↑↓ adjust   Enter accept   Esc cancel"
             } else {
                 "Type to replace   ←→ edit   Ctrl+U clear   Enter accept   Esc cancel"
             }
@@ -384,105 +319,6 @@ impl Editor {
         if count > area.height as usize {
             let y = area.y + ((area.height as usize - 1) * self.group / (count - 1)) as u16;
             buf[(area.right() - 1, y)].set_symbol("┃").set_fg(p.accent);
-        }
-    }
-
-    fn settings(&mut self, buf: &mut Buffer, area: Rect, p: Palette) {
-        let items = self.focus == Focus::Items;
-        let value = items.then(|| self.value());
-        let array = value.as_ref().and_then(Value::as_array);
-        let count = array.map_or(self.fields.len(), |a| a.len() + 1);
-        let current = if items { self.item } else { self.field };
-        let title = if items {
-            format!(" {}.{} ", self.section(), self.name())
-        } else {
-            format!(" {} ", self.section())
-        };
-        let frame = Block::bordered()
-            .border_type(BorderType::Rounded)
-            .title(title)
-            .border_style(Style::new().fg(if self.focus == Focus::Groups {
-                p.muted
-            } else {
-                p.value
-            }));
-        let body = frame.inner(area);
-        frame.render(area, buf);
-        if body.is_empty() {
-            return;
-        }
-        if count == 0 {
-            line(buf, body, "  + Add entry", Style::new().fg(p.value));
-            self.hits.push((row(body, 0), Target::Row(0)));
-            return;
-        }
-        if self.focus != Focus::Groups {
-            self.page = body.height as usize;
-        }
-        if count > body.height as usize {
-            let label = format!(" {}/{} ", current + 1, count);
-            line(
-                buf,
-                Rect::new(
-                    area.right() - label.len() as u16 - 2,
-                    area.y,
-                    label.len() as u16,
-                    1,
-                ),
-                &label,
-                Style::new().fg(p.value),
-            );
-        }
-        let top = window(current, count, body.height as usize);
-        for (offset, i) in (top..count).take(body.height as usize).enumerate() {
-            let r = row(body, offset as u16);
-            let selected = current == i && self.focus != Focus::Groups;
-            let style = if selected {
-                Style::new().bg(p.selected).fg(p.accent)
-            } else {
-                Style::new().fg(p.text)
-            };
-            buf.set_style(r, style);
-            self.hits.push((r, Target::Row(i)));
-            if let Some(array) = array {
-                let text = array.get(i).map_or_else(|| "+ Add entry".into(), short);
-                line(buf, r, &format!("  {text}"), style);
-            } else {
-                let key = &self.fields[i];
-                let key_w = (r.width / 2).min(26);
-                let name = if matches!(self.section(), "env" | "window_groups") {
-                    key.clone()
-                } else {
-                    key.replace('_', " ")
-                };
-                line(
-                    buf,
-                    Rect::new(r.x, r.y, key_w, 1),
-                    &format!(" {} {name}", if selected { "›" } else { " " }),
-                    style,
-                );
-                let value = self
-                    .doc
-                    .get(self.section(), key)
-                    .and_then(|item| item.clone().into_value().ok());
-                let text = value.as_ref().map_or_else(|| "default".into(), short);
-                let mut out = Rect::new(r.x + key_w, r.y, r.width - key_w, 1);
-                if let Some([a, b, c]) = themes::rgb(&text) {
-                    line(buf, out, "██", style.fg(Color::Rgb(a, b, c)));
-                    out.x += 3;
-                    out.width -= 3;
-                }
-                line(
-                    buf,
-                    out,
-                    &text,
-                    if selected {
-                        style.bold()
-                    } else {
-                        style.fg(p.value)
-                    },
-                );
-            }
         }
     }
 }

@@ -3,8 +3,10 @@ mod document;
 mod draw;
 mod edit;
 mod input;
+mod mouse;
 mod preview;
 mod sections;
+mod slider;
 #[cfg(test)]
 mod tests;
 mod themes;
@@ -58,6 +60,8 @@ pub(crate) fn run() -> Result<()> {
                         && matches!(
                             mouse.kind,
                             event::MouseEventKind::Down(_)
+                                | event::MouseEventKind::Drag(event::MouseButton::Left)
+                                | event::MouseEventKind::Up(event::MouseButton::Left)
                                 | event::MouseEventKind::ScrollUp
                                 | event::MouseEventKind::ScrollDown
                         ) =>
@@ -96,8 +100,17 @@ enum Target {
     Tab(usize),
     Group(usize),
     Row(usize),
+    Slider(usize, slider::Slider),
+    Swatch([u8; 3]),
+    Channel(usize),
     Section(&'static str),
     Save,
+}
+
+struct Drag {
+    area: Rect,
+    target: Target,
+    commit: bool,
 }
 
 struct Editor {
@@ -113,6 +126,7 @@ struct Editor {
     presets: Vec<&'static str>,
     preview: Option<DocumentMut>,
     edit: Option<Edit>,
+    drag: Option<Drag>,
     recording: bool,
     message: Option<String>,
     discard: bool,
@@ -138,6 +152,7 @@ impl Editor {
             presets: themes::names(),
             preview: None,
             edit: None,
+            drag: None,
             recording: false,
             message: None,
             discard: false,
@@ -156,11 +171,33 @@ impl Editor {
         self.fields.get(self.field).map_or("", String::as_str)
     }
 
+    fn opacity(&self) -> f64 {
+        if self
+            .doc
+            .get("theme", "background_image")
+            .and_then(toml_edit::Item::as_str)
+            .is_some_and(|s| !s.is_empty())
+        {
+            0.8
+        } else {
+            1.
+        }
+    }
+
     fn value(&self) -> Value {
         self.doc
             .get(self.section(), self.name())
             .and_then(|i| i.clone().into_value().ok())
-            .unwrap_or_else(|| sections::fallback(self.name()))
+            .unwrap_or_else(|| match self.name() {
+                "pane_opacity" => Value::from(self.opacity()),
+                "warning_color" => self
+                    .doc
+                    .get("spacebar.theme", "warning")
+                    .and_then(toml_edit::Item::as_str)
+                    .map(Value::from)
+                    .unwrap_or_else(|| sections::fallback(self.name())),
+                _ => sections::fallback(self.name()),
+            })
     }
 
     fn refresh(&mut self) {

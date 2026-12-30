@@ -1,12 +1,13 @@
-use super::{Edit, Editor, Focus, TABS, THEMES, Target, sections, themes};
+use super::{Edit, Editor, Focus, TABS, THEMES, sections, themes};
 use anyhow::{Result, ensure};
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use toml_edit::Value;
 
 impl Editor {
     pub(super) fn key(&mut self, k: KeyEvent) -> Result<bool> {
         use KeyCode::*;
         self.message = None;
+        self.drag = None;
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         if std::mem::take(&mut self.recording) {
             if k.code != Esc {
@@ -22,10 +23,34 @@ impl Editor {
             self.save()?;
             return Ok(false);
         }
+        let slider = (self.edit.is_some() && self.focus == Focus::Fields)
+            .then(|| self.slider(self.name()))
+            .flatten();
         if let Some(edit) = self.edit.as_mut() {
             match k.code {
                 Esc => self.edit = None,
                 Enter => self.accept()?,
+                Tab | BackTab if edit.channel.is_some() => {
+                    let colors = themes::swatches(&self.doc);
+                    let rgb = themes::rgb(&edit.text);
+                    let current = colors.iter().position(|c| Some(*c) == rgb);
+                    let idx = if k.code == Tab {
+                        current.map_or(0, |i| (i + 1) % colors.len())
+                    } else {
+                        current
+                            .unwrap_or(0)
+                            .checked_sub(1)
+                            .unwrap_or(colors.len() - 1)
+                    };
+                    edit.replace(themes::hex(colors[idx]));
+                }
+                Up | Down | Left | Right
+                    if let Some(slider) = slider
+                        && (matches!(k.code, Up | Down) || edit.selected())
+                        && let Ok(n) = edit.text.parse() =>
+                {
+                    edit.replace(slider.adjust(n, matches!(k.code, Right | Up)).to_string());
+                }
                 _ => edit.key(k),
             }
             return Ok(false);
@@ -79,6 +104,7 @@ impl Editor {
                 self.recording = self.value().as_array().is_some_and(|a| self.item < a.len());
             }
             Char('n') if self.focus == Focus::Items => {
+                self.item = self.value().as_array().unwrap().len();
                 self.edit = Some(Edit::new(
                     sections::new_entry(self.section(), self.name()),
                     true,
@@ -116,7 +142,7 @@ impl Editor {
         };
     }
 
-    fn navigate(&mut self, delta: isize) -> Result<()> {
+    pub(super) fn navigate(&mut self, delta: isize) -> Result<()> {
         let next = |i: usize, len: usize| i.saturating_add_signed(delta).min(len.saturating_sub(1));
         match self.focus {
             Focus::Groups => {
@@ -133,7 +159,7 @@ impl Editor {
         Ok(())
     }
 
-    fn enter(&mut self) -> Result<()> {
+    pub(super) fn enter(&mut self) -> Result<()> {
         match self.focus {
             Focus::Groups if self.tab == THEMES => {
                 let preset = themes::apply(&self.doc, self.group)?;
@@ -181,6 +207,11 @@ impl Editor {
         let choices = sections::choices(self.section(), self.name());
         let next = if let Some(flag) = value.as_bool() {
             Value::from(!flag)
+        } else if let Some(slider) = self.slider(self.name()) {
+            let n = self
+                .numeric(self.section(), self.name())
+                .unwrap_or_else(|| self.opacity());
+            slider.adjust(n, forward)
         } else if let Some(n) = value.as_integer() {
             Value::from(n.saturating_add(delta).max(0))
         } else if let Some(n) = value.as_float() {
@@ -290,59 +321,5 @@ impl Editor {
         }
         self.edit = None;
         Ok(())
-    }
-
-    pub(super) fn mouse(&mut self, mouse: MouseEvent) -> Result<bool> {
-        if self.discard {
-            return Ok(false);
-        }
-        let hit = self
-            .hits
-            .iter()
-            .rev()
-            .find(|(rect, _)| rect.contains((mouse.column, mouse.row).into()))
-            .map(|(_, target)| *target);
-        if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left))
-            && matches!(hit, Some(Target::Save))
-        {
-            self.save()?;
-        } else if self.edit.is_none() {
-            match mouse.kind {
-                MouseEventKind::ScrollUp => self.navigate(-1)?,
-                MouseEventKind::ScrollDown => self.navigate(1)?,
-                MouseEventKind::Down(MouseButton::Left) => {
-                    self.message = None;
-                    match hit {
-                        Some(Target::Tab(tab)) => self.select(tab, 0)?,
-                        Some(Target::Group(group)) => {
-                            self.select(self.tab, group)?;
-                            self.enter()?;
-                        }
-                        Some(Target::Section(section)) => {
-                            for (i, (_, groups)) in TABS.iter().enumerate() {
-                                if let Some(group) = groups.iter().position(|(_, s)| s == &section)
-                                {
-                                    self.select(i, group)?;
-                                    self.enter()?;
-                                    break;
-                                }
-                            }
-                        }
-                        Some(Target::Row(row)) => {
-                            if self.focus == Focus::Items {
-                                self.item = row;
-                            } else {
-                                self.focus = Focus::Fields;
-                                self.field = row;
-                            }
-                            self.enter()?;
-                        }
-                        _ => {}
-                    }
-                }
-                _ => {}
-            }
-        }
-        Ok(false)
     }
 }

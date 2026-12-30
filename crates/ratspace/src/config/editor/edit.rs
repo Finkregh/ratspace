@@ -58,6 +58,12 @@ impl Edit {
         Ok((None, value))
     }
 
+    pub fn replace(&mut self, text: String) {
+        self.text = text;
+        self.cursor = self.text.len();
+        self.selected = true;
+    }
+
     pub fn insert(&mut self, s: &str) {
         if self.selected {
             self.clear();

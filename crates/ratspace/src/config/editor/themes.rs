@@ -92,3 +92,21 @@ pub(super) fn mix(a: &str, b: &str, weight: f32) -> String {
         (f32::from(a[i]) * (1. - weight) + f32::from(b[i]) * weight).round() as u8
     }))
 }
+
+// Keep the choices stable while a swatch is being previewed.
+pub(super) fn swatches(doc: &Document) -> [[u8; 3]; 16] {
+    const ANSI: [&str; 8] = [
+        "black", "red", "yellow", "green", "cyan", "blue", "magenta", "white",
+    ];
+    std::array::from_fn(|i| {
+        let section = if i < 8 {
+            "theme.normal"
+        } else {
+            "theme.bright"
+        };
+        doc.get(section, ANSI[i % 8])
+            .and_then(|item| item.as_str())
+            .and_then(rgb)
+            .unwrap_or_default()
+    })
+}
