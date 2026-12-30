@@ -22,7 +22,7 @@ Press <kbd>Enter</kbd> or click to open a pane. Hold <kbd>Shift</kbd> while choo
 
 ## Connect panes
 
-In Space (<kbd>Super</kbd>+<kbd>Space</kbd>), drag **⊕** from sender to receiver. A yellow marker follows each update. Click **⊖**, then a new pane to reconnect or empty space to disconnect.
+In Space (<kbd>Super</kbd>+<kbd>Space</kbd>), drag **⊕** from sender to receiver. Drag from an unconnected local pane to empty Space to choose a component. A yellow marker follows each update. Click **⊖**, then a new pane to reconnect or empty space to disconnect.
 
 From a focused pane, press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>. Use the arrows or <kbd>j</kbd>/<kbd>k</kbd> to select a connection. Press <kbd>Enter</kbd> to connect **⊕**, <kbd>Delete</kbd> to disconnect **⊖** or <kbd>Esc</kbd> to cancel.
 

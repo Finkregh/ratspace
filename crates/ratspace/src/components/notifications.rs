@@ -83,8 +83,64 @@ pub(super) fn rows(
     filter: &mut Filter,
     inputs: &[workspace::Input],
 ) -> anyhow::Result<Vec<Row>> {
-    filter.reset_counts();
     let today = chrono::Local::now().date_naive();
+    let mut rows = ordered_rows(snapshot, notices, scope, filter, inputs, today);
+    // Keep requests and active reports above the bounded, newest-first journal.
+    if let Ok(serde_json::Value::Array(entries)) =
+        workspace::call("timeline.list", &serde_json::json!({}))
+    {
+        for event in entries {
+            let Some(id) = event["pane"].as_str() else {
+                continue;
+            };
+            if !snapshot.panes.iter().any(|pane| pane.id == id) {
+                continue;
+            }
+            let label = event["label"].as_str().unwrap_or_default();
+            let detail = event["detail"].as_str().unwrap_or_default();
+            if !matches!(
+                label,
+                "Window opened"
+                    | "Window closed"
+                    | "Component opened"
+                    | "Terminal opened"
+                    | "Terminal closed"
+                    | "Command started"
+                    | "Command exited"
+            ) {
+                continue;
+            }
+            let title = snapshot.title(id);
+            if !filter.include(Choice::Events, title, false) {
+                continue;
+            }
+            rows.push(Row {
+                review: None,
+                key: format!("event-{}", event["sequence"]),
+                target: id.into(),
+                color: MUTED,
+                label: timed_label(title.to_owned(), event["time"].as_i64(), today),
+                detail: if detail.starts_with("app-") {
+                    String::new()
+                } else {
+                    detail.into()
+                },
+                value: label.into(),
+            });
+        }
+    }
+    Ok(rows)
+}
+
+fn ordered_rows(
+    snapshot: &Snapshot,
+    notices: Vec<crate::notifications::Notification>,
+    scope: Scope,
+    filter: &mut Filter,
+    inputs: &[workspace::Input],
+    today: chrono::NaiveDate,
+) -> Vec<Row> {
+    filter.reset_counts();
     let mut rows = Vec::new();
     let mut reports = Vec::new();
     for pane in &snapshot.panes {
@@ -267,51 +323,7 @@ pub(super) fn rows(
     }
     // Put actionable items ahead of desktop history, preserving order in each group.
     rows[approvals..approvals + desktop + urgent].rotate_right(urgent);
-    // Keep requests and active reports above the bounded, newest-first journal.
-    if let Ok(serde_json::Value::Array(entries)) =
-        workspace::call("timeline.list", &serde_json::json!({}))
-    {
-        for event in entries {
-            let Some(id) = event["pane"].as_str() else {
-                continue;
-            };
-            if !snapshot.panes.iter().any(|pane| pane.id == id) {
-                continue;
-            }
-            let label = event["label"].as_str().unwrap_or_default();
-            let detail = event["detail"].as_str().unwrap_or_default();
-            if !matches!(
-                label,
-                "Window opened"
-                    | "Window closed"
-                    | "Component opened"
-                    | "Terminal opened"
-                    | "Terminal closed"
-                    | "Command started"
-                    | "Command exited"
-            ) {
-                continue;
-            }
-            let title = snapshot.title(id);
-            if !filter.include(Choice::Events, title, false) {
-                continue;
-            }
-            rows.push(Row {
-                review: None,
-                key: format!("event-{}", event["sequence"]),
-                target: id.into(),
-                color: MUTED,
-                label: timed_label(title.to_owned(), event["time"].as_i64(), today),
-                detail: if detail.starts_with("app-") {
-                    String::new()
-                } else {
-                    detail.into()
-                },
-                value: label.into(),
-            });
-        }
-    }
-    Ok(rows)
+    rows
 }
 
 #[derive(serde::Deserialize)]
@@ -349,14 +361,14 @@ mod tests {
             "apps":[]
         }))
         .unwrap();
-        let rows = rows(
+        let rows = ordered_rows(
             &snapshot,
             vec![],
             Scope::Workspace,
             &mut Filter::default(),
             &[],
-        )
-        .unwrap();
+            chrono::Local::now().date_naive(),
+        );
         assert_eq!(rows[0].label, "bee:work · Codex · Fix search");
         assert_eq!(rows[0].detail, "Testing");
     }
@@ -370,14 +382,14 @@ mod tests {
             ],
             "apps":[{"id":"app-3","pane":"pane-2","frontmost":true,"app_id":"Firefox"}]
         })).unwrap();
-        let rows = rows(
+        let rows = ordered_rows(
             &snapshot,
             vec![],
             Scope::Workspace,
             &mut Filter::default(),
             &[],
-        )
-        .unwrap();
+            chrono::Local::now().date_naive(),
+        );
         assert_eq!(rows[0].target, "app-3");
         assert_eq!(rows[0].label, "Firefox");
         assert!(rows[0].detail.contains("Approve?"));

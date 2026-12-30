@@ -91,11 +91,13 @@ impl State {
                 }
                 if event.state() == ButtonState::Released {
                     let ends_drag = match &self.space.drag {
-                        Some(super::space::Drag::Pan { button }) => *button == event.button_code(),
+                        Some(
+                            super::space::Drag::Pan { button }
+                            | super::space::Drag::Resize { button, .. },
+                        ) => *button == event.button_code(),
                         Some(
                             super::space::Drag::Item { .. }
                             | super::space::Drag::Marquee { .. }
-                            | super::space::Drag::Resize { .. }
                             | super::space::Drag::Snapshot { .. },
                         ) => event.button() == Some(MouseButton::Left),
                         None => false,
@@ -148,7 +150,7 @@ impl State {
                     }
                     return None;
                 }
-                if self.space.transition.is_some() || camera_locked {
+                if self.space.transition.is_some() || self.space.drag.is_some() {
                     return None;
                 }
                 if event.button() == Some(MouseButton::Middle) {
@@ -158,7 +160,9 @@ impl State {
                     });
                     return None;
                 }
-                if event.button() != Some(MouseButton::Left) {
+                let right_resize =
+                    event.button() == Some(MouseButton::Right) && self.drag_leader_down();
+                if event.button() != Some(MouseButton::Left) && !right_resize {
                     if matches!(self.space.focus, Some(super::space::Target::App(_))) {
                         self.send_pointer_motion(location.into(), time);
                         self.send_pointer_button(event.button_code(), event.state(), time);
@@ -167,13 +171,16 @@ impl State {
                     return None;
                 }
                 let world = self.space_point(location);
-                self.cancel_space_camera();
                 let target = self.space.at(
                     world.0,
                     world.1,
                     &self.window_panes,
                     &self.terminal_visible_panes,
                 );
+                if right_resize && target.is_none() {
+                    return None;
+                }
+                self.cancel_space_camera();
                 let last_header = self.space.last_header_click.take();
                 if let Some(target) = target {
                     self.space.last_blank_click = None;
@@ -185,15 +192,15 @@ impl State {
                         super::space::Target::Terminal(id) => Some(*id),
                         super::space::Target::App(surface) => self.window_pane_id(surface),
                     };
-                    let corner = self.space_resize_hit(&target, world);
+                    let resize = right_resize || self.space_resize_hit(&target, world).is_some();
                     let moving = is_header || self.drag_leader_down();
-                    if moving || corner.is_some() {
+                    if moving || resize {
                         self.cancel_link();
                         self.space.pending_zoom = 0.;
                         self.space.wheel_zoom_remainder = 0.;
                     }
                     if moving
-                        && corner.is_none()
+                        && !resize
                         && self.space.marquee.panes.len() > 1
                         && pane.is_some_and(|id| self.space.in_marquee(id))
                     {
@@ -212,7 +219,10 @@ impl State {
                     if let super::space::Target::Terminal(id) = &target {
                         self.space.terminal_entrances.remove(id);
                     }
-                    if is_header && let super::space::Target::Terminal(id) = target {
+                    if is_header
+                        && !resize
+                        && let super::space::Target::Terminal(id) = target
+                    {
                         if last_header.is_some_and(|(previous, when, point)| {
                             previous == id
                                 && when.elapsed() < std::time::Duration::from_millis(400)
@@ -228,12 +238,16 @@ impl State {
                             Some((id, std::time::Instant::now(), location));
                     }
 
-                    if let Some((width, height)) = corner.and_then(|_| {
-                        self.space
+                    if resize
+                        && let Some((width, height)) = self
+                            .space
                             .item(&target)
                             .map(|item| (item.width, item.height))
-                    }) {
+                    {
+                        // Keep the camera and cell dimensions fixed under the grab.
+                        self.space.handle = None;
                         self.space.drag = Some(super::space::Drag::Resize {
+                            button: event.button_code(),
                             target,
                             alignment: self.drag_alignment(world, pane.as_slice()),
                             original: (width, height),
@@ -433,6 +447,7 @@ impl State {
     fn space_motion(&mut self, location: (f64, f64), time: u32) {
         let old = self.pointer_location.unwrap_or(location);
         self.set_pointer_location(location);
+        self.update_hover_focus();
         if self.space.snapshots.is_some() {
             self.snapshot_motion(location);
             return;
@@ -526,6 +541,7 @@ impl State {
                     }
                 }
                 super::space::Drag::Resize {
+                    button,
                     target,
                     mut alignment,
                     original,
@@ -538,6 +554,7 @@ impl State {
                         (f64::from(original.1) + dy).max(4.0) as u16,
                     );
                     super::space::Drag::Resize {
+                        button,
                         target,
                         alignment,
                         original,

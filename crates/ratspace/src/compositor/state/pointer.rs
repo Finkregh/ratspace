@@ -96,6 +96,7 @@ impl State {
                         self.send_pointer_motion(point, Event::time(&event) as u32);
                     }
                 }
+                self.update_hover_focus();
                 None
             }
             InputEvent::PointerMotion { event } => {
@@ -119,6 +120,7 @@ impl State {
                 } else {
                     self.send_pointer_motion(point, Event::time(&event) as u32);
                 }
+                self.update_hover_focus();
                 None
             }
             InputEvent::PointerButton { event } => {
@@ -193,6 +195,7 @@ impl State {
                         Event::time(&event) as u32,
                     );
                 }
+                self.update_hover_focus();
                 None
             }
             InputEvent::PointerAxis { event } => {

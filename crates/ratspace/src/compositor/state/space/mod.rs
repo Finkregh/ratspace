@@ -148,6 +148,7 @@ pub(in crate::compositor) enum Drag {
         alignment: Box<alignment::Alignment>,
     },
     Resize {
+        button: u32,
         target: Target,
         alignment: Box<alignment::Alignment>,
         original: (u16, u16),
@@ -583,6 +584,7 @@ impl State {
     }
 
     pub(super) fn space_focus(&mut self, target: Option<Target>) {
+        self.pending_hover = None;
         self.shell_key_repeat = None;
         let changed = self.space.focus != target;
         if target.is_some() {

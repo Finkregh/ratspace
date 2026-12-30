@@ -174,6 +174,10 @@ impl Config {
             (0.1..=10.0).contains(&self.pointer.touchpad_scroll_speed),
             "pointer.touchpad_scroll_speed must be between 0.1 and 10.0"
         );
+        anyhow::ensure!(
+            self.pointer.hover_focus_delay_ms <= 5000,
+            "pointer.hover_focus_delay_ms must be between 0 and 5000"
+        );
         if let Some(size) = self.pointer.cursor_size {
             anyhow::ensure!(
                 (8..=256).contains(&size),
@@ -342,6 +346,37 @@ mod tests {
     }
 
     #[test]
+    fn hover_focus_delay_accepts_zero_to_five_seconds() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join(CONFIG_FILE);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let load = || Config::load_from([root.path().to_owned()]);
+        let defaults = load().unwrap();
+        assert!(!defaults.pointer.hover_focus);
+        assert_eq!(defaults.pointer.hover_focus_delay_ms, 0);
+        for ms in [0, 5000] {
+            fs::write(
+                &path,
+                format!("[pointer]\nhover_focus = true\nhover_focus_delay_ms = {ms}"),
+            )
+            .unwrap();
+            let config = load().unwrap();
+            assert!(config.pointer.hover_focus);
+            assert_eq!(config.pointer.hover_focus_delay_ms, ms);
+        }
+        fs::write(
+            &path,
+            "[pointer]\nhover_focus = true\nhover_focus_delay_ms = 5001",
+        )
+        .unwrap();
+        let error = load().unwrap_err();
+        assert!(
+            format!("{error:#}").contains("pointer.hover_focus_delay_ms"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
     fn keyboard_options_default_empty_and_parse_from_toml() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join(CONFIG_FILE);
@@ -350,6 +385,26 @@ mod tests {
         assert_eq!(load().unwrap().keyboard.options, "");
         fs::write(&path, "[keyboard]\noptions = \"caps:escape\"").unwrap();
         assert_eq!(load().unwrap().keyboard.options, "caps:escape");
+    }
+
+    #[test]
+    fn mouse_acceleration_profile_defaults_to_adaptive_and_rejects_unknown_names() {
+        use crate::config::AccelerationProfile;
+
+        let root = tempfile::tempdir().unwrap();
+        let load = || Config::load_from([root.path().to_owned()]);
+        let profile = || load().unwrap().pointer.mouse_acceleration_profile;
+        assert_eq!(profile(), AccelerationProfile::Adaptive);
+
+        fs::create_dir_all(root.path().join("ratspace")).unwrap();
+        let write = |value: &str| {
+            let text = format!("[pointer]\nmouse_acceleration_profile = \"{value}\"");
+            fs::write(root.path().join(CONFIG_FILE), text).unwrap();
+        };
+        write("flat");
+        assert_eq!(profile(), AccelerationProfile::Flat);
+        write("fast");
+        assert!(load().is_err());
     }
 
     #[test]

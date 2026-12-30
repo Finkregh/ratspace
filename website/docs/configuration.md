@@ -158,6 +158,23 @@ options = "caps:escape" # map Caps Lock to Escape, or e.g. "ctrl:nocaps,compose:
 
 Shortcuts use unshifted characters. On AZERTY, rebind the tab shortcuts to the symbols on the number row.
 
+## Mouse and touchpad
+
+Mouse acceleration defaults to `"adaptive"`. Choose `"flat"` for a constant speed. Touchpads always use adaptive acceleration.
+
+To focus a pane by hovering over it, enable `hover_focus` (off by default). Set a delay from 0 to 5000 milliseconds. Zero focuses immediately.
+
+```toml
+[pointer]
+mouse_acceleration = -0.2 # -1.0 to 1.0
+mouse_acceleration_profile = "flat"
+touchpad_acceleration = 0.3
+hover_focus = true
+hover_focus_delay_ms = 250
+```
+
+In Space, hold <kbd>Super</kbd> and drag with the right mouse button anywhere on a pane to resize it.
+
 ## Clipboard history
 
 Sessions share clipboard history until logout by default.

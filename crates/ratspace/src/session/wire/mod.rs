@@ -36,6 +36,8 @@ pub enum Request {
         tty: bool,
         #[serde(default)]
         refresh_mhz: u32,
+        #[serde(default)]
+        clipboard_offers: bool,
         /// Only a viewer advertising its DRM render node can receive GPU frames.
         #[serde(default)]
         render_node: Option<u64>,
@@ -58,6 +60,10 @@ pub enum Request {
     Close,
     Focus(bool),
     Clipboard,
+    HostSelection {
+        png: bool,
+        text: bool,
+    },
     CapsLock(bool),
     Key {
         code: u32,
@@ -99,6 +105,8 @@ pub enum Reply {
     /// Ask the viewer to re-read its local pointer and screen lock settings.
     ReloadPointer,
     TouchReady,
+    ClipboardOffers,
+    ReadHostPng,
     ReadClipboard,
     ReadPaste,
     WriteClipboard,

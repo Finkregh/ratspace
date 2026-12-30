@@ -118,7 +118,63 @@ pub(crate) fn remember(name: &str) {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum MouseOutcome {
+    Ignore,
+    Redraw,
+    Choose(bool),
+}
+
 impl Picker {
+    fn handle_mouse(&mut self, mouse: MouseEvent, last: usize) -> MouseOutcome {
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.error = None;
+                let point = (mouse.column, mouse.row).into();
+                let Some(index) = self.choice_at(point) else {
+                    self.pressed = None;
+                    return MouseOutcome::Ignore;
+                };
+                let popup = mouse.modifiers.contains(KeyModifiers::SHIFT);
+                if self.selected == index || popup {
+                    self.selected = index;
+                    // Launch on release so the compositor clears its button grab first.
+                    self.pressed = Some((index, popup));
+                } else {
+                    self.selected = index;
+                    self.pressed = None;
+                }
+                MouseOutcome::Redraw
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                let Some((index, popup)) = self.pressed.take() else {
+                    return MouseOutcome::Ignore;
+                };
+                if self.choice_at((mouse.column, mouse.row).into()) == Some(index)
+                    && self.selected == index
+                {
+                    self.error = None;
+                    MouseOutcome::Choose(popup)
+                } else {
+                    MouseOutcome::Ignore
+                }
+            }
+            MouseEventKind::ScrollUp => {
+                self.error = None;
+                self.pressed = None;
+                self.selected = self.selected.saturating_sub(1);
+                MouseOutcome::Redraw
+            }
+            MouseEventKind::ScrollDown => {
+                self.error = None;
+                self.pressed = None;
+                self.selected = (self.selected + 1).min(last);
+                MouseOutcome::Redraw
+            }
+            _ => MouseOutcome::Ignore,
+        }
+    }
+
     fn choices(&self) -> impl Iterator<Item = &Entry> {
         self.entries.iter().filter(|e| {
             self.query.as_ref().is_none_or(|query| {
@@ -251,9 +307,10 @@ impl Component for Picker {
 
     fn event(&mut self, event: Event) -> bool {
         let last = self.choices().count().saturating_sub(1);
-        self.error = None;
         match event {
             Event::Key(key) if key.kind != crossterm::event::KeyEventKind::Release => {
+                self.error = None;
+                self.pressed = None;
                 match (key.code, &mut self.query) {
                     (KeyCode::Char('c'), None) => super::collapse(),
                     (KeyCode::Char('/'), None) => self.query = Some(String::new()),
@@ -282,30 +339,15 @@ impl Component for Picker {
                     _ => return false,
                 }
             }
-            Event::Mouse(mouse) => match mouse.kind {
-                MouseEventKind::Down(MouseButton::Left) => {
-                    let point = (mouse.column, mouse.row).into();
-                    let Some(index) = self.choice_at(point) else {
-                        return false;
-                    };
-                    self.selected = index;
-                    self.pressed = Some((index, mouse.modifiers.contains(KeyModifiers::SHIFT)));
-                }
-                // Wait for the desktop to release its pointer grab before requesting focus.
-                MouseEventKind::Up(MouseButton::Left) => {
-                    let Some((index, popup)) = self.pressed.take() else {
-                        return false;
-                    };
-                    if self.choice_at((mouse.column, mouse.row).into()) == Some(index)
-                        && self.selected == index
-                    {
-                        self.choose(popup);
-                    }
-                }
-                MouseEventKind::ScrollUp => self.selected = self.selected.saturating_sub(1),
-                MouseEventKind::ScrollDown => self.selected = (self.selected + 1).min(last),
-                _ => return false,
+            Event::Mouse(mouse) => match self.handle_mouse(mouse, last) {
+                MouseOutcome::Ignore => return false,
+                MouseOutcome::Redraw => {}
+                MouseOutcome::Choose(popup) => self.choose(popup),
             },
+            Event::FocusLost | Event::Resize(..) => {
+                self.pressed = None;
+                return false;
+            }
             _ => return false,
         }
         true
@@ -393,5 +435,56 @@ mod tests {
         picker.event(Event::Key(KeyCode::Tab.into()));
         picker.event(Event::Key(KeyCode::Esc.into()));
         assert_eq!(picker.entries[picker.selected].name, "worktrees");
+    }
+
+    #[test]
+    fn mouse_selects_unselected_item_and_launches_selected_on_release() {
+        let mut picker = picker();
+        let mut buf = Buffer::empty(Rect::new(0, 0, 40, 6));
+        picker.render(&mut buf);
+        let mouse = |kind, row| MouseEvent {
+            kind,
+            column: 2,
+            row,
+            modifiers: KeyModifiers::NONE,
+        };
+        let last = picker.choices().count().saturating_sub(1);
+        let row1 = picker.rows[1].y;
+        let row2 = picker.rows[2].y;
+        // Clicking an unselected row selects it without launching.
+        assert_eq!(
+            picker.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), row1), last),
+            MouseOutcome::Redraw
+        );
+        assert_eq!(picker.selected, 1);
+        assert_eq!(picker.pressed, None);
+        assert_eq!(
+            picker.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), row1), last),
+            MouseOutcome::Ignore
+        );
+
+        // Pressing on a selected row and dragging off cancels the launch.
+        assert_eq!(
+            picker.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), row1), last),
+            MouseOutcome::Redraw
+        );
+        assert_eq!(picker.pressed, Some((1, false)));
+        assert_eq!(
+            picker.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), row2), last),
+            MouseOutcome::Ignore
+        );
+        assert_eq!(picker.pressed, None);
+
+        // Pressing and releasing on the selected row launches it.
+        assert_eq!(
+            picker.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), row1), last),
+            MouseOutcome::Redraw
+        );
+        assert_eq!(picker.pressed, Some((1, false)));
+        assert_eq!(
+            picker.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), row1), last),
+            MouseOutcome::Choose(false)
+        );
+        assert_eq!(picker.pressed, None);
     }
 }

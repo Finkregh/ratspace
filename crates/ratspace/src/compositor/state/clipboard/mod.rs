@@ -30,7 +30,7 @@ use smithay::{
 use std::{cell::RefCell, os::fd::OwnedFd, rc::Rc, sync::Arc};
 use transfer::{Destination, Input, Worker};
 
-const TEXT_TYPES: &[&str] = &[
+pub(super) const TEXT_TYPES: &[&str] = &[
     "text/plain;charset=utf-8",
     "text/plain",
     "UTF8_STRING",
@@ -248,19 +248,32 @@ impl State {
         }
     }
 
+    pub(super) fn offer_host_selection(&mut self, png: bool, text: bool) {
+        if self.clipboard.viewer && self.clipboard.host_focused && (png || text) {
+            let mut types = Vec::new();
+            if png {
+                types.push("image/png".into());
+            }
+            if text {
+                types.extend(TEXT_TYPES.iter().map(|ty| ty.to_string()));
+            }
+            self.set_offer(Offer::Host, types);
+        }
+    }
+
     fn offer(&mut self, offer: Offer) {
+        let types = match &offer {
+            Offer::Png(_) => vec!["image/png".into()],
+            _ => TEXT_TYPES.iter().map(|ty| ty.to_string()).collect(),
+        };
+        self.set_offer(offer, types);
+    }
+
+    fn set_offer(&mut self, offer: Offer, types: Vec<String>) {
         self.clipboard.generation = self.clipboard.generation.wrapping_add(1);
         self.clipboard.client_type = None;
         self.clipboard.image_type = None;
-        set_data_device_selection(
-            &self.display_handle,
-            &self.seat,
-            match &offer {
-                Offer::Png(_) => vec!["image/png".into()],
-                _ => TEXT_TYPES.iter().map(|ty| ty.to_string()).collect(),
-            },
-            offer,
-        );
+        set_data_device_selection(&self.display_handle, &self.seat, types, offer);
     }
 
     pub(super) fn accept_clipboard(&mut self, text: String) {
@@ -447,7 +460,7 @@ impl SelectionHandler for State {
     fn send_selection(
         &mut self,
         target: SelectionTarget,
-        _: String,
+        mime: String,
         fd: OwnedFd,
         _: Seat<Self>,
         offer: &Offer,
@@ -456,7 +469,13 @@ impl SelectionHandler for State {
             return;
         }
         let input = match offer {
-            Offer::Host if !self.viewing_session() && self.clipboard.host_focused => Input::Host,
+            Offer::Host if !self.viewing_session() && self.clipboard.host_focused => {
+                if mime == "image/png" {
+                    self.request_host_png(fd);
+                    return;
+                }
+                Input::Host
+            }
             Offer::Host => return,
             Offer::Text(text) => Input::Text(text.clone()),
             Offer::Png(bytes) => Input::Bytes(bytes.clone()),

@@ -166,7 +166,7 @@ impl Default for BarConfig {
     }
 }
 
-/// Cursor and pointer settings for the TTY backend.
+/// Cursor, pointer and hover-focus settings.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub(crate) struct PointerConfig {
@@ -177,8 +177,25 @@ pub(crate) struct PointerConfig {
     /// Libinput acceleration in the range -1.0 to 1.0.
     pub(crate) touchpad_acceleration: f64,
     pub(crate) mouse_acceleration: f64,
+    /// Adaptive is libinput's default. Flat moves the pointer the same
+    /// distance at every speed.
+    pub(crate) mouse_acceleration_profile: AccelerationProfile,
     /// Multiplier for continuous scrolling, independent of cursor acceleration.
     pub(crate) touchpad_scroll_speed: f64,
+    /// Change keyboard focus after hovering a different pane.
+    pub(crate) hover_focus: bool,
+    /// Delay in milliseconds before hover focus changes.
+    pub(crate) hover_focus_delay_ms: u64,
+}
+
+/// Libinput pointer acceleration profile.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(not(feature = "tty"), allow(dead_code))]
+pub(crate) enum AccelerationProfile {
+    #[default]
+    Adaptive,
+    Flat,
 }
 
 impl Default for PointerConfig {
@@ -188,7 +205,10 @@ impl Default for PointerConfig {
             cursor_size: None,
             touchpad_acceleration: 0.3,
             mouse_acceleration: 0.0,
+            mouse_acceleration_profile: AccelerationProfile::Adaptive,
             touchpad_scroll_speed: 1.5,
+            hover_focus: false,
+            hover_focus_delay_ms: 0,
         }
     }
 }

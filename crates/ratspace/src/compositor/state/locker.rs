@@ -4,7 +4,7 @@ use super::{State, compositor_input};
 use crate::{multiplexer::MultiplexerAction, session::wire::Request};
 use anyhow::{Result, anyhow};
 use rustix::time::{self, ClockId, Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags};
-use smithay::input::keyboard::xkb::{self, compose};
+use smithay::input::keyboard::xkb::compose;
 use smithay::{
     backend::{
         allocator::Fourcc,
@@ -38,14 +38,7 @@ impl Screen {
         let scene = Scene::new(size.0, size.1);
         let pixels =
             MemoryRenderBuffer::new(Fourcc::Argb8888, scene.size(), 1, Transform::Normal, None);
-        let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
-            .into_iter()
-            .filter_map(std::env::var_os)
-            .find(|s| !s.is_empty())
-            .unwrap_or_else(|| "C.UTF-8".into());
-        let compose = compose::Table::new_from_locale(&xkb::Context::new(0), &locale, 0)
-            .ok()
-            .map(|table| compose::State::new(&table, 0));
+        let compose = super::compose::Compose::new_state();
         Self {
             compose,
             after_lock: None,

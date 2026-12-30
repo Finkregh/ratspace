@@ -42,6 +42,7 @@ impl State {
                         settings.layout, settings.options
                     )
                 })?;
+            self.compose.reset();
             self.keyboard_layout.clone_from(&settings.layout);
             self.keyboard_options.clone_from(&settings.options);
             // A new keymap resets the locks, but the viewer and its LEDs keep theirs.
@@ -138,6 +139,15 @@ impl State {
             }
         }
         self.touchpad_scroll_speed = config.pointer.touchpad_scroll_speed;
+        let hover_focus = config.pointer.hover_focus;
+        if !hover_focus {
+            self.pending_hover = None;
+        } else if let Some(pending) = &mut self.pending_hover {
+            pending.deadline =
+                pending.entered_at + Duration::from_millis(config.pointer.hover_focus_delay_ms);
+        }
+        self.hover_focus_enabled = hover_focus;
+        self.hover_focus_delay_ms = config.pointer.hover_focus_delay_ms;
         self.cast.set_pointer(&config.pointer);
         self.terminal_scroll = Default::default();
         self.shell_key_repeat = None;

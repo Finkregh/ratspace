@@ -56,11 +56,13 @@ pub(crate) mod cast;
 mod checkpoint;
 pub(crate) mod clipboard;
 mod close;
+mod compose;
 mod floating_exit;
 mod focus;
 mod fullscreen;
 mod handlers;
 mod host_keyboard;
+mod hover_focus;
 mod layer_shell;
 mod locker;
 mod meteor;
@@ -189,6 +191,12 @@ pub(crate) struct State {
     window_fade: Option<WindowFade>,
     /// Most recent pointer position in output logical coordinates.
     pointer_location: Option<(f64, f64)>,
+    /// Whether hovering a different pane changes focus.
+    hover_focus_enabled: bool,
+    /// Milliseconds the pointer must remain over a pane before focus changes.
+    hover_focus_delay_ms: u64,
+    /// Pane waiting for the hover delay to expire.
+    pending_hover: Option<hover_focus::PendingHover>,
     /// Only direct outputs draw a software cursor and own libinput devices.
     tty_pointer: Option<PointerReload>,
     cursor_image: smithay::input::pointer::CursorImageStatus,
@@ -225,6 +233,7 @@ pub(crate) struct State {
     splash_tool: Option<PaneId>,
     /// Keys forwarded to the Wayland seat, awaiting their matching releases.
     forwarded_keys: HashSet<smithay::backend::input::Keycode>,
+    compose: compose::Compose,
     /// Shell key currently repeating while it remains held.
     shell_key_repeat: Option<ShellKeyRepeat>,
     /// XKB layout of the current keymap, as set in the config.
@@ -525,6 +534,9 @@ impl State {
             window_fade: None,
             pointer_location: None,
             touchscreen: Default::default(),
+            hover_focus_enabled: config.pointer.hover_focus,
+            hover_focus_delay_ms: config.pointer.hover_focus_delay_ms,
+            pending_hover: None,
             tty_pointer: None,
             cursor_image: smithay::input::pointer::CursorImageStatus::default_named(),
             touchpad_scroll_speed: config.pointer.touchpad_scroll_speed,
@@ -551,6 +563,7 @@ impl State {
             splash: None,
             splash_tool: None,
             forwarded_keys: HashSet::new(),
+            compose: compose::Compose::new(),
             shell_key_repeat: None,
             keyboard_layout: config.keyboard.layout.clone(),
             keyboard_options: config.keyboard.options.clone(),
