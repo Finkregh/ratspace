@@ -1,6 +1,12 @@
 # Configuration
 
-Edit `~/.config/ratspace/ratspace.toml`, then run `ratspace reload`. If you set `XDG_CONFIG_HOME`, use `$XDG_CONFIG_HOME/ratspace/ratspace.toml`.
+Run `ratspace config` or press <kbd>c</kbd> on the launch screen. Click a pane or the bar in the preview, or use <kbd>Tab</kbd> and the arrow keys to browse settings.
+
+- **Themes** lets you preview 20 presets and the original `ratspace` colors. Press <kbd>Enter</kbd> to apply a palette to your draft.
+- **Shortcuts** lets you select a binding and press <kbd>r</kbd> to record new keys.
+- <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes a change. <kbd>Ctrl</kbd>+<kbd>S</kbd> saves, backs up the previous settings in `backups/` beside the config and reloads the current Ratspace session.
+
+To edit by hand, open `~/.config/ratspace/ratspace.toml` and run `ratspace reload`. If you set `XDG_CONFIG_HOME`, use `$XDG_CONFIG_HOME/ratspace/ratspace.toml`.
 
 <details>
 <summary>Download the default config</summary>
