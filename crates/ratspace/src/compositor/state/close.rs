@@ -210,11 +210,16 @@ impl State {
         self.space.handle = None;
         self.space.collapsed.remove(&id);
         self.space.guides.hover = None;
-        self.space.guides.choices.retain(|c| c.handle.pane != id);
+        self.space
+            .guides
+            .choices
+            .retain(|c| c.handle.endpoint != id.into());
         if self.space.wire.is_some_and(|wire| {
-            wire.from.pane == id
-                || wire.target == Some(id)
-                || wire.original.is_some_and(|(a, b)| a == id || b == id)
+            wire.from.endpoint == id.into()
+                || wire.target == Some(id.into())
+                || wire
+                    .original
+                    .is_some_and(|(a, b)| a == id.into() || b == id)
         }) {
             self.space.wire = None;
         }

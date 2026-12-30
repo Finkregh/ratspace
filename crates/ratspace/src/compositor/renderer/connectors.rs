@@ -15,7 +15,10 @@ use ratatui::{
 use std::{num::NonZeroU16, time::Instant};
 
 use super::{Multiplexer, Pane, PaneId, Space, TerminalRenderer};
-use crate::compositor::state::space::{SpaceItem, Target, links::Connection};
+use crate::compositor::state::space::{
+    SpaceItem, Target,
+    links::{Connection, Endpoint},
+};
 
 /// Inclusive cell bounds. Keep off-screen endpoints signed until rasterization.
 #[derive(Clone, Copy)]
@@ -110,17 +113,37 @@ fn middle(start: i64, end: i64) -> i64 {
 
 /// Route along the larger gap, accounting for tall terminal cells. Transpose
 /// vertical links so both orientations share one left-to-right routing rule.
-fn route(
-    mut a: Bounds,
-    mut b: Bounds,
-    canvas: Option<(&mut Buffer, Color, bool)>,
-) -> Option<[Port; 2]> {
+fn route(a: Bounds, b: Bounds, canvas: Option<(&mut Buffer, Color, bool)>) -> Option<[Port; 2]> {
     let dx = (a.left - b.right).max(b.left - a.right);
     let dy = (a.top - b.bottom).max(b.top - a.bottom);
     if dx <= 0 && dy <= 0 {
         return None;
     }
     let vertical = dy > 0 && (dx <= 0 || (dy - 1) * 2 > dx - 1);
+    route_along(a, b, vertical, canvas)
+}
+
+// The widget handle is already outside the panel. Start one cell inside it
+// so even a one-row gap can carry the full elbow and the arrowhead.
+fn widget_route(mut a: Bounds, b: Bounds, canvas: (&mut Buffer, Color, bool)) -> Option<[Port; 2]> {
+    let step = if a.top < b.top {
+        -1
+    } else if a.top > b.bottom {
+        1
+    } else {
+        return route(a, b, Some(canvas));
+    };
+    a.top += step;
+    a.bottom += step;
+    route_along(a, b, true, Some(canvas))
+}
+
+fn route_along(
+    mut a: Bounds,
+    mut b: Bounds,
+    vertical: bool,
+    canvas: Option<(&mut Buffer, Color, bool)>,
+) -> Option<[Port; 2]> {
     if vertical {
         a = a.transpose();
         b = b.transpose();
@@ -290,41 +313,56 @@ pub(super) fn draw_space(
             continue;
         };
         let Some(pane) = mux.pane(id) else { continue };
-        for (source, target) in pane.links(id) {
+        if hidden.contains(&id) && !pane.is_window_only() {
+            continue;
+        }
+        let offset = (space.x.floor() as i64, space.y.floor() as i64);
+        let panes = pane.links(id).filter_map(|(source, target)| {
             let outbound = source == id;
-            let Some(other) = space.item(&Target::Terminal(if outbound { target } else { source }))
-            else {
-                continue;
-            };
-            let (parent, item) = if outbound {
+            let other = space.item(&Target::Terminal(if outbound { target } else { source }))?;
+            mux.pane(source)?;
+            let (parent, child) = if outbound {
                 (item, other)
             } else {
                 (other, item)
             };
+            Some((
+                Endpoint::Pane(source),
+                target,
+                bounds(parent),
+                bounds(child),
+            ))
+        });
+        let widgets = pane.widget_sources.iter().filter_map(|name| {
+            let widget = space.widgets.named(name)?;
+            let (x, y) = widget.point?;
+            let parent = Bounds::new(x - offset.0, y - offset.1, 1, 1);
+            Some((Endpoint::Widget(widget.id), id, parent, bounds(item)))
+        });
+        for (source, target, parent, child) in panes.chain(widgets) {
             if space
                 .wire
                 .is_some_and(|wire| wire.original == Some((source, target)))
             {
                 continue;
             }
-            if (hidden.contains(&id) && !pane.is_window_only()) || mux.pane(source).is_none() {
-                continue;
-            }
             let active = mux.active_pane_id();
-            let focused = space.focus.is_some() && (active == source || active == target);
+            let focused =
+                space.focus.is_some() && (source == Endpoint::Pane(active) || active == target);
             let color = if focused && space.wire.is_none() {
                 ui.text
             } else {
                 let [r, g, b] = ui.star_medium;
                 Color::Rgb(r, g, b)
             };
-            if let Some(mut ends) = route(
-                bounds(parent),
-                bounds(item),
-                Some((cells, color, framed && !hidden.contains(&target))),
-            ) {
+            let canvas = (&mut *cells, color, framed && !hidden.contains(&target));
+            let ports_for_link = match source {
+                Endpoint::Widget(_) => widget_route(parent, child, canvas),
+                Endpoint::Pane(_) => route(parent, child, Some(canvas)),
+            };
+            if let Some(mut ends) = ports_for_link {
                 let [a, b] = &ends;
-                let offset = (space.x.floor() as i64, space.y.floor() as i64);
+
                 if !pane.is_window_only() {
                     renderer.connections.push(Connection::new(
                         (source, (a.x + offset.0, a.y + offset.1)),
@@ -354,11 +392,14 @@ pub(super) fn draw_space(
                         renderer.pane_fonts.layers.push(layer);
                     }
                 }
-                if focused && space.wire.is_none() {
+                if focused
+                    && space.wire.is_none()
+                    && let Endpoint::Pane(source) = source
+                {
                     let (other, rect, arrow) = if active == source {
-                        (target, bounds(item), "→")
+                        (target, child, "→")
                     } else {
-                        (source, bounds(parent), "←")
+                        (source, parent, "←")
                     };
                     if let Some(neighbor) = mux.pane(other)
                         && let (Ok(x), Ok(y)) =
@@ -379,7 +420,20 @@ pub(super) fn draw_space(
                     }
                 }
                 let [a, b] = ends;
-                ports.0.extend([(source, a), (target, b)]);
+                match source {
+                    Endpoint::Pane(id) => ports.0.push((id, a)),
+                    Endpoint::Widget(_) => {
+                        if let (Ok(x), Ok(y)) =
+                            (u16::try_from(parent.left), u16::try_from(parent.top))
+                            && let Some(cell) = cells.cell_mut((x, y))
+                            && !cell.symbol().contains(['▼', '▲'])
+                        {
+                            cell.set_symbol("●")
+                                .set_fg(if focused { yellow } else { color });
+                        }
+                    }
+                }
+                ports.0.push((target, b));
             }
         }
     }
@@ -406,7 +460,16 @@ pub(super) fn draw_wire(renderer: &mut TerminalRenderer, space: &Space) {
     let mut caption = |cells: &mut Buffer, (x, y): (i64, i64), label: &str| {
         let width = cells.area.width.min(label.cell_width());
         let x = x.clamp(0, i64::from(cells.area.width - width)) as u16;
-        let y = if y > 0 { y - 1 } else { y + 1 };
+        let y = if y <= 0
+            || space.widgets.items.iter().any(|w| {
+                w.point.is_some_and(|(_, row)| {
+                    row - space.y.floor() as i64 == y && y < i64::from(cells.area.height / 2)
+                })
+            }) {
+            y + 1
+        } else {
+            y - 1
+        };
         if let Ok(y) = u16::try_from(y)
             && y < cells.area.height
         {
@@ -458,11 +521,21 @@ pub(super) fn draw_wire(renderer: &mut TerminalRenderer, space: &Space) {
         if let Some(choice) = space.guides.choices.iter().find(|c| wire.selected(c))
             && let Some(label) = &choice.label
         {
-            let anchor = (
-                start.0,
-                start.1.clamp(1, i64::from(cells.area.height.max(1))),
+            let (mut x, y) = if matches!(wire.from.endpoint, Endpoint::Widget(_)) {
+                end
+            } else {
+                start
+            };
+            if matches!(wire.from.endpoint, Endpoint::Widget(_))
+                || matches!(choice.handle.endpoint, Endpoint::Widget(_))
+            {
+                x -= i64::from(label.cell_width() / 2);
+            }
+            caption(
+                cells,
+                (x, y.clamp(1, i64::from(cells.area.height.max(1)))),
+                label,
             );
-            caption(cells, anchor, label);
         } else if !space.guides.choices.iter().any(|c| c.label.is_some()) {
             caption(cells, start, " No compatible panes ");
         }
@@ -535,6 +608,23 @@ pub(super) fn join_tiled(
 mod tests {
     use super::*;
     use ratatui::buffer::CellWidth;
+
+    #[test]
+    fn one_row_between_panel_and_pane_fits_a_widget_link() {
+        let mut cells = Buffer::empty(Rect::new(0, 0, 20, 10));
+        for (row, arrow) in [(2, '▼'), (7, '▲')] {
+            let [start, end] = widget_route(
+                Bounds::new(17, row, 1, 1),
+                Bounds::new(1, 3, 5, 4),
+                (&mut cells, Color::Gray, false),
+            )
+            .unwrap();
+            assert!(start.vertical);
+            assert_eq!(end.x, 3);
+            assert!(cells[(3, row as u16)].symbol().contains(arrow));
+            assert_eq!(cells[(9, row as u16)].symbol(), "─");
+        }
+    }
 
     #[test]
     fn touching_frames_join_only_along_the_shared_edge() {

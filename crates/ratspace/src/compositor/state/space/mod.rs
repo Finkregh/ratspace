@@ -164,6 +164,7 @@ pub(super) struct CameraAnimation {
 
 #[derive(Default)]
 pub(in crate::compositor) struct Space {
+    pub(super) widget_press: Option<(links::Handle, (f64, f64))>,
     pub(in crate::compositor) widgets: super::api::widgets::Widgets,
     pub(super) snapshots: Option<super::workflows::selection::Selection>,
     pub(in crate::compositor) frames: Vec<crate::session::store::SnapshotFrame>,

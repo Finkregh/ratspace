@@ -19,6 +19,7 @@ impl State {
         self.space.drag = None;
         self.space.marquee = Default::default();
         self.space.handle = None;
+        self.space.widget_press = None;
         self.space.wire = None;
         self.space.guides = Default::default();
         self.space.last_header_click = None;

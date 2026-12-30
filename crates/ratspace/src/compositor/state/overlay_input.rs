@@ -187,6 +187,37 @@ impl State {
                     self.send_layer_button(code, event.state(), Event::time(&event) as u32);
                     return None;
                 }
+                if event.button() == Some(MouseButton::Left) {
+                    if event.state() == ButtonState::Released
+                        && let Some((handle, start)) = self.space.widget_press.take()
+                    {
+                        // Wait for the drag threshold before deciding who owns a click.
+                        if (point.0 - start.0).hypot(point.1 - start.1) <= 5.
+                            && self
+                                .panel_handle(point)
+                                .is_some_and(|h| h.endpoint == handle.endpoint)
+                        {
+                            let time = Event::time(&event) as u32;
+                            self.send_pointer_motion(point.into(), time);
+                            self.send_layer_button(code, ButtonState::Pressed, time);
+                            self.send_layer_button(code, ButtonState::Released, time);
+                        }
+                        return None;
+                    }
+                    if self.space.wire.is_some() {
+                        return Some(InputEvent::PointerButton { event });
+                    }
+                    if event.state() == ButtonState::Pressed
+                        && self.space.drag.is_none()
+                        && self.space.transition.is_none()
+                        && self.space.pointer_to_app.is_empty()
+                        && !self.terminal_grabbed()
+                        && let Some(handle) = self.panel_handle(point)
+                    {
+                        self.space.widget_press = Some((handle, point));
+                        return None;
+                    }
+                }
                 if event.state() == ButtonState::Pressed {
                     if let Some((_, _, keyboard)) = self.layer_at_pointer(point) {
                         if let Some(surface) = keyboard

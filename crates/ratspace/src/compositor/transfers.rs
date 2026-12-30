@@ -121,6 +121,13 @@ impl Transfers {
         self.links.remove(&(source.into(), target));
     }
 
+    pub(super) fn retain_widgets(&mut self, keep: impl Fn(u64) -> bool) {
+        self.links.retain(|&(source, _), _| match source {
+            Endpoint::Widget(id) => keep(id),
+            Endpoint::Pane(_) => true,
+        });
+    }
+
     pub(super) fn forget(&mut self, id: PaneId) {
         self.links
             .retain(|&(source, target), _| source != Endpoint::Pane(id) && target != id);

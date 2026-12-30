@@ -437,10 +437,25 @@ impl State {
             self.snapshot_motion(location);
             return;
         }
+        let from_panel = self.space.widget_press.is_some();
         if self.space.drag.is_none()
             && self.space.pointer_to_app.is_empty()
             && self.link_motion(location)
         {
+            if from_panel {
+                // Release the panel preview even if the drag started horizontally.
+                let pointer = self.seat.get_pointer().expect("pointer was created");
+                pointer.motion(
+                    self,
+                    None,
+                    &smithay::input::pointer::MotionEvent {
+                        location: location.into(),
+                        serial: smithay::utils::SERIAL_COUNTER.next_serial(),
+                        time,
+                    },
+                );
+                pointer.frame(self);
+            }
             return;
         }
         if let Some(drag) = self.space.drag.take() {

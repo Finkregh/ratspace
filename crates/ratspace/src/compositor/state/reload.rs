@@ -104,7 +104,7 @@ impl State {
         }
         self.wallpaper = wallpaper;
         if bar_changed {
-            self.space.widgets.clear();
+            self.update_widgets(vec![]);
             self.status_provider = provider;
             self.status_blocks.clear();
             self.status_ready_at = None;

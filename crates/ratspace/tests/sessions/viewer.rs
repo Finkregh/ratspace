@@ -2162,6 +2162,98 @@ fn restored_space_keeps_the_grid_after_a_global_font_change() {
 }
 
 #[test]
+fn spacebar_drag_links_a_live_value_without_clicking_or_running_on_connect() {
+    let home = Home::new();
+    let dir = home.0.path();
+    let sample = dir.join("sample");
+    let runs = dir.join("runs");
+    fs::write(&sample, "43%").unwrap();
+    fs::write(
+        dir.join("hook"),
+        r#"#!/bin/sh
+echo "$RATSPACE_WIDGET $RATSPACE_TEXT" >> runs
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(dir.join("hook"), fs::Permissions::from_mode(0o700)).unwrap();
+    home.config(
+        r#"compositor.animations.enabled = false
+        notifications.enabled = false
+        font.size = 18
+        spacebar.left = []
+        spacebar.center = ["custom.gauge"]
+        spacebar.right = []
+        [spacebar.custom.gauge]
+        command = "cat $HOME/sample"
+        interval = 1
+        on_click = "touch $HOME/clicked"
+        "#,
+    );
+    let peer = Viewer::attach(&home.run(&["open", "work"]));
+    peer.send(json!("Ready"));
+    until(|| {
+        home.run(&["pane", "list"])[0]["geometry"]["y"]
+            .as_u64()
+            .unwrap()
+            > 0
+    });
+    home.run(&["component", "run", "runner", "--pane", "pane-1"]);
+    home.run(&["mode", "space", "--fit"]);
+    let motion = |x: f64, y: f64| peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x,y]}}}));
+    let button = |pressed: bool| {
+        peer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}))
+    };
+    let linked =
+        || home.run(&["pane", "inspect", "pane-2"])["spacebar_sources"] == json!(["custom.gauge"]);
+    // Allow the panel to submit the hit regions for this output.
+    until(|| {
+        while !peer.receive().0["Frame"].is_object() {}
+        peer.send(json!("Ready"));
+        thread::sleep(Duration::from_millis(80));
+        motion(0.5, 0.03);
+        button(true);
+        motion(0.75, 0.5);
+        button(false);
+        linked()
+    });
+    let inputs = home.run(&["component", "inputs", "pane-2"]);
+    assert_eq!(inputs[1]["id"], "spacebar:custom.gauge");
+    assert_eq!(inputs[1]["state"]["text"], "43%");
+    assert!(!dir.join("clicked").exists());
+    home.run(&["pane", "focus", "pane-2"]);
+    let tap = |code| {
+        peer.key(code, true);
+        peer.key(code, false);
+    };
+    for code in [60, 61, 43, 32, 32, 45] {
+        // ./hook
+        tap(code);
+    }
+    peer.key(37, true);
+    tap(38); // Ctrl+A enables auto-run.
+    peer.key(37, false);
+    thread::sleep(Duration::from_millis(1100));
+    assert!(!runs.exists());
+    fs::write(&sample, "42%").unwrap();
+    until(|| fs::read_to_string(&runs).is_ok_and(|s| s == "custom.gauge 42%\n"));
+    home.run(&["component", "disconnect", "spacebar:custom.gauge", "pane-2"]);
+    assert!(!linked());
+    // Left wraps from the first pane connection to the only visible widget.
+    peer.shortcut(54, true);
+    tap(113);
+    tap(36);
+    until(linked);
+    peer.shortcut(54, true);
+    tap(113);
+    tap(119);
+    until(|| !linked());
+    motion(0.5, 0.03);
+    button(true);
+    button(false);
+    until(|| dir.join("clicked").exists());
+}
+
+#[test]
 fn spacebar_click_raises_the_live_component_and_pinned_costs_can_reopen() {
     let home = Home::new();
     home.config("compositor.animations.enabled=false\nspacebar.left=[]\nspacebar.right=[]\nspacebar.theme.stars=false\nspacebar.center=['costs']");

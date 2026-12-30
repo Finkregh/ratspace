@@ -4,7 +4,7 @@ use smithay::input::keyboard::Keysym;
 
 impl Wire {
     pub(in crate::compositor) fn selected(self, choice: &Choice) -> bool {
-        self.target == Some(choice.handle.pane)
+        self.target == Some(choice.handle.endpoint)
             && (!self.keyboard || self.original == choice.existing)
     }
 
@@ -41,7 +41,10 @@ impl State {
         };
         let point = handles(self.space.geometry(item))[1];
         let wire = Wire {
-            from: Handle { pane, point },
+            from: Handle {
+                endpoint: pane.into(),
+                point,
+            },
             to: point,
             keyboard: true,
             target: None,
@@ -92,11 +95,13 @@ impl State {
             current.map_or(0, |i| (i + 1) % count)
         };
         let choice = &choices[i];
-        wire.target = Some(choice.handle.pane);
+        wire.target = Some(choice.handle.endpoint);
         wire.to = choice.handle.point;
         if wire.keyboard {
             wire.original = choice.existing;
-            if let Some(item) = self.space.item(&Target::Terminal(wire.from.pane)) {
+            if let Some(id) = wire.from.endpoint.pane()
+                && let Some(item) = self.space.item(&Target::Terminal(id))
+            {
                 wire.from.point = handles(self.space.geometry(item))
                     .into_iter()
                     .min_by_key(|&(x, y)| x.abs_diff(wire.to.0) + 2 * y.abs_diff(wire.to.1))

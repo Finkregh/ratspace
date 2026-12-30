@@ -123,6 +123,9 @@ impl State {
         if self.detached() || self.viewing_session() {
             return Ok(());
         }
+        if self.space.visible {
+            self.position_widgets();
+        }
         if self.hovered_terminal.is_some() {
             self.refresh_link_hover();
         }

@@ -25,23 +25,35 @@ pub(in crate::compositor) struct Entry {
 }
 
 impl Widgets {
-    pub(in crate::compositor) fn clear(&mut self) {
-        self.items.clear();
-    }
-
     pub(in crate::compositor) fn get(&self, id: u64) -> Option<&Entry> {
         self.items.iter().find(|w| w.id == id)
     }
 
     pub(in crate::compositor) fn named(&self, name: &str) -> Option<&Entry> {
-        self.items.iter().find(|w| w.item.name == name)
+        self.items
+            .binary_search_by(|w| w.item.name.as_str().cmp(name))
+            .ok()
+            .map(|i| &self.items[i])
+    }
+
+    // Panel reports are sorted by widget name. Compare hit regions independently
+    // of live data, including the case where a clipped or removed item disappears.
+    fn moved(&self, next: &[Widget]) -> bool {
+        self.items.len() != next.len()
+            || self
+                .items
+                .iter()
+                .zip(next)
+                .any(|(a, b)| a.item.name != b.name || a.item.range != b.range)
     }
 
     // Names survive reordering, clipping, Space zoom and panel restarts.
     // A fresh sample seeds state without replaying a change signal.
     fn replace(&mut self, items: Vec<Widget>) -> Vec<(u64, bool)> {
         let mut updates = vec![];
-        let mut previous = std::mem::take(&mut self.items);
+        let mut previous = std::mem::replace(&mut self.items, Vec::with_capacity(items.len()))
+            .into_iter()
+            .peekable();
         for item in items {
             if item.name.is_empty()
                 || item.name.len() > 256
@@ -49,8 +61,8 @@ impl Widgets {
             {
                 continue;
             }
-            let mut slot = if let Some(i) = previous.iter().position(|w| w.item.name == item.name) {
-                let mut slot = previous.swap_remove(i);
+            while previous.next_if(|w| w.item.name < item.name).is_some() {}
+            let slot = if let Some(mut slot) = previous.next_if(|w| w.item.name == item.name) {
                 let changed = slot.item.value != item.value;
                 if changed || slot.item.text != item.text || slot.item.owner != item.owner {
                     slot.sequence = slot.sequence.wrapping_add(1);
@@ -71,9 +83,6 @@ impl Widgets {
                     point: None,
                 }
             };
-            if slot.item.range.is_none() {
-                slot.point = None;
-            }
             self.items.push(slot);
         }
         updates
@@ -81,23 +90,34 @@ impl Widgets {
 }
 
 impl Entry {
+    fn accepts(&self, id: PaneId, pane: &Pane) -> bool {
+        pane.remote().is_none()
+            && self
+                .item
+                .owner
+                .as_deref()
+                .is_none_or(|s| s != id.external())
+            && !(matches!(pane.component_name(), Some("notifications" | "activity"))
+                && self.item.name.split('.').next() == Some("notifications"))
+    }
+
     fn payload(&self) -> Value {
         json!({"widget":self.item.name,"text":self.item.text,"value":self.item.value})
     }
 
     pub(super) fn input(&self) -> Value {
-        json!({"id":format!("spacebar:{}",self.item.name),"title":format!("Spacebar · {}",self.item.name),
-            "component":"spacebar","cwd":null,"data":null,
-            "state":{"spacebar":self.payload(),"text":self.item.text}})
+        json!({
+            "id": format!("spacebar:{}", self.item.name),
+            "title": format!("Spacebar · {}", self.item.name),
+            "component": "spacebar",
+            "cwd": null,
+            "data": null,
+            "state": {"spacebar": self.payload(), "text": self.item.text}
+        })
     }
 
     fn send(&self, id: PaneId, pane: &Pane, inputs: &[PortSpec], changed: bool) -> bool {
-        if self
-            .item
-            .owner
-            .as_deref()
-            .is_some_and(|s| s == id.external())
-        {
+        if !self.accepts(id, pane) {
             return false;
         }
         let mut sent = false;
@@ -126,20 +146,33 @@ impl Entry {
 
 impl State {
     pub(in crate::compositor::state) fn update_widgets(&mut self, items: Vec<Widget>) {
-        let widgets = &mut self.space.widgets;
-        let updates = widgets.replace(items);
+        let geometry = self.space.widgets.moved(&items);
+        let updates = self.space.widgets.replace(items);
+        if geometry {
+            let widgets = &self.space.widgets;
+            if let Some(renderer) = &mut self.terminal_renderer {
+                renderer
+                    .transfers
+                    .retain_widgets(|id| widgets.get(id).is_some());
+            }
+            if self.space.visible {
+                self.position_widgets();
+                self.prune_widget_handles();
+            }
+        }
+        if !geometry && updates.is_empty() {
+            return;
+        }
+        let widgets = &self.space.widgets;
         let Some(mux) = &self.multiplexer else { return };
-        let mut redraw = self.space.wire.is_some() || self.space.handle.is_some();
+        let mut redraw = geometry && (self.space.wire.is_some() || self.space.handle.is_some());
         let mut notices = Vec::new();
         for (target, pane) in mux.panes() {
             if pane.widget_sources.is_empty() {
                 continue;
             }
             let notify = matches!(pane.component_name(), Some("notifications" | "activity"));
-            redraw |= pane
-                .widget_sources
-                .iter()
-                .any(|name| widgets.named(name).is_some_and(|w| w.point.is_none()));
+            redraw |= geometry;
             for &(id, changed) in &updates {
                 let Some(widget) = widgets.get(id) else {
                     continue;
@@ -193,19 +226,7 @@ impl State {
     ) -> Option<&'static str> {
         let pane = self.multiplexer.as_ref()?.pane(target)?;
         let widget = self.space.widgets.get(id)?;
-        if !pane.is_open()
-            || pane.remote().is_some()
-            || self.closing_panes.contains(&target)
-            || widget
-                .item
-                .owner
-                .as_deref()
-                .is_some_and(|s| s == target.external())
-        {
-            return None;
-        }
-        if matches!(pane.component_name(), Some("notifications" | "activity"))
-            && widget.item.name.starts_with("notifications")
+        if !pane.is_open() || self.closing_panes.contains(&target) || !widget.accepts(target, pane)
         {
             return None;
         }
@@ -293,6 +314,26 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_and_disappearing_items_preserve_the_other_connections() {
+        let mut widgets = Widgets::default();
+        let item = |name: &str| Widget {
+            name: name.into(),
+            range: Some([10, 20]),
+            ..Default::default()
+        };
+        widgets.replace(vec![item("battery"), item("clock")]);
+        let next = vec![item("activity"), item("battery"), item("clock")];
+        assert!(widgets.moved(&next));
+        assert_eq!(widgets.replace(next), [(3, false)]);
+        assert_eq!(widgets.named("clock").unwrap().id, 2);
+        assert!(widgets.replace(vec![item("clock")]).is_empty());
+        assert!(!widgets.moved(&[item("clock")]));
+        assert!(widgets.get(1).is_none());
+        assert_eq!(widgets.named("clock").unwrap().id, 2);
+    }
+
     #[test]
     fn only_a_changed_reading_triggers_a_signal() {
         let mut widgets = Widgets::default();
@@ -310,7 +351,8 @@ mod tests {
         battery.value["percent"] = 51.into();
         assert_eq!(widgets.replace(vec![battery.clone()]), [(1, true)]);
         assert!(widgets.replace(vec![battery.clone()]).is_empty());
-        widgets.clear();
+        assert!(widgets.moved(&[]));
+        widgets.replace(vec![]);
         assert_eq!(widgets.replace(vec![battery]), [(2, false)]);
     }
 }
