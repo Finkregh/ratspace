@@ -17,7 +17,10 @@ Type `firefox` in a terminal. The browser takes over that pane and the shell sta
 
 ## Arrange panes
 
-Press <kbd>Super</kbd>+<kbd>N</kbd> to split the current pane and open a terminal in the same directory. Add <kbd>Shift</kbd> to start in your home directory.
+Split the current pane and choose where the new terminal starts.
+
+- <kbd>Super</kbd>+<kbd>N</kbd> opens it in the current directory.
+- <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> opens it in your home directory (`~`).
 
 In the multiplexer, press <kbd>Super</kbd>+<kbd>&#92;</kbd> to cycle through Split, Master stack, Grid and Scrolling. Press <kbd>Super</kbd>+<kbd>F</kbd> to float a pane above the tiles or return it to the layout.
 

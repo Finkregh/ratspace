@@ -6,8 +6,10 @@ Hold <kbd>Super</kbd> with the keys below unless the table shows the full shortc
 
 | Key | Action |
 | --- | --- |
-| <kbd>N</kbd> or <kbd>Enter</kbd> | Open a terminal in the current tab. On the welcome screen, <kbd>Enter</kbd> alone works too. |
-| <kbd>Ctrl</kbd> + <kbd>N</kbd> | Open a shell in the [focused remote pane's directory](remotes.md#import-into-your-current-desktop). Add <kbd>Shift</kbd> for the remote home directory. |
+| <kbd>N</kbd> or <kbd>Enter</kbd> | Open a terminal in the current directory. On the welcome screen, <kbd>Enter</kbd> alone works too. |
+| <kbd>Shift</kbd> + <kbd>N</kbd> | Open a terminal in your home directory (`~`) |
+| <kbd>Ctrl</kbd> + <kbd>N</kbd> | Open a shell in the [focused remote pane's directory](remotes.md#import-into-your-current-desktop) |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd> | Open a shell in your home directory on that remote |
 | <kbd>Q</kbd> or <kbd>Shift</kbd> + <kbd>Q</kbd> | Close the pane |
 | <kbd>H</kbd> / <kbd>L</kbd> | Previous or next pane. In Space, cycle across tabs. |
 | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Focus the pane in that direction. In Space, pan the view. |
@@ -24,12 +26,12 @@ Hold <kbd>Super</kbd> with the keys below unless the table shows the full shortc
 | --- | --- |
 | <kbd>[</kbd> / <kbd>]</kbd> | Previous or next tab |
 | <kbd>P</kbd> | [Pin or unpin a pane across tabs](using-ratspace.md#sticky-panes) |
-| <kbd>T</kbd> / <kbd>X</kbd> | Open or close a tab |
+| <kbd>T</kbd> | Open a tab in the current directory |
+| <kbd>Shift</kbd> + <kbd>T</kbd> | Open a tab in your home directory (`~`) |
+| <kbd>X</kbd> | Close the current tab |
 | <kbd>1</kbd> to <kbd>9</kbd>, <kbd>0</kbd> | Switch to tabs 1 through 10 or create an empty tab |
 | <kbd>Ctrl</kbd> + <kbd>1</kbd> to <kbd>9</kbd>, <kbd>0</kbd> | Switch to tabs 11 through 20 or create an empty tab |
 | <kbd>Shift</kbd> + <kbd>1</kbd> to <kbd>9</kbd>, <kbd>0</kbd> | Move the pane to a tab (1 through 10) and follow it |
-
-New panes and tabs inherit the current directory. Add <kbd>Shift</kbd> to <kbd>Super</kbd>+<kbd>N</kbd> or <kbd>Super</kbd>+<kbd>T</kbd> to start in your home directory.
 
 ## Space
 
