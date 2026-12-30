@@ -257,7 +257,7 @@ impl State {
                         }
                         server::Transport::Notifications(settings) => {
                             state.configure_notifications(settings);
-                            Ok(json!(settings))
+                            Ok(json!(state.inbox.settings))
                         }
                         server::Transport::Reload(config) => {
                             let Some(handle) = handle.upgrade() else {

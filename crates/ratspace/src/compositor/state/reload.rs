@@ -183,6 +183,7 @@ impl State {
             // restores the correct grid even if the font changed too.
             self.finish_space_animations()?;
         }
+        self.alerts.stop();
         self.inbox.configure(config.notifications);
         if renderer_changed || bar_changed {
             self.resize_terminal()?;

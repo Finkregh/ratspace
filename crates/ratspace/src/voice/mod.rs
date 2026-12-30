@@ -73,7 +73,7 @@ pub(crate) enum Update {
     Finished(Result<String>),
 }
 
-pub(crate) struct Task(Sender<()>);
+pub(crate) struct Task(Sender<()>, std::thread::JoinHandle<()>);
 
 impl Task {
     /// Dropping the handle cancels the recording and any in-flight recognition.
@@ -93,19 +93,32 @@ impl Task {
         text: String,
         send: impl Fn(Update) + Send + 'static,
     ) -> Result<Self> {
+        Self::play(command, text.into_bytes(), move |result| {
+            send(Update::Finished(result))
+        })
+    }
+
+    pub fn play(
+        command: Vec<String>,
+        input: Vec<u8>,
+        done: impl Fn(Result<String>) + Send + 'static,
+    ) -> Result<Self> {
         Self::spawn(move |rx| {
-            let result =
-                Filter::new(&command, text.into_bytes(), false).and_then(|job| finish(job, &rx));
-            send(Update::Finished(result));
+            let result = Filter::new(&command, input, false).and_then(|job| finish(job, &rx));
+            done(result);
         })
     }
 
     fn spawn(work: impl FnOnce(Receiver<()>) + Send + 'static) -> Result<Self> {
         let (tx, rx) = mpsc::channel();
-        std::thread::Builder::new()
+        let worker = std::thread::Builder::new()
             .name("voice".into())
             .spawn(move || work(rx))?;
-        Ok(Self(tx))
+        Ok(Self(tx, worker))
+    }
+
+    pub fn finished(&self) -> bool {
+        self.1.is_finished()
     }
 
     pub fn stop(&self) {

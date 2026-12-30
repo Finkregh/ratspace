@@ -113,11 +113,18 @@ impl State {
     }
 
     pub(super) fn configure_notifications(&mut self, settings: NotificationConfig) {
+        self.alerts.stop();
         self.inbox.configure(settings);
         self.notifications_changed();
     }
 
     pub(super) fn notifications_changed(&mut self) {
+        let audible = !self.detached() && !self.locked() && self.dictation.is_none();
+        if let Some((settings, notice)) = self.inbox.take_sound()
+            && audible
+        {
+            self.alerts.notify(settings, &self.voice.reader, notice);
+        }
         self.refresh_notice_feeds();
         if let Some(mux) = &mut self.multiplexer {
             for pane in mux

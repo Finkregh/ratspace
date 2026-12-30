@@ -96,6 +96,8 @@ position = "center" # ASCII logo: center, top, bottom, top-left, top-right, bott
 
 [notifications]
 enabled = true
+sound = "space" # space, voice (uses voice.reader), file or off
+sound_file = "" # e.g. "~/Sounds/ping.ogg" when sound = "file"
 position = "top-right" # top-left, top-right, bottom-left or bottom-right
 timeout = 5 # seconds
 font_size = 26 # pixels

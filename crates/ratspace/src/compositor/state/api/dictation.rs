@@ -123,6 +123,7 @@ impl State {
 
     pub(in crate::compositor::state) fn silence_voice(&mut self) {
         use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        self.alerts.stop();
         self.cancel_dictation();
         if let Some(mux) = &self.multiplexer {
             for (_, pane) in mux.panes() {
@@ -171,6 +172,7 @@ impl State {
         let (tx, updates) = self.host.output_channel(8);
         let config = self.voice.clone();
         let language = config.languages[0].clone();
+        self.alerts.stop();
         let task = Task::record(config, language, move |event| {
             let _ = tx.send(event);
         })?;

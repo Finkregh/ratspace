@@ -182,6 +182,7 @@ impl State {
             .map_err(|e| anyhow!("watch viewer input: {e:?}"))?;
         self.update_widgets(vec![]);
         self.status_provider = self.start_status(handle);
+        self.alerts.focus(true);
         self.attachment = Some(Attachment {
             socket,
             buttons: HashSet::new(),

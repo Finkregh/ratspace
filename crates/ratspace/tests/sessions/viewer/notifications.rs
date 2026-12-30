@@ -382,6 +382,43 @@ fn existing_daemon_is_never_replaced() {
 }
 
 #[test]
+fn spoken_notifications_follow_display_focus_and_skip_replacements() {
+    let home = Home::new();
+    let Some((_bus, conn)) = bus(&home) else {
+        return;
+    };
+    home.config(
+        r#"
+        notifications.sound = "voice"
+        voice.reader = ["sh", "-c", 'cat >> "$HOME/spoken"']
+    "#,
+    );
+    let info = home.run(&["open", "work"]);
+    let viewer = attach_tty(&info);
+    let proxy = Proxy::new(&conn, NAME, PATH, NAME).unwrap();
+    until(|| {
+        proxy
+            .call::<_, _, Vec<String>>("GetCapabilities", &())
+            .is_ok()
+    });
+    let id = notify(&proxy, 0, "One", 0);
+    let spoken = || std::fs::read_to_string(home.0.path().join("spoken")).unwrap_or_default();
+    until(|| spoken() == "New message. One");
+    std::thread::sleep(Duration::from_millis(850));
+    assert_eq!(notify(&proxy, id, "Revision", 0), id);
+    viewer.send(json!({"Focus":false}));
+    viewer.send(json!("Ready"));
+    assert!(viewer.receive().0["Frame"].is_object());
+    notify(&proxy, 0, "Private", 0);
+    viewer.send(json!({"Focus":true}));
+    viewer.send(json!("Ready"));
+    assert!(viewer.receive().0["Frame"].is_object());
+    notify(&proxy, 0, "Two", 0);
+    until(|| spoken().ends_with("Two"));
+    assert_eq!(spoken(), "New message. OneNew message. Two");
+}
+
+#[test]
 fn settings_apply_live_and_survive_a_reload() {
     let home = Home::new();
     home.config("# keep this\n[bar]\ncommand = []\n[notifications]\nmargin = 16 # pixels\n");
@@ -442,6 +479,25 @@ fn settings_apply_live_and_survive_a_reload() {
     assert_eq!(settings()["enabled"], false);
     assert_eq!(settings()["font_size"], 27);
     assert_eq!(list(&info)[0]["summary"], "Config reloaded");
+    assert_eq!(settings()["sound"], "space");
+    key("s");
+    until(|| text().contains("Notification settings"));
+    for _ in 0..7 {
+        key("Down");
+    }
+    key("Right");
+    until(|| text().contains("voice"));
+    key("Right");
+    key("e");
+    until(|| text().contains("set path"));
+    for k in ["~", "/", "a", "Space", "b", ".", "w", "a", "v"] {
+        key(k);
+    }
+    key("Enter");
+    key("Enter");
+    until(|| settings()["sound"] == "file");
+    home.run(&["reload"]);
+    assert_eq!(settings()["sound_file"], "~/a b.wav");
 }
 
 #[test]

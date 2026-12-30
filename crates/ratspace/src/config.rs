@@ -10,7 +10,7 @@ pub(crate) use components::{Components, Placement, RemoteRead, registered_id};
 pub(crate) mod editor;
 mod load;
 mod notifications;
-pub(crate) use notifications::{Corner, NotificationConfig};
+pub(crate) use notifications::{Corner, NotificationConfig, Sound};
 
 pub(crate) use animations::{Animations, TransferStyle};
 

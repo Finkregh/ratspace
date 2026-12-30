@@ -167,6 +167,7 @@ pub(crate) struct State {
     /// Associates each application window with the pane active when it opened.
     window_panes: Vec<(WlSurface, PaneId)>,
     api: api::WorkspaceApi,
+    alerts: crate::notifications::audio::Alerts,
     inbox: crate::notifications::Inbox,
     notification_requests: Option<channel::SyncSender<crate::notifications::bus::Request>>,
     xwayland: Option<xwayland::XWayland>,
@@ -507,7 +508,8 @@ impl State {
             desktop: Space::default(),
             window_panes: Vec::new(),
             api: api::WorkspaceApi::default(),
-            inbox: crate::notifications::Inbox::new(config.notifications),
+            alerts: Default::default(),
+            inbox: crate::notifications::Inbox::new(config.notifications.clone()),
             notification_requests: None,
             xwayland: None,
             checkpoints: None,

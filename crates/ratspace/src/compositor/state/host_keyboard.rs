@@ -20,6 +20,7 @@ use wayland_client::{
 
 impl State {
     pub(crate) fn host_focus(&mut self, focused: bool) {
+        self.alerts.focus(focused);
         if !focused {
             self.silence_voice();
             self.locker.clear_password();

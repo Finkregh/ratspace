@@ -170,6 +170,7 @@ pub(super) fn choices(section: &str, key: &str) -> Vec<String> {
             "bottom",
             "bottom-left",
         ],
+        ("notifications", "sound") => &["space", "voice", "file", "off"],
         ("notifications", "position") => &["top-left", "top-right", "bottom-right", "bottom-left"],
         ("bar", "position") => &["top", "bottom"],
         ("bar", "visibility") => &["always", "auto", "leader", "hidden"],

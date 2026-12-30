@@ -118,7 +118,7 @@ impl State {
 
     pub(crate) fn notification_overlays(&self) -> impl Iterator<Item = Overlay<'_>> {
         let now = Instant::now();
-        let settings = self.inbox.settings;
+        let settings = &self.inbox.settings;
         let margin = i32::from(settings.margin);
         let top = settings.position.top();
         let right = settings.position.right();
