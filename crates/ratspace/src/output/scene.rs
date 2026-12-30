@@ -268,6 +268,18 @@ where
         }
     }
     if let Some((pixels, rect)) = map {
+        elements.extend(
+            state
+                .minimap_windows(renderer, scale, opacity)
+                .into_iter()
+                .map(|element| {
+                    OutputElement::Window(RelocateRenderElement::from_element(
+                        element,
+                        (0, 0),
+                        Relocate::Relative,
+                    ))
+                }),
+        );
         elements.push(OutputElement::Terminal(
             MemoryRenderBufferRenderElement::from_buffer(
                 renderer,

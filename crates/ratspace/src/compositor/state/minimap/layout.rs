@@ -1,6 +1,6 @@
 //! Project terminal cells into physical bar pixels, preserving the cell aspect ratio.
 use super::super::{BarPosition, space::Target};
-use super::{Pixels, Point, Scene, State, Tab, Tile};
+use super::{Pixels, Point, Preview, Scene, State, Tab, Tile};
 use std::time::Instant;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -228,19 +228,30 @@ impl State {
         let muted = spacebar::rgb(&cfg.theme.muted).ok()?;
         let tiles = panes
             .into_iter()
-            .map(|(tab, pane, area)| {
-                let color = mux
-                    .pane(pane)
-                    .and_then(|p| p.remote())
+            .filter_map(|(tab, pane, area)| {
+                let source = mux.pane(pane)?;
+                let preview = if self.visible_app(pane).is_some() {
+                    Preview::Window
+                } else if let Some(terminal) = source.terminal() {
+                    Preview::Terminal {
+                        revision: terminal.revision,
+                        scroll: terminal.scroll_offset(),
+                    }
+                } else {
+                    Preview::Component(source.component_revision())
+                };
+                let color = source
+                    .remote()
                     .filter(|_| cfg.tabs.remote_colors)
                     .map_or(muted, |remote| remote.profile.color.rgb());
-                Tile {
+                Some(Tile {
+                    preview,
                     tab,
                     pane,
                     rect: projection.project(area),
                     color,
                     active: tab == active && pane == mux.active_pane_id(),
-                }
+                })
             })
             .collect();
         Some(Scene {

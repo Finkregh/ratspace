@@ -2372,6 +2372,55 @@ fn spacebar_hover_shows_a_calendar_without_resizing_the_desktop() {
 }
 
 #[test]
+fn spacebar_minimap_previews_hidden_apps_and_live_terminal_output() {
+    use std::os::unix::fs::FileExt;
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nspacebar.theme.stars = false");
+    let info = home.run(&["open", "work"]);
+    let peer = Viewer::connect(&info);
+    assert_eq!(peer.receive().0, json!({"Hello":1}));
+    peer.send(json!({"Resize":{"width":1280,"height":720,"scale":1.0}}));
+    let file = peer.receive().1.unwrap();
+    let preview_has = |rgb: [u8; 3]| {
+        peer.send(json!("Ready"));
+        while !peer.receive().0["Frame"].is_object() {}
+        let mut pixels = [0; 1280 * 4];
+        file.read_exact_at(&mut pixels, 1280 * 75 * 4).unwrap();
+        pixels.as_chunks::<4>().0[480..640]
+            .iter()
+            .filter(|p| p[..3] == rgb)
+            .count()
+            > 25
+    };
+    client::exercise_with_buffer(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        (64, 64),
+        |_| {
+            peer.shortcut(28, false); // Show tab two, leaving the black app on tab one.
+            until(|| home.run(&["tab", "list"])[1]["focused"] == true);
+            peer.key(SUPER_L, true);
+            until(|| preview_has([0, 0, 0]));
+            peer.key(SUPER_L, false);
+            peer.shortcut(10, false);
+            until(|| home.run(&["app", "list"])[0]["focused"] == true);
+            peer.shortcut(25, false); // Close only the app.
+        },
+    );
+    until(|| home.run(&["app", "list"]) == json!([]));
+    peer.shortcut(11, false);
+    until(|| home.run(&["tab", "list"])[1]["focused"] == true);
+    peer.key(SUPER_L, true);
+    // The second update has no focus, geometry or leader changes to invalidate the map.
+    for [r, g, b] in [[82, 41, 215], [12, 204, 123]] {
+        let paint = format!(r"printf '\033[48;2;{r};{g};{b}m\033[2J'");
+        home.run(&["send", "-b", "pane-1", "--submit", &paint]);
+        until(|| preview_has([r, g, b]));
+    }
+    peer.key(SUPER_L, false);
+    until(|| !preview_has([12, 204, 123]));
+}
+
+#[test]
 fn spacebar_minimap_navigates_without_resizing_the_desktop() {
     use std::os::unix::fs::FileExt;
     let home = Home::new();

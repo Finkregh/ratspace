@@ -297,7 +297,7 @@ pub(super) struct TerminalRenderer {
     status_widths: Vec<StatusWidth>,
     status_colors: StatusColors,
     cells: RatatuiBuffer,
-    palette: Palette,
+    pub(super) palette: Palette,
     ui: UiPalette,
     bar: BarPalette,
     pane_style: PaneStyle,

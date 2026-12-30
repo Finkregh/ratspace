@@ -3,6 +3,7 @@
 mod draw;
 mod input;
 mod layout;
+mod windows;
 
 use layout::Projection;
 
@@ -17,6 +18,15 @@ type Pixels = Rectangle<i32, Physical>;
 type Color = [u8; 3];
 type Point = (f64, f64);
 
+// Only cell-backed panes need a new map texture when their contents change.
+// Wayland windows are composited directly from their latest surface buffers.
+#[derive(Clone, Copy, PartialEq)]
+enum Preview {
+    Window,
+    Terminal { revision: u64, scroll: usize },
+    Component(u64),
+}
+
 #[derive(PartialEq)]
 struct Tile {
     pane: PaneId,
@@ -24,6 +34,18 @@ struct Tile {
     rect: Pixels,
     color: Color,
     active: bool,
+    preview: Preview,
+}
+
+impl Tile {
+    fn interior(&self, unit: i32) -> Option<Pixels> {
+        let mut r = self.rect;
+        r.loc.x += unit;
+        r.loc.y += unit;
+        r.size.w -= 2 * unit;
+        r.size.h -= 2 * unit;
+        (r.size.w > 0 && r.size.h > 0).then_some(r)
+    }
 }
 
 #[derive(PartialEq)]
@@ -70,7 +92,7 @@ impl State {
             }
             return;
         }
-        // An idle map only needs to pick up background layout changes. Follow
+        // Throttle pane previews while the camera is stationary. Follow
         // motion at frame rate, including keyboard camera moves and zoom.
         if let Some(map) = &self.minimap
             && map.drag.is_none()
@@ -90,13 +112,22 @@ impl State {
             }
             return;
         };
+        let mut changed = Vec::new();
         if let Some(map) = &mut self.minimap {
-            // Moving the viewport updates four solid edges. Reuse the much
-            // larger background texture until the pane geometry changes.
+            // The viewport has its own layer. Compare layout separately from
+            // content so one busy terminal only damages its own thumbnail.
             let moved = map.scene.viewport != scene.viewport;
             map.scene.viewport = scene.viewport;
             map.checked = now;
-            if map.scene == scene {
+            for (i, (old, new)) in map.scene.tiles.iter_mut().zip(&scene.tiles).enumerate() {
+                if old.preview != new.preview {
+                    old.preview = new.preview;
+                    changed.push(i);
+                }
+            }
+            if map.scene != scene {
+                changed.clear(); // Full repaint for a layout change.
+            } else if changed.is_empty() {
                 if moved {
                     self.request_redraw();
                 }
@@ -124,7 +155,7 @@ impl State {
                 }
             }
         };
-        map.paint(self.bar.panel.as_ref().unwrap());
+        map.paint(self, self.bar.panel.as_ref().unwrap(), &changed);
         self.minimap = Some(map);
         self.request_redraw();
     }

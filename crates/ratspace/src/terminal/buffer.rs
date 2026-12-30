@@ -106,7 +106,7 @@ pub(crate) fn render_clipped(
     }
 }
 
-fn cell_style(attributes: Attributes, reverse_video: bool) -> Style {
+pub(crate) fn cell_style(attributes: Attributes, reverse_video: bool) -> Style {
     let style = Style::default()
         .fg(color(attributes.foreground()))
         .bg(color(attributes.background()));

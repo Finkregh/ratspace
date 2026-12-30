@@ -1,4 +1,6 @@
-use super::{Color, Minimap, Pixels};
+mod preview;
+
+use super::{Color, Minimap, Pixels, Preview, State};
 use smithay::utils::Rectangle;
 
 struct Canvas<'a> {
@@ -22,17 +24,6 @@ impl Canvas<'_> {
                 .0
                 .fill(pixel);
         }
-    }
-
-    fn outline(&mut self, rect: Pixels, thickness: i32, color: Color) {
-        let x = rect.loc.x;
-        let y = rect.loc.y;
-        let w = rect.size.w;
-        let h = rect.size.h;
-        self.fill(x, y, w, thickness, color);
-        self.fill(x, y + h - thickness, w, thickness, color);
-        self.fill(x, y, thickness, h, color);
-        self.fill(x + w - thickness, y, thickness, h, color);
     }
 
     // Tiny tab labels stay legible without another font atlas on the host.
@@ -77,7 +68,7 @@ fn blend(a: Color, b: Color, percent: u16) -> Color {
 }
 
 impl Minimap {
-    pub(super) fn paint(&mut self, cfg: &spacebar::Settings) {
+    pub(super) fn paint(&mut self, state: &State, cfg: &spacebar::Settings, changed: &[usize]) {
         let scene = &self.scene;
         let (width, height) = (scene.frame.size.w, scene.frame.size.h);
         let unit = scene.unit;
@@ -86,17 +77,56 @@ impl Minimap {
         let muted = spacebar::rgb(&a.muted).expect("validated panel color");
         let accent = spacebar::rgb(&a.accent).expect("validated panel color");
         let _ = self.pixels.render().draw(|bytes| {
-            bytes.fill(0);
+            let full = changed.is_empty();
+            if full {
+                bytes.fill(0);
+            }
+            let mut damage: Vec<Pixels> = Vec::new();
+            let bounds = Pixels::from_size(scene.frame.size);
             let mut canvas = Canvas {
                 bytes,
                 width,
                 height,
             };
-            for tile in &scene.tiles {
+            for (i, tile) in scene.tiles.iter().enumerate() {
                 let r = tile.rect;
-                let fill = blend(bg, tile.color, if tile.active { 36 } else { 12 });
-                canvas.fill(r.loc.x, r.loc.y, r.size.w, r.size.h, fill);
-                canvas.outline(r, unit, tile.color);
+                let Some(clip) = r.intersection(bounds) else {
+                    continue;
+                };
+                if !full {
+                    // Repaint any higher tile covering the changed pixels.
+                    if changed.binary_search(&i).is_err()
+                        && !damage.iter().any(|d| d.overlaps(clip))
+                    {
+                        continue;
+                    }
+                    damage.push(clip);
+                }
+                let border = if tile.active {
+                    blend(tile.color, [255; 3], 40)
+                } else {
+                    tile.color
+                };
+                canvas.fill(r.loc.x, r.loc.y, r.size.w, r.size.h, border);
+                if tile.preview != Preview::Window
+                    && let Some(inner) = tile.interior(unit)
+                    && let Some(pane) = state.multiplexer.as_ref().and_then(|m| m.pane(tile.pane))
+                    && let Some(renderer) = &state.terminal_renderer
+                {
+                    canvas.preview(inner, pane, &renderer.palette);
+                } else if let Some(inner) = tile.interior(unit) {
+                    canvas.fill(inner.loc.x, inner.loc.y, inner.size.w, inner.size.h, bg);
+                }
+            }
+            if !full {
+                return Ok::<_, std::convert::Infallible>(
+                    damage
+                        .into_iter()
+                        .map(|r| {
+                            Rectangle::new((r.loc.x, r.loc.y).into(), (r.size.w, r.size.h).into())
+                        })
+                        .collect(),
+                );
             }
             for (i, tab) in scene.tabs.iter().enumerate() {
                 let Some(x) = tab.center else { continue };

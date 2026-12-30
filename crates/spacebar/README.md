@@ -4,7 +4,7 @@ A single-line status bar for Wayland compositors with layer-shell support. Ratsp
 
 Click a tab or scroll over the numbers to switch tabs. Tiny rectangles show how the panes are arranged. Click the session name or a remote to open its component. The clock stays put. Each remote appears once beside the session name. Its miniature panes and live summaries use its planet color.
 
-In Ratspace, hold the leader to see a map of your panes. Click a miniature to focus it or drag across tabs to switch. In Space, the map follows your actual layout. Click open space to jump there or drag the yellow viewport to pan. Set `minimap = false` under `[spacebar.tabs]` to disable the map.
+In Ratspace, hold the leader to see pixelated previews of your terminals, components and graphical apps on the minimap. Click a miniature to focus it or drag across tabs to switch. In Space, the map follows your actual layout. Click open space to jump there or drag the yellow viewport to pan. Set `minimap = false` under `[spacebar.tabs]` to disable the map.
 
 `activity` shows the current task or percentage. Requests for input take priority. Click the text to focus the pane. When a job finishes, the task clears and Notifications handles the result.
 
