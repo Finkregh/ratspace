@@ -6,7 +6,11 @@ use super::{
     State,
     compositor_input::{self, SystemBinding},
 };
-use smithay::backend::input::Keycode;
+use crate::multiplexer::MultiplexerAction;
+use smithay::{
+    backend::input::Keycode,
+    input::keyboard::{Keysym, ModifiersState},
+};
 use std::{
     process::Command,
     sync::{
@@ -70,6 +74,26 @@ impl SystemKeys {
 }
 
 impl State {
+    pub(super) fn lock_shortcut(&self, mods: &ModifiersState, sym: Option<Keysym>) -> bool {
+        let held = compositor_input::held_modifiers(mods);
+        self.bindings.multiplexer.keys.iter().any(|b| {
+            b.action == MultiplexerAction::LockScreen
+                && b.modifiers == held
+                && sym.and_then(compositor_input::crossterm_key) == Some(b.key)
+        })
+    }
+
+    #[cfg(not(feature = "lock"))]
+    pub(crate) fn locked(&self) -> bool {
+        false
+    }
+
+    #[cfg(not(feature = "lock"))]
+    pub(super) fn lock_screen(&mut self, _after_lock: Option<Arc<[String]>>) {
+        // Never run a lock-required command (such as suspend) without a lock.
+        eprintln!("ratspace: screen locking requires the `lock` build feature");
+    }
+
     pub(super) fn system_key(&mut self, key: Keycode, index: usize) {
         if self.system_keys.held.contains(&key) {
             return;
@@ -78,9 +102,7 @@ impl State {
         self.system_keys.cancel_repeat();
         let binding = &self.bindings.system[index];
         if binding.lock {
-            let args = binding.command.clone();
-            self.lock_screen();
-            self.locker.after_lock(args);
+            self.lock_screen(Some(binding.command.clone()));
         } else {
             self.system_keys.run(binding);
             if binding.repeat && self.keyboard_repeat_rate > 0 {

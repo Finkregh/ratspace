@@ -159,6 +159,7 @@ impl WinitOutput {
                 backend.window().request_redraw();
             }
             WinitEvent::Input(event) => {
+                #[cfg(feature = "lock")]
                 if state.intercept_locked_input(&event) {
                     return;
                 }
@@ -232,6 +233,7 @@ impl WinitOutput {
             backend
                 .submit(Some(&damage))
                 .context("submit Winit frame")?;
+            #[cfg(feature = "lock")]
             state.lock_frame_presented();
         }
 

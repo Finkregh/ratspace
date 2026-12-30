@@ -348,6 +348,7 @@ impl TtyOutput {
                             return;
                         }
                         match backend.drm_output.frame_submitted() {
+                            #[cfg(feature = "lock")]
                             Ok(Some(true)) => state.lock_frame_presented(),
                             Ok(_) => {}
                             Err(error) => {

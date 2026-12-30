@@ -24,10 +24,13 @@ fn every_shipped_setting_is_reachable() {
                 };
                 visit(child, &path, doc);
             } else {
-                assert!(
-                    TABS.iter()
-                        .flat_map(|(_, groups)| groups.iter())
-                        .any(|(_, path)| *path == section),
+                let visible = TABS
+                    .iter()
+                    .flat_map(|(_, groups)| groups.iter())
+                    .any(|(_, path)| *path == section);
+                assert_eq!(
+                    visible,
+                    section != "spacelock" || cfg!(feature = "lock"),
                     "{section}"
                 );
                 assert!(
@@ -60,7 +63,7 @@ fn presets_validate_and_ratspace_restores_exact_colors() {
 fn saves_preserve_comments_sparse_overrides_and_each_previous_revision() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("ratspace.toml");
-    let original = "# my desktop\n[font]\nsize = 19 # keep this\n[other]\nkey = 'test'\n";
+    let original = "# my desktop\n[font]\nsize = 19 # keep this\n[spacelock]\nidle_seconds = 42\n[other]\nkey = 'test'\n";
     fs::write(&path, original).unwrap();
     let mut doc = Document::read(path.clone(), Some((path.clone(), original.into()))).unwrap();
     set(&mut doc.draft, "font", "size", Some(Value::from(20))).unwrap();
@@ -446,6 +449,7 @@ fn numeric_values_and_comments_have_separate_cells_and_colors() {
     assert_eq!(app.value().as_float(), Some(-0.5));
 }
 
+#[cfg(feature = "lock")]
 #[test]
 fn screen_lock_position_cycles_through_the_supported_anchors() {
     let mut app = editor();
@@ -467,6 +471,7 @@ fn screen_lock_position_cycles_through_the_supported_anchors() {
     }
 }
 
+#[cfg(feature = "lock")]
 #[test]
 fn lock_effect_settings_accept_names_or_nonempty_lists() {
     let parse = |s: &str| toml::from_str::<spacelock::Config>(s);
@@ -486,6 +491,7 @@ fn lock_effect_settings_accept_names_or_nonempty_lists() {
     }
 }
 
+#[cfg(feature = "lock")]
 #[test]
 fn effect_checklists_preview_cancel_apply_and_undo_as_one_edit() {
     let mut app = editor();
@@ -521,6 +527,7 @@ fn effect_checklists_preview_cancel_apply_and_undo_as_one_edit() {
     assert_eq!(app.value().as_str(), Some("random"));
 }
 
+#[cfg(feature = "lock")]
 #[test]
 fn shader_checklist_fits_small_windows_and_accepts_mouse_input() {
     use crossterm::event::{MouseButton, MouseEventKind};
@@ -561,6 +568,7 @@ fn shader_checklist_fits_small_windows_and_accepts_mouse_input() {
     assert!(app.effects.is_none());
 }
 
+#[cfg(feature = "lock")]
 #[test]
 fn saving_inside_a_lock_checklist_keeps_favorites_and_comments() {
     let dir = tempfile::tempdir().unwrap();

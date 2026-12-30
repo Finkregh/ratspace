@@ -203,6 +203,7 @@ impl State {
         self.request_redraw();
     }
 
+    #[cfg(feature = "lock")]
     pub(in crate::compositor::state) fn resume_view(&mut self) {
         if self
             .viewer
@@ -351,6 +352,7 @@ impl State {
         let mut vt = None;
         let mut lock = false;
         let mut system = None;
+        #[cfg(feature = "lock")]
         let was_locked = self.locked();
         keyboard.input::<(), _>(
             self,
@@ -360,6 +362,7 @@ impl State {
             time,
             |desktop, mods, sym| {
                 if state == KeyState::Pressed {
+                    #[cfg(feature = "lock")]
                     if was_locked {
                         desktop.lock_key(sym.modified_sym());
                         return FilterResult::Intercept(());
@@ -380,14 +383,15 @@ impl State {
             },
         );
         let consumed = state == KeyState::Released && self.system_keys.release(key);
-        if was_locked
-            || self.locker.suppress_release(key) && state == KeyState::Released
-            || consumed
-        {
+        #[cfg(feature = "lock")]
+        if was_locked || self.locker.suppress_release(key) && state == KeyState::Released {
+            return None;
+        }
+        if consumed {
             return None;
         }
         if lock {
-            self.lock_screen();
+            self.lock_screen(None);
             return None;
         }
         if let Some(index) = system {

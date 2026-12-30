@@ -27,6 +27,24 @@ impl Reload {
 }
 
 impl State {
+    pub(super) fn reload_display_settings(&mut self) -> Result<()> {
+        let config = crate::Config::load()?;
+        let bindings = compositor_input::Bindings::resolve(&config.bindings)?;
+        if let Some(reload) = &self.tty_pointer {
+            reload(&config.pointer)?;
+        }
+        self.reload_keymap(&config.keyboard)?;
+        self.system_keys.cancel_repeat();
+        self.keyboard_repeat_rate = config.keyboard.repeat_rate.max(0);
+        self.keyboard_repeat_delay =
+            Duration::from_millis(config.keyboard.repeat_delay.max(0) as u64);
+        self.bindings = bindings;
+        #[cfg(feature = "lock")]
+        self.locker.configure(config.spacelock)?;
+        self.request_redraw();
+        Ok(())
+    }
+
     // The viewer resolves passwords locally, using the same keymap as the session.
     pub(super) fn reload_keymap(&mut self, settings: &crate::config::KeyboardConfig) -> Result<()> {
         // A new keymap resets Caps Lock, so skip it on unrelated edits.
@@ -50,6 +68,7 @@ impl State {
             mods.caps_lock = locks.caps_lock;
             mods.num_lock = locks.num_lock;
             keyboard.set_modifier_state(mods);
+            #[cfg(feature = "lock")]
             self.locker.clear_password();
             self.sync_client_modifiers();
         }

@@ -8,7 +8,14 @@ use ratatui::{
     style::{Color, Style},
 };
 
-pub(crate) use spacelock::LOGO;
+pub(crate) const LOGO: [&str; 6] = [
+    r"               __",
+    r"   _________ _/ /__________  ____ _________",
+    r"  / ___/ __ `/ __/ ___/ __ \/ __ `/ ___/ _ \",
+    r" / /  / /_/ / /_(__  ) /_/ / /_/ / /__/  __/",
+    r"/_/   \__,_/\__/____/ .___/\__,_/\___/\___/",
+    r"                   /_/",
+];
 
 /// Draw stars in world coordinates, including their individual lifetimes.
 #[optimize(speed)]

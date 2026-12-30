@@ -211,6 +211,7 @@ impl Editor {
     }
 
     fn refresh(&mut self) {
+        #[cfg(feature = "lock")]
         self.refresh_lock();
         let selected = self.name().to_owned();
         self.fields = sections::fields(&self.doc, self.section());
@@ -228,6 +229,7 @@ impl Editor {
     }
 
     fn select(&mut self, tab: usize, group: usize) -> Result<()> {
+        #[cfg(feature = "lock")]
         if TABS[tab]
             .1
             .get(group)

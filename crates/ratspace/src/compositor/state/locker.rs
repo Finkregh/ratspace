@@ -1,7 +1,7 @@
 //! Local display security boundary. A session (including a remote session)
 //! cannot see password input, set the lock image or authorize an unlock.
-use super::{State, compositor_input};
-use crate::{multiplexer::MultiplexerAction, session::wire::Request};
+use super::State;
+use crate::session::wire::Request;
 use anyhow::{Result, anyhow};
 use rustix::time::{self, ClockId, Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags};
 use smithay::input::keyboard::xkb::compose;
@@ -11,7 +11,7 @@ use smithay::{
         input::{InputBackend, InputEvent, Keycode},
         renderer::element::memory::MemoryRenderBuffer,
     },
-    input::keyboard::{Keysym, ModifiersState},
+    input::keyboard::Keysym,
     reexports::calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic},
     utils::{Rectangle, Transform},
 };
@@ -83,10 +83,9 @@ fn now() -> Duration {
 }
 
 impl Locker {
-    pub(super) fn after_lock(&mut self, args: Arc<[String]>) {
-        if let Some(screen) = &mut self.screen {
-            screen.after_lock = Some(args);
-        }
+    pub(super) fn configure(&mut self, config: Config) -> Result<()> {
+        self.config = config;
+        self.arm()
     }
 
     pub(super) fn new(config: Config) -> Self {
@@ -149,10 +148,10 @@ impl State {
                     let _ = rustix::io::read(&**fd, &mut [0u8; 8]);
                     if !state.locked() {
                         if state.locker.deadline().is_some_and(|due| now() >= due) {
-                            state.lock_screen();
+                            state.lock_screen(None);
                         } else if let Err(e) = state.locker.arm() {
                             eprintln!("spacelock: idle timer: {e}");
-                            state.lock_screen();
+                            state.lock_screen(None);
                         }
                     }
                     Ok(PostAction::Continue)
@@ -164,38 +163,11 @@ impl State {
         self.locker.arm()
     }
 
-    pub(super) fn reload_display_settings(&mut self) -> Result<()> {
-        let config = crate::Config::load()?;
-        let bindings = compositor_input::Bindings::resolve(&config.bindings)?;
-        if let Some(reload) = &self.tty_pointer {
-            reload(&config.pointer)?;
-        }
-        self.reload_keymap(&config.keyboard)?;
-        self.system_keys.cancel_repeat();
-        self.keyboard_repeat_rate = config.keyboard.repeat_rate.max(0);
-        self.keyboard_repeat_delay =
-            Duration::from_millis(config.keyboard.repeat_delay.max(0) as u64);
-        self.bindings = bindings;
-        self.locker.config = config.spacelock;
-        self.locker.arm()?;
-        self.request_redraw();
-        Ok(())
-    }
-
     pub(crate) fn locked(&self) -> bool {
         self.locker.screen.is_some()
     }
 
-    pub(super) fn lock_shortcut(&self, mods: &ModifiersState, sym: Option<Keysym>) -> bool {
-        let held = compositor_input::held_modifiers(mods);
-        self.bindings.multiplexer.keys.iter().any(|b| {
-            b.action == MultiplexerAction::LockScreen
-                && b.modifiers == held
-                && sym.and_then(compositor_input::crossterm_key) == Some(b.key)
-        })
-    }
-
-    pub(super) fn lock_screen(&mut self) {
+    pub(super) fn lock_screen(&mut self, after_lock: Option<Arc<[String]>>) {
         if self.locked() {
             return;
         }
@@ -203,6 +175,7 @@ impl State {
         self.system_keys.cancel_repeat();
         self.cancel_touches();
         let mut screen = Box::new(Screen::new(&self.locker.config, self.output_size));
+        screen.after_lock = after_lock;
         screen.draw(self.output_size);
         self.locker.screen = Some(screen);
         // Release modifiers and pointer grabs in the host, including on an
@@ -255,7 +228,7 @@ impl State {
         if !self.locked() {
             let at = now();
             if self.locker.deadline().is_some_and(|due| at >= due) {
-                self.lock_screen();
+                self.lock_screen(None);
             } else {
                 self.locker.last = at;
             }
@@ -315,6 +288,12 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{compositor::input as compositor_input, multiplexer::MultiplexerAction};
+
+    #[test]
+    fn lock_screen_matches_the_desktop_wordmark() {
+        assert_eq!(spacelock::LOGO, crate::ui::LOGO);
+    }
 
     #[test]
     fn default_lock_shortcut_is_unambiguous_in_space() {

@@ -45,6 +45,7 @@ where
     R::Error: std::error::Error + Send + Sync + 'static,
 {
     let mut elements = Vec::new();
+    #[cfg(feature = "lock")]
     if let Some((pixels, size)) = state.lock_frame() {
         let target = state
             .output_geometry_size(output)

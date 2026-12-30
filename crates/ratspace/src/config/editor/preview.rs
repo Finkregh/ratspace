@@ -1,7 +1,6 @@
 //! Interactive miniature desktop. Use the draft for visuals without touching the running session.
 use super::{
     Editor, THEMES, Target,
-    document::Document,
     draw::{line, row},
     themes,
 };
@@ -18,9 +17,11 @@ mod panel;
 #[derive(Default)]
 pub(super) struct Sample {
     wallpaper: Option<(PathBuf, Option<image::RgbImage>)>,
+    #[cfg(feature = "lock")]
     lock: Option<spacelock::Preview>,
 }
 
+#[cfg(feature = "lock")]
 impl Sample {
     pub(super) fn clear_lock(&mut self) {
         self.lock = None;
@@ -70,6 +71,7 @@ impl Editor {
     }
 
     pub(super) fn desktop(&mut self, buf: &mut Buffer, r: Rect) {
+        #[cfg(feature = "lock")]
         if self.section() == "spacelock" {
             self.lock_screen(buf, r);
             return;
@@ -386,7 +388,8 @@ impl Editor {
         }
     }
 
-    pub(super) fn lock_config(doc: &Document) -> spacelock::Config {
+    #[cfg(feature = "lock")]
+    pub(super) fn lock_config(doc: &super::Document) -> spacelock::Config {
         let mut settings = toml_edit::Table::new();
         for key in ["animation", "shader", "position"] {
             if let Some(value) = doc.get("spacelock", key) {
@@ -396,12 +399,14 @@ impl Editor {
         toml::from_str(&settings.to_string()).unwrap_or_default()
     }
 
+    #[cfg(feature = "lock")]
     pub(super) fn refresh_lock(&mut self) {
         if let Some(preview) = &mut self.sample.lock {
             preview.configure(&Self::lock_config(&self.doc));
         }
     }
 
+    #[cfg(feature = "lock")]
     fn lock_screen(&mut self, buf: &mut Buffer, r: Rect) {
         let (animation, shader) = match (&self.effects, self.name()) {
             (Some(list), "animation") => (Some(list.highlighted(spacelock::Animation::ALL)), None),

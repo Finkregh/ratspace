@@ -333,6 +333,7 @@ impl State {
         use smithay::{backend::input::InputEvent, reexports::input::DeviceCapability};
 
         use crate::session::wire::Touch;
+        #[cfg(feature = "lock")]
         if self.intercept_locked_input(&event) {
             return None;
         }

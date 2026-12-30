@@ -34,6 +34,7 @@ impl Effects {
     }
 
     // The editor prepends Random to the renderer's ordered list of named effects.
+    #[cfg(feature = "lock")]
     pub fn highlighted<T: Default + Copy>(&self, all: &[T]) -> T {
         self.cursor
             .checked_sub(1)

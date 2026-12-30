@@ -84,10 +84,14 @@ impl Compositor {
         state.set_output_size(width, height, scale)?;
         #[cfg(feature = "tty")]
         state.activate_tty_portals();
+        #[cfg(feature = "lock")]
         state.install_lock_timer(&event_loop)?;
         // A session ending behind the lock must not return to a logged-in VT.
         while !state.stopped || state.locked() {
+            #[cfg(feature = "lock")]
             let timeout = state.tick_lock().or_else(|| state.tick_system_keys());
+            #[cfg(not(feature = "lock"))]
+            let timeout = state.tick_system_keys();
             if state.stopped && !state.locked() {
                 break;
             }

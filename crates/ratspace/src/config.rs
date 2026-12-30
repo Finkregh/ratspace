@@ -22,6 +22,7 @@ const MAX_HISTORY_ENTRIES: usize = 1000;
 #[derive(Debug, Deserialize)]
 pub(crate) struct Config {
     pub(crate) voice: crate::voice::Settings,
+    #[cfg(feature = "lock")]
     #[serde(default)]
     pub(crate) spacelock: spacelock::Config,
     #[serde(default)]

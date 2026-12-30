@@ -24,6 +24,7 @@ impl State {
         self.alerts.focus(focused);
         if !focused {
             self.silence_voice();
+            #[cfg(feature = "lock")]
             self.locker.clear_password();
         }
         // Preserve the actual window focus for unlock. Only the session

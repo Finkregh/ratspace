@@ -12,7 +12,8 @@ keywords = ["wayland", "compositor", "terminal", "multiplexer", "ratatui"]
 categories = ["command-line-utilities", "gui"]
 
 [features]
-default = ["p2p", "tty"]
+default = ["p2p", "tty", "lock"]
+lock = ["dep:spacelock"]
 p2p = ["dep:iroh", "dep:tokio", "dep:qrcode"]
 tty = [
     "smithay/backend_udev",
@@ -50,7 +51,7 @@ raw-window-handle = "0.6"
 ratatui = { workspace = true, features = ["crossterm","unstable-rendered-line-info"] }
 ratatui-smithay.workspace = true
 spacebar = { package = "ratspace-spacebar", version = "0.6.0", path = "../spacebar" }
-spacelock = { version = "0.6.0", path = "../spacelock", default-features = false, features = ["preview"] }
+spacelock = { version = "0.6.0", path = "../spacelock", optional = true, default-features = false, features = ["preview"] }
 ratspace-component = { version = "0.6.0", path = "../ratspace-component" }
 ratspace-protocol = { version = "0.6.0", path = "../ratspace-protocol" }
 ratspace-client = { version = "0.6.0", path = "../ratspace-client" }

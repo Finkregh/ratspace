@@ -15,6 +15,7 @@ pub(super) const TABS: &[(&str, &[(&str, &str)])] = &[
             ("Interface", "theme.ui"),
             ("ANSI colors", "theme.normal"),
             ("Bright colors", "theme.bright"),
+            #[cfg(feature = "lock")]
             ("Screen lock", "spacelock"),
         ],
     ),
@@ -153,6 +154,7 @@ pub(super) fn new_entry(section: &str, key: &str) -> Value {
 }
 
 pub(super) fn choices(section: &str, key: &str) -> Vec<String> {
+    #[cfg(feature = "lock")]
     fn scenes<T: std::fmt::Debug>(all: &[T]) -> Vec<String> {
         std::iter::once("random".to_owned())
             .chain(all.iter().map(|s| format!("{s:?}").to_lowercase()))
@@ -160,8 +162,11 @@ pub(super) fn choices(section: &str, key: &str) -> Vec<String> {
     }
     let items: &[&str] = match (section, key) {
         ("pointer", "mouse_acceleration_profile") => &["adaptive", "flat"],
+        #[cfg(feature = "lock")]
         ("spacelock", "animation") => return scenes(spacelock::Animation::ALL),
+        #[cfg(feature = "lock")]
         ("spacelock", "shader") => return scenes(spacelock::Shader::ALL),
+        #[cfg(feature = "lock")]
         ("spacelock", "position") => &[
             "center",
             "top-left",

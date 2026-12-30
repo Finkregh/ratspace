@@ -64,6 +64,7 @@ mod handlers;
 mod host_keyboard;
 mod hover_focus;
 mod layer_shell;
+#[cfg(feature = "lock")]
 mod locker;
 mod meteor;
 mod minimap;
@@ -246,6 +247,7 @@ pub(crate) struct State {
     keyboard_repeat_rate: i32,
     /// Schedule a frame at the given millihertz limit. None marks a detached session.
     redraw_requester: Option<RedrawRequester>,
+    #[cfg(feature = "lock")]
     locker: locker::Locker,
     system_keys: system_keys::SystemKeys,
     /// Validated keyboard bindings for shell pane actions.
@@ -571,6 +573,7 @@ impl State {
             keyboard_repeat_rate: config.keyboard.repeat_rate.max(0),
             redraw_requester: None,
             system_keys: Default::default(),
+            #[cfg(feature = "lock")]
             locker: locker::Locker::new(config.spacelock.clone()),
             bindings,
             pane_mode: None,
