@@ -112,7 +112,7 @@ const iconSets = [
   ['unicode', 'diamond', 'star'],
   ['nerd']
 ]
-pane('emoji', 'rat', state => {
+pane('emoji-picker', 'rat', state => {
   const set = state === 'search' ? 0 : iconSets.findIndex(items => items.includes(state))
   const actions = [
     ['ArrowLeft', 'Previous set', iconSets.at(set - 1)[0]],

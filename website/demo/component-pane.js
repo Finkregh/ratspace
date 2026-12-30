@@ -6,7 +6,7 @@ const colors = styles.map(([fg, bg, flags]) =>
 
 export function pane(name, initial, actions, update, aliases = {}) {
   const demo = document.querySelector('[data-example="' + name + '"]')
-  const id = name === 'processes-and-ports' ? 'processes' : name
+  const id = { 'processes-and-ports': 'processes', 'emoji-picker': 'emoji' }[name] ?? name
   const title = id === 'processes' ? 'Processes' : document.getElementById(name).textContent
   demo.innerHTML = `
     <div class="sample-desktop">

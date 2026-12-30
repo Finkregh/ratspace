@@ -35,14 +35,6 @@ From a focused pane, press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>. Use t
 2. Focus the browser and open **Window Capture**. It takes a screenshot.
 3. In Space, drag **⊕** from Window Capture to the chat pane. If the app accepts pasted images, the screenshot appears in your draft.
 
-## Connect Spacebar
-
-In Space, drag a Spacebar item onto a compatible local component. You can also start from the component's **⊕** and click the item, or select it with the [keyboard](#connect-panes).
-
-Try **Battery → Runner**. Type `echo "Battery at $RATSPACE_PERCENT%"` in Runner and press <kbd>Ctrl</kbd>+<kbd>A</kbd> to enable auto-run. The next change in charge or charging status runs the command. Connecting and updating the time estimate won't run it.
-
-You can switch back to the multiplexer. The connection works while the built-in Spacebar is running. Detaching pauses updates.
-
 ## How panes share updates
 
 | Kind | What the receiver gets | Example |
@@ -58,19 +50,19 @@ In Notifications, Processes and Costs, press <kbd>Tab</kbd> to switch between co
 
 | Connect | What happens |
 | --- | --- |
-| [Spacebar](#connect-spacebar) → Runner | Run a command when the reading changes. Use `$RATSPACE_WIDGET`, `$RATSPACE_TEXT` and `$RATSPACE_VALUE` (JSON) in your script. |
-| Spacebar → Notifications | Show a notification when the reading changes. |
-| Spacebar → Prompt Builder | Insert the current reading with `{{text}}`. |
 | Watcher → [Runner](#runner) | Each matching save runs your command if auto-run is on. |
 | Runner → Runner | With auto-run on, the second Runner starts only if the first succeeds. |
 | Runner → [Notifications](#notifications) | Get the command, exit code and duration on success or failure. Cancelled runs stay quiet. |
-| Notifications → Runner | With auto-run on, new messages matching the [current filter](notifications.md#play-a-sound) trigger your command. |
+| Notifications → Runner | With auto-run on, new messages matching the current filter trigger your command. |
 | Watcher → Notifications | Get one alert per batch of matching file changes. |
 | Watcher or Runner → Explorer, Diff or Worktrees | The view refreshes on file changes or command exits. |
 | Explorer → [Diff](#diff) | Select a modified file to see its patch. |
 | Runner → [Prompt Builder](#prompt-builder) | Use `{{errors}}` to include the last failure in a prompt. |
 | Window Capture → Prompt Builder | Use `{{screenshot}}` to attach the latest capture. |
 | Prompt Builder → Diff | Press <kbd>b</kbd> in Diff to compare the next published prompt with the current one. |
+| [Spacebar](#connect-spacebar) → Runner | Run a command when the reading changes. Use `$RATSPACE_WIDGET`, `$RATSPACE_TEXT` and `$RATSPACE_VALUE` (JSON) in your script. |
+| Spacebar → Notifications | Show a notification when the reading changes. |
+| Spacebar → Prompt Builder | Insert the current reading with `{{text}}`. |
 
 </details>
 
@@ -94,14 +86,6 @@ In Notifications, Processes and Costs, press <kbd>Tab</kbd> to switch between co
 | [Remotes](#remotes) | SSH hosts and paired devices | Live panes, tabs or workspaces |
 
 </details>
-
-### Paste into a terminal or app
-
-Connect the component to the destination pane. **Window Capture** pastes immediately. **Prompt Builder** waits for review.
-
-Press <kbd>Ctrl</kbd>+<kbd>Y</kbd> to paste from **Explorer** (selected file), **Diff** (patch), **Runner** (last output) or **Watcher** (directory).
-
-Terminals receive file paths for attachments. If the destination app didn't get focus, switch to it and press <kbd>Ctrl</kbd>+<kbd>V</kbd>.
 
 ## Automate a project
 
@@ -141,7 +125,7 @@ Check the destination before sending. A connection from Prompt Builder sets the 
 
 ### Notifications
 
-Press <kbd>f</kbd> to [filter by source or type](notifications.md#filter-the-list), <kbd>Enter</kbd> to review a message or [approval](api.md#ask-for-approval) and <kbd>s</kbd> for [banner settings](notifications.md#visibility).
+Press <kbd>Enter</kbd> to review a message or [approval](api.md#ask-for-approval). Press <kbd>f</kbd> to filter messages or <kbd>s</kbd> for [notification settings](notifications.md#configuration).
 
 <div class="component-demo" data-example="notifications"></div>
 
@@ -201,23 +185,33 @@ Type words in any order to filter. Search covers the first 1 KiB of each entry.
 
 Copies marked as sensitive by a password manager stay inside Ratspace and aren't saved.
 
-## Emoji
+## Emoji Picker
 
-Press <kbd>Super</kbd>+<kbd>.</kbd> to open the picker. Use <kbd>←</kbd> and <kbd>→</kbd> to switch between Emoji, Kaomoji, Unicode and Nerd Font. Type a name, shortcode or code point like `U+2605`.
+Press <kbd>Super</kbd>+<kbd>.</kbd> and type to search. Use <kbd>←</kbd> and <kbd>→</kbd> to switch between emoji, kaomoji, Unicode and Nerd Font icons. Press <kbd>Enter</kbd> to insert or <kbd>Ctrl</kbd>+<kbd>Y</kbd> to copy.
 
-Select with <kbd>↑</kbd> and <kbd>↓</kbd>. Press <kbd>Enter</kbd> or click to insert, or <kbd>Ctrl</kbd>+<kbd>Y</kbd> to copy. For emoji, use <kbd>Tab</kbd> for categories and <kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> for skin tones.
+<div class="component-demo" data-example="emoji-picker"></div>
 
-<div class="component-demo" data-example="emoji"></div>
-
-Use <kbd>Tab</kbd> to cycle through categories and <kbd>←</kbd> / <kbd>→</kbd> to change skin tone where available. Inspired by [latuicon](https://github.com/coko7/latuicon).
+Inspired by [latuicon](https://github.com/coko7/latuicon).
 
 ## Remotes
 
 Press <kbd>n</kbd> to add a [remote machine](remotes.md) or <kbd>S</kbd> to show SSH aliases. Select a pane and press <kbd>Enter</kbd> to import or focus it.
 
-Select a session, tab or pane and press <kbd>Shift</kbd>+<kbd>N</kbd> to open a new terminal there. Press <kbd>?</kbd> for shortcuts or <kbd>e</kbd> to [pick a name and planet](remotes.md#give-a-machine-a-name-and-planet).
+Select a session, tab or pane and press <kbd>Shift</kbd>+<kbd>N</kbd> to open a new terminal there. Press <kbd>?</kbd> for shortcuts.
 
 <div class="component-demo" data-example="remotes"></div>
+
+## Connect Spacebar
+
+Run a command when your battery level changes.
+
+1. Open [Runner](#runner) and switch to Space.
+2. Drag the battery icon from [Spacebar](spacebar.md) onto Runner.
+3. Type `echo "Battery at $RATSPACE_PERCENT%"` and press <kbd>Ctrl</kbd>+<kbd>A</kbd> to enable auto-run.
+
+[![Dragging the battery widget onto Runner and printing the new charge level](../demo/recordings/workflow.webp)](../demo/recordings/workflow.mp4)
+
+The command runs when the charge level or charging status changes. Detaching pauses updates.
 
 ## Create a component
 

@@ -113,11 +113,11 @@ Custom components can [read files and run approved commands](component-sdk.md#re
 
 Use `ratspace component run costs --popup` to float Costs over the focused pane.
 
-To [paste output](components.md#paste-into-a-terminal-or-app), use the same order. For example, `ratspace component connect pane-2 pane-1` sends Explorer's selection to the original terminal when you press <kbd>Ctrl</kbd>+<kbd>Y</kbd>.
+To paste output, use the same order. For example, `ratspace component connect pane-2 pane-1` sends Explorer's selection to the original terminal when you press <kbd>Ctrl</kbd>+<kbd>Y</kbd>.
 
 ### Connect a Spacebar item
 
-Use `spacebar:` followed by the [module name](configuration.md#status-bar). This example connects the battery to [Runner](components.md#connect-spacebar) in `pane-2`, reads its value and disconnects it.
+Use `spacebar:` followed by the [module name](spacebar.md#choose-a-layout). This example connects the battery to [Runner](components.md#connect-spacebar) in `pane-2`, reads its value and disconnects it.
 
 ```sh
 ratspace component connect spacebar:battery pane-2

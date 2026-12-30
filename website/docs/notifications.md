@@ -2,7 +2,7 @@
 
 Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Notifications** for desktop messages, [program reports](api.md#program-status) and [approval requests](api.md#ask-for-approval).
 
-Connect [Runner](components.md#runner) → Notifications to get an alert when a command finishes or fails. Reverse the connection to [play a sound](#play-a-sound) when a message arrives.
+Connect [Runner](components.md#runner) → Notifications to get an alert when a command finishes or fails.
 
 ## Where messages appear
 
@@ -12,27 +12,8 @@ In Space, banners appear beside the source pane when possible. Otherwise they ap
 
 [Imported panes](remotes.md#import-into-your-current-desktop) show alerts here. If you click an action, it runs on the server. For graphical apps, Ratspace must handle desktop notifications on that machine.
 
-## Filter the list
-
-Press <kbd>f</kbd> to see sources and notification types with counts. Choose one with <kbd>↑</kbd> or <kbd>↓</kbd> and press <kbd>Enter</kbd>. Press <kbd>Esc</kbd> to clear the filter.
-
-**Needs attention** shows approvals, blocked tasks, warnings and errors. Filtering leaves banners and history unchanged.
-
-## Play a sound
-
-1. In Space, drag from **Notifications** to **Runner**.
-2. In Runner, type `mpv --no-video --really-quiet ~/Sounds/ping.ogg` or the path to your script.
-3. Press <kbd>Ctrl</kbd>+<kbd>A</kbd> to turn on auto-run. Press <kbd>Esc</kbd> to stop.
-
-Only new messages in the current scope and filter trigger the command. History and edits to existing messages stay quiet. Runner never receives the message text.
-
-## Visibility
-
-Press <kbd>s</kbd> in Notifications. Use <kbd>↑</kbd> and <kbd>↓</kbd> to select a setting, <kbd>←</kbd> and <kbd>→</kbd> to change it. <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels.
-
-The preview updates as you edit. Press <kbd>r</kbd> to test the timeout. Select **Max visible** to preview a stack.
-
-Turn off **Banners** to silence popups. Each session keeps the latest **250 desktop messages**, even with Notifications closed.
+> [!TIP]
+> Want a sound for each new alert? Connect **Notifications → [Runner](components.md#runner)** in Space. Enter `mpv --no-video ~/Sounds/ping.ogg` in Runner, using your own file path. Press <kbd>Ctrl</kbd>+<kbd>A</kbd> to play it for new messages that match your filter.
 
 ## Read and respond
 
@@ -44,6 +25,8 @@ Click a banner to focus its source and run the default action. Right-click to di
 | <kbd>←</kbd> / <kbd>→</kbd> | Choose an action |
 | <kbd>y</kbd> / <kbd>n</kbd> | Approve or deny a request |
 | <kbd>o</kbd> / <kbd>d</kbd> | Open the source app or dismiss the message |
+| <kbd>f</kbd> | Filter by source or type |
+| <kbd>s</kbd> | Preview and change banner settings |
 | <kbd>Tab</kbd> | Switch between connected panes and the whole workspace |
 
 ## Configuration
