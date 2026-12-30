@@ -284,6 +284,8 @@ mod tests {
         for (name, args) in [
             ("network", vec!["sudo", "impala"]),
             ("bluetooth", vec!["bluetui"]),
+            ("cpu", vec!["btop"]),
+            ("volume", vec!["wiremix"]),
         ] {
             let mut model = Model::default();
             let update = || Update::Module(name.into(), Some(Item::new("test", Tone::Normal)));

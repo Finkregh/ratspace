@@ -105,6 +105,8 @@ details = [] # while holding the leader
 [spacebar.on_click]
 network = ["sudo", "impala"]
 bluetooth = ["bluetui"]
+cpu = ["btop"]
+volume = ["wiremix"]
 
 [spacebar.tabs]
 layout_preview = true

@@ -77,6 +77,8 @@ impl Default for Settings {
             on_click: BTreeMap::from([
                 ("network".into(), names("sudo impala")),
                 ("bluetooth".into(), names("bluetui")),
+                ("cpu".into(), names("btop")),
+                ("volume".into(), names("wiremix")),
             ]),
             position: Position::Top,
             theme: Theme::default(),

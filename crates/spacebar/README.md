@@ -12,7 +12,7 @@ A green dot under a tab marks recent terminal output. A pulsing dot marks a runn
 
 The `network` module shows the local IPv4 address. Hover to see the interface, traffic totals and round-trip time in milliseconds for each connected remote session.
 
-Inside Ratspace, click the network address for [Impala](https://github.com/pythops/impala) or the Bluetooth radio indicator for [bluetui](https://github.com/pythops/bluetui). Install the tools separately. Set a command for any system widget under `[spacebar.on_click]`, for example `volume = ["alsamixer"]`. Arguments are passed literally.
+Inside Ratspace, click a widget to open its tool in the current tab. Network opens [Impala](https://github.com/pythops/impala), Bluetooth opens [bluetui](https://github.com/pythops/bluetui), CPU opens `btop` and volume opens `wiremix`. Install the tools separately. Set a command for any system widget under `[spacebar.on_click]`, for example `volume = ["alsamixer"]`. Arguments are passed literally.
 
 Hover over a tab or remote to see its panes, or the session name for a list of tabs. Hover over a task or live component to read a longer summary.
 
@@ -59,6 +59,8 @@ warning = "#eca09a"
 [spacebar.on_click]
 network = ["sudo", "impala"]
 bluetooth = ["bluetui"]
+cpu = ["btop"]
+volume = ["wiremix"]
 
 [spacebar.tabs]
 layout_preview = true
