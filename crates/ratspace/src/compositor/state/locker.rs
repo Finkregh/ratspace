@@ -34,7 +34,7 @@ struct Screen {
 }
 
 impl Screen {
-    fn new(config: Config, size: (i32, i32)) -> Self {
+    fn new(config: &Config, size: (i32, i32)) -> Self {
         let scene = Scene::new(size.0, size.1);
         let pixels =
             MemoryRenderBuffer::new(Fourcc::Argb8888, scene.size(), 1, Transform::Normal, None);
@@ -49,7 +49,7 @@ impl Screen {
         Self {
             compose,
             after_lock: None,
-            lock: Lock::with_shader(config.animation, config.shader),
+            lock: Lock::from_config(config),
             scene,
             pixels,
             size,
@@ -208,7 +208,7 @@ impl State {
         }
         self.system_keys.cancel_repeat();
         self.cancel_touches();
-        let mut screen = Box::new(Screen::new(self.locker.config, self.output_size));
+        let mut screen = Box::new(Screen::new(&self.locker.config, self.output_size));
         screen.draw(self.output_size);
         self.locker.screen = Some(screen);
         // Release modifiers and pointer grabs in the host, including on an
@@ -340,8 +340,8 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(chord, [MultiplexerAction::LockScreen]);
         assert_eq!(config.spacelock.idle_seconds, 300);
-        assert_eq!(config.spacelock.shader, spacelock::Shader::Random);
-        assert_eq!(config.spacelock.animation, spacelock::Animation::Random);
+        assert_eq!(config.spacelock.shader, [spacelock::Shader::Random]);
+        assert_eq!(config.spacelock.animation, [spacelock::Animation::Random]);
     }
 
     #[test]
@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn lock_image_follows_output_resize() {
-        let mut screen = Screen::new(Config::default(), (1920, 1080));
+        let mut screen = Screen::new(&Config::default(), (1920, 1080));
         screen.draw((1024, 768));
         assert_eq!(screen.scene.size(), (720, 540));
     }

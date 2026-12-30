@@ -408,7 +408,7 @@ impl Editor {
             self.sample.lock = Some(LockSample {
                 animation: animation.into(),
                 shader: shader.into(),
-                lock: spacelock::Lock::with_shader(config.animation, config.shader),
+                lock: spacelock::Lock::from_config(&config),
                 scene: spacelock::Scene::new(r.width.into(), i32::from(r.height) * 2),
             });
         }

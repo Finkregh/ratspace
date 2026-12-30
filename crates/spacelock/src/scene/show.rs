@@ -16,11 +16,12 @@ macro_rules! choices {
             pub const ALL: &'static [Self] = &[$(Self::$space,)+ $(Self::$variant,)+];
             pub(super) const ROTATION: &'static [Self] = &[$(Self::$space,)+];
 
-            fn playlist(self) -> Vec<Self> {
-                if self != Self::Random {
-                    return vec![self];
-                }
-                let mut all = Self::ROTATION.to_vec();
+            fn playlist(selection: &[Self]) -> Vec<Self> {
+                let mut all = if selection.is_empty() || selection.contains(&Self::Random) {
+                    Self::ROTATION.to_vec()
+                } else {
+                    selection.to_vec()
+                };
                 fastrand::shuffle(&mut all);
                 all
             }
@@ -126,8 +127,15 @@ pub(crate) struct Frame {
 impl Show {
     pub fn new(animation: Animation, shader: Shader) -> Self {
         Self {
-            scenes: animation.playlist(),
-            inks: shader.playlist(),
+            scenes: Animation::playlist(&[animation]),
+            inks: Shader::playlist(&[shader]),
+        }
+    }
+
+    pub fn configured(config: &crate::Config) -> Self {
+        Self {
+            scenes: Animation::playlist(&config.animation),
+            inks: Shader::playlist(&config.shader),
         }
     }
 
@@ -168,4 +176,21 @@ fn no_repeats_until_each_backdrop_has_played() {
     let pinned = Show::new(Animation::Menger, Shader::Random);
     assert_eq!(pinned.frame(15.).fade, 1.);
     assert_eq!(pinned.frame(125.).scene, Animation::Menger);
+}
+
+#[test]
+fn configured_effects_rotate_independently() {
+    let show = Show::configured(&crate::Config {
+        animation: vec![Animation::Galaxy, Animation::Comets],
+        shader: vec![Shader::Solar],
+        ..Default::default()
+    });
+    let first = show.frame(5.);
+    let second = show.frame(20.);
+    assert_ne!(first.scene, second.scene);
+    assert_eq!(first.scene, show.frame(35.).scene);
+    for f in [first, second] {
+        assert!(matches!(f.scene, Animation::Comets | Animation::Galaxy));
+        assert_eq!(f.ink, Shader::Solar);
+    }
 }

@@ -12,20 +12,56 @@ use xkeysym::Keysym;
 pub const FRAME_INTERVAL: Duration = Duration::from_millis(40);
 const UNLOCK_DURATION: Duration = Duration::from_millis(320);
 
-#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub idle_seconds: u32,
-    pub animation: Animation,
-    pub shader: Shader,
+    #[serde(deserialize_with = "selection")]
+    pub animation: Vec<Animation>,
+    #[serde(deserialize_with = "selection")]
+    pub shader: Vec<Shader>,
+}
+
+// Keep scalar names convenient, and let a list restrict the shuffled rotation.
+fn selection<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de> + Default + Eq,
+{
+    use serde::{Deserialize, de::Error};
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Names<T> {
+        One(T),
+        Many(Vec<T>),
+    }
+
+    let names = match Names::deserialize(deserializer)? {
+        Names::One(name) => return Ok(vec![name]),
+        Names::Many(names) => names,
+    };
+    if names.is_empty() {
+        return Err(D::Error::custom("select an effect or use random"));
+    }
+    if names.len() > 1 && names.contains(&T::default()) {
+        return Err(D::Error::custom(
+            "use random alone or select individual effects",
+        ));
+    }
+    for (i, name) in names.iter().enumerate() {
+        if names[..i].contains(name) {
+            return Err(D::Error::custom("duplicate effect in rotation"));
+        }
+    }
+    Ok(names)
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
             idle_seconds: 300,
-            animation: Animation::Random,
-            shader: Shader::Random,
+            animation: vec![Animation::Random],
+            shader: vec![Shader::Random],
         }
     }
 }
@@ -54,11 +90,19 @@ impl Lock {
     }
 
     pub fn with_shader(animation: Animation, shader: Shader) -> Self {
+        Self::start(scene::Show::new(animation, shader))
+    }
+
+    pub fn from_config(config: &Config) -> Self {
+        Self::start(scene::Show::configured(config))
+    }
+
+    fn start(show: scene::Show) -> Self {
         let started = Instant::now();
         Self {
             started,
             changed: started,
-            show: scene::Show::new(animation, shader),
+            show,
             prompt: Prompt::Hidden,
             password: auth::Password::new(),
             pending: None,

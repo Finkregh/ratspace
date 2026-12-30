@@ -547,7 +547,7 @@ impl State {
             keyboard_repeat_rate: config.keyboard.repeat_rate.max(0),
             redraw_requester: None,
             system_keys: Default::default(),
-            locker: locker::Locker::new(config.spacelock),
+            locker: locker::Locker::new(config.spacelock.clone()),
             bindings,
             pane_mode: None,
             pane_repeat: None,

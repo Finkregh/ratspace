@@ -445,3 +445,22 @@ fn numeric_values_and_comments_have_separate_cells_and_colors() {
     key(&mut app, Enter);
     assert_eq!(app.value().as_float(), Some(-0.5));
 }
+
+#[test]
+fn lock_effect_settings_accept_names_or_nonempty_lists() {
+    let parse = |s: &str| toml::from_str::<spacelock::Config>(s);
+    let list = parse("animation = ['saturn','eclipse']\nshader = 'solar'").unwrap();
+    assert_eq!(
+        list.animation,
+        [spacelock::Animation::Saturn, spacelock::Animation::Eclipse]
+    );
+    assert_eq!(list.shader, [spacelock::Shader::Solar]);
+    for source in [
+        "animation=[]",
+        "shader=['solar','solar']",
+        "shader=['random','moonlight']",
+        "animation=['unknown']",
+    ] {
+        assert!(parse(source).is_err(), "{source}");
+    }
+}
