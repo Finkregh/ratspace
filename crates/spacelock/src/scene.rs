@@ -1,6 +1,7 @@
 use super::Prompt;
 use font8x8::{BASIC_FONTS, UnicodeFonts};
 
+mod attractors;
 mod gpu;
 #[cfg(feature = "preview")]
 mod preview;
@@ -112,7 +113,7 @@ impl Scene {
             .copied()
     }
 
-    fn stars(&mut self, t: f32, warp: bool) {
+    fn stars(&mut self, t: f32, warp: bool, fade: f32) {
         for i in 0..650 {
             let speed = 0.07 + noise(i + 707) * 0.18;
             let depth = (noise(i) + t * speed).fract();
@@ -137,14 +138,14 @@ impl Scene {
                     mix(
                         NIGHT,
                         if i % 7 == 0 { GOLD } else { ICE },
-                        light * (1. - j as f32 / count as f32),
+                        fade * light * (1. - j as f32 / count as f32),
                     ),
                 );
             }
         }
     }
 
-    fn aurora(&mut self, t: f32) {
+    fn aurora(&mut self, t: f32, fade: f32) {
         for x in 0..self.w {
             let u = x as f32 * 0.014;
             let y =
@@ -161,7 +162,7 @@ impl Scene {
                 } else {
                     1. - j as f32 / 24.
                 };
-                self.dot(x, y as i32 + j, mix(NIGHT, tint, l * l * power));
+                self.dot(x, y as i32 + j, mix(NIGHT, tint, l * l * power * fade));
             }
         }
     }
@@ -185,32 +186,22 @@ impl Scene {
         }
     }
 
-    fn letter_color(&self, frame: Frame, u: usize, row: usize) -> u32 {
-        self.ink(u, row).unwrap_or_else(|| {
-            let glint = 0.5 + 0.5 * (u as f32 * 0.18 - frame.time * 1.3).sin();
-            let tint = match frame.ink {
-                Shader::Moonlight => ICE,
-                Shader::Stardust => mix(0xffb69ceb, ICE, glint),
-                _ => GOLD,
-            };
-            mix(tint, 0xffffffff, glint * 0.55)
-        })
-    }
-
     fn prompt_y(&self) -> i32 {
         self.h - PROMPT_HALF_HEIGHT - (self.h / 16).clamp(8, 36)
     }
 
     fn fallback(&mut self, mode: Animation, t: f32, fade: f32) {
         self.pixels.fill(NIGHT);
-        match mode.software() {
+        match mode {
             Animation::Aurora => {
-                self.aurora(t);
-                self.stars(t, false);
+                self.aurora(t, fade);
+                self.stars(t, false, fade);
             }
             Animation::Rain => self.rain(t, fade),
-            Animation::Stars => self.stars(t, false),
-            Animation::Warp => self.stars(t, true),
+            Animation::Stars | Animation::Clifford | Animation::Dejong | Animation::Lorenz => {
+                self.stars(t, false, fade)
+            }
+            Animation::Warp => self.stars(t, true, fade),
             mode => self.space(mode, t, fade),
         }
     }
@@ -225,7 +216,7 @@ impl Scene {
 
     fn background(&mut self, frame: Frame) {
         let mode = frame.scene;
-        if mode != Animation::Rain
+        let effect = if mode != Animation::Rain
             && let Some((background, _)) = self.worker.as_ref().and_then(gpu::Worker::layers)
         {
             for (row, dst) in self.pixels.chunks_exact_mut(self.w as usize).enumerate() {
@@ -239,9 +230,13 @@ impl Scene {
                     pair.fill(pixel);
                 }
             }
+            mode
         } else {
-            self.fallback(mode, frame.time, frame.fade);
-        }
+            let effect = mode.software();
+            self.fallback(effect, frame.time, frame.fade);
+            effect
+        };
+        self.attractor(effect, frame.time, frame.fade);
     }
 
     pub(super) fn draw(&mut self, frame: Frame, prompt: Prompt, position: Position) {
@@ -437,11 +432,7 @@ mod tests {
 
     #[test]
     fn scenes_are_opaque_and_animated() {
-        for mode in Animation::ROTATION.iter().copied().chain([
-            Animation::Aurora,
-            Animation::Warp,
-            Animation::Rain,
-        ]) {
+        for mode in Animation::ALL.iter().copied() {
             let mut scene = Scene::software(1280, 720);
             let show = Show::new(mode, Shader::Flow);
             scene.background(show.frame(2.));

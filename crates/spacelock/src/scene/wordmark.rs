@@ -110,3 +110,43 @@ impl Scene {
         }
     }
 }
+
+impl Scene {
+    pub(super) fn letter_color(&self, frame: Frame, col: usize, row: usize) -> u32 {
+        use super::{GOLD, ICE, Shader, mix, noise};
+        if let Some(color) = self.ink(col, row) {
+            return color;
+        }
+        // Sample only the occupied ASCII cells when there is no Vulkan device.
+        let (x, y, t) = (col as f32, row as f32, frame.time);
+        let wave = |phase: f32| 0.5 + 0.5 * phase.sin();
+        let glint = wave(x * 0.18 + y * 0.25 - t * 1.3);
+        let sparkle = wave(noise((col + 45 * row) as u32) * 32. + t * 3.).powi(10);
+        let tint = match frame.ink {
+            Shader::Moonlight => mix(0xff82aaff, 0xffffffff, glint),
+            Shader::Stardust => mix(0xffb69ceb, ICE, glint),
+            Shader::Solar | Shader::Random => mix(GOLD, 0xffffefb8, glint),
+            Shader::Gold => mix(0xffff9a43, 0xffffee88, glint),
+            Shader::Glitter => mix(GOLD, 0xffffffff, sparkle),
+            Shader::Sheen => mix(0xff81c4ff, 0xffffffff, glint.powi(6)),
+            Shader::Pulse => mix(0xffff89cb, ICE, wave((x - 22.).abs() * 0.32 - 2. * t)),
+            Shader::Scanline => mix(0xff59debc, 0xffffffff, wave(y * 2. - t * 3.).powi(5)),
+            Shader::Chrome => mix(0xff7c9ae4, 0xfff1e4be, wave(y + glint)),
+            Shader::Fire | Shader::Lava => mix(0xffff5542, 0xffffdf7e, wave(x * 0.57 + y - t * 3.)),
+            Shader::Marble | Shader::Plasma => {
+                mix(0xffcd86fa, ICE, wave(x * 0.32 + (y + t).sin() * 2. - t))
+            }
+            Shader::Stripes => mix(0xff89ddff, 0xffff9e7a, wave(x + y - t * 3.).round()),
+            Shader::Flow | Shader::Rainbow | Shader::Holo => {
+                let p = x * 0.14 + y * 0.35 - t;
+                let channel = |a| (105. + 150. * wave(p + a)) as u32;
+                0xff000000 | channel(0.) << 16 | channel(2.1) << 8 | channel(4.2)
+            }
+        };
+        mix(
+            0xffffe6ad,
+            mix(tint, 0xffffffff, glint * 0.25),
+            frame.ink_fade,
+        )
+    }
+}

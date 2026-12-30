@@ -14,7 +14,7 @@ fn render(@builtin(global_invocation_id) id: vec3<u32>) {
         c = mix(hex(0xffe6adu), mixl(colour, WHITE, 0.10 + 0.12 * (1.0 - v)), cfg.ink_fade);
     } else {
         let uv = (vec2<f32>(id.xy) + 0.5) / vec2(f32(cfg.width), f32(cfg.height));
-        if cfg.scene <= B_SINGULARITY {
+        if cfg.scene <= B_SINGULARITY || cfg.scene >= B_CLIFFORD {
             c = cosmos(uv, id.xy);
         } else {
             let field = backdrop(cfg.scene, uv.x, uv.y, id.x, id.y, cfg.time);

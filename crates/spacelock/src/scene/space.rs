@@ -9,7 +9,7 @@ const SUN: u32 = 0xffffe0aa;
 
 impl Scene {
     pub(super) fn space(&mut self, mode: Animation, t: f32, fade: f32) {
-        self.stars(t, false);
+        self.stars(t, false, 1.);
         if fade == 0. {
             return;
         }
