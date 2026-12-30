@@ -45,6 +45,10 @@ From a focused pane, press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>. Use t
 
 In Notifications, Processes and Costs, press <kbd>Tab</kbd> to switch between connected panes and the **workspace** (all panes in this session).
 
+Pick a sender and a receiver to see what passes between them.
+
+<div id="connection-demo"></div>
+
 <details id="component-actions" class="component-table">
 <summary>What happens when you connect components?</summary>
 
