@@ -286,6 +286,8 @@ keys = [
   { key = "w", with = "shift", action = "ExecPopup", command = ["sudo", "impala"] },
   # Bluetooth: https://github.com/pythops/bluetui
   { key = "b", with = "shift", action = "ExecPopup", command = ["bluetui"] },
+  # Volume: https://github.com/tsowell/wiremix
+  { key = "v", with = "shift", action = "ExecPopup", command = ["wiremix"] },
 
   # Activity and alerts
   { key = "i", action = "NextActivity" },

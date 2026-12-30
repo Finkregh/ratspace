@@ -50,6 +50,7 @@ The [terminal viewer](remotes.md#from-an-ssh-terminal) uses <kbd>Alt</kbd> by de
 | <kbd>W</kbd> | Close the app |
 | <kbd>Shift</kbd> + <kbd>W</kbd> | Toggle the Wi-Fi popup ([sudo impala](https://github.com/pythops/impala)) |
 | <kbd>Shift</kbd> + <kbd>B</kbd> | Toggle the Bluetooth popup ([bluetui](https://github.com/pythops/bluetui)) |
+| <kbd>Shift</kbd> + <kbd>V</kbd> | Toggle the volume mixer popup ([wiremix](https://github.com/tsowell/wiremix)) |
 | <kbd>C</kbd> | Open the [component picker](components.md#open-a-component) |
 | <kbd>Y</kbd> | Open the [clipboard history](components.md#clipboard) |
 | <kbd>.</kbd> | Open the [emoji picker](components.md#emoji) |
