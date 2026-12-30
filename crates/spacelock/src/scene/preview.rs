@@ -1,17 +1,89 @@
 //! Interactive, unlocked Ratatui preview. Never connects to the compositor or PAM.
-use super::{Animation, Frame, GOLD, NIGHT, Scene, Shader, Show};
+use super::{Animation, Frame, NIGHT, Scene, Shader, Show};
+#[cfg(feature = "wayland")]
 use crate::FRAME_INTERVAL;
+#[cfg(feature = "wayland")]
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use ratatui::{buffer::Buffer, layout::Rect, style::Color, text::Line, widgets::Widget};
-use std::{io, time::Instant};
+use std::time::Instant;
 
 fn rgb(pixel: u32) -> Color {
     let [_, r, g, b] = pixel.to_be_bytes();
     Color::Rgb(r, g, b)
 }
 
-fn paint(scene: &Scene, frame: Frame, buf: &mut Buffer) {
-    let area = buf.area;
+/// Live terminal view without an output grab, password state or authentication.
+pub struct Preview {
+    scene: Scene,
+    show: Show,
+    random: Show,
+    start: Instant,
+}
+
+impl Preview {
+    pub fn new(config: &crate::Config) -> Self {
+        Self {
+            scene: Scene::new(16, 9),
+            show: Show::configured(config),
+            random: Show::new(Animation::Random, Shader::Random),
+            start: Instant::now(),
+        }
+    }
+
+    /// Keep the GPU worker and animation clock when the selection changes.
+    pub fn configure(&mut self, config: &crate::Config) {
+        self.show = Show::configured(config);
+    }
+
+    pub fn render(
+        &mut self,
+        area: Rect,
+        buf: &mut Buffer,
+        animation: Option<Animation>,
+        shader: Option<Shader>,
+    ) {
+        if area.is_empty() {
+            return;
+        }
+        self.scene.resize(
+            area.width.into(),
+            i32::from(area.height.saturating_sub(1)) * 2,
+        );
+        let mut frame = self.show.frame(self.start.elapsed().as_secs_f32() + 2.);
+        if let Some(animation) = animation {
+            frame.scene = if animation == Animation::Random {
+                self.random.frame(frame.time).scene
+            } else {
+                animation
+            };
+            frame.fade = 1.;
+        }
+        if let Some(shader) = shader {
+            frame.ink = if shader == Shader::Random {
+                self.random.frame(frame.time).ink
+            } else {
+                shader
+            };
+            frame.ink_fade = 1.;
+        }
+        self.scene.update(frame);
+        self.scene.background(frame);
+        paint(&self.scene, frame, area, buf, false);
+        // Show a wider ink swatch while editing, even on a small terminal.
+        if shader.is_some() && area.height >= 3 && area.width >= 24 {
+            let width = (area.width - 12).min(39);
+            for x in 0..width {
+                let col = usize::from(x) * 39 / usize::from(width);
+                buf[(area.x + 11 + x, area.bottom() - 2)]
+                    .set_char('━')
+                    .set_fg(rgb(self.scene.letter_color(frame, col, 4)))
+                    .set_bg(rgb(NIGHT));
+            }
+        }
+    }
+}
+
+fn paint(scene: &Scene, frame: Frame, area: Rect, buf: &mut Buffer, controls: bool) {
     if area.is_empty() {
         return;
     }
@@ -33,7 +105,7 @@ fn paint(scene: &Scene, frame: Frame, buf: &mut Buffer) {
     if rows > 0 && area.width >= 8 {
         let left = area.x + u16::from(area.width > 8);
         for (i, c) in "ratspace".chars().enumerate() {
-            let tint = scene.ink(i * 5 + 2, 4).unwrap_or(GOLD);
+            let tint = scene.letter_color(frame, i * 5 + 2, 4);
             buf[(left + i as u16, area.y + rows - 1)]
                 .set_char(c)
                 .set_fg(rgb(tint))
@@ -41,18 +113,22 @@ fn paint(scene: &Scene, frame: Frame, buf: &mut Buffer) {
         }
     }
     let status = if scene.worker.is_none() {
-        format!("{:?} (CPU)", frame.scene.software())
+        format!("{:?} + {:?} (CPU)", frame.scene.software(), frame.ink)
     } else {
         format!("{:?} + {:?}", frame.scene, frame.ink)
     };
-    Line::from(format!(
-        "Preview  {status}   b scene   s shader   Space both   q quit"
-    ))
-    .centered()
-    .render(Rect::new(area.x, area.bottom() - 1, area.width, 1), buf);
+    let label = if controls {
+        format!("Preview  {status}   b scene   s shader   Space both   q quit")
+    } else {
+        status
+    };
+    Line::from(label)
+        .centered()
+        .render(Rect::new(area.x, area.bottom() - 1, area.width, 1), buf);
 }
 
-pub fn preview(animation: Animation, shader: Shader) -> io::Result<()> {
+#[cfg(feature = "wayland")]
+pub fn preview(animation: Animation, shader: Shader) -> std::io::Result<()> {
     ratatui::run(|terminal| {
         let size = terminal.size()?;
         let mut scene = Scene::new(i32::from(size.width), i32::from(size.height) * 2);
@@ -63,7 +139,7 @@ pub fn preview(animation: Animation, shader: Shader) -> io::Result<()> {
             let frame = show.frame(start.elapsed().as_secs_f32());
             scene.update(frame);
             scene.background(frame);
-            terminal.draw(|f| paint(&scene, frame, f.buffer_mut()))?;
+            terminal.draw(|f| paint(&scene, frame, f.area(), f.buffer_mut(), true))?;
             if !event::poll(FRAME_INTERVAL.saturating_sub(tick.elapsed()))? {
                 continue;
             }
@@ -101,7 +177,7 @@ fn preview_fits_small_terminals() {
     let frame = Show::new(Animation::Stars, Shader::Chrome).frame(2.);
     for (w, h) in [(0, 0), (1, 1), (3, 2), (44, 7), (80, 24)] {
         let mut buf = Buffer::empty(Rect::new(0, 0, w, h));
-        paint(&scene, frame, &mut buf);
+        paint(&scene, frame, buf.area, &mut buf, true);
         if w == 80 {
             let label: String = (1..9).map(|x| buf[(x, h - 2)].symbol()).collect();
             assert_eq!(label, "ratspace");

@@ -11,8 +11,10 @@ use super::Prompt;
 use font8x8::{BASIC_FONTS, UnicodeFonts};
 
 mod gpu;
-#[cfg(feature = "wayland")]
+#[cfg(feature = "preview")]
 mod preview;
+#[cfg(feature = "preview")]
+pub use preview::Preview;
 #[cfg(feature = "wayland")]
 pub use preview::preview;
 mod show;
@@ -189,6 +191,18 @@ impl Scene {
         }
     }
 
+    fn letter_color(&self, frame: Frame, u: usize, row: usize) -> u32 {
+        self.ink(u, row).unwrap_or_else(|| {
+            let glint = 0.5 + 0.5 * (u as f32 * 0.18 - frame.time * 1.3).sin();
+            let tint = match frame.ink {
+                Shader::Moonlight => ICE,
+                Shader::Stardust => mix(0xffb69ceb, ICE, glint),
+                _ => GOLD,
+            };
+            mix(tint, 0xffffffff, glint * 0.55)
+        })
+    }
+
     // A 39 × 8 pixel signature, independent of the centered startup logo.
     fn wordmark(&mut self, frame: Frame) {
         const LETTERS: [[u8; 8]; 8] = [
@@ -210,15 +224,7 @@ impl Scene {
                     let u = i * 5 + col;
                     let x = 9 + u as i32;
                     let y = self.h - 16 + row as i32;
-                    let color = self.ink(u, row).unwrap_or_else(|| {
-                        let glint = 0.5 + 0.5 * (u as f32 * 0.18 - frame.time * 1.3).sin();
-                        let tint = match frame.ink {
-                            Shader::Moonlight => ICE,
-                            Shader::Stardust => mix(0xffb69ceb, ICE, glint),
-                            _ => GOLD,
-                        };
-                        mix(tint, 0xffffffff, glint * 0.55)
-                    });
+                    let color = self.letter_color(frame, u, row);
                     self.dot(x + 1, y + 1, NIGHT);
                     self.dot(x, y, color);
                 }

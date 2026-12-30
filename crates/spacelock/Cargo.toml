@@ -9,7 +9,8 @@ repository.workspace = true
 
 [features]
 default = ["wayland"]
-wayland = ["dep:crossterm", "dep:ratatui", "dep:wayland-protocols", "dep:smithay-client-toolkit", "dep:wayland-client", "dep:clap", "dep:anyhow"]
+preview = ["dep:ratatui"]
+wayland = ["dep:crossterm", "preview", "dep:wayland-protocols", "dep:smithay-client-toolkit", "dep:wayland-client", "dep:clap", "dep:anyhow"]
 
 [[bin]]
 name = "spacelock"
