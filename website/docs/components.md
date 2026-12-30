@@ -22,7 +22,7 @@ Press <kbd>Enter</kbd> or click to open a pane. Hold <kbd>Shift</kbd> while choo
 
 ## Connect panes
 
-In Space (<kbd>Super</kbd>+<kbd>Space</kbd>), drag **⊕** from sender to receiver. Yellow dots show updates. Click **⊖**, then a new pane to reconnect or empty space to disconnect.
+In Space (<kbd>Super</kbd>+<kbd>Space</kbd>), drag **⊕** from sender to receiver. A yellow marker follows each update. Click **⊖**, then a new pane to reconnect or empty space to disconnect.
 
 From a focused pane, press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>. Use the arrows or <kbd>j</kbd>/<kbd>k</kbd> to select a connection. Press <kbd>Enter</kbd> to connect **⊕**, <kbd>Delete</kbd> to disconnect **⊖** or <kbd>Esc</kbd> to cancel.
 
@@ -34,6 +34,14 @@ From a focused pane, press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>. Use t
 1. Open a browser and a chat app in separate panes. Click the chat's message box.
 2. Focus the browser and open **Window Capture**. It takes a screenshot.
 3. In Space, drag **⊕** from Window Capture to the chat pane. If the app accepts pasted images, the screenshot appears in your draft.
+
+## Connect Spacebar
+
+In Space, drag a Spacebar item onto a compatible local component. You can also start from the component's **⊕** and click the item, or select it with the [keyboard](#connect-panes).
+
+Try **Battery → Runner**. Type `echo "Battery at $RATSPACE_PERCENT%"` in Runner and press <kbd>Ctrl</kbd>+<kbd>A</kbd> to enable auto-run. The next change in charge or charging status runs the command. Connecting and updating the time estimate won't run it.
+
+You can switch back to the multiplexer. The connection works while the built-in Spacebar is running. Detaching pauses updates.
 
 ## How panes share updates
 
@@ -50,6 +58,9 @@ In Notifications, Processes and Costs, press <kbd>Tab</kbd> to switch between co
 
 | Connect | What happens |
 | --- | --- |
+| [Spacebar](#connect-spacebar) → Runner | Run a command when the reading changes. Use `$RATSPACE_WIDGET`, `$RATSPACE_TEXT` and `$RATSPACE_VALUE` (JSON) in your script. |
+| Spacebar → Notifications | Show a notification when the reading changes. |
+| Spacebar → Prompt Builder | Insert the current reading with `{{text}}`. |
 | Watcher → [Runner](#runner) | Each matching save runs your command if auto-run is on. |
 | Runner → Runner | With auto-run on, the second Runner starts only if the first succeeds. |
 | Runner → [Notifications](#notifications) | Get the command, exit code and duration on success or failure. Cancelled runs stay quiet. |
@@ -69,12 +80,12 @@ In Notifications, Processes and Costs, press <kbd>Tab</kbd> to switch between co
 | Component | Input | Output |
 | --- | --- | --- |
 | [Watcher](#watcher) | Directory and glob | Watched root and file changes (signal) |
-| [Runner](#runner) | Root, file changes, notifications, successful exit or run signal | Directory, logs, latest output, errors and exit signal |
+| [Runner](#runner) | Root, file or Spacebar changes, notifications, successful exit or run signal | Directory, logs, latest output, errors and exit signal |
 | [Window Capture](#window-capture) | App, terminal, component or capture trigger | PNG screenshot |
 | [Prompt Builder](#prompt-builder) | Files, screenshots, diffs, logs or text | Reviewed prompt |
 | [Diff](#diff) | Git changes, files, prompts, text or screenshots | Patch or image comparison |
 | [Explorer](#explorer) | Directory, file, screenshot, diff or refresh signal | Selected path and refresh signal |
-| [Notifications](#notifications) | Runner results, Watcher saves, alerts and approvals | New message signal, dismissals and replies |
+| [Notifications](#notifications) | Runner results, Watcher saves, Spacebar changes, alerts and approvals | New message signal, dismissals and replies |
 | [Worktrees](#worktrees) | Git repository | Terminal in a worktree |
 | [Processes and ports](#processes-and-ports) | Panes, workspace or Runner exit | Processes and listening ports |
 | [Costs](#costs) | Usage reports | Token counts and cost estimates |

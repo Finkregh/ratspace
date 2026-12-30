@@ -236,6 +236,8 @@ warning_color = "#ff7357"
 
 Battery and disk warn when charge or free space falls to 20% and 5% respectively. CPU and memory warn at 90% usage, temperature at 80°C and volume at 101%. Set a widget's `warning = 0` to disable its warning.
 
+In Space, [drag a bar item onto a component](components.md#connect-spacebar) to share its value or trigger a command.
+
 The `live` module shows one-line summaries from open components across tabs. Open Costs to see its total. Click the total to float that pane. Close it to remove the summary. Remote summaries use the color of the [planet you picked in Remotes](remotes.md#give-a-machine-a-name-and-planet).
 
 Add `"costs"` to `left` to keep Costs visible even when closed. The `network` item shows your local IPv4 address. Hover for the interface name and traffic totals.

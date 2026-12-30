@@ -10,11 +10,11 @@ use std::{
 
 #[derive(Subcommand)]
 pub(crate) enum ComponentCommand {
-    /// Connect a source to a component, or a component output to a receiving pane.
+    /// Connect a pane or Spacebar item (e.g. spacebar:battery) to a receiving pane.
     Connect { source: String, destination: String },
     /// Disconnect a source from its destination.
     Disconnect { source: String, destination: String },
-    /// List input panes. Add --json for published values.
+    /// List inputs. Add --json for published values.
     Inputs { component: String },
     /// List input and output ports. Add --json for current state.
     Ports { pane: String },

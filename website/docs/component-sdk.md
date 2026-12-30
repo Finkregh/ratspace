@@ -226,6 +226,18 @@ all three kinds, including how to clear data when a pane disconnects.
 | Watcher's batch of changed paths | `Port::<ratspace_component::serde_json::Value>::signal("changed")` |
 | Runner's output | `Port::<String>::stream("stdout")` or `"stderr"` |
 | Runner's exit code | `Port::<i64>::signal("exit")` |
+| Spacebar reading | `Port::<ratspace_component::serde_json::Value>::state("spacebar")` |
+| Spacebar display text | `Port::<String>::state("text")` |
+| Spacebar change | `Port::<ratspace_component::serde_json::Value>::signal("changed")` |
+
+A [Spacebar connection](components.md#connect-spacebar) has a source ID like
+`spacebar:battery`. Both `spacebar` and `changed` carry the same object.
+Only state arrives on connect. Check the source ID before treating a
+`changed` signal as a Watcher file list.
+
+```json
+{"widget":"battery","text":"42%","value":{"percent":42,"status":"Discharging"}}
+```
 
 For your own data types, implement `Payload` on a Serde type. Give both
 components the same versioned identifier, such as `const TYPE: &'static str = "build.result.v1";`.

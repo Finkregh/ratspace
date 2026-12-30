@@ -115,6 +115,16 @@ Use `ratspace component run costs --popup` to float Costs over the focused pane.
 
 To [paste output](components.md#paste-into-a-terminal-or-app), use the same order. For example, `ratspace component connect pane-2 pane-1` sends Explorer's selection to the original terminal when you press <kbd>Ctrl</kbd>+<kbd>Y</kbd>.
 
+### Connect a Spacebar item
+
+Use `spacebar:` followed by the [module name](configuration.md#status-bar). This example connects the battery to [Runner](components.md#connect-spacebar) in `pane-2`, reads its value and disconnects it.
+
+```sh
+ratspace component connect spacebar:battery pane-2
+ratspace --json component inputs pane-2
+ratspace component disconnect spacebar:battery pane-2
+```
+
 ### Test on save
 
 Run these in a project terminal.
