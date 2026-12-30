@@ -174,6 +174,7 @@ fn record(
     let mut partial: Option<Filter> = None;
     let mut next_partial = 3 * SECOND;
     let mut chunk = [0; 8192];
+    let mut stopping = false;
     loop {
         while let Some(n) = recorder.read(&mut chunk)? {
             ensure!(
@@ -187,6 +188,10 @@ fn record(
             }
             audible |= peak > 64;
             ensure!(pcm.len() <= LIMIT, "Recording cancelled at 90 seconds");
+        }
+        // Drain the samples captured during the final wait before closing the mic.
+        if stopping {
+            break;
         }
         let now = Instant::now();
         ensure!(
@@ -218,7 +223,7 @@ fn record(
             partial = Some(Filter::new(&provider, wav(&pcm), true)?);
         }
         match rx.recv_timeout(STEP) {
-            Ok(()) => break,
+            Ok(()) => stopping = true,
             Err(RecvTimeoutError::Disconnected) => anyhow::bail!("Cancelled"),
             Err(RecvTimeoutError::Timeout) => (),
         }
