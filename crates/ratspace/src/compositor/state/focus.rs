@@ -1031,6 +1031,20 @@ impl State {
                     self.notify(Kind::Warning, "Component unavailable", name, None);
                 }
             }
+            Some(
+                action @ (MultiplexerAction::NewRemotePane | MultiplexerAction::NewRemotePaneHome),
+            ) => {
+                if let Err(error) =
+                    self.split_imported_pane(action == MultiplexerAction::NewRemotePaneHome)
+                {
+                    self.notify(
+                        Kind::Warning,
+                        "Remote terminal unavailable",
+                        error.to_string(),
+                        None,
+                    );
+                }
+            }
             Some(MultiplexerAction::NewPane) => {
                 if let Err(error) = self.split_active_pane(Split::Shell(shell.as_ref()), split_axis)
                 {

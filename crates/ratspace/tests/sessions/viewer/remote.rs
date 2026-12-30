@@ -719,3 +719,150 @@ fn voice_and_quick_dictation_send_only_text_to_imported_and_attached_terminals()
         }
     }
 }
+
+fn remote_split(viewer: &Viewer, home: bool) {
+    viewer.key(37, true); // Ctrl
+    viewer.shortcut(57, home); // Super+N, add Shift for home
+    viewer.key(37, false);
+}
+
+#[test]
+fn remote_pane_shortcuts_follow_the_focused_shell_or_start_at_remote_home() {
+    for mode in ["multiplexer", "space"] {
+        let home = Home::new();
+        home.config("compositor.animations.enabled = false\nbar.command = []\nfont.size = 14");
+        home.run(&["open", "server"]);
+        let host = |args: &[&str]| home.run(&[&["-s", "server"][..], args].concat());
+        host(&[
+            "send",
+            "-b",
+            "pane-1",
+            "--submit",
+            "mkdir project && cd project && touch ready",
+        ]);
+        until(|| home.0.path().join("project/ready").exists());
+        // A different tab is active on the host. Only pane-1 is imported.
+        host(&["spawn", "--tab", "2"]);
+        let viewer = Viewer::attach(&home.run(&["open", "viewer"]));
+        viewer.send(json!("Ready"));
+        let local = |args: &[&str]| home.run(&[&["-s", "viewer"][..], args].concat());
+        local(&["workspace", "import", "local:server", "--pane", "pane-1"]);
+        local(&["mode", mode]);
+        let imported = || local(&["workspace", "imports"])[0]["panes"].clone();
+        for (shift, remote, command, marker) in [
+            (false, "pane-3", "touch inherited", "project/inherited"),
+            (true, "pane-4", "touch home-shell", "home-shell"),
+        ] {
+            remote_split(&viewer, shift);
+            until(|| imported()[remote].is_string());
+            let id = imported()[remote].as_str().unwrap().to_owned();
+            until(|| local(&["pane", "inspect", &id])["focused"] == true);
+            assert_eq!(
+                host(&["pane", "inspect", remote])["tab"],
+                host(&["pane", "inspect", "pane-1"])["tab"]
+            );
+            local(&["send", "-b", &id, "--submit", command]);
+            until(|| home.0.path().join(marker).exists());
+        }
+        assert_eq!(imported().as_object().unwrap().len(), 3);
+        assert!(imported()["pane-2"].is_null());
+        viewer.shortcut(57, false); // Super+N still splits locally.
+        until(|| local(&["pane", "list"]).as_array().unwrap().len() == 5);
+        // A local pane cannot implicitly target the last remote or fall back to a local shell.
+        remote_split(&viewer, false);
+        remote_split(&viewer, true);
+        viewer.shortcut(13, false);
+        until(|| {
+            local(&["tab", "list"])
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t["focused"] == true && t["number"] == "4")
+        });
+        assert_eq!(local(&["pane", "list"]).as_array().unwrap().len(), 5);
+        assert_eq!(host(&["pane", "list"]).as_array().unwrap().len(), 4);
+    }
+}
+
+#[test]
+fn remote_pane_shortcuts_also_split_a_fully_attached_desktop() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nbar.command = []\nfont.size = 14");
+    home.run(&["open", "server"]);
+    let viewer = project(&home, true);
+    for (shift, count) in [(false, 2), (true, 3)] {
+        remote_split(&viewer, shift);
+        until(|| {
+            home.run(&["-s", "viewer", "pane", "list"])
+                .as_array()
+                .unwrap()
+                .len()
+                == count
+        });
+        assert_eq!(
+            home.run(&["-s", "server", "pane", "list"])
+                .as_array()
+                .unwrap()
+                .len(),
+            count
+        );
+    }
+}
+
+#[test]
+fn remote_split_uses_focus_even_when_hosts_share_session_and_pane_names() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let (alpha, beta, desk) = (Home::new(), Home::new(), Home::new());
+    for machine in [&alpha, &beta, &desk] {
+        machine.config("compositor.animations.enabled = false\nbar.command = []\nfont.size = 14");
+    }
+    alpha.run(&["open", "work"]);
+    beta.run(&["open", "work"]);
+    // Real Ratspace bridges and isolated host registries, without a network dependency.
+    let ssh = desk.0.path().join("ssh");
+    fs::write(
+        &ssh,
+        r#"#!/bin/sh
+for arg do
+    case "$arg" in
+        alpha) export XDG_RUNTIME_DIR="$ALPHA" ;;
+        beta) export XDG_RUNTIME_DIR="$BETA" ;;
+    esac
+done
+exec "$TEST_RATSPACE" bridge work
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o700)).unwrap();
+    let info = desk
+        .command(&["open", "viewer"])
+        .env("PATH", format!("{}:/usr/bin:/bin", desk.0.path().display()))
+        .env("TEST_RATSPACE", env!("CARGO_BIN_EXE_ratspace"))
+        .env("ALPHA", alpha.0.path())
+        .env("BETA", beta.0.path())
+        .output()
+        .unwrap();
+    let viewer = Viewer::attach(&serde_json::from_slice(&info.stdout).unwrap());
+    viewer.send(json!("Ready"));
+    for target in ["alpha:work", "beta:work"] {
+        desk.run(&["workspace", "import", target, "--pane", "pane-1"]);
+    }
+    for (target, host, shift) in [("alpha:work", &alpha, false), ("beta:work", &beta, true)] {
+        let mapping = || {
+            desk.run(&["workspace", "imports"])
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|entry| entry["target"] == target)
+                .unwrap()["panes"]
+                .clone()
+        };
+        desk.run(&["pane", "focus", mapping()["pane-1"].as_str().unwrap()]);
+        remote_split(&viewer, shift);
+        until(|| mapping()["pane-2"].is_string());
+        assert_eq!(host.run(&["pane", "list"]).as_array().unwrap().len(), 2);
+        let id = mapping()["pane-2"].as_str().unwrap().to_owned();
+        until(|| desk.run(&["pane", "inspect", &id])["focused"] == true);
+    }
+    assert_eq!(alpha.run(&["pane", "list"]).as_array().unwrap().len(), 2);
+}

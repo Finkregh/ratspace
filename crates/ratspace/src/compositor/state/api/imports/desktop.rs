@@ -66,10 +66,10 @@ impl State {
     ) -> bool {
         use crate::multiplexer::MultiplexerAction::*;
         let command = match action {
-            SpawnTerminal | NewPane => "split",
+            SpawnTerminal | NewPane | NewRemotePane => "split",
             SplitRight => "split-right",
             SplitDown => "split-down",
-            NewPaneHome => "split-home",
+            NewPaneHome | NewRemotePaneHome => "split-home",
             NewTab => "tab",
             NewTabHome => "tab-home",
             ToggleComponent => match component {

@@ -113,6 +113,10 @@ pub(crate) enum MultiplexerAction {
     NewPane,
     /// Split the active pane with a shell in the home directory.
     NewPaneHome,
+    /// Open a shell in the imported pane's session and working directory.
+    NewRemotePane,
+    /// Open a shell in the imported pane's session at the remote home directory.
+    NewRemotePaneHome,
     /// Split the active pane side by side (new pane on the right), inheriting its directory.
     SplitRight,
     /// Split the active pane stacked (new pane below), inheriting its directory.

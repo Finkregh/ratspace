@@ -9,6 +9,32 @@ use ratspace_protocol::model::ComponentRequest;
 use std::{sync::mpsc::SyncSender, time::Instant};
 
 impl State {
+    pub(in crate::compositor::state) fn split_imported_pane(&mut self, home: bool) -> Result<()> {
+        let source = self
+            .focused_pane_id()
+            .filter(|id| !self.closing_panes.contains(id))
+            .and_then(|id| self.multiplexer.as_ref()?.pane(id)?.remote())
+            .context("Focus an imported pane first")?;
+        ensure!(!source.dimmed(), "Reconnect the remote pane first");
+        let params = json!({
+            "target": source.key,
+            "generation": source.generation,
+            "pane": source.id.to_string(),
+        });
+        self.request_remote_shell(
+            &params,
+            None,
+            home,
+            Launch {
+                token: Launch::next_token(),
+                kind: LaunchKind::Shell,
+                request: Value::Null,
+                reply: None,
+                deadline: Instant::now() + ratspace_component::workspace::REQUEST_TIMEOUT,
+            },
+        )
+    }
+
     pub(in crate::compositor::state::api) fn queue_remote_shell(
         &mut self,
         opened: Option<Opened>,
@@ -151,8 +177,9 @@ impl State {
         if let Some(id) = source {
             mux.focus_pane(id);
         }
+        // Like NewPaneHome, let the host PTY use its configured HOME.
         let spec = if home {
-            dirs::home_dir().map(crate::terminal::pty::CommandSpec::shell)
+            None
         } else {
             self.shell_in_active_directory()
         };

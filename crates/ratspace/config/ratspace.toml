@@ -273,6 +273,8 @@ keys = [
   # Panes and windows
   { key = "n", action = "NewPane" },
   { key = "n", with = "shift", action = "NewPaneHome" },
+  { key = "n", with = "ctrl", action = "NewRemotePane" },
+  { key = "n", with = "ctrl|shift", action = "NewRemotePaneHome" },
   { key = "Enter", action = "SpawnTerminal" },
   { key = "Enter", with = "shift", action = "ToggleTerminalFocus" },
   { key = "w", action = "CloseWindow" },
