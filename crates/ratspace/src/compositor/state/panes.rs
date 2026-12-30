@@ -133,6 +133,9 @@ impl State {
         let Some(multiplexer) = &self.multiplexer else {
             return Ok(());
         };
+        if let Some(renderer) = &mut self.terminal_renderer {
+            renderer.effects.begin(self.animations);
+        }
         let notice = if self.integrated_panel() {
             self.link_hint()
         } else {

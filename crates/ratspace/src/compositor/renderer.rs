@@ -1,4 +1,5 @@
 mod connectors;
+mod effects;
 mod header;
 pub(super) mod intro;
 mod pane_fonts;
@@ -280,6 +281,7 @@ impl BarPalette {
 /// Adapts VT screen changes into the Ratatui and Smithay terminal renderer.
 pub(super) struct TerminalRenderer {
     renderer: RatatuiSmithay,
+    pub(super) effects: effects::Effects,
     pub(super) transfers: super::transfers::Transfers,
     pub(super) connections: Vec<super::state::space::links::Connection>,
     rats: connectors::rat::Rats,
@@ -575,6 +577,7 @@ impl TerminalRenderer {
                 pane.statuses().indicator(),
             );
             if inset_x != 0 && width >= 3 && height >= 3 {
+                self.draw_orbit(pane, (x, y), (width, height));
                 ports.join(*id, &mut self.cells);
             }
             let scale = pane.font_scale * space.text_scale();
@@ -680,6 +683,7 @@ impl TerminalRenderer {
         Ok(Self {
             renderer,
             connections: Vec::new(),
+            effects: Default::default(),
             transfers: super::transfers::Transfers::new(config.compositor.animations.transfer),
             rats: Default::default(),
             pane_fonts: Default::default(),

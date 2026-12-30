@@ -88,10 +88,9 @@ impl State {
         let mut next = None;
         let mut more = false;
         let mut changed = !headless
-            && self
-                .terminal_renderer
-                .as_mut()
-                .is_some_and(|renderer| renderer.transfers.frame_due(now));
+            && self.terminal_renderer.as_mut().is_some_and(|renderer| {
+                renderer.transfers.frame_due(now) || renderer.effects.frame_due(now)
+            });
         let mut layout_changed = false;
         let mut pane_ids: Vec<_> = self
             .multiplexer

@@ -82,6 +82,12 @@ impl TerminalRenderer {
         }
     }
 
+    pub(super) fn draw_orbit(&mut self, pane: &Pane, origin: (i32, i32), size: (u16, u16)) {
+        let accent = self.palette.resolve_color(Color::Yellow, self.ui.text);
+        self.effects
+            .orbit(&mut self.cells, pane, origin, size, accent);
+    }
+
     pub(super) fn draw_grid_frame(&mut self, pane: &Pane, area: Rect, active: bool, grabbed: bool) {
         self.pane_style
             .frame(active, grabbed)
@@ -98,6 +104,13 @@ impl TerminalRenderer {
                 pane.into(),
                 pane.statuses().indicator(),
             );
+            if inner.x > area.x {
+                self.draw_orbit(
+                    pane,
+                    (area.x.into(), area.y.into()),
+                    (area.width, area.height),
+                );
+            }
         }
     }
 

@@ -1,4 +1,5 @@
 //! A short, deterministic star trail for the existing splash, with no idle timer.
+use super::effects::mix;
 use crate::ui::{self, LOGO};
 use ratatui::{
     buffer::Buffer,
@@ -79,14 +80,6 @@ pub(super) fn wordmark(cells: &mut Buffer, top: u16, style: Style, accent: Color
 
 fn landing(col: usize, width: u16) -> f32 {
     0.28 + 0.48 * col as f32 / f32::from(width)
-}
-
-fn mix(from: Color, to: Color, amount: f32) -> Color {
-    let (Color::Rgb(r, g, b), Color::Rgb(x, y, z)) = (from, to) else {
-        return from;
-    };
-    let blend = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * amount).round() as u8;
-    Color::Rgb(blend(r, x), blend(g, y), blend(b, z))
 }
 
 #[cfg(test)]
