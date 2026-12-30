@@ -81,7 +81,7 @@ unicode-width = "0.2"
 unicode_names2 = "4"
 wayland-client = { version = "0.31", features = ["system"] }
 xcursor = "0.3.11"
-zbus = "5.19"
+zbus = "5.19.2"
 
 [dev-dependencies]
 wayland-protocols = { version = "0.32", features = ["client"] }
