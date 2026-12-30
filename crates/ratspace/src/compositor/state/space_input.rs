@@ -129,7 +129,7 @@ impl State {
                     }
                     return None;
                 }
-                if self.space.transition.is_some() || camera_locked {
+                if self.space.transition.is_some() || self.space.drag.is_some() {
                     return None;
                 }
                 if event.button() == Some(MouseButton::Middle) {

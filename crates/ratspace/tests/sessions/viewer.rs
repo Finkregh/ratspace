@@ -3370,9 +3370,14 @@ fn space_wire_drop_launches_components_and_mouse_selects_then_launches() {
             peer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0}}));
             let (_, file) = peer.receive();
             let file = file.unwrap();
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
             let frame = || {
                 peer.send(json!("Ready"));
                 loop {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "timed out waiting for picker frame"
+                    );
                     let msg = peer.receive().0;
                     if msg["Frame"].is_object() {
                         break;
