@@ -164,6 +164,7 @@ where
     let scale = output.current_scale().fractional_scale();
     if let Some((pixels, rect)) = state
         .cast_panel()
+        .or_else(|| state.dictation_panel())
         .or_else(|| state.snapshot_panel().map(|p| (p.pixels, p.rect)))
     {
         elements.push(OutputElement::Terminal(

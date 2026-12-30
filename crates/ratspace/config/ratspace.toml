@@ -73,6 +73,16 @@ touchpad_scroll_speed = 1.5
 history_entries = 100 # set to 0 to disable
 persist = false # set to true to keep the history after a reboot, needs a session restart
 
+[voice]
+# Local 16 kHz mono PCM input. The provider reads WAV on stdin and prints text.
+recorder = ["pw-record", "--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "-"]
+provider = ["whisper-cli", "-m", "{model}", "-l", "{language}", "-t", "2", "-np", "-nt", "-otxt", "-of", "-", "-f", "-"]
+model = "~/.local/share/ratspace/voice/ggml-base.bin"
+languages = ["auto", "en", "de", "tr"] # First entry is the dictation default
+partials = true # Preview speech before you stop
+history = 0 # Recent drafts per Voice pane, in memory only (0 to 100)
+reader = ["espeak-ng", "--stdin"] # Or ["whisrs", "speak", "--text", "-"]
+
 # Screen lock, notifications and status bar
 
 [spacelock]
@@ -277,6 +287,7 @@ keys = [
   { key = "r", action = "ResizeMode" },
 
   # Components and tools
+  { key = "v", action = "Dictate" },
   { key = "c", action = "ToggleComponent", component = "picker", popup = true },
   { key = "y", action = "ToggleComponent", component = "clipboard" },
   { key = ".", action = "ToggleComponent", component = "emoji", popup = true },

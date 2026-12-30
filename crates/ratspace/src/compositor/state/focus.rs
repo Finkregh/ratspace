@@ -574,7 +574,9 @@ impl State {
                 }
                 if (held.is_empty() && state.wire_key(symbol))
                     || (symbol == smithay::input::keyboard::Keysym::Escape
-                        && (state.cancel_link() || state.clear_marquee()))
+                        && (state.cancel_dictation()
+                            || state.cancel_link()
+                            || state.clear_marquee()))
                     || (held.is_empty()
                         && symbol == smithay::input::keyboard::Keysym::Delete
                         && state.delete_link())
@@ -785,6 +787,12 @@ impl State {
                 self.splash_action(key);
             }
             return vt_switch;
+        }
+        if binding_action == Some(MultiplexerAction::Dictate) {
+            if let Err(e) = self.toggle_dictation() {
+                self.notify(Kind::Warning, "Voice", e.to_string(), None);
+            }
+            return None;
         }
         if binding_action == Some(MultiplexerAction::ReconnectRemote) {
             self.reconnect_focused_remote();

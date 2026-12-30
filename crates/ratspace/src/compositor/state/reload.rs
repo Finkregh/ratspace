@@ -120,6 +120,7 @@ impl State {
             }
         }
         self.host.environment = config.env;
+        self.voice = config.voice;
         self.host.components = config.components;
         self.window_groups = config.window_groups;
         self.max_fps = config.output.max_fps;

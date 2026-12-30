@@ -588,12 +588,11 @@ mod tests {
     }
 
     #[test]
-    fn documented_split_keys_fit_beside_the_defaults() {
-        // The bindings configuration.md suggests, added to the default list.
+    fn custom_split_keys_fit_beside_dictation() {
         let mut config: Config =
             toml::from_str(include_str!("../../config/ratspace.toml")).unwrap();
         for binding in [
-            r#"key = "v"
+            r#"key = "b"
                action = "SplitRight""#,
             r#"key = "s"
                action = "SplitDown""#,
@@ -611,7 +610,8 @@ mod tests {
                 .find(|b| b.key == KeyCode::Char(c) && b.modifiers == mux.leader)
                 .map(|b| b.action)
         };
-        assert_eq!(action('v'), Some(MultiplexerAction::SplitRight));
+        assert_eq!(action('v'), Some(MultiplexerAction::Dictate));
+        assert_eq!(action('b'), Some(MultiplexerAction::SplitRight));
         assert_eq!(action('s'), Some(MultiplexerAction::SplitDown));
     }
 

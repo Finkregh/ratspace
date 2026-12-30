@@ -21,6 +21,7 @@ use wayland_client::{
 impl State {
     pub(crate) fn host_focus(&mut self, focused: bool) {
         if !focused {
+            self.cancel_dictation();
             self.locker.clear_password();
         }
         // Preserve the actual window focus for unlock. Only the session

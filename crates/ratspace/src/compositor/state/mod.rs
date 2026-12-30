@@ -108,6 +108,8 @@ pub(crate) struct State {
     window_groups: std::collections::HashMap<String, crate::multiplexer::Membership>,
     pub(in crate::compositor) viewer: Option<view::Viewer>,
     attachment: Option<view::Attachment>,
+    voice: crate::voice::Settings,
+    dictation: Option<Box<api::dictation::Dictation>>,
     cast: cast::Capture,
     render_node: Option<u64>,
     session_gpu: Option<crate::output::shared::gpu::Gpu>,
@@ -460,6 +462,8 @@ impl State {
             .map_err(|error| anyhow::anyhow!("watch pane output: {error:?}"))?;
 
         Ok(Self {
+            voice: config.voice.clone(),
+            dictation: None,
             window_groups: config.window_groups.clone(),
             host: PaneHost {
                 headless,
@@ -926,6 +930,7 @@ impl State {
     }
 
     fn return_to_splash(&mut self) -> Result<()> {
+        self.cancel_dictation();
         self.fullscreen = None;
         self.set_app_focus(None);
         self.shell_key_repeat = None;

@@ -178,6 +178,7 @@ impl State {
             reload(&config.pointer)?;
         }
         self.reload_keymap(&config.keyboard)?;
+        self.cancel_dictation();
         self.system_keys.cancel_repeat();
         self.keyboard_repeat_rate = config.keyboard.repeat_rate.max(0);
         self.keyboard_repeat_delay =

@@ -303,7 +303,9 @@ impl State {
     }
 
     fn panel_notice(&self) -> Option<&'static str> {
-        if self.space.snapshots.is_some() {
+        if let Some(recording) = &self.dictation {
+            Some(recording.label())
+        } else if self.space.snapshots.is_some() {
             Some("Snapshot")
         } else {
             self.notice.map(|(_, label)| label)

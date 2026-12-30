@@ -11,6 +11,7 @@ mod p2p;
 mod session;
 mod terminal;
 mod ui;
+mod voice;
 
 use clap::Parser;
 use compositor::Compositor;

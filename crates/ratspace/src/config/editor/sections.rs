@@ -46,6 +46,7 @@ pub(super) const TABS: &[(&str, &[(&str, &str)])] = &[
             ("Keyboard", "keyboard"),
             ("Pointer", "pointer"),
             ("Clipboard", "clipboard"),
+            ("Voice", "voice"),
         ],
     ),
     (

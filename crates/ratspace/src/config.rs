@@ -21,6 +21,7 @@ const MAX_HISTORY_ENTRIES: usize = 1000;
 /// Application settings loaded from the TOML configuration file.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Config {
+    pub(crate) voice: crate::voice::Settings,
     #[serde(default)]
     pub(crate) spacelock: spacelock::Config,
     #[serde(default)]

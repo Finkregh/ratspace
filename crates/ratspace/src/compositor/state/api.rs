@@ -20,6 +20,7 @@ mod attention;
 mod capture;
 mod component;
 mod control;
+pub(super) mod dictation;
 mod events;
 mod files;
 mod imports;

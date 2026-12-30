@@ -32,6 +32,7 @@ pub(crate) use pane::{Destination, LiveShell, Pane};
 #[serde(rename_all = "PascalCase")]
 pub(crate) enum MultiplexerAction {
     ToggleComponent,
+    Dictate,
     Screenshot,
     ScreenshotRegion,
     ScreenshotPane,

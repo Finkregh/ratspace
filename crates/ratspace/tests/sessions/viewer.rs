@@ -1566,6 +1566,34 @@ fn autostart_runs_once_per_host_with_the_workspace_environment() {
 }
 
 #[test]
+fn dictation_stays_in_the_original_pane_without_submitting() {
+    let home = Home::new();
+    home.config(
+        r#"
+        compositor.animations.enabled = false
+        [voice]
+        recorder = ["sh", "-c", "yes audio | head -c 32000; touch recording; sleep 30"]
+        provider = ["printf", "touch\\nshould-not-run\\n"]
+    "#,
+    );
+    let peer = Viewer::attach(&home.run(&["open", "work"]));
+    peer.shortcut(55, false); // Super+V
+    until(|| home.0.path().join("recording").exists());
+    peer.shortcut(28, false); // Super+T
+    until(|| home.run(&["pane", "list"]).as_array().unwrap().len() == 2);
+    peer.shortcut(55, false);
+    let capture = |id| {
+        home.run(&["capture", "-b", id])["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    until(|| capture("pane-1").contains("touch should-not-run"));
+    assert!(!capture("pane-2").contains("should-not-run"));
+    assert!(!home.0.path().join("should-not-run").exists());
+}
+
+#[test]
 fn exec_shortcut_runs_in_the_shell_directory_without_creating_a_pane() {
     let home = Home::new();
     home.config(r#"
