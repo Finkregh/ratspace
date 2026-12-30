@@ -81,6 +81,22 @@ Start programs once when a session starts, including headless sessions. Each lis
 commands = [["firefox", "--new-window"]]
 ```
 
+<details id="group-apps-automatically">
+<summary>Open apps on specific tabs</summary>
+
+Find the app's `app_id` with `ratspace app list --json`. Add rules to `ratspace.toml` and run `ratspace reload`.
+
+```toml
+[window_groups]
+firefox = 2
+discord = [1, 3]
+spotify = "*" # all tabs
+```
+
+Rules apply to the first window from each shell. An explicit `--tab` wins.
+
+</details>
+
 ## Input
 
 ### Keyboard layout and options

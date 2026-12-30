@@ -35,7 +35,7 @@
             }
         }
         if (page === 'api-and-cli' && ['move-a-window-with-the-keyboard', 'group-apps-automatically'].includes(id)) {
-            location.replace('using-ratspace.html' + (id === 'group-apps-automatically' ? location.hash : '#work-with-tabs'))
+            location.replace(id === 'group-apps-automatically' ? 'configuration.html' + location.hash : 'key-bindings.html#tabs')
         }
         if (page === 'component-sdk' && ['build-a-component', 'your-first-component', '1-run-the-counter',
             '2-listen-for-a-file', '3-connect-explorer'].includes(id)) {
@@ -73,11 +73,9 @@
     if (guide) {
         const frame = document.createElement('iframe')
         const snapshots = guide.dataset.demo === 'snapshots'
-        const desktop = guide.dataset.demo === 'desktop'
-        frame.title = snapshots ? 'Save and restore a workflow in Space'
-            : desktop ? 'Switch between tiled panes and Space' : 'Try Ratspace in four steps'
+        frame.title = snapshots ? 'Save and restore a workflow in Space' : 'Try Ratspace in four steps'
         frame.loading = 'lazy'
-        frame.src = '{{path_to_root}}../demo/' + (snapshots ? 'snapshots.html' : desktop ? 'guide.html?desktop' : 'guide.html')
+        frame.src = '{{path_to_root}}../demo/' + (snapshots ? 'snapshots.html' : 'guide.html')
         guide.replaceChildren(frame)
     }
 </script>

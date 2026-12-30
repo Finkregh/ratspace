@@ -14,7 +14,7 @@ Hold <kbd>Super</kbd> with the keys below unless the table shows the full shortc
 | <kbd>H</kbd> / <kbd>L</kbd> | Previous or next pane. In Space, cycle across tabs. |
 | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Focus the pane in that direction. In Space, pan the view. |
 | <kbd>M</kbd> / <kbd>R</kbd> | Move or resize with arrows. <kbd>Enter</kbd> finishes. |
-| <kbd>&#92;</kbd> | Cycle through [layouts](using-ratspace.md#arrange-panes) |
+| <kbd>&#92;</kbd> | Cycle through Split, Master stack, Grid and Scrolling |
 | <kbd>F</kbd> | Float a pane or return it to the tiles |
 | <kbd>Z</kbd> | Toggle fullscreen for the focused pane in either view |
 | <kbd>Shift</kbd> + <kbd>Enter</kbd> | Switch between an app and its shell |
@@ -25,7 +25,7 @@ Hold <kbd>Super</kbd> with the keys below unless the table shows the full shortc
 | Key | Action |
 | --- | --- |
 | <kbd>[</kbd> / <kbd>]</kbd> | Previous or next tab |
-| <kbd>P</kbd> | [Pin or unpin a pane across tabs](using-ratspace.md#sticky-panes) |
+| <kbd>P</kbd> | [Pin a pane](api.md#sticky-panes) to all tabs or unpin it |
 | <kbd>T</kbd> | Open a tab in the current directory |
 | <kbd>Shift</kbd> + <kbd>T</kbd> | Open a tab in your home directory (`~`) |
 | <kbd>X</kbd> | Close the current tab |
@@ -115,4 +115,4 @@ Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> to navigate scrollback. 
 | <kbd>Shift</kbd> + <kbd>Print Screen</kbd> | Region. Press <kbd>Esc</kbd> to cancel. |
 | <kbd>Super</kbd> + <kbd>Print Screen</kbd> | Visible part of the focused pane |
 
-[Where screenshots go](using-ratspace.md#screenshots-and-clipboard) · [Customize shortcuts](configuration.md#shortcuts)
+Ratspace copies screenshots to the clipboard and saves them in `Pictures/Screenshots`. [Customize shortcuts](configuration.md#shortcuts).

@@ -49,7 +49,7 @@ Use [`--resume`](sessions.md#resume-a-command) to offer a restart after reboot.
 
 ## Group windows by tab
 
-See [Work with tabs](using-ratspace.md#work-with-tabs) for keyboard controls and [window rules](using-ratspace.md#group-apps-automatically) for automatic grouping.
+See [tab shortcuts](key-bindings.md#tabs) and [automatic window rules](configuration.md#group-apps-automatically).
 
 ### Group panes from a script
 
@@ -63,7 +63,7 @@ ratspace move server --tab 2
 
 ### Sticky panes
 
-Share a pane across selected tabs or all tabs. [Unpin it](using-ratspace.md#sticky-panes) to keep it on one tab.
+Share a pane across selected tabs or all tabs. Unpin it to keep it on one tab. Closing a pinned pane closes it everywhere.
 
 ```sh
 ratspace pin pane-1 --tabs 1,3

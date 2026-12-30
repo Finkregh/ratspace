@@ -163,13 +163,5 @@
     visible = inView
     schedule()
   }, { threshold: [.3, .6] }).observe(desktop)
-  if (new URLSearchParams(location.search).has('desktop')) {
-    chapter = steps.length - 1
-    step = steps[chapter].length - 1
-    playing = false
-    show()
-    advance()
-  } else {
-    show()
-  }
+  show()
 })()

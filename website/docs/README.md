@@ -106,5 +106,3 @@ Change to a project directory. The default [shortcuts](key-bindings.md) use <kbd
 </div>
 
 **To leave programs running**, press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>. Run `ratspace attach` to return to your [session](sessions.md). Closing the window stops it by default.
-
-[Learn how to arrange panes, switch tabs and pin windows](using-ratspace.md).
