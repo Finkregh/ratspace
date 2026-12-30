@@ -66,7 +66,23 @@ pub enum ComponentRequest {
     Spawn {
         token: u64,
         tab: Option<String>,
+        /// Requires SPAWN_HOME. Only the host resolves its home directory.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        home: bool,
     },
+}
+
+impl ComponentRequest {
+    pub fn supported_by(&self, caps: u32) -> bool {
+        let mut required = crate::COMPONENTS | crate::INPUT;
+        if let Self::Spawn { home, .. } = self {
+            required |= crate::SPAWN;
+            if *home {
+                required |= crate::SPAWN_HOME;
+            }
+        }
+        caps & required == required
+    }
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -79,4 +95,19 @@ pub struct ComponentReply {
 pub struct OpenedComponent {
     pub id: u64,
     pub reloaded: bool,
+}
+
+#[test]
+fn home_spawn_requires_host_support_and_existing_spawn_permissions() {
+    use crate::{CAPABILITIES, COMPONENTS, INPUT, SPAWN, SPAWN_HOME};
+    let spawn = |home| ComponentRequest::Spawn {
+        token: 1,
+        tab: Some("tab-1".into()),
+        home,
+    };
+    assert!(spawn(false).supported_by(CAPABILITIES & !SPAWN_HOME));
+    assert!(spawn(true).supported_by(CAPABILITIES));
+    for required in [COMPONENTS, INPUT, SPAWN, SPAWN_HOME] {
+        assert!(!spawn(true).supported_by(CAPABILITIES & !required));
+    }
 }

@@ -5,7 +5,7 @@ use crate::{
     api::{Request, Response, RpcError},
     session::remote::{Launch, LaunchKind},
 };
-use ratspace_protocol::{COMPONENTS, INPUT, SPAWN, model::ComponentRequest};
+use ratspace_protocol::model::ComponentRequest;
 use std::{sync::mpsc::SyncSender, time::Instant};
 
 impl State {
@@ -17,7 +17,27 @@ impl State {
         reply: &SyncSender<Response>,
         deadline: Instant,
     ) -> Result<()> {
-        let params = &request.params;
+        self.request_remote_shell(
+            &request.params,
+            opened.map(|o| (o, tx)),
+            false,
+            Launch {
+                token: Launch::next_token(),
+                kind: LaunchKind::Shell,
+                request: request.id.clone(),
+                reply: Some(reply.clone()),
+                deadline,
+            },
+        )
+    }
+
+    fn request_remote_shell(
+        &mut self,
+        params: &Value,
+        opened: Option<(Opened, channel::Sender<Dispatch>)>,
+        home: bool,
+        launch: Launch,
+    ) -> Result<()> {
         let key = params["target"].as_str().context("missing target")?;
         ensure!(!self.workspace_focus_blocked(), "Workspace is busy");
         let mux = self.multiplexer.as_ref().context("workspace unavailable")?;
@@ -31,18 +51,13 @@ impl State {
             );
             (&*link.latest, link.capabilities)
         } else {
-            let open = opened
+            let (open, _) = opened
                 .as_ref()
                 .context("Workspace disconnected. Try again")?;
             (&open.meta, open.client.capabilities)
         };
         Self::validate_workspace(meta)?;
         ensure!(meta.panes.len() < 512, "Too many panes on the host");
-        let required = SPAWN | COMPONENTS | INPUT;
-        ensure!(
-            caps & required == required,
-            "Upgrade Ratspace on {key} to create remote panes"
-        );
         let (pane, tab) = match Pick::parse(params, meta)? {
             Pick::Workspace => (0, None),
             Pick::Tab(id) => (0, Some(id)),
@@ -57,30 +72,33 @@ impl State {
                 (n, Some(tab.id.clone()))
             }
         };
+        let request = ComponentRequest::Spawn {
+            token: launch.token,
+            tab,
+            home,
+        };
+        ensure!(
+            request.supported_by(caps),
+            "Upgrade Ratspace on {key} to create remote panes with these settings"
+        );
         self.api.check_host_budget(key, Operation::Shell)?;
         if fresh {
-            self.start_import(opened.context("Workspace disconnected")?, tx, false)?;
+            let (opened, tx) = opened.context("Workspace disconnected")?;
+            self.start_import(opened, tx, false)?;
         }
         let link = self.api.imports.get_mut(key).unwrap();
         link.launches.retain(|p| p.deadline > Instant::now());
-        let token = Launch::next_token();
         if let Err(error) = link.sender.as_ref().context("Workspace offline")?.send(
             ratspace_protocol::Kind::Component,
             pane,
-            &ComponentRequest::Spawn { token, tab },
+            &request,
         ) {
             if fresh {
                 let _ = self.disconnect_workspace(key);
             }
             return Err(error);
         }
-        link.launches.push(Launch {
-            token,
-            kind: LaunchKind::Shell,
-            request: request.id.clone(),
-            reply: Some(reply.clone()),
-            deadline,
-        });
+        link.launches.push(launch);
         Ok(())
     }
 
@@ -88,6 +106,7 @@ impl State {
         &mut self,
         target: u64,
         tab: Option<&str>,
+        home: bool,
     ) -> Result<PaneId, RpcError> {
         if self.workspace_focus_blocked() {
             return Err(RpcError::invalid("Remote workspace is busy"));
@@ -132,7 +151,11 @@ impl State {
         if let Some(id) = source {
             mux.focus_pane(id);
         }
-        let spec = self.shell_in_active_directory();
+        let spec = if home {
+            dirs::home_dir().map(crate::terminal::pty::CommandSpec::shell)
+        } else {
+            self.shell_in_active_directory()
+        };
         let result = self.launch_terminal(None, spec.as_ref());
         if restore || result.is_err() {
             let _ = self.api_focus_target(original, surface);

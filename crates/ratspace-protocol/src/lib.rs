@@ -27,6 +27,8 @@ pub const SOURCE_STREAMS: u32 = 512;
 /// Negotiated exclusively on short-lived, authenticated file sockets.
 pub const FILE_STREAM: u32 = 2048;
 pub const LATENCY: u32 = 1024;
+/// The host understands the home-directory option on a shell spawn.
+pub const SPAWN_HOME: u32 = 4096;
 pub const CAPABILITIES: u32 = CELLS
     | GRAPHICS
     | INPUT
@@ -35,6 +37,7 @@ pub const CAPABILITIES: u32 = CELLS
     | NUMBERED_TABS
     | TERMINAL
     | SPAWN
+    | SPAWN_HOME
     | SOURCE_READS
     | SOURCE_STREAMS
     | LATENCY;

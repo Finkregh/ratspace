@@ -394,7 +394,7 @@ Send `session.stream` on the private socket to upgrade directly to binary frames
 3. Read the workspace description, then subscribe to visible pane IDs and set an image size limit. Apply each binary grid update before acknowledging its pane. The host keeps one update in flight per pane and coalesces changes while waiting.
 4. After reconnecting, check the session generation before reusing pane IDs. Discard old grids and subscribe again. Never replay pending input.
 
-With `SPAWN`, `COMPONENTS` and `INPUT`, a viewer can request a new shell. The host publishes the workspace update before replying with the new pane ID.
+With `SPAWN`, `COMPONENTS` and `INPUT`, a viewer can request a new shell. A pane target inherits its working directory. With `SPAWN_HOME`, the viewer can set `home` to start in the host user's home directory instead. The host publishes the workspace update before replying with the new pane ID.
 
 With `SOURCE_READS`, `COMPONENTS` and `INPUT`, the owner checks [read permissions](component-sdk.md#read-local-and-remote-inputs) for each request. A `Source` packet targets a pane and carries a JSON token and query. The `SourceReply` channel is the request token. Its first byte indicates success (0), truncation (1) or error (2). The remaining bytes contain file contents, NUL-delimited Git porcelain v1 records or a UTF-8 error.
 

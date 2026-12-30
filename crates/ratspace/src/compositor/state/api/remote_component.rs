@@ -175,9 +175,9 @@ impl State {
             (p.is_open() && p.remote().is_none()).then_some(id)
         };
         match request {
-            ComponentRequest::Spawn { token, tab } => {
+            ComponentRequest::Spawn { token, tab, home } => {
                 let result = self
-                    .serve_remote_shell(target, tab.as_deref())
+                    .serve_remote_shell(target, tab.as_deref(), home)
                     .map(|id| OpenedComponent {
                         id: id.number(),
                         reloaded: false,
@@ -268,7 +268,10 @@ impl State {
             if let Err(e) = result {
                 self.notify(
                     super::Kind::Warning,
-                    "Component unavailable",
+                    match launch.kind {
+                        LaunchKind::Shell => "Remote terminal unavailable",
+                        LaunchKind::Component(_) => "Component unavailable",
+                    },
                     e.message,
                     None,
                 );
