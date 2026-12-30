@@ -2,7 +2,9 @@
 mod config;
 mod draw;
 pub mod i3bar;
+mod outputs;
 mod panel;
+pub use outputs::Widget;
 mod preview;
 mod system;
 mod volume;
@@ -75,6 +77,8 @@ struct Tile {
 
 #[derive(Debug, Clone, PartialEq)]
 struct Item {
+    key: String,
+    value: Value,
     text: String,
     tone: Tone,
     selected: bool,
@@ -93,6 +97,8 @@ struct Item {
 impl Item {
     fn new(text: impl AsRef<str>, tone: Tone) -> Self {
         Self {
+            key: String::new(),
+            value: Value::Null,
             text: text
                 .as_ref()
                 .chars()
@@ -153,9 +159,15 @@ impl Model {
         match update {
             Update::Workspace(data) => {
                 self.workspace = Workspace::from_snapshot(&data, settings);
+                for (module, items) in &mut self.workspace.modules {
+                    for (i, item) in items.iter_mut().enumerate() {
+                        item.identify(module, i);
+                    }
+                }
             }
             Update::Module(name, mut item) => {
                 if let Some(item) = &mut item {
+                    item.identify(&name, 0);
                     item.quiet = matches!(
                         name.as_str(),
                         "memory" | "cpu" | "disk" | "temperature" | "clock"

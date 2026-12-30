@@ -449,6 +449,7 @@ impl Workspace {
                         remote.color.map_or(Tone::Muted, Tone::Color)
                     };
                     let mut item = Item::new(format!("{} {label}", remote.planet), tone)
+                        .value(json!({"target":target,"connected":!remote.offline}))
                         .click(component("remotes"));
                     if previews {
                         let state = if remote.offline {

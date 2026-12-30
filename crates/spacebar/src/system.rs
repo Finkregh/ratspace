@@ -79,6 +79,7 @@ fn battery(cfg: &Settings) -> Option<Item> {
         item.text = item.text.replace("{icon}", "  ");
     }
     let state = status.unwrap_or_else(|| "Battery".to_owned());
+    item.value = serde_json::json!({"percent":percent,"status":state});
     let caption = time.map_or_else(|| state.clone(), |t| format!("{state} · {t} left"));
     let tone = item.tone.highlight();
     Some(item.preview(Preview::Meters(vec![Meter {
@@ -176,6 +177,7 @@ fn cpu(cfg: &Settings, samples: &mut Samples) -> Option<Item> {
     let tone = cfg.cpu.tone(usage.round_ties_even());
     Some(
         Item::new(format!("CPU {value}"), tone)
+            .value(serde_json::json!({"percent":usage.round_ties_even() as u32}))
             .preview(samples.cpu.record("CPU", value, usage, tone)),
     )
 }
@@ -197,6 +199,7 @@ fn memory(cfg: &Settings, history: &mut History) -> Option<Item> {
     let value = format!("{used:.1} / {:.1} GiB", total as f64 / 1048576.);
     Some(
         Item::new(format!("▥ {used:.1}G"), tone)
+            .value(serde_json::json!({"used_gib":(used*10.).round()/10.}))
             .preview(history.record("Memory", value, used, tone)),
     )
 }
@@ -305,7 +308,8 @@ fn sample(
                 (path, label)
             };
             let interface = path.file_name()?.to_str()?;
-            let mut item = Item::new(format!("↗ {label}"), Tone::Normal);
+            let mut item = Item::new(format!("↗ {label}"), Tone::Normal)
+                .value(serde_json::json!({"interface":interface,"address":label}));
             let mut rows = vec![];
             for (file, label) in [("rx_bytes", "Received"), ("tx_bytes", "Sent")] {
                 if let Some(bytes) =
@@ -336,12 +340,13 @@ fn sample(
             let value = format!("{degrees:.0}°C");
             let tone = cfg.temperature.tone(degrees.round_ties_even());
             Some(
-                Item::new(&value, tone).preview(samples.temperature.record(
-                    "Temperature",
-                    value,
-                    degrees,
-                    tone,
-                )),
+                Item::new(&value, tone)
+                    .value(serde_json::json!({"celsius":degrees.round_ties_even() as i32}))
+                    .preview(
+                        samples
+                            .temperature
+                            .record("Temperature", value, degrees, tone),
+                    ),
             )
         }
         _ => None,

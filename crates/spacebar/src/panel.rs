@@ -151,6 +151,8 @@ pub(super) fn run(
                 let _ = control.send(Update::Exit);
             })?;
     }
+    let report = provider.is_some() && settings.integration;
+    let mut previous = Vec::new();
     system::start(&settings, socket.clone(), tx, provider)?;
     let (actions, commands) = mpsc::sync_channel(8);
     thread::Builder::new()
@@ -168,6 +170,7 @@ pub(super) fn run(
                     Action::Command(cmd) => {
                         let _ = std::process::Command::new("sh")
                             .args(["-c", &cmd])
+                            .stdout(std::process::Stdio::null())
                             .stdin(std::process::Stdio::null())
                             .status();
                     }
@@ -276,6 +279,7 @@ pub(super) fn run(
             panel.dirty = true;
         }
         let twinkle = panel.twinkle.is_some_and(|t| t <= now);
+        let changed = panel.dirty;
         if (panel.dirty
             || twinkle
             || panel.notice.is_some()
@@ -291,6 +295,16 @@ pub(super) fn run(
             panel.draw(&qh, twinkle, opacity)?;
             panel.dirty = false;
             panel.sync_hover(now);
+        }
+        if report && changed {
+            let outputs = panel.model.outputs(&panel.settings, panel.painter.as_ref());
+            if outputs != previous {
+                use std::io::Write;
+                let mut out = std::io::stdout().lock();
+                serde_json::to_writer(&mut out, &outputs)?;
+                writeln!(out)?;
+                previous = outputs;
+            }
         }
         if !panel.pending && panel.hover.due(now) {
             panel.draw_hover(&qh, now)?;
@@ -384,8 +398,11 @@ impl Panel {
                             .as_deref()
                             .and_then(|c| super::config::rgb(c).ok())
                             .map_or(Tone::Normal, Tone::Color);
-                        Item::new(&b.full_text, if b.urgent { Tone::Warning } else { color })
-                            .click(Action::Status(i))
+                        let mut item =
+                            Item::new(&b.full_text, if b.urgent { Tone::Warning } else { color })
+                                .click(Action::Status(i));
+                        item.identify("i3status", i);
+                        item
                     })
                     .collect();
                 self.blocks = blocks;

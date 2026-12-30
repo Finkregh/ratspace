@@ -109,7 +109,11 @@ fn watch(tx: &SyncSender<Update>, cfg: &Volume) -> Result<()> {
         if tx
             .send(Update::Module(
                 "volume".into(),
-                Some(Item::new(text, tone).preview(Preview::Meters(vec![meter]))),
+                Some(
+                    Item::new(text, tone)
+                        .value(serde_json::json!({"percent":percent,"muted":sink.muted}))
+                        .preview(Preview::Meters(vec![meter])),
+                ),
             ))
             .is_err()
         {

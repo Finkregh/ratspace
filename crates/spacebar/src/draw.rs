@@ -148,6 +148,15 @@ impl Painter {
         self.runs.iter().find(|r| (r.start..r.end).contains(&col))
     }
 
+    pub(super) fn place_outputs(&self, outputs: &mut [super::Widget]) {
+        let pixel = |col: u16| (u32::from(col) * self.cell).div_ceil(self.size.2 as u32);
+        for run in &self.runs {
+            if let Ok(i) = outputs.binary_search_by(|o| o.name.cmp(&run.item.key)) {
+                outputs[i].range = Some([pixel(run.start), pixel(run.end)]);
+            }
+        }
+    }
+
     pub fn hit(&self, x: f64) -> Action {
         self.run_at(x)
             .map_or(Action::None, |r| r.item.action.clone())
