@@ -272,6 +272,11 @@ keys = [
   { key = "e", action = "EditScrollback" },
   { key = "Shift", action = "ShowBar" },
 
+  # Wi-Fi: https://github.com/pythops/impala
+  { key = "w", with = "shift", action = "ExecPopup", command = ["sudo", "impala"] },
+  # Bluetooth: https://github.com/pythops/bluetui
+  { key = "b", with = "shift", action = "ExecPopup", command = ["bluetui"] },
+
   # Activity and alerts
   { key = "i", action = "NextActivity" },
   { key = "a", action = "NextAttention" },

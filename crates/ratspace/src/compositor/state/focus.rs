@@ -856,6 +856,7 @@ impl State {
                 Some(
                     MultiplexerAction::NewPane
                         | MultiplexerAction::ToggleComponent
+                        | MultiplexerAction::ExecPopup
                         | MultiplexerAction::NewTab
                         | MultiplexerAction::CycleLayout
                         | MultiplexerAction::ToggleFloatingPane
@@ -1177,6 +1178,7 @@ impl State {
                 Some(
                     MultiplexerAction::NewPane
                         | MultiplexerAction::ToggleComponent
+                        | MultiplexerAction::ExecPopup
                         | MultiplexerAction::NewTab
                         | MultiplexerAction::NextTab
                         | MultiplexerAction::PreviousTab

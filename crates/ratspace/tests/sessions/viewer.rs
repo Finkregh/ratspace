@@ -1525,16 +1525,22 @@ fn exec_popup_toggles_a_floating_program_without_splitting_the_tab() {
         viewer.key(64, false);
     };
     let panes = || home.run(&["pane", "list"]);
-    let original = panes()[0]["geometry"].clone();
-    toggle();
-    until(|| panes()[1]["floating"] == true);
-    let open = panes();
-    assert_eq!(open[0]["geometry"], original);
-    assert_eq!(open[1]["focused"], true);
-    assert_eq!(open[1]["command"], "sh");
-    toggle();
-    until(|| panes().as_array().unwrap().len() == 1);
-    assert_eq!(panes()[0]["focused"], true);
+    for (mode, field) in [("multiplexer", "geometry"), ("space", "space")] {
+        home.run(&["mode", mode]);
+        let bounds =
+            |pane: &Value| ["x", "y", "width", "height"].map(|key| pane[field][key].clone());
+        let original = bounds(&panes()[0]);
+        toggle();
+        until(|| panes()[1]["floating"] == true);
+        let open = panes();
+        assert_eq!(bounds(&open[0]), original);
+        assert!(open[1][field]["width"].as_f64().unwrap() > 0.);
+        assert_eq!(open[1]["focused"], true);
+        assert_eq!(open[1]["command"], "sh");
+        toggle();
+        until(|| panes().as_array().unwrap().len() == 1);
+        assert_eq!(panes()[0]["focused"], true);
+    }
 }
 
 #[test]

@@ -15,6 +15,7 @@ use crate::compositor::input::PopupSize;
 
 pub(super) enum Split<'a> {
     Shell(Option<&'a CommandSpec>),
+    Popup(&'a CommandSpec, PopupSize),
     Component(Launch<'a>, Option<PopupSize>),
 }
 
@@ -526,6 +527,7 @@ impl State {
         let axis = axis
             .unwrap_or_else(|| SplitAxis::for_pane(active_area, self.output_size, (cols, rows)));
         let popup = match split {
+            Split::Popup(_, size) => Some(size.cells(self.popup_grid(), false)),
             Split::Component(launch, Some(size)) => Some(size.cells(
                 (area.width, area.height),
                 matches!(launch.name, "picker" | "emoji"),
@@ -546,7 +548,9 @@ impl State {
             axis.divide(active_area)
         };
         let existing_content_area = self.pane_style.inner_area(existing_pane_area);
-        let new_content_area = self.pane_style.inner_area(new_pane_area);
+        let new_content_area = self
+            .pane_style
+            .inner_area(popup.map_or(new_pane_area, |(w, h)| Rect::new(0, 0, w, h)));
         if popup.is_none()
             && !self.space.visible
             && (existing_content_area.width == 0
@@ -557,6 +561,15 @@ impl State {
             return Ok(());
         }
         let id = multiplexer.next_pane_id();
+        let spawn = |spec| {
+            Pane::spawn(
+                new_content_area.width.max(1),
+                new_content_area.height.max(1),
+                &self.host,
+                id,
+                spec,
+            )
+        };
         let pane = match split {
             Split::Component(launch, _) => {
                 // Local tools linked to an import use the SDK to inspect its
@@ -570,13 +583,8 @@ impl State {
                 }))?;
                 Pane::component(launch, &cwd, &self.host, id, (!empty).then_some(active_id))?
             }
-            Split::Shell(spec) => Pane::spawn(
-                new_content_area.width.max(1),
-                new_content_area.height.max(1),
-                &self.host,
-                id,
-                spec,
-            )?,
+            Split::Shell(spec) => spawn(spec)?,
+            Split::Popup(spec, _) => spawn(Some(spec))?,
         };
         self.begin_pane_animation();
         self.multiplexer
@@ -600,6 +608,9 @@ impl State {
                 "Component opened",
                 launch.name,
             );
+        } else if let Split::Popup(spec, _) = split {
+            self.command_popups.push((spec.argv.clone(), id));
+            self.api.record(id, "Terminal opened", &spec.argv[0]);
         } else {
             self.api.record(id, "Terminal opened", "Split pane");
         }
@@ -876,12 +887,8 @@ impl State {
     }
 
     /// Open an ExecPopup binding's command in a floating pane over the tab, or close the one it
-    /// opened if that's still running here. Its directory is the active pane's. Space places
-    /// panes on its own canvas, so popups open outside it.
+    /// opened if it's still running here. Its directory is the active pane's.
     pub(super) fn toggle_popup(&mut self, argv: &[String], popup: PopupSize) -> Result<()> {
-        if self.space.visible {
-            return Ok(());
-        }
         let Some(mux) = &self.multiplexer else {
             return Ok(());
         };
@@ -909,28 +916,7 @@ impl State {
             resume: false,
             confirm: false,
         };
-        let size = popup.cells(self.popup_grid(), false);
-        let content = self.pane_style.inner_area(Rect::new(0, 0, size.0, size.1));
-        let id = mux.next_pane_id();
-        let pane = Pane::spawn(
-            content.width.max(1),
-            content.height.max(1),
-            &self.host,
-            id,
-            Some(&spec),
-        )?;
-        self.begin_pane_animation();
-        self.multiplexer
-            .as_mut()
-            .and_then(|mux| mux.open_floating(pane, size, SplitAxis::LeftRight))
-            .context("open popup")?;
-        self.command_popups.push((spec.argv, id));
-        self.api.record(id, "Terminal opened", &argv[0]);
-        self.finish_pane_animation();
-        self.set_app_focus(None);
-        self.resize_terminal()?;
-        self.request_redraw();
-        Ok(())
+        self.split_active_pane(Split::Popup(&spec, popup), Some(SplitAxis::LeftRight))
     }
 
     pub(super) fn toggle_floating_pane(&mut self) -> Result<()> {

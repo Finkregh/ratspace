@@ -48,6 +48,8 @@ The [terminal viewer](remotes.md#from-an-ssh-terminal) uses <kbd>Alt</kbd> by de
 | <kbd>Home</kbd> | Reset the focused pane font size. Add <kbd>Shift</kbd> to reset all panes. |
 | <kbd>Shift</kbd> + <kbd>Enter</kbd> | Switch between an app and its shell |
 | <kbd>W</kbd> | Close the app |
+| <kbd>Shift</kbd> + <kbd>W</kbd> | Toggle the Wi-Fi popup ([sudo impala](https://github.com/pythops/impala)) |
+| <kbd>Shift</kbd> + <kbd>B</kbd> | Toggle the Bluetooth popup ([bluetui](https://github.com/pythops/bluetui)) |
 | <kbd>C</kbd> | Open the [component picker](components.md#open-a-component) |
 | <kbd>Y</kbd> | Open the [clipboard history](components.md#clipboard) |
 | <kbd>.</kbd> | Open the [emoji picker](components.md#emoji) |
@@ -124,7 +126,7 @@ Add a shortcut to `[bindings.multiplexer].keys` and run `ratspace reload`. `Exec
 { key = "v", action = "Exec", command = ["vpn.sh", "select"] },
 ```
 
-For interactive programs, use `ExecPopup` in the multiplexer. Press the shortcut again or quit the program to close the floating pane. Width and height are percentages from 10 to 100 and default to 80.
+For interactive programs, use `ExecPopup` in either view. Press the shortcut again or quit the program to close the floating pane. Width and height are percentages from 10 to 100 and default to 80.
 
 ```toml
 { key = "g", with = "alt", action = "ExecPopup", command = ["lazygit"] },
