@@ -223,7 +223,7 @@ In Space, [connect a widget to a component](components.md#connect-spacebar) to a
 
 ## Screen lock (spacelock)
 
-Ratspace includes its own screen locker, [Spacelock](https://github.com/orhun/ratspace/tree/main/crates/spacelock). You can also run it standalone on Wayland compositors that support `ext-session-lock-v1`.
+The default `lock` feature includes [Spacelock](https://github.com/orhun/ratspace/tree/main/crates/spacelock). Without it, automatic locking and shortcuts that require a lock, including suspend, are disabled. Spacelock also runs standalone on Wayland compositors that support `ext-session-lock-v1`.
 
 Press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> to lock. Type your local account password and press <kbd>Enter</kbd> to unlock.
 

@@ -19,7 +19,7 @@
 
 **[Default shortcuts](https://ratspace.io/docs/key-bindings.html)**: Detach changed from `Super+D` to `Super+Shift+D`. `Super+0` opens tab 10 and `Super+Ctrl+1` through `Super+Ctrl+0` open tabs 11 to 20. Use `Super+Home` to reset the pane font size and `Super+Ctrl+Home` to reset the Space view.
 
-**[Installation](https://ratspace.io/docs/#install-ratspace)**: The release binary now requires PAM, even on headless hosts. Cargo builds need the PAM development headers.
+**[Installation](https://ratspace.io/docs/#install-ratspace)**: The release binary requires PAM for screen locking. On headless servers, use `cargo install ratspace --no-default-features --features p2p` to skip PAM and TTY dependencies.
 
 ### ratspace v0.5.0 🐀🌌
 

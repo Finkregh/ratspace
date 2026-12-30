@@ -74,6 +74,8 @@ Press <kbd>y</kbd> then <kbd>Enter</kbd> to rerun, or <kbd>Enter</kbd> for a she
 
 ## Run without a display
 
+On a server without PAM, use the [headless Cargo install](./#install-ratspace). Start a session with `--headless` and run commands in it.
+
 ```sh
 ratspace open work --headless
 ratspace -s work run --label build -- cargo build

@@ -14,18 +14,22 @@ To install with Cargo, use Rust 1.101 or newer and the development libraries lis
 cargo install ratspace
 ```
 
+For a [headless server](sessions.md#run-without-a-display), keep SSH and P2P without the TTY and screen lock dependencies.
+
+```sh
+cargo install ratspace --no-default-features --features p2p
+```
+
 <details>
 <summary>Cargo dependencies and source builds</summary>
 
-TTY support is on by default. Cargo needs the development libraries for libinput, libseat, libudev and PAM (`libpam0g-dev` on Debian or Ubuntu).
+The default `tty` feature needs the development libraries for libinput, libseat and libudev. The default `lock` feature needs PAM headers (`libpam0g-dev` on Debian or Ubuntu).
 
 To build the latest code from Git, run the following command.
 
 ```sh
 cargo install --git https://github.com/orhun/ratspace ratspace
 ```
-
-To skip TTY support and keep P2P, add `--no-default-features --features p2p` to either Cargo command.
 
 </details>
 
