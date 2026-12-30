@@ -7,7 +7,7 @@ vosk.SetLogLevel(-1)
 recognizer = vosk.KaldiRecognizer(vosk.Model(sys.argv[1]), 16000)
 confirmed = []
 previous = ""
-while chunk := sys.stdin.buffer.read(3200):
+while chunk := sys.stdin.buffer.read(1600):
     if recognizer.AcceptWaveform(chunk):
         confirmed.append(json.loads(recognizer.Result())["text"])
         partial = ""

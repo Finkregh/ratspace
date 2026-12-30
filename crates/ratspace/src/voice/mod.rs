@@ -1,5 +1,6 @@
 //! Local, on-demand audio shared by quick dictation and the Voice component.
 mod backend;
+mod preview;
 mod process;
 mod setup;
 mod stream;
@@ -172,11 +173,8 @@ fn record(
     let mut next_level = start + Duration::from_millis(80);
     let mut peak = 0u16;
     let mut last_speech = 0;
-    let mut previewed = 0;
-    let mut previous = String::new();
     let mut pcm = Vec::with_capacity(SECOND * 4);
-    let mut partial: Option<Filter> = None;
-    let mut next_partial = SECOND;
+    let mut preview = preview::Preview::new();
     let mut chunk = [0; 8192];
     let mut stopping = false;
     loop {
@@ -220,22 +218,8 @@ fn record(
         }
         if let Some(stream) = &mut stream {
             stream.preview(&pcm, settings.partials, send)?;
-        } else if let Some(job) = &mut partial {
-            // A provider can reject an incomplete utterance. Always try the full clip.
-            if let Some(text) = job.poll().unwrap_or_else(|_| Some(String::new())) {
-                let text = clean(&text);
-                if !text.is_empty() && text != previous {
-                    previous.clone_from(&text);
-                    send(Update::Partial(text));
-                }
-                partial = None;
-                // Leave headroom for rendering, even on a slow CPU.
-                let cost = pcm.len().saturating_sub(previewed);
-                next_partial = previewed + SECOND.max(2 * cost);
-            }
-        } else if settings.partials && last_speech > previewed && pcm.len() >= next_partial {
-            previewed = pcm.len();
-            partial = Some(Filter::new(&provider, wav(&pcm), true)?);
+        } else if settings.partials {
+            preview.pump(&provider, &pcm, last_speech, send)?;
         }
         match rx.recv_timeout(STEP) {
             Ok(()) => stopping = true,
@@ -244,7 +228,7 @@ fn record(
         }
     }
     drop(recorder);
-    drop(partial);
+    drop(preview);
     ensure!(
         last_speech > 0 && pcm.len() >= SECOND / 5,
         "No speech detected"
