@@ -1147,8 +1147,8 @@ fn voice_controls_partials_review_and_read_aloud() {
     key("l");
     until(|| shows("de"));
     assert_eq!(state()["recording"], false);
-    key("a");
-    until(|| shows("signals on"));
+    key("r");
+    until(|| shows("Linked recording on"));
     signal("record");
     until(|| state()["recording"] == true);
     signal("cancel");
@@ -1189,4 +1189,67 @@ fn voice_controls_partials_review_and_read_aloud() {
     until(|| {
         fs::read_to_string(home.0.path().join("read-back")).is_ok_and(|s| s.contains("read this"))
     });
+}
+
+#[test]
+fn voice_selects_a_microphone_and_only_auto_publishes_final_text() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new();
+    let dir = home.0.path();
+    for (name, script) in [
+        (
+            "pw-dump",
+            r#"echo '[{"info":{"props":{"media.class":"Audio/Source","node.name":"mic.usb","node.description":"Studio mic"}}}]'"#,
+        ),
+        (
+            "pw-record",
+            r#"echo "$@" > "$HOME/target"; yes voice | head -c 16000; sleep 30"#,
+        ),
+    ] {
+        let path = dir.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    home.config(&format!(
+        r#"
+        font.size = 16
+        env.PATH = "{}:/usr/bin:/bin"
+        [voice]
+        provider = ["printf", "spoken words"]
+    "#,
+        dir.display()
+    ));
+    home.run(&["open", "work"]);
+    home.run(&["component", "run", "voice", "--pane", "pane-1"]);
+    let key = |k| home.run(&["send", "-b", "pane-2", "--key", k]);
+    let shows = |s: &str| {
+        home.run(&["component", "inspect", "pane-2"])["text"]
+            .as_str()
+            .unwrap()
+            .contains(s)
+    };
+    let state = || home.run(&["component", "ports", "pane-2"])["state"].clone();
+    key("?");
+    until(|| shows("Voice shortcuts"));
+    key("Esc");
+    key("m");
+    until(|| shows("Studio mic"));
+    key("Down");
+    key("Enter");
+    until(|| shows("Microphone · Studio mic"));
+    assert!(!dir.join("target").exists());
+    key("a");
+    until(|| shows("Auto-publish on"));
+    key("Space");
+    until(|| shows("spoken words"));
+    assert!(
+        fs::read_to_string(dir.join("target"))
+            .unwrap()
+            .contains("--target=mic.usb")
+    );
+    assert!(state()["text"].is_null());
+    key("Space");
+    until(|| state()["text"] == "spoken words");
+    key("Esc");
+    until(|| shows("Auto-publish off"));
 }

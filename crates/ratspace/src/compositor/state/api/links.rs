@@ -396,7 +396,14 @@ impl State {
                     self.voice.backend = serde_json::from_value(value.clone())
                         .map_err(|_| RpcError::invalid("expected whisper or vosk"))?;
                 }
-                Ok(json!({"backend": self.voice.backend}))
+                if let Some(value) = request.params.get("device") {
+                    let name = value
+                        .as_str()
+                        .filter(|s| s.len() <= 512 && !s.contains(char::is_control))
+                        .ok_or_else(|| RpcError::invalid("expected a PipeWire input name"))?;
+                    self.voice.device = name.to_owned();
+                }
+                Ok(json!({"backend": self.voice.backend, "device": self.voice.device}))
             }
             "component.emoji" => {
                 if pane.component_name() != Some("emoji") || pane.remote().is_some() {

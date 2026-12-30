@@ -1,10 +1,11 @@
 //! Publishing commits the draft. Only live samples use the partial stream.
 //! A signal can control the microphone only after this pane opts in.
 mod draft;
+mod setup;
 mod view;
 
 use super::{TEXT_INPUT, automation::LATEST, output, prompt_builder::PROMPT};
-use crate::voice::{Backend, Settings, Setup, Task, Update, Wave, clean};
+use crate::voice::{Backend, Settings, Task, Update, Wave, clean};
 use anyhow::{Context, Result, ensure};
 use draft::Draft;
 use ratspace_component::{EventSender, prelude::*};
@@ -17,11 +18,16 @@ const CANCEL: Port<()> = Port::signal("cancel");
 const RECORDING: Port<bool> = Port::state("recording");
 const PARTIAL: Port<String> = Port::stream("partial");
 
-type Events = EventSender<(u64, Update)>;
+enum Local {
+    Audio(u64, Update),
+    Checked(setup::Check),
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Ready,
+    Help,
+    Devices,
     Setup,
     Downloading,
     Recording,
@@ -31,8 +37,11 @@ enum Mode {
 
 struct Voice {
     settings: Settings,
-    setup: Option<Setup>,
-    events: Events,
+    check: setup::Check,
+    events: EventSender<Local>,
+    auto_publish: bool,
+    error: Option<String>,
+    scroll: u16,
     generation: u64,
     task: Option<Task>,
     mode: Mode,
@@ -54,7 +63,10 @@ pub(super) fn run() -> Result<()> {
         |events| Voice {
             events,
             settings,
-            setup: None,
+            check: setup::Check::default(),
+            auto_publish: false,
+            error: None,
+            scroll: 0,
             generation: 0,
             task: None,
             mode: Mode::Ready,
@@ -80,7 +92,7 @@ impl Voice {
         let generation = self.generation;
         let tx = self.events.clone();
         move |update| {
-            tx.send((generation, update));
+            tx.send(Local::Audio(generation, update));
         }
     }
 
@@ -89,15 +101,22 @@ impl Voice {
         if (self.mode == Mode::Recording) != recording {
             let _ = RECORDING.send(&recording);
         }
+        self.scroll = 0;
         self.mode = mode;
     }
 
-    fn backend(&mut self, next: Option<Backend>) -> Result<()> {
+    fn session(&mut self, next: Option<Backend>, device: Option<&str>) -> Result<()> {
         let mut params = json!({"id":std::env::var("RATSPACE_PANE")?});
         if let Some(backend) = next {
             params["backend"] = json!(backend);
         }
+        if let Some(device) = device {
+            params["device"] = json!(device);
+        }
         let reply = workspace::call("component.voice", &params)?;
+        if let Some(name) = reply["device"].as_str() {
+            self.settings.device = name.to_owned();
+        }
         if let Some(value) = reply.get("backend") {
             self.settings.backend = serde_json::from_value(value.clone())?;
         }
@@ -105,7 +124,8 @@ impl Voice {
     }
 
     fn show_setup(&mut self) -> Result<()> {
-        self.setup = Some(self.settings.setup()?);
+        self.session(None, None)?;
+        self.check_setup()?;
         self.note.clear();
         self.signals = false;
         self.set_mode(Mode::Setup);
@@ -113,7 +133,7 @@ impl Voice {
     }
 
     fn record(&mut self) -> Result<()> {
-        self.backend(None)?;
+        self.session(None, None)?;
         self.task = Some(Task::record(
             self.settings.clone(),
             self.settings.languages[self.language].clone(),
@@ -136,10 +156,20 @@ impl Voice {
         }
     }
 
+    fn error(&mut self, error: anyhow::Error) {
+        self.note.clear();
+        self.error = Some(error.to_string());
+        self.scroll = 0;
+    }
+
     fn disarm(&mut self) {
+        if self.auto_publish {
+            self.auto_publish = false;
+            self.note = "Auto-publish off".into();
+        }
         if self.signals {
             self.signals = false;
-            self.note = "Recording signals disabled".into();
+            self.note = "Linked recording off".into();
         }
         self.cancel();
     }
@@ -152,7 +182,14 @@ impl Voice {
         }
     }
 
-    fn update(&mut self, (generation, event): (u64, Update)) -> bool {
+    fn update(&mut self, event: Local) -> bool {
+        let (generation, event) = match event {
+            Local::Checked(check) => {
+                self.checked(check);
+                return true;
+            }
+            Local::Audio(generation, event) => (generation, event),
+        };
         if generation != self.generation || self.task.is_none() {
             return false;
         }
@@ -169,27 +206,35 @@ impl Voice {
                 let download = self.mode == Mode::Downloading;
                 self.task = None;
                 if download {
-                    self.mode = Mode::Setup;
-                    self.setup = self.settings.setup().ok();
-                    self.note = result.err().map(|e| e.to_string()).unwrap_or_default();
+                    self.set_mode(Mode::Setup);
+                    self.note.clear();
+                    if let Err(error) = result.and_then(|_| self.check_setup()) {
+                        self.error(error);
+                    }
                     return true;
                 }
                 self.set_mode(Mode::Ready);
                 self.partial.clear();
-                self.note = match result {
-                    Err(e) => e.to_string(),
-                    Ok(_) if reading => "Finished reading".into(),
+                match result {
+                    Err(e) => self.error(e),
+                    Ok(_) if reading => self.note = "Finished reading".into(),
                     Ok(text) => {
                         self.draft.replace(text, self.settings.history);
-                        "Review before sending".into()
+                        if self.auto_publish {
+                            if let Err(e) = self.publish(false) {
+                                self.error(e);
+                            }
+                        } else {
+                            self.note = "Review before sending".into();
+                        }
                     }
-                };
+                }
             }
         }
         true
     }
 
-    fn publish(&mut self) -> Result<()> {
+    fn publish(&mut self, manual: bool) -> Result<()> {
         let text = clean(&self.draft.text);
         ensure!(!text.is_empty(), "Record or type a draft first");
         ensure!(
@@ -199,7 +244,7 @@ impl Voice {
         let (_, destination) = output::inputs()?;
         let receipt = TEXT_INPUT.send(&text)?;
         self.note = if let Some(dest) = destination {
-            dest.paste(&text, false, true)?
+            dest.paste(&text, false, manual)?
         } else if receipt.dropped > 0 {
             "A connected pane was busy".into()
         } else if receipt.delivered == 0 {
@@ -265,11 +310,20 @@ impl Voice {
         Ok(())
     }
 
+    fn needs_setup(&self) -> bool {
+        self.mode == Mode::Ready
+            && !self.draft.editing()
+            && self.draft.text.is_empty()
+            && (!self.check.problems.is_empty()
+                || self.check.model.as_ref().is_some_and(|m| m.download))
+    }
+
     fn handle(&mut self, event: Event) -> Result<bool> {
         if let Event::Resize(..) = event {
             if !self.initialized {
                 self.initialized = true;
-                self.backend(None)?;
+                self.session(None, None)?;
+                self.check_setup()?;
                 RECORDING.send(&(self.mode == Mode::Recording))?;
             }
             return Ok(true);
@@ -288,6 +342,7 @@ impl Voice {
         if let Event::Paste(text) = &event
             && self.mode == Mode::Ready
         {
+            self.error = None;
             self.draft.begin();
             self.draft.insert(text);
             return Ok(true);
@@ -295,26 +350,62 @@ impl Voice {
         let Event::Key(key) = event else {
             return Ok(false);
         };
-        if key.kind != crossterm::event::KeyEventKind::Press || !key.modifiers.is_empty() {
+        if key.kind != crossterm::event::KeyEventKind::Press {
             return Ok(false);
         }
+        if key.code == KeyCode::Char('?')
+            && (key.modifiers - KeyModifiers::SHIFT).is_empty()
+            && matches!(self.mode, Mode::Ready | Mode::Help)
+        {
+            self.set_mode(if self.mode == Mode::Help {
+                Mode::Ready
+            } else {
+                Mode::Help
+            });
+            return Ok(true);
+        }
+        if !key.modifiers.is_empty() {
+            return Ok(false);
+        }
+        if matches!(self.mode, Mode::Help | Mode::Setup | Mode::Ready) {
+            match key.code {
+                KeyCode::Up | KeyCode::Down
+                    if self.mode != Mode::Ready || self.error.is_some() || self.needs_setup() =>
+                {
+                    self.scroll = if key.code == KeyCode::Up {
+                        self.scroll.saturating_sub(1)
+                    } else {
+                        self.scroll.saturating_add(1)
+                    };
+                    return Ok(true);
+                }
+                _ => {}
+            }
+        }
+        self.error = None;
         match (self.mode, key.code) {
-            (Mode::Setup, KeyCode::Esc) => {
-                self.setup = None;
-                self.note.clear();
+            (Mode::Help | Mode::Setup | Mode::Devices, KeyCode::Esc) => {
                 self.set_mode(Mode::Ready);
             }
-            (Mode::Ready | Mode::Setup, KeyCode::Char('b')) => {
-                self.backend(Some(self.settings.backend.next()))?;
-                if self.mode == Mode::Setup {
-                    self.show_setup()?;
-                } else {
-                    self.note =
-                        format!("{} · also used for quick dictation", self.settings.label());
-                }
+            (Mode::Help, _) => return Ok(false),
+            (Mode::Devices, _) if self.check.busy => return Ok(false),
+            (Mode::Devices, KeyCode::Up | KeyCode::Char('k')) => {
+                self.check.selected = self.check.selected.saturating_sub(1);
             }
-            (Mode::Ready, KeyCode::Char('d')) => self.show_setup()?,
-            (Mode::Setup, KeyCode::Enter) if self.setup.as_ref().is_some_and(|s| s.download) => {
+            (Mode::Devices, KeyCode::Down | KeyCode::Char('j')) => {
+                self.check.selected = (self.check.selected + 1).min(self.check.devices.len());
+            }
+            (Mode::Devices, KeyCode::Enter) => self.choose_device()?,
+            (Mode::Ready | Mode::Setup | Mode::Devices, KeyCode::Char('m')) => self.devices()?,
+            (Mode::Ready | Mode::Setup, KeyCode::Char('b')) => {
+                self.session(Some(self.settings.backend.next()), None)?;
+                self.note = format!("{} · also used for quick dictation", self.settings.label());
+                self.check_setup()?;
+            }
+            (Mode::Ready | Mode::Setup, KeyCode::Char('d')) => self.show_setup()?,
+            (Mode::Setup, KeyCode::Enter)
+                if self.check.model.as_ref().is_some_and(|s| s.download) && !self.check.busy =>
+            {
                 self.task = Some(Task::download(self.settings.clone(), self.callback())?);
                 self.note = "Starting download…".into();
                 self.set_mode(Mode::Downloading);
@@ -335,17 +426,26 @@ impl Voice {
                 self.note.clear();
                 self.draft.begin();
             }
-            (Mode::Ready, KeyCode::Enter) => self.publish()?,
+            (Mode::Ready, KeyCode::Enter) => self.publish(true)?,
             (Mode::Ready, KeyCode::Up | KeyCode::Down) => {
                 self.page = 0;
                 self.note = self.draft.browse(key.code == KeyCode::Up);
             }
             (Mode::Ready, KeyCode::Char('a')) => {
+                self.auto_publish = !self.auto_publish;
+                self.note = if self.auto_publish {
+                    "Publishes finished recordings without pressing Enter"
+                } else {
+                    "Review each draft before publishing"
+                }
+                .into();
+            }
+            (Mode::Ready, KeyCode::Char('r')) => {
                 self.signals = !self.signals;
                 self.note = if self.signals {
-                    "Recording signals enabled · Esc disables"
+                    "Connected panes can start and stop your microphone. Esc disables this."
                 } else {
-                    "Recording signals disabled"
+                    "Linked recording off"
                 }
                 .into();
             }
@@ -388,7 +488,7 @@ impl Component for Voice {
         }
         if RECORD.read(msg).ok().flatten().is_some() && self.mode == Mode::Ready {
             if let Err(e) = self.record() {
-                self.note = e.to_string();
+                self.error(e);
             }
         } else if STOP.read(msg).ok().flatten().is_some() {
             self.stop();
@@ -401,7 +501,7 @@ impl Component for Voice {
     }
 
     fn disconnected(&mut self, _: &str) -> bool {
-        if self.signals {
+        if self.signals || self.auto_publish {
             self.disarm();
             return true;
         }
@@ -410,7 +510,7 @@ impl Component for Voice {
 
     fn event(&mut self, event: Event) -> bool {
         self.handle(event).unwrap_or_else(|e| {
-            self.note = e.to_string();
+            self.error(e);
             true
         })
     }
@@ -421,7 +521,9 @@ impl Component for Voice {
                 Mode::Recording => "● Recording",
                 Mode::Transcribing => "Transcribing",
                 Mode::Reading => "Reading aloud",
-                Mode::Ready | Mode::Setup | Mode::Downloading => return None,
+                Mode::Ready | Mode::Setup | Mode::Downloading | Mode::Help | Mode::Devices => {
+                    return None;
+                }
             }
             .into(),
         )

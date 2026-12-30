@@ -1,5 +1,7 @@
 //! Local, on-demand audio shared by quick dictation and the Voice component.
 mod backend;
+mod device;
+pub(crate) use device::Device;
 mod preview;
 mod process;
 mod setup;
@@ -29,6 +31,8 @@ pub(crate) struct Settings {
     pub vosk_python: String,
     pub vosk_model: String,
     pub recorder: Vec<String>,
+    #[serde(default)]
+    pub device: String,
     pub provider: Vec<String>,
     pub model: String,
     pub languages: Vec<String>,
@@ -39,6 +43,10 @@ pub(crate) struct Settings {
 
 impl Settings {
     pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.device.len() <= 512 && !self.device.contains(char::is_control),
+            "Invalid voice.device name"
+        );
         for (key, argv) in [
             ("recorder", self.recorder.as_slice()),
             ("provider", &self.provider),
@@ -168,7 +176,7 @@ fn record(
     let mut stream = (settings.backend == Backend::Vosk)
         .then(|| stream::Stream::new(&provider))
         .transpose()?;
-    let mut recorder = Process::spawn(&settings.recorder, Stdio::null(), true)?;
+    let mut recorder = Process::spawn(&settings.recorder_command(), Stdio::null(), true)?;
     let start = Instant::now();
     let mut next_level = start + Duration::from_millis(80);
     let mut peak = 0u16;

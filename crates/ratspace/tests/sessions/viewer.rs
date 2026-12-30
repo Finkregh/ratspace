@@ -4524,13 +4524,13 @@ fn losing_the_display_cancels_voice_and_disarms_signals() {
             .unwrap()
             .to_string()
     };
-    home.run(&["send", "-b", "pane-2", "--key", "a"]);
-    until(|| msg().contains("signals on"));
+    home.run(&["send", "-b", "pane-2", "--key", "r"]);
+    until(|| msg().contains("Linked recording on"));
     home.run(&["component", "signal", "pane-1", "record"]);
     until(|| home.0.path().join("live").exists());
     peer.send(json!({"Focus":false}));
     until(|| msg().contains("Cancelled"));
-    assert!(!msg().contains("signals on"));
+    assert!(!msg().contains("Linked recording on"));
     assert_eq!(
         home.run(&["component", "ports", "pane-2"])["state"]["recording"],
         false
@@ -4873,6 +4873,8 @@ echo 'correct words'
             .unwrap()
             .contains(s)
     };
+    until(|| shows("Setup needed") && shows("missing-ratspace-test-provider"));
+    assert!(!dir.join("mic").exists());
     key("Space");
     until(|| shows("switch to Vosk"));
     assert!(!dir.join("mic").exists());

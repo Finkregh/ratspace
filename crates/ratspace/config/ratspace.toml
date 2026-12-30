@@ -81,6 +81,7 @@ backend = "whisper" # whisper (multilingual) or vosk (streaming)
 vosk_python = "python3" # Python with the vosk package
 vosk_model = "~/.local/share/ratspace/voice/vosk-model-small-en-us-0.15"
 # Local 16 kHz mono PCM input. The provider reads WAV on stdin and prints text.
+device = "" # PipeWire node name, empty uses the default input
 recorder = ["pw-record", "--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "-"]
 provider = ["whisper-cli", "-m", "{model}", "-l", "{language}", "-t", "2", "-np", "-nt", "-otxt", "-of", "-", "-f", "-"]
 model = "~/.local/share/ratspace/voice/ggml-base.bin"

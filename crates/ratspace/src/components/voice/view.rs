@@ -2,6 +2,7 @@ use super::{Backend, Mode, Voice};
 use crate::components::monitor::{BLUE, GREEN, MUTED, PANEL, TEXT};
 use ratspace_component::prelude::*;
 
+const ALERT: Color = Color::Rgb(245, 155, 141);
 const GOLD: Color = Color::Rgb(246, 196, 83);
 
 impl Voice {
@@ -12,46 +13,18 @@ impl Voice {
         if area.is_empty() {
             return;
         }
-        if matches!(self.mode, Mode::Setup | Mode::Downloading) {
-            let [header, body, note, footer] = Layout::vertical([
-                Constraint::Length(1),
-                Constraint::Fill(1),
-                Constraint::Length(if self.note.is_empty() { 0 } else { 2 }),
-                Constraint::Length(if area.width < 37 { 2 } else { 1 }),
-            ])
-            .areas(area);
-            Line::from(format!("{} · Model setup", self.settings.label()))
-                .fg(GOLD)
-                .bold()
-                .render(header, buf);
-            let wrap = widgets::Wrap { trim: false };
-            if let Some(setup) = &self.setup {
-                Paragraph::new(setup.description.as_str())
-                    .wrap(wrap)
-                    .render(body, buf);
-            }
-            Paragraph::new(self.note.as_str())
-                .fg(GREEN)
-                .wrap(wrap)
-                .render(note, buf);
-            let hint = if self.mode == Mode::Downloading {
-                "Esc cancel"
-            } else if self.setup.as_ref().is_some_and(|s| s.download) {
-                "Enter download   b backend   Esc back"
-            } else {
-                "b backend   Esc back"
-            };
-            Paragraph::new(hint)
-                .wrap(widgets::Wrap { trim: true })
-                .fg(BLUE)
-                .render(footer, buf);
+        if matches!(
+            self.mode,
+            Mode::Setup | Mode::Downloading | Mode::Devices | Mode::Help
+        ) {
+            self.panel(area, buf);
             return;
         }
         let editing = self.draft.editing();
         let recording = self.mode == Mode::Recording;
         let waiting = recording || self.mode == Mode::Transcribing;
         let label = match self.mode {
-            Mode::Setup | Mode::Downloading => unreachable!(),
+            Mode::Setup | Mode::Downloading | Mode::Devices | Mode::Help => unreachable!(),
             Mode::Recording => "● Recording",
             Mode::Transcribing => "Transcribing",
             Mode::Reading => "Reading aloud",
@@ -59,56 +32,91 @@ impl Voice {
             Mode::Ready if self.draft.text.is_empty() => "Ready",
             Mode::Ready => "Review",
         };
-        let mut keys = match self.mode {
+        let needs_setup = self.needs_setup();
+        let keys = match self.mode {
             Mode::Ready if editing => "Enter keep   Esc undo",
-            Mode::Setup | Mode::Downloading => unreachable!(),
-            Mode::Ready => "Space record   e edit   Enter publish   b backend   d setup   s read   Tab source   a signals",
+            Mode::Ready if needs_setup => "d setup   m mic   ? help",
+            Mode::Ready if self.draft.text.is_empty() => "Space record   m mic   ? help",
+            Mode::Ready if area.width < 42 => "Space rec   Enter send   ?",
+            Mode::Ready => "Space record   e edit   Enter publish   ? help",
             Mode::Recording => "Space stop   Esc discard",
             Mode::Transcribing | Mode::Reading => "Esc cancel",
-        }.to_owned();
-        if !editing && self.mode == Mode::Ready && self.settings.backend == Backend::Whisper {
-            keys.push_str("   l language");
-        }
-        if self.settings.history > 0 && !editing && self.mode == Mode::Ready {
-            keys.push_str("   ↑↓ history");
-        }
+            _ => unreachable!(),
+        };
         let wrap = widgets::Wrap { trim: true };
-        // Keep each shortcut together when a split wraps the footer.
-        let keys = keys
-            .split("   ")
-            .map(|label| label.replace(' ', "\u{a0}"))
-            .collect::<Vec<_>>()
-            .join("   ");
         let hint = Paragraph::new(keys).fg(BLUE).wrap(wrap);
         let note = Paragraph::new(self.note.as_str()).fg(MUTED).wrap(wrap);
         let rows = |p: &Paragraph| {
             (p.line_count(area.width) as u16).min(area.height.saturating_sub(3) / 2)
         };
-        let [title, meter, body, feedback, footer] = Layout::vertical([
+        let [title, options, meter, body, feedback, footer] = Layout::vertical([
             Constraint::Length(1),
+            Constraint::Length(u16::from(
+                !editing && area.height >= 5 && self.mode != Mode::Reading,
+            )),
             Constraint::Length(u16::from(waiting && area.height > 3)),
             Constraint::Fill(1),
             Constraint::Length(if self.note.is_empty() { 0 } else { rows(&note) }),
             Constraint::Length(rows(&hint).max(1)),
         ])
         .areas(area);
-        let mut heading = vec![label.fg(if waiting { GOLD } else { GREEN }).bold()];
+        let label = if self.error.is_some() {
+            "Voice error"
+        } else if needs_setup {
+            "Setup needed"
+        } else {
+            label
+        };
+        let mut heading = vec![
+            label
+                .fg(if self.error.is_some() || needs_setup {
+                    ALERT
+                } else if waiting {
+                    GOLD
+                } else {
+                    GREEN
+                })
+                .bold(),
+        ];
         if waiting {
             let time = self.started.elapsed().as_secs();
             heading.push(format!("  {:02}:{:02}", time / 60, time % 60).fg(TEXT));
         }
-        if self.signals && title.width < 29 {
-            heading.push(" • signals on".fg(GOLD));
-        } else {
-            heading.push(format!("  {}", self.settings.label()).fg(BLUE));
-            if self.settings.backend == Backend::Whisper {
-                heading.push(format!("  {}", self.settings.languages[self.language]).fg(MUTED));
-            }
-            if self.signals {
-                heading.push("   signals on".fg(GOLD));
-            }
+        heading.push(format!("  {}", self.settings.label()).fg(BLUE));
+        if self.settings.backend == Backend::Whisper {
+            heading.push(format!("  {}", self.settings.languages[self.language]).fg(MUTED));
         }
         Line::from(heading).render(title, buf);
+        if !options.is_empty() {
+            let mut toggles = vec![if self.auto_publish {
+                "Auto-publish on".fg(GOLD).bold()
+            } else {
+                "a Auto-publish off".fg(MUTED)
+            }];
+            if self.signals {
+                toggles.insert(0, "Linked recording on  ".fg(GOLD).bold());
+            } else if self.settings.uses_pipewire() {
+                toggles.push(format!("   {}", self.check.label(&self.settings.device)).fg(MUTED));
+            }
+            Line::from(toggles).render(options, buf);
+        }
+        hint.render(footer, buf);
+        note.render(feedback, buf);
+        if let Some(error) = &self.error {
+            self.details(error.clone(), body, buf);
+            return;
+        }
+        if needs_setup {
+            let mut lines = self.check.problems.clone();
+            if self.check.model.as_ref().is_some_and(|m| m.download) {
+                lines.push(format!(
+                    "{} model missing. Press d to download it.",
+                    self.settings.label()
+                ));
+            }
+            self.details(lines.join("\n\n"), body, buf);
+            return;
+        }
         if waiting {
             Line::from(self.wave.line(meter.width as usize))
                 .fg(GOLD)
@@ -161,7 +169,155 @@ impl Voice {
             self.page.saturating_mul(step).min(last)
         };
         p.scroll((top, 0)).render(body, buf);
-        note.render(feedback, buf);
-        hint.render(footer, buf);
+    }
+}
+
+impl Voice {
+    fn details(&mut self, text: String, area: Rect, buf: &mut Buffer) {
+        self.scroll_text(Paragraph::new(text), area, buf);
+    }
+
+    fn scroll_text(&mut self, p: Paragraph, area: Rect, buf: &mut Buffer) {
+        if area.is_empty() {
+            return;
+        }
+        let p = p.fg(TEXT).wrap(widgets::Wrap { trim: true });
+        let max = p
+            .line_count(area.width)
+            .saturating_sub(area.height as usize) as u16;
+        self.scroll = self.scroll.min(max);
+        p.scroll((self.scroll, 0)).render(area, buf);
+        if max > 0 {
+            let arrow = if self.scroll < max { "↓" } else { "↑" };
+            buf[(area.right() - 1, area.bottom() - 1)]
+                .set_symbol(arrow)
+                .set_fg(GOLD);
+        }
+    }
+
+    fn panel(&mut self, area: Rect, buf: &mut Buffer) {
+        let (title, keys) = match self.mode {
+            Mode::Help => ("Voice shortcuts", "↑↓ scroll   ? or Esc back"),
+            Mode::Devices => ("Microphone", "↑↓ select   Enter use   m refresh   Esc back"),
+            Mode::Downloading => ("Model setup", "Esc cancel"),
+            _ if self.check.model.as_ref().is_some_and(|s| s.download) => {
+                ("Model setup", "Enter download   b engine   Esc back")
+            }
+            _ => ("Model setup", "b engine   m mic   Esc back"),
+        };
+        let footer = Paragraph::new(keys)
+            .wrap(widgets::Wrap { trim: true })
+            .fg(BLUE);
+        let [title_bar, body, hint] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Fill(1),
+            Constraint::Length((footer.line_count(area.width) as u16).min(2)),
+        ])
+        .areas(area);
+        footer.render(hint, buf);
+        Line::from(vec![
+            title.bold().fg(GOLD),
+            format!("  {}", self.settings.label()).fg(MUTED),
+        ])
+        .render(title_bar, buf);
+        if let Some(error) = &self.error
+            && self.mode != Mode::Help
+        {
+            Line::from("Setup failed".bold().fg(ALERT)).render(title_bar, buf);
+            self.details(error.clone(), body, buf);
+            return;
+        }
+        match self.mode {
+            Mode::Help => {
+                let key = |k: &str, action: &'static str| {
+                    Line::from(vec![format!("{k:<8}").fg(BLUE).bold(), action.into()])
+                };
+                let mut lines = vec![
+                    key("Space", "Start or stop recording"),
+                    key("Enter", "Publish the reviewed draft"),
+                    key("a", "Auto-publish finished recordings"),
+                    key("e", "Edit the draft here"),
+                    key("m", "Choose a microphone"),
+                    key("d", "Check setup or download a model"),
+                    key("b", "Switch Whisper / Vosk"),
+                ];
+                if self.settings.backend == Backend::Whisper {
+                    lines.push(key("l", "Cycle languages"));
+                }
+                if self.settings.history > 0 {
+                    lines.push(key("↑↓", "Browse draft history"));
+                }
+                lines.extend([
+                    key("PgUp/Dn", "Scroll the draft"),
+                    key("Tab", "Choose a pane to read"),
+                    key("s", "Read its text aloud"),
+                    key("r", "Allow linked panes to control recording"),
+                    key("Esc", "Cancel and turn off automation"),
+                    Line::default(),
+                    Line::from("Auto-publish sends only the final text. It never presses Enter in a terminal.".fg(MUTED)),
+                ]);
+                self.scroll_text(Paragraph::new(lines), body, buf);
+            }
+            Mode::Devices if self.check.busy => {
+                self.details("Looking for microphones…".into(), body, buf)
+            }
+            Mode::Devices => {
+                let mut items = vec![Line::from("Default input")];
+                items.extend(
+                    self.check
+                        .devices
+                        .iter()
+                        .map(|d| Line::from(d.label.as_str())),
+                );
+                let mut state =
+                    widgets::ListState::default().with_selected(Some(self.check.selected));
+                let [list, note] = Layout::vertical([
+                    Constraint::Fill(1),
+                    Constraint::Length(if items.len() == 1 {
+                        body.height.saturating_sub(1)
+                    } else {
+                        1
+                    }),
+                ])
+                .areas(body);
+                StatefulWidget::render(
+                    widgets::List::new(items)
+                        .highlight_symbol("› ")
+                        .highlight_style(
+                            Style::new()
+                                .fg(GOLD)
+                                .bg(crate::components::monitor::SELECTED)
+                                .bold(),
+                        ),
+                    list,
+                    buf,
+                    &mut state,
+                );
+                let label = if self.check.devices.is_empty() {
+                    self.check
+                        .problems
+                        .last()
+                        .map(String::as_str)
+                        .unwrap_or("No inputs found")
+                } else if self.check.selected == 0 {
+                    "Use the configured or system input"
+                } else {
+                    &self.check.devices[self.check.selected - 1].name
+                };
+                Paragraph::new(label)
+                    .wrap(widgets::Wrap { trim: true })
+                    .fg(MUTED)
+                    .render(note, buf);
+            }
+            Mode::Downloading => self.details(self.note.clone(), body, buf),
+            _ if self.check.busy => self.details("Checking setup…".into(), body, buf),
+            _ => {
+                let mut lines = self.check.problems.clone();
+                if let Some(model) = &self.check.model {
+                    lines.push(model.description.clone());
+                }
+                self.details(lines.join("\n\n"), body, buf);
+            }
+        }
     }
 }

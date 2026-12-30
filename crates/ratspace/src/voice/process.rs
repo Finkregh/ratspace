@@ -127,11 +127,18 @@ impl Filter {
         let Some(status) = child.0.try_wait()? else {
             return Ok(None);
         };
-        ensure!(
-            status.success(),
-            "{} failed ({status}). Check [voice]",
-            self.name
-        );
+        if !status.success() {
+            if self.name.ends_with("whisper-cli") {
+                anyhow::bail!(
+                    "Whisper could not transcribe this audio. Press d to check the model or b to switch engines.\n\n{} exited with {status}",
+                    self.name
+                );
+            }
+            anyhow::bail!(
+                "{} stopped ({status}). Check its command under [voice] in ratspace.toml.",
+                self.name
+            );
+        }
         Ok(Some(String::from_utf8(std::mem::take(&mut self.output))?))
     }
 }

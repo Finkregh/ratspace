@@ -35,6 +35,7 @@ impl Backend {
 
 pub(crate) struct Setup {
     pub description: String,
+    pub issues: Vec<String>,
     pub download: bool,
 }
 
@@ -57,7 +58,8 @@ impl Settings {
             && !path.try_exists()?
             && path.is_absolute()
             && path.file_name().is_some_and(|s| s == model.name);
-        let mut description = if !needs_model {
+        let mut issues = Vec::new();
+        let description = if !needs_model {
             "Uses your configured command.".into()
         } else if download {
             for tool in ["curl", "sha256sum", "unzip"] {
@@ -78,15 +80,21 @@ impl Settings {
         } else if self.command(&self.languages[0]).is_ok() {
             format!("Model ready\n{}", path.display())
         } else {
-            format!("Check the configured model path\n{}", path.display())
+            issues.push(format!(
+                "No usable {} model at {}. Check [voice] in ratspace.toml.",
+                self.backend.label(),
+                path.display()
+            ));
+            String::new()
         };
         if !missing.is_empty() {
-            description = format!(
-                "Install separately: {}\n\n{description}",
-                missing.join(", ")
+            issues.insert(
+                0,
+                format!("Install {} and reopen Voice.", missing.join(", ")),
             );
         }
         Ok(Setup {
+            issues,
             description,
             download,
         })
