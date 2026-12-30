@@ -198,6 +198,18 @@ impl State {
                             }
                         }
                         received = true;
+                        // Skip key echoes. Count larger writes in 128-byte units.
+                        if !headless
+                            && self.animations.activity_traces
+                            && bytes.len() >= 16
+                            && let Some(renderer) = &mut self.terminal_renderer
+                        {
+                            renderer.effects.output(
+                                pane_id,
+                                now,
+                                bytes.len().div_ceil(128).min(8) as u8,
+                            );
+                        }
                         self.stream_terminal(pane_id, &bytes);
                         let pane = self
                             .multiplexer

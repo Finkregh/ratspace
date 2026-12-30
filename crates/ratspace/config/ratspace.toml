@@ -21,6 +21,7 @@ inactive_border_color = "#465363"
 [compositor.animations]
 enabled = true
 startup = true
+activity_traces = true # Recent terminal output in the pane title.
 orbiting_borders = true # While a program reports work in progress.
 transfer_style = "rat" # rat or dot
 pane_ms = 220

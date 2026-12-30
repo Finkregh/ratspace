@@ -206,6 +206,7 @@ impl State {
         }
         if let Some(renderer) = &mut self.terminal_renderer {
             renderer.transfers.forget(id);
+            renderer.effects.forget(id);
         }
         self.space.handle = None;
         self.space.collapsed.remove(&id);

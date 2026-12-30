@@ -288,7 +288,16 @@ impl State {
                 {
                     c.interrupt();
                 } else if let Some(pane) = activity {
-                    self.note_background_output(pane, std::time::Instant::now());
+                    let now = std::time::Instant::now();
+                    self.note_background_output(pane, now);
+                    // Remote terminals deliver screen deltas instead of PTY bytes.
+                    if self.animations.activity_traces
+                        && !self.detached()
+                        && !self.viewing_session()
+                        && let Some(renderer) = &mut self.terminal_renderer
+                    {
+                        renderer.effects.output(pane, now, 1);
+                    }
                 }
                 self.queue_terminal_redraw();
                 Ok(())

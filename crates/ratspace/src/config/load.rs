@@ -208,6 +208,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn desktop_effects_can_be_toggled_individually_or_together() {
+        for (setting, expected) in [
+            ("enabled", (false, false, false)),
+            ("startup", (false, true, true)),
+            ("orbiting_borders", (true, false, true)),
+            ("activity_traces", (true, true, false)),
+        ] {
+            let config = Config::from_source(Some((
+                CONFIG_FILE.into(),
+                format!("compositor.animations.{setting} = false"),
+            )))
+            .unwrap();
+            let a = config.compositor.animations;
+            assert_eq!((a.startup, a.orbiting_borders, a.activity_traces), expected);
+        }
+    }
+
+    #[test]
     fn bundled_spacebar_matches_the_standalone_defaults() {
         let config: Config = toml::from_str(DEFAULT_CONFIG).unwrap();
         let panel = spacebar::Settings::from_path(None, config.spacebar).unwrap();

@@ -269,7 +269,13 @@ To clear them first, set `history_entries = 0` with `persist = true` and run `ra
 
 Under `[compositor.animations]`, set durations in milliseconds, such as `tab_ms = 140`. Use `0` to skip one animation or `enabled = false` to disable all.
 
-Set `startup = false` to show the splash menu with the finished logo immediately. A subtle light travels around panes that report [work in progress](api.md#program-status). Set `orbiting_borders = false` to turn it off.
+Turn off individual effects with these settings.
+
+| Setting | Effect |
+| --- | --- |
+| `startup = false` | Show the finished splash logo immediately. |
+| `orbiting_borders = false` | Hide the moving light around panes reporting [work in progress](api.md#program-status). |
+| `activity_traces = false` | Hide the four-second output graph in local and remote terminal titles. |
 
 In Space, a small rat follows the connection when a component receives data. Set `transfer_style = "dot"` under `[compositor.animations]` to use a dot instead, or `transfer_ms = 0` to hide the animation.
 

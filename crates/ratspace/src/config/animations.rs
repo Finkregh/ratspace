@@ -15,6 +15,7 @@ pub(crate) enum TransferStyle {
 pub(crate) struct Animations {
     pub enabled: bool,
     pub startup: bool,
+    pub activity_traces: bool,
     pub orbiting_borders: bool,
     pub pane: Duration,
     pub tab: Duration,
@@ -35,6 +36,7 @@ pub(crate) struct Animations {
 struct Settings {
     enabled: bool,
     startup: bool,
+    activity_traces: bool,
     orbiting_borders: bool,
     pane_ms: u16,
     tab_ms: u16,
@@ -58,6 +60,7 @@ impl From<Settings> for Animations {
         Self {
             enabled: true,
             startup: settings.startup,
+            activity_traces: settings.activity_traces,
             orbiting_borders: settings.orbiting_borders,
             pane: ms(settings.pane_ms),
             tab: ms(settings.tab_ms),

@@ -1,6 +1,12 @@
 //! Schedule decoration frames only for panes that were actually drawn.
-use crate::{config::Animations, multiplexer::Pane, terminal::status::State};
+mod trace;
+use crate::{
+    config::Animations,
+    multiplexer::{Pane, PaneId},
+    terminal::status::State,
+};
 use ratatui::{buffer::Buffer, style::Color};
+use rustc_hash::FxHashMap;
 use std::time::{Duration, Instant};
 
 const LAP: Duration = Duration::from_secs(8);
@@ -11,6 +17,7 @@ pub(in crate::compositor) struct Effects {
     now: Instant,
     next: Option<Instant>,
     orbit: bool,
+    traces: FxHashMap<PaneId, trace::Trace>,
 }
 
 impl Default for Effects {
@@ -21,6 +28,7 @@ impl Default for Effects {
             now,
             next: None,
             orbit: false,
+            traces: FxHashMap::default(),
         }
     }
 }
@@ -30,6 +38,27 @@ impl Effects {
         self.now = Instant::now();
         self.next = None;
         self.orbit = settings.orbiting_borders;
+        if !settings.activity_traces {
+            self.traces.clear();
+        }
+    }
+
+    pub(in crate::compositor) fn output(&mut self, id: PaneId, now: Instant, weight: u8) {
+        self.traces.entry(id).or_default().record(now, weight);
+    }
+
+    pub(in crate::compositor) fn forget(&mut self, id: PaneId) {
+        self.traces.remove(&id);
+    }
+
+    pub(super) fn trace(&mut self, id: PaneId) -> Option<[char; 4]> {
+        let (dots, next) = self.traces.get_mut(&id)?.sample(self.now)?;
+        self.schedule(next);
+        Some(dots)
+    }
+
+    fn schedule(&mut self, next: Instant) {
+        self.next = Some(self.next.map_or(next, |old| old.min(next)));
     }
 
     pub(in crate::compositor) fn frame_due(&mut self, now: Instant) -> bool {
@@ -58,7 +87,7 @@ impl Effects {
         let elapsed = self.now.duration_since(self.epoch);
         let phase = (elapsed.as_millis() % LAP.as_millis()) as f32 / LAP.as_millis() as f32;
         beam(cells, origin, size, phase, accent);
-        self.next = Some(self.now + FRAME);
+        self.schedule(self.now + FRAME);
     }
 }
 

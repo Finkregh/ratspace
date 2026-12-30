@@ -568,12 +568,13 @@ impl TerminalRenderer {
                 );
             }
             self.renderer.cover_edges(x, y, width, height);
+            let title = self.live_title(*id, pane);
             self.draw_header(
                 (x + i32::from(inset_x), y),
                 content_width,
                 inset_x != 0,
                 (focused, selected),
-                pane.into(),
+                title,
                 pane.statuses().indicator(),
             );
             if inset_x != 0 && width >= 3 && height >= 3 {
@@ -864,7 +865,7 @@ impl TerminalRenderer {
                 cursor = self
                     .draw_grid_pane(id, pane, frame, cursor_pane == Some(id), None)?
                     .or(cursor);
-                self.draw_grid_frame(pane, frame, id == active_pane, Some(id) == grabbed_pane);
+                self.draw_grid_frame(id, pane, frame, id == active_pane, Some(id) == grabbed_pane);
             }
         }
         self.finish_grid(area, cursor)
