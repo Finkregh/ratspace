@@ -1,5 +1,26 @@
 # Changelog
 
+### ratspace v0.6.0 🐀🌌
+
+- **[Spacebar](https://ratspace.io/docs/configuration.html#status-bar)**: The new default status bar shows live tasks, component summaries and system stats. Hold `Super` to navigate the minimap. [Connect the battery widget to Runner](https://ratspace.io/docs/components.html#connect-spacebar) to run a command when the charge changes.
+- **[Interactive configuration](https://ratspace.io/docs/configuration.html)**: Run `ratspace config` to preview 40 new themes, pick colors and record shortcuts. `Ctrl+S` backs up your config, saves changes and reloads settings.
+- **[Spacelock](https://ratspace.io/docs/configuration.html#screen-lock)**: Lock your screen with `Super+Shift+L` or after five minutes of inactivity. Spacelock and Spacebar can also run standalone on compatible Wayland desktops.
+- **[Voice](https://ratspace.io/docs/components.html#voice)**: Dictate into a local or remote pane with `Super+V`. Transcribe locally with Whisper or Vosk, edit in `$EDITOR` and send the result to connected panes.
+- **[Session upgrades](https://ratspace.io/docs/sessions.html#upgrade-a-running-session)**: `ratspace session upgrade work` keeps shells and terminal jobs running during future upgrades. Reopen graphical apps afterward. Sessions still running 0.5.0 need a one-time restart.
+- **[Remote file transfers](https://ratspace.io/docs/remotes.html#move-files-between-machines)**: Drag files between machines with Explorer or [transfer them from the CLI](https://ratspace.io/docs/api.html#transfer-files). [Paste a screenshot](https://ratspace.io/docs/remotes.html#paste-a-screenshot) directly into a remote Codex session.
+- **[Remote panes](https://ratspace.io/docs/remotes.html#import-into-your-current-desktop)**: `Super+Ctrl+N` opens a shell in the focused remote pane's directory. Imported panes follow local resizes. Remotes shows latency and the [local terminal viewer](https://ratspace.io/docs/remotes.html#from-an-ssh-terminal) reconnects after network outages.
+- **[Space](https://ratspace.io/docs/key-bindings.html#space)**: Arrange panes by workflow with `Super+O`, fit a connected group with `Super+Shift+F` or [connect panes](https://ratspace.io/docs/components.html#connect-panes) with `Super+Shift+C`. Shift-drag to select multiple panes.
+- **[X11 applications](https://ratspace.io/docs/#x11-applications)**: Run X11 apps alongside Wayland apps with `xwayland-satellite`. [Autostart](https://ratspace.io/docs/configuration.html#autostart) launches your programs once per session.
+- **[Clipboard](https://ratspace.io/docs/components.html#clipboard)**: Search clipboard history with `Super+Y`. [Screenshots](https://ratspace.io/docs/key-bindings.html#screenshots) now save and copy in one step. Open the [Emoji Picker](https://ratspace.io/docs/components.html#emoji-picker) with `Super+.` for emoji, kaomoji, Unicode and Nerd Font icons.
+- **[Touchscreen and input](https://ratspace.io/docs/configuration.html#input)**: Tap to focus, swipe to scroll and pinch to zoom in Space. Enable hover focus or flat mouse acceleration. Terminals now support dead keys.
+- **[Component workflows](https://ratspace.io/docs/components.html#how-panes-share-updates)**: Capture a component window, chain commands after successful runs or trigger Runner on matching [notifications](https://ratspace.io/docs/notifications.html#sound). Alerts can play sounds or read messages aloud.
+- **[Snapshots](https://ratspace.io/docs/snapshots.html#manage-snapshots)**: Close a group without deleting its saved workflow. Reopening it reconnects remote panes that are still running.
+- **[Component SDK](https://ratspace.io/docs/component-sdk.html#read-local-and-remote-inputs)**: Read files and Git diffs from the connected pane's machine, [stream approved commands](https://ratspace.io/docs/component-sdk.html#run-an-approved-command) and [publish Spacebar summaries](https://ratspace.io/docs/component-sdk.html#show-a-spacebar-summary).
+
+**[Default shortcuts](https://ratspace.io/docs/key-bindings.html)**: Detach changed from `Super+D` to `Super+Shift+D`. `Super+0` opens tab 10 and `Super+Ctrl+1` through `Super+Ctrl+0` open tabs 11 to 20. Use `Super+Home` to reset the pane font size and `Super+Ctrl+Home` to reset the Space view.
+
+**[Installation](https://ratspace.io/docs/#install-ratspace)**: The release binary now requires PAM, even on headless hosts. Cargo builds need the PAM development headers.
+
 ### ratspace v0.5.0 🐀🌌
 
 Watch [Ratspace First Look](https://www.youtube.com/watch?v=bAwZyfR4qH8) for a hands-on tour of graphical apps, connected components and remote sessions.
