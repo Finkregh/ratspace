@@ -89,28 +89,6 @@ pub(crate) struct Frame {
     pub ink_fade: f32,
 }
 
-impl Frame {
-    // Adapted from ratatui-showcase's art.wgsl (MIT, see shaders/LICENSE).
-    // Move the lettering as a whole or by column. The prompt stays fixed.
-    pub fn motion(self, column: f32) -> (f32, f32) {
-        use Animation::*;
-        let t = self.time;
-        let x = column - 0.5;
-        let (dx, dy) = match self.scene {
-            Aurora | Marble | Terrain | Hyperbolic | Kleinian => {
-                (0., (column * 5.65 - t * 1.8).sin() * 6.)
-            }
-            Tunnel | Warp | Mandelbrot | Mandelbox | Julia => (x * 17. * (t * 1.5).sin(), 0.),
-            Grid | Ship | Menger | Kifs | Complex => (0., x * 21. * (t * 0.8).sin()),
-            Metaballs | Rain | Newton | Voronoi => {
-                (0., 4. - 10. * (t * 2.4 - column * 5.).sin().abs())
-            }
-            _ => (0., (t * 1.2).sin() * 4.),
-        };
-        (dx * self.fade, dy * self.fade)
-    }
-}
-
 impl Show {
     pub fn new(animation: Animation, shader: Shader) -> Self {
         Self {

@@ -19,8 +19,8 @@ mod show;
 pub use show::{Animation, Shader};
 pub(crate) use show::{Frame, Show};
 
-const NIGHT: u32 = 0xff080e20;
-const GOLD: u32 = 0xffffcc62;
+const NIGHT: u32 = 0xff0c1323;
+const GOLD: u32 = 0xfff6c453;
 const ICE: u32 = 0xffaedfff;
 const SUCCESS: u32 = 0xff70edb0;
 const PROMPT_HALF_WIDTH: i32 = 44;
@@ -94,8 +94,16 @@ impl Scene {
         }
     }
 
-    fn glyph(&mut self, ch: char, x: i32, y: i32, s: i32, color: u32) {
-        self.paint_glyph(ch, x, y, s, |_, _, _| color);
+    fn glyph(&mut self, ch: char, x: i32, y: i32, color: u32) {
+        if let Some(bitmap) = BASIC_FONTS.get(ch) {
+            for (row, mut bits) in bitmap.into_iter().enumerate() {
+                while bits != 0 {
+                    let col = bits.trailing_zeros() as i32;
+                    bits &= bits - 1;
+                    self.dot(x + col, y + row as i32, color);
+                }
+            }
+        }
     }
 
     fn ink(&self, x: usize, y: usize) -> Option<u32> {
@@ -103,32 +111,8 @@ impl Scene {
             .as_ref()?
             .layers()?
             .1
-            .get(y * gpu::WIDTH as usize + x)
+            .get(y * gpu::INK_WIDTH as usize + x)
             .copied()
-    }
-
-    fn paint_glyph(
-        &mut self,
-        ch: char,
-        x: i32,
-        y: i32,
-        s: i32,
-        tint: impl Fn(&Self, usize, usize) -> u32,
-    ) {
-        if let Some(bitmap) = BASIC_FONTS.get(ch) {
-            for (row, mut bits) in bitmap.into_iter().enumerate() {
-                while bits != 0 {
-                    let col = bits.trailing_zeros() as i32;
-                    bits &= bits - 1;
-                    let color = tint(self, col as usize, row);
-                    for dy in 0..s {
-                        for dx in 0..s {
-                            self.dot(x + col * s + dx, y + row as i32 * s + dy, color);
-                        }
-                    }
-                }
-            }
-        }
     }
 
     fn stars(&mut self, t: f32, warp: bool) {
@@ -198,41 +182,40 @@ impl Scene {
                     c as char,
                     i as i32 * 10,
                     y - k as i32 * 10,
-                    1,
                     mix(NIGHT, tint, (1. - k as f32 / 18.) * fade),
                 );
             }
         }
     }
 
-    fn wordmark(&mut self, frame: Frame, shift: i32) {
-        let mode = frame.scene;
-        let t = frame.time;
-        let (a, b) = match mode {
-            Animation::Rain => (0xff4cefc3, 0xffe6ffd5),
-            Animation::Aurora => (0xffb899ff, 0xff88ffff),
-            _ => (GOLD, 0xfffff6cb),
-        };
-        let y0 = self.h / 2 - 48 + shift;
-        for (row, line) in LOGO.iter().enumerate() {
-            for (i, c) in line.chars().enumerate() {
-                if c == ' ' {
-                    continue;
+    // A 39 × 8 pixel signature, independent of the centered startup logo.
+    fn wordmark(&mut self, frame: Frame) {
+        const LETTERS: [[u8; 8]; 8] = [
+            [0, 0, 11, 12, 8, 8, 8, 0], // r
+            [0, 0, 14, 1, 7, 9, 7, 0],  // a
+            [0, 4, 15, 4, 4, 4, 3, 0],  // t
+            [0, 0, 7, 8, 6, 1, 14, 0],  // s
+            [0, 0, 14, 9, 9, 14, 8, 8], // p
+            [0, 0, 14, 1, 7, 9, 7, 0],  // a
+            [0, 0, 7, 8, 8, 8, 7, 0],   // c
+            [0, 0, 6, 9, 15, 8, 7, 0],  // e
+        ];
+        for (i, glyph) in LETTERS.iter().enumerate() {
+            for (row, bits) in glyph.iter().enumerate() {
+                for col in 0..4 {
+                    if bits & (8 >> col) == 0 {
+                        continue;
+                    }
+                    let u = i * 5 + col;
+                    let x = 9 + u as i32;
+                    let y = self.h - 16 + row as i32;
+                    let color = self.ink(u, row).unwrap_or_else(|| {
+                        let glint = 0.5 + 0.5 * (u as f32 * 0.18 - frame.time * 1.3).sin();
+                        mix(GOLD, 0xffffffff, glint * 0.55)
+                    });
+                    self.dot(x + 1, y + 1, NIGHT);
+                    self.dot(x, y, color);
                 }
-                let f = i as f32 / 44.;
-                let seed = noise(row as u32 * 100 + i as u32);
-                // Assemble the lettering from individual glyphs at different depths.
-                let fly = (1.0 - (t - 0.18 - seed * 0.34) * 1.6).clamp(0., 1.).powi(3);
-                let (dx, dy) = frame.motion(f);
-                let x = self.w / 2 + ((i as f32 - 22.) * 15. * (1. + fly * 2.) + dx) as i32;
-                let y = y0 + row as i32 * 16 + (dy + (seed - 0.5) * fly * 450.) as i32;
-                let glint = (1. - (f - (t * 0.32 % 2. - 0.5)).abs() * 6.).max(0.);
-                let color = mix(mix(a, b, 0.5 + 0.5 * (f * 6. - t).sin()), 0xffffffff, glint);
-                self.glyph(c, x + 2, y + 3, 2, 0xff141833);
-                self.paint_glyph(c, x, y, 2, |scene, dx, dy| {
-                    let tint = scene.ink(i * 8 + dx, row * 8 + dy).unwrap_or(color);
-                    mix(NIGHT, tint, 1. - fly)
-                });
             }
         }
     }
@@ -297,13 +280,7 @@ impl Scene {
             return;
         }
         self.background(frame);
-        if prompt == Prompt::Hidden {
-            self.wordmark(frame, 0);
-            return;
-        }
-        if self.h > 268 {
-            self.wordmark(frame, -73);
-        }
+        self.wordmark(frame);
         self.prompt(prompt, t);
     }
 
@@ -340,7 +317,7 @@ impl Scene {
     fn label(&mut self, label: &str, y: i32, color: u32) {
         let x = self.w / 2 - label.len() as i32 * 4;
         for (i, c) in label.chars().enumerate() {
-            self.glyph(c, x + i as i32 * 8, y, 1, color);
+            self.glyph(c, x + i as i32 * 8, y, color);
         }
     }
 
@@ -434,6 +411,29 @@ mod tests {
         assert!(!scene.pixels.contains(&ICE));
         scene.unlock(1.05);
         assert!(scene.pixels.iter().all(|&pixel| pixel == NIGHT));
+    }
+
+    #[test]
+    fn signature_stays_in_the_corner_while_typing() {
+        let frame = Show::new(Animation::Stars, Shader::Gold).frame(5.);
+        for (w, h) in [(1280, 720), (720, 1280), (3440, 1000)] {
+            let mut scene = Scene::software(w, h);
+            scene.wordmark(frame);
+            let mut lit = 0;
+            for (i, &pixel) in scene.pixels.iter().enumerate() {
+                if pixel != NIGHT {
+                    assert!((9..48).contains(&(i as i32 % scene.w)));
+                    assert!((scene.h - 16..scene.h - 8).contains(&(i as i32 / scene.w)));
+                    lit += 1;
+                }
+            }
+            assert!(lit > 60);
+            scene.draw(frame, Prompt::Hidden);
+            let start = ((scene.h - 16) * scene.w) as usize;
+            let corner = scene.pixels[start..].to_vec();
+            scene.draw(frame, Prompt::Password(4));
+            assert_eq!(corner, scene.pixels[start..]);
+        }
     }
 
     #[test]

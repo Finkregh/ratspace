@@ -1,5 +1,5 @@
 //! Interactive, unlocked Ratatui preview. Never connects to the compositor or PAM.
-use super::{Animation, Frame, GOLD, LOGO, NIGHT, Scene, Shader, Show};
+use super::{Animation, Frame, GOLD, NIGHT, Scene, Shader, Show};
 use crate::FRAME_INTERVAL;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use ratatui::{buffer::Buffer, layout::Rect, style::Color, text::Line, widgets::Widget};
@@ -30,26 +30,14 @@ fn paint(scene: &Scene, frame: Frame, buf: &mut Buffer) {
         }
     }
 
-    let logo = if area.width >= 44 && rows >= 6 {
-        &LOGO[..]
-    } else {
-        &["ratspace"][..]
-    };
-    let left = area.x
-        + area
-            .width
-            .saturating_sub(if logo.len() == 1 { 8 } else { 44 })
-            / 2;
-    let top = area.y + rows.saturating_sub(logo.len() as u16) / 2;
-    for (row, line) in logo.iter().enumerate() {
-        for (col, c) in line.chars().enumerate() {
-            if c != ' ' && col < usize::from(area.width) && row < usize::from(rows) {
-                let tint = scene.ink(col * 8 + 4, row * 8 + 4).unwrap_or(GOLD);
-                buf[(left + col as u16, top + row as u16)]
-                    .set_char(c)
-                    .set_fg(rgb(tint))
-                    .set_bg(rgb(NIGHT));
-            }
+    if rows > 0 && area.width >= 8 {
+        let left = area.x + u16::from(area.width > 8);
+        for (i, c) in "ratspace".chars().enumerate() {
+            let tint = scene.ink(i * 5 + 2, 4).unwrap_or(GOLD);
+            buf[(left + i as u16, area.y + rows - 1)]
+                .set_char(c)
+                .set_fg(rgb(tint))
+                .set_bg(rgb(NIGHT));
         }
     }
     let status = if scene.worker.is_none() {
@@ -115,7 +103,8 @@ fn preview_fits_small_terminals() {
         let mut buf = Buffer::empty(Rect::new(0, 0, w, h));
         paint(&scene, frame, &mut buf);
         if w == 80 {
-            assert!(buf.content.iter().any(|cell| cell.symbol() == "/"));
+            let label: String = (1..9).map(|x| buf[(x, h - 2)].symbol()).collect();
+            assert_eq!(label, "ratspace");
         }
     }
 }

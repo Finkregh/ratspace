@@ -9,14 +9,16 @@ use std::{
 
 pub(super) const WIDTH: u32 = 360;
 pub(super) const MAX_HEIGHT: u32 = 720;
-const INK_ROWS: u32 = 48;
+pub(super) const INK_WIDTH: u32 = 40;
+const INK_ROWS: u32 = 8;
 
 fn pixel_count(height: u32) -> usize {
-    (WIDTH * (height + INK_ROWS)) as usize
+    (WIDTH * height + INK_WIDTH * INK_ROWS) as usize
 }
 
 fn program() -> String {
-    let mut source = String::new();
+    let mut source =
+        format!("const INK_WIDTH: u32 = {INK_WIDTH}u;\nconst INK_ROWS: u32 = {INK_ROWS}u;\n");
     for &scene in Animation::ALL {
         let name = format!("{scene:?}").to_ascii_uppercase();
         writeln!(source, "const B_{name}: u32 = {}u;", scene as u32).unwrap();
@@ -209,7 +211,10 @@ impl Worker {
     }
 
     pub fn layers(&self) -> Option<(&[u32], &[u32])> {
-        let offset = self.front.len().checked_sub((WIDTH * INK_ROWS) as usize)?;
+        let offset = self
+            .front
+            .len()
+            .checked_sub((INK_WIDTH * INK_ROWS) as usize)?;
         Some(self.front.split_at(offset))
     }
 }
@@ -220,7 +225,9 @@ fn validate_shader_without_a_device() {
         front::wgsl,
         valid::{Capabilities, ValidationFlags, Validator},
     };
-    let module = wgsl::parse_str(&program()).unwrap();
+    let source = program();
+    let module =
+        wgsl::parse_str(&source).unwrap_or_else(|err| panic!("{}", err.emit_to_string(&source)));
     Validator::new(ValidationFlags::all(), Capabilities::empty())
         .validate(&module)
         .unwrap();
@@ -240,7 +247,7 @@ fn render_every_scene_and_ink() {
         let ink = Shader::ALL[i % Shader::ALL.len()];
         let show = Show::new(mode, ink);
         gpu.render(show.frame(2.), 202, &mut pixels).unwrap();
-        assert_eq!(pixels.len(), 360 * 250);
+        assert_eq!(pixels.len(), pixel_count(202));
         assert!(pixels.iter().all(|p| p >> 24 == 255));
         let first = pixels.clone();
         gpu.render(show.frame(3.), 202, &mut pixels).unwrap();
