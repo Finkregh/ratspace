@@ -407,6 +407,9 @@ impl TerminalRenderer {
         let (cw, ch) = renderer.cell_pixel_size();
         let col = (x / cw as f64) as u16;
         let row = (y / ch as f64) as u16;
+        if splash_config_rect(width, height).contains((col, row).into()) {
+            return Some(KeyCode::Char('c'));
+        }
         let index = row.checked_sub(splash_menu_row(height))? as usize;
         let (key, label) = SPLASH_MENU.get(index)?;
         let len = (key.len() + label.len()) as u16;
@@ -1145,7 +1148,23 @@ fn splash_menu_row(height: u16) -> u16 {
     (height / 2 + 5).min(height.saturating_sub(SPLASH_MENU.len() as u16))
 }
 
+const CONFIG_LABEL: &str = "  Configuration";
+
+fn splash_config_rect(width: u16, height: u16) -> Rect {
+    let len = CONFIG_LABEL.len() as u16 + 1;
+    let y = height.saturating_sub(2);
+    if width < len + 4 || (y < splash_menu_row(height) + 3 && width < 2 * (len + 3) + 20) {
+        return Rect::default();
+    }
+    Rect::new(2, y, len, 1)
+}
+
 fn draw_splash_menu(cells: &mut RatatuiBuffer, y: u16, style: Style, yellow: Color) {
+    let config = splash_config_rect(cells.area.width, cells.area.height);
+    if !config.is_empty() {
+        cells.set_string(config.x, config.y, "c", style.fg(yellow));
+        cells.set_string(config.x + 1, config.y, CONFIG_LABEL, style);
+    }
     for (row, (key, label)) in (y..cells.area.height).zip(SPLASH_MENU) {
         let width = (key.len() + label.len()) as u16;
         let x = cells.area.width.saturating_sub(width) / 2;

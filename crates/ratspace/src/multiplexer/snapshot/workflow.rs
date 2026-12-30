@@ -48,7 +48,7 @@ impl Workflow {
         mut placements: Vec<Placement>,
         apps: &FxHashMap<PaneId, PathBuf>,
     ) -> Result<Self> {
-        let mut layout = mux.save_layout().context("No panes to save")?;
+        let mut layout = mux.save_layout(None).context("No panes to save")?;
         let ids = placements.iter().map(|p| p.id).collect::<FxHashSet<_>>();
         layout.panes.retain(|p| ids.contains(&p.id));
         ensure!(!layout.panes.is_empty(), "Drag across the center of a pane");

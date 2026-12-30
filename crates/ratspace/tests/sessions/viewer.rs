@@ -4114,3 +4114,42 @@ fn organize_space_keeps_pane_sizes_focus_tabs_and_connections() {
         assert_eq!(reopened[i]["space"], arranged[i]["space"]);
     }
 }
+
+#[test]
+fn splash_config_edits_the_current_session_and_returns_to_the_menu() {
+    let home = Home::new();
+    home.config("bar.command = []\nfont.size = 15\n");
+    let (mut host, info, viewer) = startup_viewer(&home);
+    let name = info["name"].as_str().unwrap();
+    let panes = || home.run(&["-s", name, "pane", "list"]);
+    let shell = panes()[0]["pid"].clone();
+    let press = |code| {
+        viewer.key(code, true);
+        viewer.key(code, false);
+    };
+    press(54); // c
+    until(|| panes().as_array().unwrap().len() == 2);
+    let editor = panes()[1]["id"].as_str().unwrap().to_string();
+    let text = || {
+        home.run(&["-s", name, "capture", "-b", &editor])["text"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    until(|| text().contains("Themes"));
+    press(11); // 2, Themes
+    press(116); // Down, Gruvbox Dark
+    press(36); // Enter
+    viewer.key(37, true);
+    press(39); // Ctrl+S
+    viewer.key(37, false);
+    until(|| text().contains("Saved and reloaded"));
+    let cfg = home.0.path().join("ratspace/ratspace.toml");
+    assert!(fs::read_to_string(cfg).unwrap().contains("#282828"));
+    press(24); // q
+    until(|| panes().as_array().unwrap().len() == 1);
+    assert_eq!(panes()[0]["pid"], shell);
+    press(24);
+    assert_eq!(viewer.receive().0, json!("Quit"));
+    until(|| host.try_wait().unwrap().is_some());
+}

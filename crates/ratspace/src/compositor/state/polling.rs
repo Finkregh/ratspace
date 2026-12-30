@@ -251,7 +251,7 @@ impl State {
                     }
                     OutputPoll::Empty => break,
                     OutputPoll::Closed => {
-                        if component {
+                        if component || self.splash_tool == Some(pane_id) {
                             // Drop stale pointer grabs and restore focus just as for an explicit close.
                             self.finish_close_pane(pane_id)?;
                             return Ok(Some(Instant::now()));

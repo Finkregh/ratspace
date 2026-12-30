@@ -29,6 +29,11 @@ impl State {
                 }
             }
             KeyCode::Enter => self.dismiss_splash(),
+            KeyCode::Char('c') => {
+                if let Err(error) = self.open_splash_config() {
+                    eprintln!("ratspace: open configuration: {error:#}");
+                }
+            }
             KeyCode::Char('o') => {
                 if let Err(error) = self.open_splash_picker() {
                     eprintln!("ratspace: open session picker: {error:#}");
@@ -389,13 +394,32 @@ impl State {
             self.forward_pointer(event);
             return None;
         }
-        if self.idle() && !matches!(&event, InputEvent::Keyboard { .. }) {
-            return None;
-        }
-        if !self.idle()
-            && matches!(&event, InputEvent::PointerButton { event } if event.state() == ButtonState::Pressed)
-        {
-            self.dismiss_splash();
+        if self.splash.is_some() {
+            if let InputEvent::PointerButton { event: button } = &event
+                && button.state() == ButtonState::Pressed
+            {
+                if button.button_code() == 0x110
+                    && let Some(key) = self
+                        .pointer_location
+                        .and_then(|point| self.splash_key_at(point))
+                {
+                    self.splash_action(key);
+                    return None;
+                }
+                if !self.idle() {
+                    self.dismiss_splash();
+                }
+            }
+            if self.idle()
+                && !matches!(
+                    &event,
+                    InputEvent::Keyboard { .. }
+                        | InputEvent::PointerMotion { .. }
+                        | InputEvent::PointerMotionAbsolute { .. }
+                )
+            {
+                return None;
+            }
         }
 
         if matches!(&event, InputEvent::PointerButton { event }
@@ -613,7 +637,8 @@ impl State {
                         .raw_latin_sym_or_raw_current_sym()
                         .and_then(compositor_input::crossterm_key);
                     splash_key = key.filter(|key| {
-                        held.is_empty() && matches!(key, KeyCode::Enter | KeyCode::Char('o' | 'q'))
+                        held.is_empty()
+                            && matches!(key, KeyCode::Enter | KeyCode::Char('c' | 'o' | 'q'))
                     });
                     if state.idle()
                         && state.bindings.multiplexer.keys.iter().any(|b| {

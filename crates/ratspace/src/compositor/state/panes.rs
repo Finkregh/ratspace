@@ -395,8 +395,28 @@ impl State {
         Some(((x, y), (w, h).into()))
     }
 
-    /// Give Sessions a temporary tab, even when the last shell has exited.
-    /// The picker needs no source pane and is excluded from saved layouts.
+    pub(super) fn open_splash_config(&mut self) -> Result<()> {
+        let area = self.pane_style.inner_area(self.work_area());
+        let exe = std::env::current_exe()?
+            .into_os_string()
+            .into_string()
+            .ok()
+            .context("invalid executable path")?;
+        let spec = CommandSpec {
+            argv: vec![exe, "config".into()],
+            ..CommandSpec::shell(std::env::current_dir()?)
+        };
+        let mux = self.multiplexer.as_ref().context("missing workspace")?;
+        let pane = Pane::spawn(
+            area.width.max(1),
+            area.height.max(1),
+            &self.host,
+            mux.next_pane_id(),
+            Some(&spec),
+        )?;
+        self.open_splash_tool(pane)
+    }
+
     pub(super) fn open_splash_picker(&mut self) -> Result<()> {
         let mux = self.multiplexer.as_mut().context("missing workspace")?;
         let launch = Launch {
@@ -408,7 +428,13 @@ impl State {
         };
         let cwd = launch.directory(std::env::current_dir().ok())?;
         let pane = Pane::component(launch, &cwd, &self.host, mux.next_pane_id(), None)?;
-        self.splash_picker = Some(mux.add_tab(pane));
+        self.open_splash_tool(pane)
+    }
+
+    /// Keep the startup shell intact and return to the menu when the tool exits.
+    fn open_splash_tool(&mut self, pane: Pane) -> Result<()> {
+        let mux = self.multiplexer.as_mut().context("missing workspace")?;
+        self.splash_tool = Some(mux.add_tab(pane));
         self.dismiss_splash();
         self.set_app_focus(None);
         self.resize_terminal()?;

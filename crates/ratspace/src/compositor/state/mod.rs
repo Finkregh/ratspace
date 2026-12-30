@@ -214,7 +214,7 @@ pub(crate) struct State {
     tab_transition: Option<TabTransition>,
     pub(in crate::compositor) startup_splash: bool,
     splash: Option<Splash>,
-    splash_picker: Option<PaneId>,
+    splash_tool: Option<PaneId>,
     /// Keys forwarded to the Wayland seat, awaiting their matching releases.
     forwarded_keys: HashSet<smithay::backend::input::Keycode>,
     /// Shell key currently repeating while it remains held.
@@ -538,7 +538,7 @@ impl State {
             tab_transition: None,
             startup_splash: false,
             splash: None,
-            splash_picker: None,
+            splash_tool: None,
             forwarded_keys: HashSet::new(),
             shell_key_repeat: None,
             keyboard_layout: config.keyboard.layout.clone(),
@@ -941,6 +941,16 @@ impl State {
         }
         self.space = Default::default();
         self.start_splash()
+    }
+
+    fn splash_key_at(&self, point: (f64, f64)) -> Option<crossterm::event::KeyCode> {
+        let scale = self
+            .output
+            .as_ref()
+            .map_or(1., |o| o.current_scale().fractional_scale());
+        self.terminal_renderer
+            .as_ref()?
+            .splash_key_at(point.0 * scale, point.1 * scale)
     }
 
     pub(super) fn dismiss_splash(&mut self) {

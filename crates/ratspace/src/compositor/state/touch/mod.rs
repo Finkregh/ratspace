@@ -326,16 +326,8 @@ impl State {
         } else if index == 0 || matches!(gesture, Gesture::Pinch) && index == 1 {
             match gesture {
                 Gesture::Splash(point) if self.splash.is_some() => {
-                    let scale = self
-                        .output
-                        .as_ref()
-                        .map_or(1., |o| o.current_scale().fractional_scale());
                     let key = self
-                        .terminal_renderer
-                        .as_ref()
-                        .and_then(|renderer| {
-                            renderer.splash_key_at(point.0 * scale, point.1 * scale)
-                        })
+                        .splash_key_at(point)
                         .unwrap_or(crossterm::event::KeyCode::Enter);
                     self.splash_action(key);
                 }

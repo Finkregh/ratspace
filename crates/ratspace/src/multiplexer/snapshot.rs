@@ -53,12 +53,13 @@ struct SavedComponent {
 }
 
 impl Multiplexer {
-    pub(crate) fn save_layout(&self) -> Option<Layout> {
+    pub(crate) fn save_layout(&self, exclude: Option<PaneId>) -> Option<Layout> {
         let mut tabs = self.tabs.clone();
         let mut active_tab = self.active_tab;
         let mut panes = Vec::new();
         for (id, pane) in self.panes() {
-            if pane.is_window_only()
+            if Some(id) == exclude
+                || pane.is_window_only()
                 || pane.remote().is_none()
                     && matches!(
                         pane.component_name(),

@@ -282,7 +282,7 @@ impl State {
             self.pending_pane_geometry = None;
             return Ok(());
         };
-        let from_splash = self.splash_picker.take_if(|id| *id == pane_id).is_some();
+        let from_splash = self.splash_tool.take_if(|id| *id == pane_id).is_some();
         self.api.complete(pane_id, &pane, 130);
         self.pty_reapers.extend(pane.close());
         if self

@@ -75,7 +75,10 @@ impl State {
             } else {
                 font
             },
-            layout: self.multiplexer.as_ref().and_then(|mux| mux.save_layout()),
+            layout: self
+                .multiplexer
+                .as_ref()
+                .and_then(|mux| mux.save_layout(self.splash_tool)),
             space: self.save_space(font),
         })
     }
