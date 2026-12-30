@@ -21,10 +21,10 @@ use std::{
     path::PathBuf,
 };
 
-/// Your terminals and apps, together in one space 🐀🌌
 #[derive(Parser)]
 #[command(
     version,
+    about,
     styles = help::STYLES,
     defer(help::grouped),
     after_help = "Run 'ratspace help <COMMAND>' for details."

@@ -1,6 +1,6 @@
 [package]
 name = "ratspace"
-description = "Your terminals and apps, together in one space"
+description = "A programmable desktop accessible from anywhere 🐀🌌"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

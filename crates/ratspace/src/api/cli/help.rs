@@ -92,7 +92,7 @@ mod tests {
         let short = cmd.render_help().to_string();
         let long = cmd.render_long_help().to_string();
         for help in [short, long] {
-            assert!(help.starts_with("Your terminals and apps, together in one space 🐀🌌"));
+            assert!(help.starts_with(env!("CARGO_PKG_DESCRIPTION")));
             for (heading, _) in GROUPS {
                 assert!(help.contains(&format!("\n{heading}:\n")));
             }

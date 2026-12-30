@@ -1,6 +1,6 @@
 # Getting started
 
-Ratspace is a Wayland desktop for Linux with a built-in terminal multiplexer. A browser and a shell can share a tab, and both keep running when you detach.
+Ratspace is a programmable Wayland desktop for Linux, built around a terminal multiplexer. A browser and a shell can share a tab, and both keep running when you detach.
 
 [Try the walkthrough](#try-it-out) · [Watch the hands-on demo on YouTube](https://www.youtube.com/watch?v=bAwZyfR4qH8) · [Why use Ratspace?](faq.md)
 
