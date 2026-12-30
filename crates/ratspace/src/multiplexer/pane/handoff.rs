@@ -88,6 +88,7 @@ impl LiveShell {
             command: self.command,
             resume: self.resume,
             destination: None,
+            widget_sources: Vec::new(),
             sources: Vec::new(),
             output: serde_json::Value::Null,
             content: Content::Shell {

@@ -73,6 +73,7 @@ impl State {
                 }
                 router.register(id, ports, mux);
                 self.api.links_changed(mux, &pane.sources);
+                self.replay_widgets(id);
                 Ok(json!({"registered":true}))
             }
             _ => self.emit_port(id, &mut request.params, terminal),

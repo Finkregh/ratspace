@@ -232,7 +232,7 @@ impl State {
                     .multiplexer
                     .as_ref()
                     .and_then(|m| m.pane(child))
-                    .is_some_and(|p| p.sources.len() > 1)
+                    .is_some_and(|p| p.sources.len() > 1 || !p.widget_sources.is_empty())
             {
                 if let Some(pane) = self
                     .multiplexer

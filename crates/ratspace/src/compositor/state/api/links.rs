@@ -262,6 +262,17 @@ impl State {
             let source = request.params["source"]
                 .as_str()
                 .ok_or_else(|| RpcError::invalid("source required"))?;
+            if let Some(name) = source.strip_prefix("spacebar:") {
+                let connect = request.method == "component.connect";
+                if self.update_widget_link(name, id, connect)? {
+                    self.notify_widget(
+                        if connect { "Connected" } else { "Disconnected" },
+                        name,
+                        id,
+                    );
+                }
+                return Ok(json!({"connected":connect,"source":source,"id":id.external()}));
+            }
             let source = source
                 .strip_prefix("pane-")
                 .and_then(|n| n.parse().ok())
@@ -356,6 +367,11 @@ impl State {
                     }
                     inputs.push(input);
                 }
+                inputs.extend(
+                    pane.widget_sources
+                        .iter()
+                        .filter_map(|name| self.space.widgets.named(name).map(|w| w.input())),
+                );
                 if request.params["route"] == true {
                     return Ok(
                         json!({"inputs": inputs, "destination":pane.destination.map(|d|d.json())}),

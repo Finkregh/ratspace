@@ -142,6 +142,7 @@ impl State {
                     "dialog": owner.is_dialog(), "source_pane": owner.source().map(|id| id.external()),
                     "scope": owner.data_scope(),
                     "source_panes":owner.sources.iter().map(|id|id.external()).collect::<Vec<_>>(),
+                    "spacebar_sources":&owner.widget_sources,
                     "component_ready": owner.component_frame().is_some(),
                     "floating": tab.is_some_and(|tab| tab.floating.contains(&pane)),
                     "geometry": geometry.get(&pane),

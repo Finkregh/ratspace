@@ -5,6 +5,18 @@ use super::{PaneId, State, Target};
 use crate::notifications::appearance::Kind;
 
 type Point = (i64, i64);
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(in crate::compositor) enum Endpoint {
+    Pane(PaneId),
+    Widget(u64),
+}
+
+impl From<PaneId> for Endpoint {
+    fn from(id: PaneId) -> Self {
+        Self::Pane(id)
+    }
+}
 type Link = (PaneId, PaneId);
 
 #[derive(Clone, Copy, PartialEq)]

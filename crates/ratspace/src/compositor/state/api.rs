@@ -33,6 +33,7 @@ mod snapshot;
 mod source;
 mod stream;
 mod timeline;
+pub(in crate::compositor) mod widgets;
 
 // Expand each entry separately so the catalog can grow without hitting
 // serde_json's recursive array macro limit.

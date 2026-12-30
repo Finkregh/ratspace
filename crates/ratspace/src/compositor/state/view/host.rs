@@ -180,6 +180,7 @@ impl State {
                 },
             )
             .map_err(|e| anyhow!("watch viewer input: {e:?}"))?;
+        self.space.widgets.clear();
         self.status_provider = self.start_status(handle);
         self.attachment = Some(Attachment {
             socket,
@@ -425,6 +426,7 @@ impl State {
         // belongs to this host and survives the viewer going away.
         self.viewer_left_inbox();
         self.inbox.hide_banners();
+        self.space.widgets.clear();
         self.status_provider = None;
         self.edge_revealed = false;
         self.status_blocks.clear();

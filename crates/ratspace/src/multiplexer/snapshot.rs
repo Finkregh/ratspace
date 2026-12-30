@@ -47,6 +47,8 @@ struct SavedComponent {
     name: String,
     scope: Scope,
     sources: Vec<PaneId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    widget_sources: Vec<String>,
     file: Option<String>,
     #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
     config: serde_json::Value,
@@ -88,6 +90,7 @@ impl Multiplexer {
                     name: name.to_owned(),
                     scope: pane.scope().unwrap_or_default(),
                     sources: pane.sources.clone(),
+                    widget_sources: pane.widget_sources.clone(),
                     file: pane.preview_file(),
                     config: serde_json::Value::Null,
                 });
@@ -227,6 +230,7 @@ impl Layout {
                 let mut pane = Pane::component(launch, &cwd, host, id, c.sources.first().copied())?;
                 pane.restore_component_config(c.config)?;
                 pane.sources = c.sources;
+                pane.widget_sources = c.widget_sources;
                 pane.resize(cols, rows)?;
                 pane
             } else {

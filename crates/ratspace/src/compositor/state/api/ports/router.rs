@@ -139,6 +139,10 @@ impl Output {
 }
 
 impl Router {
+    pub(in crate::compositor::state::api) fn inputs_for(&self, id: PaneId) -> &[PortSpec] {
+        self.inputs.get(&id).map_or(&[], Vec::as_slice)
+    }
+
     pub fn state(&self, id: PaneId) -> Value {
         Value::Object(
             self.outputs

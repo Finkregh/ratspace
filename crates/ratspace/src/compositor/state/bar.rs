@@ -1,4 +1,5 @@
 //! Managed panel lifetime and legacy i3bar overlay animation.
+mod outputs;
 use crate::config::{BarConfig, BarPosition, BarVisibility};
 use std::{
     io::Write,
@@ -67,6 +68,7 @@ pub(super) enum Source {
 
 pub(super) struct Panel {
     child: Child,
+    feed: Option<outputs::Feed>,
     control: Option<mpsc::SyncSender<PanelState<&'static str>>>,
     sent: PanelState<&'static str>,
     recent: Vec<(super::PaneId, Instant)>,
@@ -114,12 +116,24 @@ impl Source {
             command
         };
         host.set_workspace_env(&mut command);
+        let integrated = bar.panel.as_ref().is_some_and(|cfg| cfg.integration);
         let mut panel = Panel {
-            child: command.process_group(0).stdout(Stdio::null()).spawn()?,
+            child: command
+                .process_group(0)
+                .stdout(if integrated {
+                    Stdio::piped()
+                } else {
+                    Stdio::null()
+                })
+                .spawn()?,
+            feed: None,
             control: None,
             sent: PanelState::default(),
             recent: Vec::new(),
         };
+        if let Some(pipe) = panel.child.stdout.take() {
+            panel.feed = Some(outputs::Feed::listen(handle, pipe)?);
+        }
         if let Some(settings) = &bar.panel {
             let mut input = panel.child.stdin.take().unwrap();
             let config =

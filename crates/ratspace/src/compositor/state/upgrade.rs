@@ -215,6 +215,7 @@ impl State {
             executable.metadata()?.nlink() > 0,
             "installed binary changed during upgrade"
         );
+        self.space.widgets.clear();
         self.status_provider = None;
         Err(Command::new(path)
             .arg("__adopt-handoff-v1")
