@@ -44,6 +44,11 @@ enum Wake {
     Timer,
 }
 
+#[derive(Default)]
+struct Trigger {
+    widget: Option<serde_json::Value>,
+}
+
 struct Runner {
     events: EventSender<Wake>,
     timer: Sender<Duration>,
@@ -54,7 +59,7 @@ struct Runner {
     job: Option<Job>,
     started: Instant,
     auto_run: bool,
-    pending: bool,
+    pending: Option<Trigger>,
     period: usize,
     saved_period: Option<usize>,
     due: Option<Instant>,
@@ -81,7 +86,7 @@ pub(super) fn run() -> anyhow::Result<()> {
             job: None,
             started: Instant::now(),
             auto_run: false,
-            pending: false,
+            pending: None,
             period: 0,
             saved_period: None,
             due: None,
@@ -102,7 +107,7 @@ pub(super) fn run() -> anyhow::Result<()> {
 impl Runner {
     fn stop_automation(&mut self) {
         self.auto_run = false;
-        self.pending = false;
+        self.pending = None;
         self.period = 0;
         self.saved_period = None;
         self.due = None;
@@ -118,12 +123,12 @@ impl Runner {
         }
     }
 
-    fn start(&mut self) {
+    fn start(&mut self, trigger: Trigger) {
         if self.command.trim().is_empty() {
             return;
         }
         if self.job.is_some() {
-            self.pending = true;
+            self.pending = Some(trigger);
             return;
         }
         if let Some(root) = directory()
@@ -139,7 +144,12 @@ impl Runner {
         self.editing = false;
         self.show_history = false;
         self.scroll = 0;
-        match Job::spawn(&self.command, &self.root, &self.events) {
+        match Job::spawn(
+            &self.command,
+            &self.root,
+            &self.events,
+            trigger.widget.as_ref(),
+        ) {
             Ok(job) => {
                 let _ = ROOT.send(&self.root.to_string_lossy().into_owned());
                 self.job = Some(job);
@@ -191,7 +201,7 @@ impl Runner {
             }
             Wake::Timer => {
                 if self.due.is_some_and(|t| t <= Instant::now()) {
-                    self.start();
+                    self.start(Trigger::default());
                 }
             }
         }
@@ -226,8 +236,8 @@ impl Runner {
                 // A cancelled shell can have already exited successfully while
                 // a grandchild still holds its pipes. Never start the next job.
                 let _ = EXIT.send(&if cancelled { -1 } else { code });
-                if std::mem::take(&mut self.pending) {
-                    self.start()
+                if let Some(trigger) = self.pending.take() {
+                    self.start(trigger)
                 } else {
                     self.schedule()
                 }
@@ -249,7 +259,7 @@ impl Runner {
         self.editing = false;
         self.auto_run = !self.auto_run;
         if !self.auto_run {
-            self.pending = false;
+            self.pending = None;
         }
     }
 }
@@ -351,7 +361,11 @@ impl Component for Runner {
                 || NOTIFICATION.read(msg).ok().flatten().is_some()
                 || matches!(EXIT.read(msg), Ok(Some(0))))
         {
-            self.start();
+            let widget = msg
+                .source
+                .starts_with("spacebar:")
+                .then(|| msg.data.clone());
+            self.start(Trigger { widget });
             return true;
         }
         false
@@ -407,7 +421,7 @@ impl Component for Runner {
             KeyCode::Enter
                 if self.job.is_none() && key.kind == crossterm::event::KeyEventKind::Press =>
             {
-                self.start()
+                self.start(Trigger::default())
             }
             KeyCode::Char('c') if !self.editing && key.modifiers.is_empty() => super::collapse(),
             KeyCode::Char('a') if !self.editing || ctrl => self.toggle_auto_run(),
@@ -475,14 +489,14 @@ impl Component for Runner {
         Paragraph::new(line).scroll((0, scroll)).render(cmd, buf);
         let mut info = Vec::new();
         if self.auto_run {
-            let badge = if state.width < 46 || self.pending || self.period != 0 {
+            let badge = if state.width < 46 || self.pending.is_some() || self.period != 0 {
                 " Auto-run ·"
             } else {
                 " Auto-run · linked events ·"
             };
             info.push(badge.fg(GREEN))
         }
-        if self.pending {
+        if self.pending.is_some() {
             info.push(" Queued".fg(BLUE))
         }
         if self.period != 0 {

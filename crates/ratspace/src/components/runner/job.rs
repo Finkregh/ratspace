@@ -18,8 +18,35 @@ pub(super) struct Job {
 }
 
 impl Job {
-    pub fn spawn(command: &str, directory: &Path, events: &EventSender<Wake>) -> io::Result<Self> {
-        let child = Command::new("/bin/sh")
+    pub fn spawn(
+        command: &str,
+        directory: &Path,
+        events: &EventSender<Wake>,
+        widget: Option<&serde_json::Value>,
+    ) -> io::Result<Self> {
+        let mut shell = Command::new("/bin/sh");
+        // Widget text may come from an external program. Never interpolate it into argv.
+        for key in [
+            "RATSPACE_WIDGET",
+            "RATSPACE_TEXT",
+            "RATSPACE_VALUE",
+            "RATSPACE_PERCENT",
+        ] {
+            shell.env_remove(key);
+        }
+        if let Some(data) = widget {
+            shell
+                .env(
+                    "RATSPACE_WIDGET",
+                    data["widget"].as_str().unwrap_or_default(),
+                )
+                .env("RATSPACE_TEXT", data["text"].as_str().unwrap_or_default())
+                .env("RATSPACE_VALUE", data["value"].to_string());
+            if let Some(percent) = data["value"]["percent"].as_u64() {
+                shell.env("RATSPACE_PERCENT", percent.to_string());
+            }
+        }
+        let child = shell
             .arg("-c")
             .arg(command)
             .current_dir(directory)
