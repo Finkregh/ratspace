@@ -2,6 +2,8 @@
 
 Control a running desktop from any local shell. Use `ratspace -s work …` to target the [session](sessions.md) named `work`. Add `--json` for scripts.
 
+[Panes](#find-a-pane) · [Components](#native-components) · [Program status](#program-status) · [Remotes](#remote-workspaces) · [JSON-RPC reference](protocol.md)
+
 ## Find a pane
 
 ```sh
@@ -47,9 +49,7 @@ Use [`--resume`](sessions.md#resume-a-command) to offer a restart after reboot.
 
 ## Group windows by tab
 
-### Move a window with the keyboard
-
-Press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd> through <kbd>9</kbd> to move and follow a pane. Its apps move with it.
+See [Work with tabs](using-ratspace.md#work-with-tabs) for keyboard controls and [window rules](using-ratspace.md#group-apps-automatically) for automatic grouping.
 
 ### Group panes from a script
 
@@ -63,26 +63,13 @@ ratspace move server --tab 2
 
 ### Sticky panes
 
-<kbd>Super</kbd>+<kbd>P</kbd> pins a pane to all tabs, including new ones. Press again to keep it here. Closing the pane closes it everywhere.
+Share a pane across selected tabs or all tabs. [Unpin it](using-ratspace.md#sticky-panes) to keep it on one tab.
 
 ```sh
 ratspace pin pane-1 --tabs 1,3
 ratspace pin pane-1 --all
 ratspace unpin pane-1
 ```
-
-### Group apps automatically
-
-Find the exact `app_id` with `ratspace app list --json`. Add rules to [ratspace.toml](configuration.md) and run `ratspace reload`.
-
-```toml
-[window_groups]
-firefox = 2
-discord = [1, 3]
-spotify = "*"
-```
-
-`"*"` means all tabs. Rules apply to the first window from each shell. An explicit `--tab` wins.
 
 ## Snapshots
 
@@ -186,7 +173,7 @@ ratspace ask "Run the UI tests?" && npm test
 
 To answer from another pane, find the request number with `ratspace pane inspect pane-1`. Run `ratspace answer pane-1 1 approve` or replace `approve` with `deny`.
 
-## Session costs
+### Session costs
 
 [Costs](components.md#costs) reads local Codex and Claude Code logs. Other tools can report **cumulative totals** from their pane.
 
@@ -201,28 +188,38 @@ Reports replace previous totals for that session and pane. The CLI lists explici
 
 `ratspace events` prints the workspace followed by one JSON update per line. Use `ratspace timeline` for recent changes.
 
-## Socket protocol
-
-Run `ratspace api list` or see the [JSON-RPC reference](protocol.md).
-
 ## Remote workspaces
 
 [Connect over SSH or P2P](remotes.md). Use `-s` to choose the local session that receives the remote tabs.
+
+### Find a session
 
 ```sh
 ratspace remotes
 ratspace remotes server
 ratspace -s personal workspace browse server:work
+```
+
+### Import panes
+
+Choose one command to open a shell, import a pane, bring in a tab or import everything. Use `local:work` instead of `server:work` for another session on this machine.
+
+```sh
 ratspace -s personal workspace spawn server:work --pane pane-2
 ratspace -s personal workspace import server:work --pane pane-2
 ratspace -s personal workspace import server:work --tab 1
 ratspace -s personal workspace import server:work
+```
+
+Use `workspace spawn` to open a shell in the selected remote pane's directory. It prints the new local pane ID.
+
+### Manage connections
+
+```sh
 ratspace -s personal workspace imports
 ratspace -s personal retry server:work
 ratspace -s personal workspace disconnect server:work
 ```
-
-Use `workspace spawn` to open a new shell in the selected remote pane's directory. It prints the new local pane ID.
 
 Run `ratspace retry` when only one workspace is offline. After a server restart, Ratspace imports the selected panes again. Disconnect removes local copies and leaves remote programs running.
 
@@ -236,3 +233,7 @@ ratspace workspace receive reports/build.log --pane pane-3
 ```
 
 Omit `--paste` to copy without inserting anything. Downloads use paths relative to the remote pane's working directory and require [file access](remotes.md#move-files-between-machines) on the source host.
+
+## Socket protocol
+
+Run `ratspace api list` or see the [JSON-RPC reference](protocol.md).

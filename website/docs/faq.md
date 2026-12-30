@@ -43,6 +43,10 @@ Yes. [Start a headless session](sessions.md#run-without-a-display). The programs
 
 No. Programs and components run with your account's permissions. Only [pair devices](remotes.md#pair-devices) you trust to run commands.
 
+## What's the difference between a session and a snapshot?
+
+[Detach from a session](sessions.md) to leave programs running and come back to them. [Save a snapshot](snapshots.md) to open another copy of a layout with fresh shells.
+
 ## What survives a reboot?
 
 Ratspace can [restore tabs, directories and component connections](sessions.md#restore-after-a-restart). Shells start fresh. Save your work before rebooting.

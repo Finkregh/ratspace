@@ -61,6 +61,9 @@
   // After retiling, let the reader try moving the same three panes.
   enablePaneDragging(desktop, drawLinks, focusPane)
   function practice(tiled) {
+    desktop.dataset.stage = 'play'
+    view.hidden = false
+    keycap.hidden = true
     setTiled(tiled)
     desktop.inert = tiled
     view.textContent = tiled ? 'Try Space' : 'Tile panes'
@@ -102,12 +105,7 @@
     if (step + 1 < steps[chapter].length) {
       step++
     } else if (singleChapter || chapter + 1 === steps.length) {
-      if (chapter + 1 === steps.length) {
-        desktop.dataset.stage = 'play'
-        view.hidden = false
-        keycap.hidden = true
-        practice(true)
-      }
+      if (chapter + 1 === steps.length) practice(true)
       playing = false
       remaining = 0
       schedule()
@@ -165,5 +163,13 @@
     visible = inView
     schedule()
   }, { threshold: [.3, .6] }).observe(desktop)
-  show()
+  if (new URLSearchParams(location.search).has('desktop')) {
+    chapter = steps.length - 1
+    step = steps[chapter].length - 1
+    playing = false
+    show()
+    advance()
+  } else {
+    show()
+  }
 })()

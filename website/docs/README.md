@@ -8,13 +8,29 @@ Ratspace is a programmable Wayland desktop for Linux, built around a terminal mu
 
 [Find a package for your distribution on Repology](https://repology.org/project/ratspace/versions).
 
-**Cargo** (Rust 1.101 or newer)
+To install with Cargo, use Rust 1.101 or newer and the development libraries listed below.
 
 ```sh
 cargo install ratspace
 ```
 
+<details>
+<summary>Cargo dependencies and source builds</summary>
+
 TTY support is on by default. Cargo needs the development libraries for libinput, libseat, libudev and PAM (`libpam0g-dev` on Debian or Ubuntu).
+
+To build the latest code from Git, run the following command.
+
+```sh
+cargo install --git https://github.com/orhun/ratspace ratspace
+```
+
+To skip TTY support and keep P2P, add `--no-default-features --features p2p` to either Cargo command.
+
+</details>
+
+<details>
+<summary>Release binary or Nix</summary>
 
 **[Release binary](https://github.com/orhun/ratspace/releases)** (x86-64 Linux, when available)
 
@@ -31,15 +47,6 @@ export PATH="$HOME/.local/bin:$PATH"
 nix run github:orhun/ratspace
 ```
 
-<details>
-<summary>Build from source</summary>
-
-```sh
-cargo install --git https://github.com/orhun/ratspace ratspace
-```
-
-To skip TTY support and keep P2P, add `--no-default-features --features p2p` to either Cargo command.
-
 </details>
 
 ## Run Ratspace
@@ -48,9 +55,44 @@ Run `ratspace` in a terminal to try it in a window, or from a Linux console (TTY
 
 Press <kbd>Enter</kbd> on the welcome screen to open your first terminal.
 
+<details id="x11-applications">
+<summary>Run X11 applications</summary>
+
+Xwayland lets you run X11 apps alongside Wayland apps in Ratspace.
+
+1. Install [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) and Xwayland. On Arch Linux, use the following command.
+
+   ```sh
+   sudo pacman -S xwayland-satellite xorg-xwayland
+   ```
+
+2. Check that your version supports starting Xwayland on demand. This command should exit successfully.
+
+   ```sh
+   xwayland-satellite --test-listenfd-support
+   ```
+
+3. In `ratspace.toml`, leave `DISPLAY` unset so Ratspace can assign each session its own display. If you already set it under `[env]`, comment it out.
+
+   ```toml
+   [env]
+   # DISPLAY = ":0"
+   ```
+
+4. Start a new session with `ratspace open`. In a terminal there, check that `DISPLAY` has a value like `:1`. Try an X11 app such as `xterm` if installed.
+
+   ```sh
+   echo "$DISPLAY"
+   xterm
+   ```
+
+Xwayland starts when the first X11 app connects. For GPU acceleration in a headless session, attach a graphical viewer before launching that app.
+
+</details>
+
 ## Try it out
 
-Change to a project directory. The default [shortcuts](configuration.md#key-bindings) use <kbd>Super</kbd> (the Windows key).
+Change to a project directory. The default [shortcuts](key-bindings.md) use <kbd>Super</kbd> (the Windows key).
 
 1. Run `firefox`. Use <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> to switch between Firefox and its shell in the same pane.
 2. Press <kbd>Super</kbd>+<kbd>N</kbd> to open a terminal beside Firefox.
@@ -64,3 +106,5 @@ Change to a project directory. The default [shortcuts](configuration.md#key-bind
 </div>
 
 **To leave programs running**, press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>. Run `ratspace attach` to return to your [session](sessions.md). Closing the window stops it by default.
+
+[Learn how to arrange panes, switch tabs and pin windows](using-ratspace.md).

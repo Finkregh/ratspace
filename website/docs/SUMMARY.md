@@ -1,6 +1,8 @@
 # Summary
 
 - [Getting started](README.md)
+- [Using Ratspace](using-ratspace.md)
+- [Key bindings](key-bindings.md)
 - [Configuration](configuration.md)
 - [Components](components.md)
 - [Sessions](sessions.md)

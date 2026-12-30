@@ -17,6 +17,30 @@
 {{/if}}
 <script defer src="https://umami.orhun.dev/script.js" data-website-id="5d2e5489-caa7-475b-92a9-470005d75c2c"></script>
 <script type="module">
+    // Keep links from published release notes and older guides working.
+    function followSection() {
+        const page = document.querySelector('main h1')?.id
+        const id = location.hash.slice(1)
+        if (!id) return
+        const section = document.getElementById(id)
+        if (section) {
+            if (section.matches('details')) section.open = true
+            return
+        }
+        if (page === 'configuration') {
+            if (id === 'x11-applications') location.replace('./#x11-applications')
+            else if (['key-bindings', 'panes-and-windows', 'tabs', 'space', 'components-and-activity',
+                'system-and-sessions', 'terminal', 'vi-mode', 'screenshots'].includes(id)) {
+                location.replace('key-bindings.html' + location.hash)
+            }
+        }
+        if (page === 'api-and-cli' && ['move-a-window-with-the-keyboard', 'group-apps-automatically'].includes(id)) {
+            location.replace('using-ratspace.html' + (id === 'group-apps-automatically' ? location.hash : '#work-with-tabs'))
+        }
+    }
+    followSection()
+    addEventListener('hashchange', followSection)
+
     if (document.getElementById('config-demo')) import('{{path_to_root}}../demo/configuration.js')
     if (document.getElementById('widget-demo')) import('{{path_to_root}}../demo/connections.js')
     if (document.getElementById('component-picker')) import('{{path_to_root}}../demo/components.js')
@@ -32,9 +56,11 @@
     if (guide) {
         const frame = document.createElement('iframe')
         const snapshots = guide.dataset.demo === 'snapshots'
-        frame.title = snapshots ? 'Save and restore a workflow in Space' : 'Try Ratspace in four steps'
+        const desktop = guide.dataset.demo === 'desktop'
+        frame.title = snapshots ? 'Save and restore a workflow in Space'
+            : desktop ? 'Switch between tiled panes and Space' : 'Try Ratspace in four steps'
         frame.loading = 'lazy'
-        frame.src = '{{path_to_root}}../demo/' + (snapshots ? 'snapshots.html' : 'guide.html')
+        frame.src = '{{path_to_root}}../demo/' + (snapshots ? 'snapshots.html' : desktop ? 'guide.html?desktop' : 'guide.html')
         guide.replaceChildren(frame)
     }
 </script>

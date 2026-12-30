@@ -20,7 +20,7 @@
 
 body { font-family: "Space Grotesk", sans-serif }
 main { line-height: 1.65 }
-main :is(h2,h3,[id="status-bar"],[id="screen-lock"]) { scroll-margin-top: calc(var(--menu-bar-height) + 1rem) }
+main :is(h2,h3,details[id],span[id]:empty) { scroll-margin-top: calc(var(--menu-bar-height) + 1rem) }
 main h1, main h2, main h3 { line-height: 1.2; letter-spacing: -.035em }
 main h2, main h3 { margin-block: 1.5em .75em }
 main kbd {
@@ -114,8 +114,6 @@ main:has(#component-picker) :is(h2,h3) { scroll-margin-top: calc(var(--menu-bar-
 @media print { .component-demo:not(:empty), #component-picker { display: none } }
 
 main img[src="comparison.svg"] { display: block; margin-inline: auto }
-.component-table + .component-table { margin-top: .75em }
-.component-table summary { cursor: pointer; color: var(--links) }
 .component-table table { width: 100%; text-align: left; line-height: 1.4 }
 .component-table :is(th, td) { padding: .5em .65em }
 @media (max-width: 520px) {
@@ -192,4 +190,12 @@ main img[src="comparison.svg"] { display: block; margin-inline: auto }
   .remote-tree a { padding-inline: .25em; border-radius: 1em }
 }
 main:has(.remote-tree) :is(h2,h3,h4) { scroll-margin-top: calc(var(--menu-bar-height) + 1rem) }
-main:has(.remote-tree) summary { cursor: pointer; color: var(--links) }
+
+main details > summary { color: var(--links); cursor: pointer }
+main details + details { margin-top: .75em }
+
+@media (max-width: 650px) {
+  main .table-wrapper table { font-size: 1.4rem; line-height: 1.45; overflow-wrap: anywhere }
+  main .table-wrapper :is(th, td) { padding: .5em .4em }
+  #key-bindings ~ .table-wrapper td:first-child { white-space: normal; width: 36% }
+}

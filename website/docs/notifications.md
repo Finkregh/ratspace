@@ -42,7 +42,8 @@ Click a banner to focus its source and run the default action. Right-click to di
 | <kbd>s</kbd> | Preview banners and sounds |
 | <kbd>Tab</kbd> | Switch between connected panes and the whole workspace |
 
-## Configuration
+<details id="configuration">
+<summary>Configure banners and sounds in ratspace.toml</summary>
 
 Settings save to [ratspace.toml](configuration.md). Run `ratspace reload` after manual edits.
 
@@ -60,7 +61,10 @@ margin = 12            # pixels
 max_visible = 3
 ```
 
-## Test a notification
+</details>
+
+<details id="test-a-notification">
+<summary>Test a notification</summary>
 
 Run either command in a Ratspace terminal. The first sends a terminal alert. The second uses the desktop notification service.
 
@@ -72,3 +76,5 @@ notify-send "Build complete" "All tests passed"
 If only the first works, another desktop or session may be handling D-Bus notifications.
 
 Terminal programs can use OSC 9, 99 or 777. A bell also works when the terminal is unfocused.
+
+</details>

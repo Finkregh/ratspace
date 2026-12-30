@@ -70,22 +70,7 @@ Remotes and `ratspace workspace imports` show the round-trip time in millisecond
 
 Press <kbd>Super</kbd>+<kbd>Q</kbd> to remove a pane locally (<kbd>R</kbd>) or close it on the server (<kbd>C</kbd>).
 
-<details>
-<summary>Import from the CLI</summary>
-
-Use `browse` to find tab numbers and pane IDs. Choose `spawn` for a new terminal or `import` for existing panes.
-
-```sh
-ratspace workspace browse server:work
-ratspace workspace spawn server:work --tab 1
-ratspace workspace import server:work --pane pane-2
-ratspace workspace import server:work --tab 1
-ratspace workspace import server:work
-```
-
-For a session on this machine, use `ratspace workspace import local:work`. To import in reverse, run `ratspace workspace import laptop:personal` on the server.
-
-</details>
+[Import or open panes from the CLI](api.md#import-panes).
 
 <details>
 <summary>Focus, resize or reconnect a pane</summary>
@@ -147,7 +132,9 @@ Graphical apps use colored blocks and accept clicks and typing. For a sharper fo
 
 </details>
 
-## Move files between machines
+## Sharing
+
+### Move files between machines
 
 Drag a file from [Explorer](components.md#explorer) onto an imported terminal. Ratspace copies it to the other machine and pastes its path. Drag from an imported Explorer onto a local terminal to copy in reverse.
 
@@ -162,11 +149,11 @@ Copy an image, focus a remote terminal running Codex and press <kbd>Ctrl</kbd>+<
 
 Images up to 16 MiB work without clipboard sharing. For PNGs copied **outside** a nested Ratspace window, install `wl-paste` on Wayland or `xclip` on X11.
 
-## Share text or a port
-
-After [importing](#import-into-your-current-desktop), select the session in Remotes.
+<span id="share-text-or-a-port"></span>
 
 ### Share clipboard text
+
+Select the imported session in Remotes.
 
 Sharing is off by default. Run `ratspace -s work workspace clipboard on` on the server and press <kbd>c</kbd> in Remotes on your laptop. Press <kbd>c</kbd> again to stop.
 
@@ -177,7 +164,7 @@ Sharing is off by default. Run `ratspace -s work workspace clipboard on` on the 
 Open a remote dev server in your local browser.
 
 1. For P2P, run `ratspace allow-port laptop 3000` on the server. SSH uses its forwarding policy.
-2. On your laptop, press <kbd>f</kbd> and enter `8080:3000` (local port first).
+2. On your laptop, select the session in Remotes, press <kbd>f</kbd> and enter `8080:3000` (local port first).
 3. Open `http://127.0.0.1:8080`.
 
 <div data-remote-demo="port"></div>
