@@ -78,6 +78,7 @@ impl State {
                         config.keyboard.layout, config.keyboard.options
                     )
                 })?;
+            self.compose.reset();
             self.keyboard_layout = config.keyboard.layout;
             self.keyboard_options = config.keyboard.options;
             // A new keymap resets the locks, but the viewer and its LEDs keep theirs.

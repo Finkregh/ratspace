@@ -3680,3 +3680,33 @@ fn space_wire_drop_launches_components_and_mouse_selects_then_launches() {
         },
     );
 }
+
+#[test]
+fn french_dead_keys_compose_in_the_terminal_and_reset_on_blur() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let viewer = Viewer::attach(&info);
+    home.config("[keyboard]\nlayout = 'fr'\n");
+    home.run(&["-s", "work", "reload"]);
+    let tap = |key| {
+        viewer.key(key, true);
+        viewer.key(key, false);
+    };
+    tap(34); // dead circumflex
+    tap(26); // e
+    viewer.key(50, true);
+    tap(34); // dead diaeresis
+    viewer.key(50, false);
+    tap(26);
+    tap(34);
+    viewer.send(json!({"Focus":false}));
+    viewer.send(json!({"Focus":true}));
+    tap(26);
+    until(|| {
+        home.run(&["-s", "work", "capture", "-b", "pane-1"])["text"]
+            .as_str()
+            .unwrap()
+            .trim_end()
+            .ends_with("êëe")
+    });
+}

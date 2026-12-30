@@ -52,6 +52,7 @@ pub(crate) mod cast;
 mod checkpoint;
 mod clipboard;
 mod close;
+mod compose;
 mod floating_exit;
 mod focus;
 mod fullscreen;
@@ -212,6 +213,7 @@ pub(crate) struct State {
     splash_picker: Option<PaneId>,
     /// Keys forwarded to the Wayland seat, awaiting their matching releases.
     forwarded_keys: HashSet<smithay::backend::input::Keycode>,
+    compose: compose::Compose,
     /// Shell key currently repeating while it remains held.
     shell_key_repeat: Option<ShellKeyRepeat>,
     /// XKB layout of the current keymap, as set in the config.
@@ -520,6 +522,7 @@ impl State {
             splash: None,
             splash_picker: None,
             forwarded_keys: HashSet::new(),
+            compose: compose::Compose::new(),
             shell_key_repeat: None,
             keyboard_layout: config.keyboard.layout.clone(),
             keyboard_options: config.keyboard.options.clone(),

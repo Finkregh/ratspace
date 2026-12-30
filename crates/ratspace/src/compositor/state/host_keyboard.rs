@@ -44,6 +44,7 @@ impl State {
             }
         } else {
             self.pending_hover = None;
+            self.compose.reset();
             if self.selecting.take().is_some() {
                 self.space.pointer_to_app.remove(&0x110);
             }
