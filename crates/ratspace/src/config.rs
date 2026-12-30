@@ -243,6 +243,7 @@ pub(crate) struct BindingsConfig {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct SystemKeys {
+    pub(crate) volume_feedback: bool,
     pub(crate) keys: Vec<SystemKey>,
 }
 

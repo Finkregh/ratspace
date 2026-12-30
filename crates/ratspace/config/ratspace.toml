@@ -218,6 +218,7 @@ white = "#ffffff"
 
 # Short commands on the machine with the keyboard, even in a remote session.
 [bindings.system]
+volume_feedback = true # Play a short chirp on volume changes with pw-play.
 keys = [
   { key = "s", with = "shift", lock = true, command = ["systemctl", "suspend"] },
   { key = "XF86AudioRaiseVolume", leader = false, repeat = true, command = ["wpctl", "set-volume", "--limit", "1.0", "@DEFAULT_AUDIO_SINK@", "1%+"] },

@@ -1,6 +1,11 @@
 //! Machine controls belong to the display with the keyboard. Never forward a
 //! media key to a remote host or let a session request a local command.
-use super::{State, compositor_input};
+mod feedback;
+
+use super::{
+    State,
+    compositor_input::{self, SystemBinding},
+};
 use smithay::backend::input::Keycode;
 use std::{
     process::Command,
@@ -15,7 +20,7 @@ use std::{
 pub(super) struct SystemKeys {
     held: Vec<Keycode>,
     repeat: Option<(Keycode, usize, Instant)>,
-    worker: Option<SyncSender<Arc<[String]>>>,
+    worker: Option<SyncSender<SystemBinding>>,
 }
 
 impl SystemKeys {
@@ -36,16 +41,20 @@ impl SystemKeys {
 
     // Serialize short hardware commands so quick taps stay in order. Don't
     // accumulate repeats when the audio service or backlight helper stalls.
-    fn run(&mut self, args: &Arc<[String]>) {
+    fn run(&mut self, binding: &SystemBinding) {
         if self.worker.is_none() {
-            let (tx, rx) = sync_channel::<Arc<[String]>>(4);
+            let (tx, rx) = sync_channel::<SystemBinding>(4);
             let result = std::thread::Builder::new()
                 .name("system-keys".into())
                 .spawn(move || {
-                    for args in rx {
+                    let mut feedback = feedback::VolumeFeedback::default();
+                    for binding in rx {
+                        let args = &binding.command;
                         let mut command = Command::new(&args[0]);
                         command.args(&args[1..]);
-                        super::PaneHost::wait_background(command);
+                        if super::PaneHost::wait_background(command) && binding.volume_feedback {
+                            feedback.play();
+                        }
                     }
                 });
             if let Err(err) = result {
@@ -55,7 +64,7 @@ impl SystemKeys {
             self.worker = Some(tx);
         }
         if let Some(worker) = &self.worker {
-            let _ = worker.try_send(args.clone());
+            let _ = worker.try_send(binding.clone());
         }
     }
 }
@@ -73,7 +82,7 @@ impl State {
             self.lock_screen();
             self.locker.after_lock(args);
         } else {
-            self.system_keys.run(&binding.command);
+            self.system_keys.run(binding);
             if binding.repeat && self.keyboard_repeat_rate > 0 {
                 self.system_keys.repeat =
                     Some((key, index, Instant::now() + self.keyboard_repeat_delay));
@@ -97,7 +106,7 @@ impl State {
         *deadline = now + step;
         // The worker holds one extra reference until the command exits.
         if Arc::strong_count(&binding.command) == 1 {
-            self.system_keys.run(&binding.command);
+            self.system_keys.run(binding);
         }
         Some(step)
     }

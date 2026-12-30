@@ -54,11 +54,13 @@ impl Bindings {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct SystemBinding {
     pub(super) key: Keysym,
     pub(super) modifiers: KeyModifiers,
     pub(super) repeat: bool,
     pub(super) lock: bool,
+    pub(super) volume_feedback: bool,
     pub(super) command: std::sync::Arc<[String]>,
 }
 
@@ -94,6 +96,11 @@ impl SystemBinding {
                 modifiers,
                 repeat: entry.repeat,
                 lock: entry.lock,
+                volume_feedback: config.volume_feedback
+                    && matches!(
+                        key,
+                        Keysym::XF86_AudioRaiseVolume | Keysym::XF86_AudioLowerVolume
+                    ),
                 command: entry.command.clone().into(),
             });
         }
@@ -707,6 +714,29 @@ mod tests {
         let media = bindings.system.iter().filter(|b| !b.lock);
         assert!(media.clone().all(|b| b.modifiers.is_empty()));
         assert_eq!(media.filter(|b| b.repeat).count(), 4);
+    }
+
+    #[test]
+    fn only_volume_steps_play_feedback_and_it_can_be_disabled() {
+        let mut config = Config::builtin().unwrap();
+        let bindings = super::Bindings::resolve(&config.bindings).unwrap();
+        let keys: Vec<_> = bindings
+            .system
+            .iter()
+            .filter(|b| b.volume_feedback)
+            .map(|b| b.key)
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                super::Keysym::XF86_AudioRaiseVolume,
+                super::Keysym::XF86_AudioLowerVolume
+            ]
+        );
+
+        config.bindings.system.volume_feedback = false;
+        let bindings = super::Bindings::resolve(&config.bindings).unwrap();
+        assert!(bindings.system.iter().all(|b| !b.volume_feedback));
     }
 
     #[test]

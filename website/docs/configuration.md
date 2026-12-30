@@ -139,7 +139,9 @@ To toggle a [component](components.md#open-a-component) as a popup in either vie
 
 ## System keys
 
-Volume keys adjust sound by 1%. Speaker and microphone mute keys toggle independently. Brightness keys adjust the display by 5%. Hold a volume or brightness key to repeat.
+Volume keys adjust sound by 1% and play a short chirp at the new level using `pw-play`. Set `volume_feedback = false` under `[bindings.system]` to silence it.
+
+Speaker and microphone mute keys toggle independently. Brightness keys adjust the display by 5%. Hold a volume or brightness key to repeat.
 
 These shortcuts run locally, even when viewing a remote session. The defaults use `wpctl` for audio, `light` for brightness and `systemctl suspend` for sleep. Edit `[bindings.system].keys` to change the commands. Set `lock = true` to lock Ratspace before running a command.
 

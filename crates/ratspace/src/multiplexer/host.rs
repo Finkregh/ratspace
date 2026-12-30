@@ -89,15 +89,16 @@ impl PaneHost {
         }
     }
 
-    pub(crate) fn wait_background(mut command: Command) {
+    pub(crate) fn wait_background(mut command: Command) -> bool {
         command.stdin(Stdio::null()).stdout(Stdio::null());
         let status = command.status();
         let program = command.get_program().to_string_lossy();
         match status {
-            Ok(status) if status.success() => {}
+            Ok(status) if status.success() => return true,
             Ok(status) => eprintln!("ratspace: {program} exited with {status}"),
             Err(error) => eprintln!("ratspace: run {program}: {error}"),
         }
+        false
     }
 
     pub fn output_channel<T>(&self, capacity: usize) -> (OutputSender<T>, Receiver<T>) {
