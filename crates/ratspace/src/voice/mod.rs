@@ -1,5 +1,9 @@
 //! Local, on-demand audio shared by quick dictation and the Voice component.
+mod backend;
 mod process;
+mod stream;
+
+pub(crate) use backend::Backend;
 
 use anyhow::{Context, Result, ensure};
 use process::{Filter, Process};
@@ -18,6 +22,9 @@ const STEP: Duration = Duration::from_millis(20);
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Settings {
+    pub backend: Backend,
+    pub vosk_python: String,
+    pub vosk_model: String,
     pub recorder: Vec<String>,
     pub provider: Vec<String>,
     pub model: String,
@@ -30,9 +37,10 @@ pub(crate) struct Settings {
 impl Settings {
     pub fn validate(&self) -> Result<()> {
         for (key, argv) in [
-            ("recorder", &self.recorder),
+            ("recorder", self.recorder.as_slice()),
             ("provider", &self.provider),
             ("reader", &self.reader),
+            ("vosk_python", std::slice::from_ref(&self.vosk_python)),
         ] {
             ensure!(
                 argv.first().is_some_and(|s| !s.trim().is_empty())
@@ -52,31 +60,6 @@ impl Settings {
             "voice.history must be between 0 and 100"
         );
         Ok(())
-    }
-
-    fn command(&self, language: &str) -> Result<Vec<String>> {
-        let path = if let Some(rest) = self.model.strip_prefix("~/") {
-            dirs::home_dir()
-                .context("Cannot locate home directory")?
-                .join(rest)
-        } else {
-            self.model.clone().into()
-        };
-        if self.provider.iter().any(|s| s.contains("{model}")) {
-            ensure!(
-                path.is_absolute() && path.is_file(),
-                "Missing Voice model at {}. See ratspace.io/docs/components.html#voice",
-                path.display()
-            );
-        }
-        Ok(self
-            .provider
-            .iter()
-            .map(|arg| {
-                arg.replace("{language}", language)
-                    .replace("{model}", &path.to_string_lossy())
-            })
-            .collect())
     }
 }
 
@@ -153,7 +136,7 @@ fn record(
     rx: &Receiver<()>,
     send: &impl Fn(Update),
 ) -> Result<String> {
-    let provider = settings.command(language)?;
+    let provider = settings.provider_command(language)?;
     let _mic = if let Some(dir) = dirs::runtime_dir() {
         let lock = std::fs::File::options()
             .create(true)
@@ -165,14 +148,19 @@ fn record(
     } else {
         None
     };
+    let mut stream = (settings.backend == Backend::Vosk)
+        .then(|| stream::Stream::new(&provider))
+        .transpose()?;
     let mut recorder = Process::spawn(&settings.recorder, Stdio::null(), true)?;
     let start = Instant::now();
     let mut next_level = start + Duration::from_millis(80);
     let mut peak = 0u16;
-    let mut audible = false;
+    let mut last_speech = 0;
+    let mut previewed = 0;
+    let mut previous = String::new();
     let mut pcm = Vec::with_capacity(SECOND * 4);
     let mut partial: Option<Filter> = None;
-    let mut next_partial = 3 * SECOND;
+    let mut next_partial = SECOND;
     let mut chunk = [0; 8192];
     let mut stopping = false;
     loop {
@@ -186,7 +174,9 @@ fn record(
             for &pair in pcm[begin..].as_chunks::<2>().0 {
                 peak = peak.max(i16::from_le_bytes(pair).unsigned_abs());
             }
-            audible |= peak > 64;
+            if peak > 64 {
+                last_speech = pcm.len();
+            }
             if pcm.len() >= LIMIT {
                 pcm.truncate(LIMIT);
                 stopping = true;
@@ -212,18 +202,23 @@ fn record(
             peak = 0;
             next_level = now + Duration::from_millis(80);
         }
-        if let Some(job) = &mut partial {
+        if let Some(stream) = &mut stream {
+            stream.preview(&pcm, settings.partials, send)?;
+        } else if let Some(job) = &mut partial {
             // A provider can reject an incomplete utterance. Always try the full clip.
             if let Some(text) = job.poll().unwrap_or_else(|_| Some(String::new())) {
                 let text = clean(&text);
-                if !text.is_empty() {
+                if !text.is_empty() && text != previous {
+                    previous.clone_from(&text);
                     send(Update::Partial(text));
                 }
                 partial = None;
-                // Increase the interval for longer utterances. No catch-up queue.
-                next_partial = pcm.len() + (pcm.len() / 3).clamp(3 * SECOND, 15 * SECOND);
+                // Leave headroom for rendering, even on a slow CPU.
+                let cost = pcm.len().saturating_sub(previewed);
+                next_partial = previewed + SECOND.max(2 * cost);
             }
-        } else if settings.partials && audible && pcm.len() >= next_partial {
+        } else if settings.partials && last_speech > previewed && pcm.len() >= next_partial {
+            previewed = pcm.len();
             partial = Some(Filter::new(&provider, wav(&pcm), true)?);
         }
         match rx.recv_timeout(STEP) {
@@ -234,9 +229,16 @@ fn record(
     }
     drop(recorder);
     drop(partial);
-    ensure!(audible && pcm.len() >= SECOND / 5, "No speech detected");
+    ensure!(
+        last_speech > 0 && pcm.len() >= SECOND / 5,
+        "No speech detected"
+    );
     send(Update::Transcribing);
-    let text = finish(Filter::new(&provider, wav(&pcm), true)?, rx)?;
+    let text = if let Some(stream) = stream {
+        stream.finish(&pcm, rx)?
+    } else {
+        finish(Filter::new(&provider, wav(&pcm), true)?, rx)?
+    };
     ensure!(!text.is_empty(), "No speech detected");
     Ok(text)
 }

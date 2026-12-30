@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) struct Process(Child);
+pub(super) struct Process(pub(super) Child);
 
 impl Process {
     pub fn spawn(argv: &[String], input: Stdio, output: bool) -> Result<Self> {
@@ -43,6 +43,9 @@ impl Process {
                 .with_context(|| format!("Cannot start {name}. Check [voice] and PATH"))?,
         );
         if let Some(fd) = &child.0.stdout {
+            fcntl_setfl(fd, fcntl_getfl(fd)? | OFlags::NONBLOCK)?;
+        }
+        if let Some(fd) = &child.0.stdin {
             fcntl_setfl(fd, fcntl_getfl(fd)? | OFlags::NONBLOCK)?;
         }
         Ok(child)

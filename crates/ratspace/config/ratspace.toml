@@ -74,6 +74,9 @@ history_entries = 100 # set to 0 to disable
 persist = false # set to true to keep the history after a reboot, needs a session restart
 
 [voice]
+backend = "whisper" # whisper (multilingual) or vosk (streaming)
+vosk_python = "python3" # Python with the vosk package
+vosk_model = "~/.local/share/ratspace/voice/vosk-model-small-en-us-0.15"
 # Local 16 kHz mono PCM input. The provider reads WAV on stdin and prints text.
 recorder = ["pw-record", "--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "-"]
 provider = ["whisper-cli", "-m", "{model}", "-l", "{language}", "-t", "2", "-np", "-nt", "-otxt", "-of", "-", "-f", "-"]

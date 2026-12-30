@@ -4,13 +4,18 @@ use super::{Kind, PaneId, State};
 use crate::voice::{Task, Update, Wave};
 use anyhow::{Context, Result, ensure};
 use crossterm::event::Event;
-use ratatui::{buffer::Buffer, layout::Rect, style::Color};
+use ratatui::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Style},
+};
 use ratatui_smithay::RatatuiSmithay;
 use smithay::{
     backend::renderer::element::memory::MemoryRenderBuffer,
     utils::{Physical, Rectangle},
 };
 use std::{sync::mpsc::Receiver, time::Instant};
+use unicode_width::UnicodeWidthChar;
 
 #[derive(PartialEq)]
 enum Target {
@@ -55,6 +60,7 @@ impl Dictation {
             self.renderer.resize(size.0, size.1);
         }
         let mut buf = Buffer::empty(Rect::new(0, 0, cols as u16, rows as u16));
+        buf.set_style(buf.area, Style::default().bg(Color::Rgb(30, 42, 60)));
         let elapsed = self.start.elapsed().as_secs();
         let label = format!(" {} {:02}:{:02} ", self.label(), elapsed / 60, elapsed % 60);
         let x = label.chars().count();
@@ -63,17 +69,28 @@ impl Dictation {
         if x < cols {
             buf.set_string(x as u16, 0, self.wave.line(cols - x - 1), gold);
         }
-        if rows > 1 {
-            let tail: String = self
-                .partial
-                .chars()
-                .rev()
-                .take(cols.saturating_sub(2))
-                .collect();
+        if rows > 1 && cols > 2 {
+            let mut remaining = cols - 2;
+            let mut start = self.partial.len();
+            for (index, c) in self.partial.char_indices().rev() {
+                let Some(left) = remaining.checked_sub(c.width().unwrap_or(0)) else {
+                    break;
+                };
+                remaining = left;
+                start = index;
+            }
+            let tail = &self.partial[start..];
+            let tail = if start > 0
+                && let Some((_, words)) = tail.split_once(' ')
+            {
+                words
+            } else {
+                tail
+            };
             buf.set_stringn(
                 1,
                 1,
-                tail.chars().rev().collect::<String>(),
+                tail,
                 cols.saturating_sub(2),
                 Color::Rgb(214, 222, 235),
             );

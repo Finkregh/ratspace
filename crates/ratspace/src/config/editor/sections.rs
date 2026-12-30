@@ -176,6 +176,7 @@ pub(super) fn choices(section: &str, key: &str) -> Vec<String> {
         ("bar", "status_colors") => &["provider", "theme"],
         ("bar", "backend") => &["auto", "i3bar", "layer-shell"],
         ("compositor.style", "border") => &["rounded", "plain", "double", "thick", "none"],
+        ("voice", "backend") => &["whisper", "vosk"],
         ("compositor.animations", "transfer_style") => &["rat", "dot"],
         (_, "leader" | "tui_leader") => &["super", "alt", "ctrl"],
         _ => &[],
