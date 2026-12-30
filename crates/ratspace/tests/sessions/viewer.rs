@@ -3273,3 +3273,299 @@ fn fullscreen_terminal_refits_the_pty_and_restores_it_on_focus_change() {
     until(|| home.run(&["pane", "inspect", "pane-1"])["focused"] == true);
     assert_eq!(size(), original);
 }
+
+#[test]
+fn space_super_right_drag_resizes_windows() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nbar.command = []");
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    client::exercise_with_buffer(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        (800, 480),
+        |_| {
+            let peer = Viewer::attach(&info);
+            home.run(&["mode", "space"]);
+            let space_size = |id: &str| {
+                let s = home.run(&["pane", "inspect", id])["space"].clone();
+                (s["width"].as_u64().unwrap(), s["height"].as_u64().unwrap())
+            };
+            let motion = |x: f64, y: f64| {
+                peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x,y]}}}));
+            };
+            let right = |pressed: bool| {
+                peer.send(
+                    json!({"Pointer":{"Button":{"time":2,"data":{"code":273,"pressed":pressed}}}}),
+                );
+            };
+            let initial = space_size("pane-1");
+            // Right-dragging without Super must not resize the window.
+            motion(0.5, 0.5);
+            right(true);
+            motion(0.65, 0.65);
+            right(false);
+            assert_eq!(space_size("pane-1"), initial);
+
+            // Holding Super and right-dragging from the middle shrinks then grows the app.
+            peer.key(SUPER_L, true);
+            motion(0.5, 0.5);
+            right(true);
+            motion(0.35, 0.35);
+            right(false);
+            peer.key(SUPER_L, false);
+            until(|| {
+                let (w, h) = space_size("pane-1");
+                w < initial.0 && h < initial.1
+            });
+            let shrunk = space_size("pane-1");
+
+            peer.key(SUPER_L, true);
+            motion(0.5, 0.5);
+            right(true);
+            motion(0.65, 0.65);
+            right(false);
+            peer.key(SUPER_L, false);
+            until(|| {
+                let (w, h) = space_size("pane-1");
+                w > shrunk.0 && h > shrunk.1
+            });
+            home.run(&["close", "pane-1"]);
+        },
+    );
+
+    // Terminal panes (without a Wayland app) resize the same way.
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nbar.command = []");
+    let info = home.run(&["open", "term", "--size", "800x480"]);
+    let peer = Viewer::attach(&info);
+    home.run(&["mode", "space"]);
+    let space_size = || {
+        let s = home.run(&["pane", "inspect", "pane-1"])["space"].clone();
+        (s["width"].as_u64().unwrap(), s["height"].as_u64().unwrap())
+    };
+    let initial = space_size();
+    peer.key(SUPER_L, true);
+    peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[0.5,0.5]}}}));
+    peer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":273,"pressed":true}}}}));
+    peer.send(json!({"Pointer":{"Motion":{"time":3,"data":[0.35,0.35]}}}));
+    peer.send(json!({"Pointer":{"Button":{"time":4,"data":{"code":273,"pressed":false}}}}));
+    peer.key(SUPER_L, false);
+    until(|| {
+        let (w, h) = space_size();
+        w < initial.0 && h < initial.1
+    });
+}
+
+#[test]
+fn space_wire_drop_launches_components_and_mouse_selects_then_launches() {
+    use std::os::unix::fs::FileExt;
+    let home = Home::new();
+    home.config("compositor.animations.enabled = false\nbar.command = []");
+    let info = home.run(&["open", "work", "--size", "1280x720"]);
+    client::exercise_with_buffer(
+        UnixStream::connect(info["wayland_display"].as_str().unwrap()).unwrap(),
+        (800, 480),
+        |_| {
+            let peer = Viewer::connect(&info);
+            assert_eq!(peer.receive().0, json!({"Hello":1}));
+            peer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0}}));
+            let (_, file) = peer.receive();
+            let file = file.unwrap();
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            let frame = || {
+                peer.send(json!("Ready"));
+                loop {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "timed out waiting for picker frame"
+                    );
+                    let msg = peer.receive().0;
+                    if msg["Frame"].is_object() {
+                        break;
+                    }
+                }
+                let mut bytes = vec![0; 800 * 480 * 4];
+                file.read_exact_at(&mut bytes, 0).unwrap();
+                bytes
+            };
+            home.run(&["mode", "space"]);
+            let motion = |x: f64, y: f64| {
+                peer.send(json!({"Pointer":{"Motion":{"time":1,"data":[x,y]}}}));
+            };
+            let button = |code: u32, pressed: bool| {
+                peer.send(
+                    json!({"Pointer":{"Button":{"time":2,"data":{"code":code,"pressed":pressed}}}}),
+                );
+            };
+            // Shrink pane-1 so there is ample empty space to its right for the wire drop.
+            let initial_w = home.run(&["pane", "inspect", "pane-1"])["space"]["width"]
+                .as_u64()
+                .unwrap();
+            peer.key(SUPER_L, true);
+            motion(0.5, 0.5);
+            button(273, true);
+            motion(0.25, 0.5);
+            button(273, false);
+            peer.key(SUPER_L, false);
+            until(|| {
+                home.run(&["pane", "inspect", "pane-1"])["space"]["width"]
+                    .as_u64()
+                    .unwrap()
+                    < initial_w
+            });
+
+            // Locate the rightmost app pixel on the center scanline to hit the right handle.
+            let pixels = frame();
+            let sky = &pixels[0..4];
+            let right_edge = (400..800)
+                .rev()
+                .find(|&x| {
+                    let i = (240 * 800 + x) * 4;
+                    &pixels[i..i + 4] != sky
+                })
+                .expect("app visible in space");
+            let handle_x = (right_edge as f64 + 4.0) / 800.0;
+            let drop_x = (handle_x + 0.08).min(0.95);
+
+            // Drag connection into empty space -> automatically launches Components picker.
+            motion(handle_x, 0.5);
+            button(272, true);
+            motion(drop_x, 0.5);
+            button(272, false);
+            until(|| {
+                home.run(&["pane", "list"])
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|p| p["component"] == "picker" && p["component_ready"] == true)
+            });
+            let picker_pane = home
+                .run(&["pane", "list"])
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["component"] == "picker")
+                .unwrap()
+                .clone();
+            let picker_id = picker_pane["id"].as_str().unwrap().to_owned();
+            assert_eq!(picker_pane["source_panes"], json!(["pane-1"]));
+            let app_space = home.run(&["pane", "inspect", "pane-1"])["space"].clone();
+            assert!(
+                picker_pane["space"]["x"].as_f64().unwrap()
+                    >= app_space["x"].as_f64().unwrap() + app_space["width"].as_f64().unwrap()
+            );
+
+            // Click an unselected item (item 1) directly in Space mode -> selects without launching.
+            let text = home.run(&["component", "inspect", &picker_id])["text"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let second_component = text
+                .lines()
+                .nth(2)
+                .unwrap()
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .to_owned();
+            // Find the bottom-most full-width SELECTED row (excluding the pane header strip).
+            let selected_row = |pixels: &[u8]| {
+                let mut rows: Vec<(usize, usize, usize)> = Vec::new();
+                for y in 0..480 {
+                    let mut x0 = usize::MAX;
+                    let mut x1 = 0;
+                    let mut count = 0;
+                    for x in 0..800 {
+                        let i = (y * 800 + x) * 4;
+                        let p = &pixels[i..i + 3];
+                        if p == [41, 58, 79] || p == [79, 58, 41] {
+                            x0 = x0.min(x);
+                            x1 = x1.max(x);
+                            count += 1;
+                        }
+                    }
+                    if count > 100 {
+                        rows.push((y, x0, x1));
+                    }
+                }
+                let &(y1, mut x0, mut x1) = rows.last()?;
+                let mut y0 = y1;
+                for &(y, lx0, lx1) in rows.iter().rev().skip(1) {
+                    if y + 1 == y0 {
+                        y0 = y;
+                        x0 = x0.min(lx0);
+                        x1 = x1.max(lx1);
+                    } else {
+                        break;
+                    }
+                }
+                Some((x0, y0, x1, y1))
+            };
+            let (sx0, sy0, sx1, sy1) = loop {
+                if let Some(band) = selected_row(&frame()) {
+                    break band;
+                }
+            };
+            let row_h = (sy1 - sy0 + 1).max(1);
+            let click_x = ((sx0 + sx1) / 2) as f64 / 800.0;
+            let click_y = (sy1 + 1 + row_h / 2) as f64 / 480.0;
+            // Hold the button briefly before releasing (matching real human click timing).
+            motion(click_x, click_y);
+            button(272, true);
+            std::thread::sleep(Duration::from_millis(30));
+            button(272, false);
+            // Selection moved down to item 1 without launching.
+            let (_, next_y0, _, _) = loop {
+                if let Some(band) = selected_row(&frame())
+                    && band.1 > sy0
+                {
+                    break band;
+                }
+            };
+            assert!(next_y0 > sy0);
+            assert_eq!(
+                home.run(&["pane", "inspect", &picker_id])["component"],
+                "picker"
+            );
+            // Clicking the now-selected item (even while holding down briefly) launches on release.
+            motion(click_x, click_y);
+            button(272, true);
+            std::thread::sleep(Duration::from_millis(30));
+            button(272, false);
+            until(|| home.run(&["pane", "inspect", &picker_id])["component"] == second_component);
+            assert_eq!(
+                home.run(&["pane", "inspect", &picker_id])["source_panes"],
+                json!(["pane-1"])
+            );
+
+            // With a component already connected to pane-1, dragging a wire into empty space
+            // must not open another Components picker.
+            home.run(&["mode", "multiplexer"]);
+            home.run(&["pane", "focus", "pane-1"]);
+            home.run(&["mode", "space"]);
+            let pixels = frame();
+            let sky = &pixels[0..4];
+            let left_edge = (0..400)
+                .find(|&x| {
+                    let i = (240 * 800 + x) * 4;
+                    &pixels[i..i + 4] != sky
+                })
+                .expect("app visible in space");
+            let left_handle = (left_edge as f64 - 4.0).max(1.0) / 800.0;
+            motion(left_handle, 0.5);
+            button(272, true);
+            motion((left_handle - 0.08).max(0.01), 0.5);
+            button(272, false);
+            std::thread::sleep(Duration::from_millis(50));
+            assert_eq!(home.run(&["pane", "list"]).as_array().unwrap().len(), 2);
+            assert!(
+                !home
+                    .run(&["pane", "list"])
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|p| p["component"] == "picker")
+            );
+            home.run(&["close", "pane-1"]);
+        },
+    );
+}
