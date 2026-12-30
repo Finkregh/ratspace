@@ -401,6 +401,21 @@ fn spoken_notifications_follow_display_focus_and_skip_replacements() {
             .call::<_, _, Vec<String>>("GetCapabilities", &())
             .is_ok()
     });
+    let component = home.run(&["component", "run", "notifications"]);
+    let pane = component["id"].as_str().unwrap();
+    let toggle = |label: &str| {
+        home.run(&["send", "-b", pane, "--key", "m"]);
+        until(|| {
+            home.run(&["component", "inspect", pane])["text"]
+                .as_str()
+                .unwrap()
+                .contains(label)
+        });
+    };
+    toggle("m Unmute");
+    notify(&proxy, 0, "Visible but silent", 0);
+    assert_eq!(list(&info)[0]["body"], "Visible but silent");
+    toggle("m Mute");
     let id = notify(&proxy, 0, "One", 0);
     let spoken = || std::fs::read_to_string(home.0.path().join("spoken")).unwrap_or_default();
     until(|| spoken() == "New message. One");
@@ -444,6 +459,13 @@ fn settings_apply_live_and_survive_a_reload() {
             header.contains("f Filter") && header.split_whitespace().any(|key| key == "s")
         })
     });
+    key("m");
+    until(|| text().contains("m Unmute"));
+    assert_eq!(settings()["muted"], true);
+    assert_eq!(settings()["enabled"], true);
+    key("m");
+    until(|| text().contains("m Mute"));
+    assert_eq!(settings()["muted"], false);
     key("s");
     until(|| text().contains("16 px"));
     assert!(text().contains("Preview"));
@@ -496,7 +518,13 @@ fn settings_apply_live_and_survive_a_reload() {
     key("Enter");
     key("Enter");
     until(|| settings()["sound"] == "file");
+    key("m");
+    until(|| settings()["muted"] == true);
     home.run(&["reload"]);
+    assert_eq!(settings()["muted"], true);
+    key("m");
+    until(|| settings()["muted"] == false);
+    assert_eq!(settings()["sound"], "file");
     assert_eq!(settings()["sound_file"], "~/a b.wav");
 }
 

@@ -65,6 +65,8 @@ pub(crate) struct NotificationConfig {
     #[serde(default)]
     pub sound: Sound,
     #[serde(default)]
+    pub muted: bool,
+    #[serde(default)]
     pub sound_file: String,
     pub position: Corner,
     pub timeout: u16,
@@ -84,6 +86,7 @@ impl Default for NotificationConfig {
         Self {
             enabled: true,
             sound: Sound::default(),
+            muted: false,
             sound_file: String::new(),
             position: Corner::TopRight,
             timeout: 5,
@@ -101,6 +104,10 @@ impl NotificationConfig {
     pub const WIDTH: std::ops::RangeInclusive<u16> = 16..=120;
     pub const MARGIN: std::ops::RangeInclusive<u16> = 0..=128;
     pub const COUNT: std::ops::RangeInclusive<u16> = 1..=8;
+
+    pub fn silent(&self) -> bool {
+        self.muted || self.sound == Sound::Off
+    }
 
     pub fn validate(&self) -> Result<()> {
         if self.sound == Sound::File {
@@ -138,6 +145,7 @@ impl NotificationConfig {
         for (key, mut new) in [
             ("enabled", value(self.enabled)),
             ("sound", value(self.sound.label())),
+            ("muted", value(self.muted)),
             ("sound_file", value(&self.sound_file)),
             ("position", value(self.position.label())),
             ("timeout", value(i64::from(self.timeout))),

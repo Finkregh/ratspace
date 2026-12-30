@@ -113,7 +113,7 @@ impl Alerts {
     ) {
         // Never queue a backlog of speech or launch a player per progress update.
         if self.paused
-            || settings.sound == Sound::Off
+            || settings.silent()
             || self
                 .last
                 .is_some_and(|last| last.elapsed() < Duration::from_millis(800))

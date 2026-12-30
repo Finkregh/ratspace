@@ -41,8 +41,25 @@ const LABELS: [&str; 8] = [
 ];
 
 impl Settings {
+    fn current() -> anyhow::Result<Config> {
+        Ok(serde_json::from_value(workspace::call(
+            "notification.settings",
+            &json!({}),
+        )?)?)
+    }
+
+    pub fn toggle_mute() -> anyhow::Result<()> {
+        let mut settings = Self::current()?;
+        settings.muted = !settings.silent();
+        if settings.sound == Sound::Off {
+            settings.sound = Sound::Space;
+        }
+        workspace::call("notification.configure", &json!(settings))?;
+        Ok(())
+    }
+
     pub fn open(events: EventSender<()>) -> anyhow::Result<Self> {
-        let draft = serde_json::from_value(workspace::call("notification.settings", &json!({}))?)?;
+        let draft = Self::current()?;
         Ok(Self {
             draft,
             preview: NotificationPreview::new().ok(),
@@ -81,6 +98,7 @@ impl Settings {
             _ => {
                 let modes = [Sound::Space, Sound::Voice, Sound::File, Sound::Off];
                 let idx = modes.iter().position(|&mode| mode == s.sound).unwrap();
+                s.muted = false;
                 s.sound = modes[(idx as i16 + step).rem_euclid(4) as usize];
                 self.player = None;
                 self.playback_error = None;
@@ -311,7 +329,11 @@ impl Settings {
             format!("{} cols", s.width),
             format!("{} px", s.margin),
             s.max_visible.to_string(),
-            s.sound.label().to_owned(),
+            if s.muted {
+                format!("{} · mute", s.sound.label())
+            } else {
+                s.sound.label().to_owned()
+            },
         ];
         self.offset = self
             .offset

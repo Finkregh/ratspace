@@ -156,7 +156,12 @@ impl State {
 
     pub(super) fn notification_request(&mut self, request: &Request) -> Result<Value, RpcError> {
         if request.method == "notification.list" {
-            return Ok(json!(self.inbox.list().collect::<Vec<_>>()));
+            let notices = self.inbox.list().collect::<Vec<_>>();
+            return Ok(if request.params["include_sound"] == true {
+                json!({"muted": self.inbox.settings.silent(), "notices": notices})
+            } else {
+                json!(notices)
+            });
         }
         let field = |k: &str| {
             request.params[k].as_u64().ok_or_else(|| {

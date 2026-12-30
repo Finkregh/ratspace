@@ -70,8 +70,15 @@ fn timed_label(label: String, time: Option<i64>, today: chrono::NaiveDate) -> St
     format!("{}  {label}", local.format(format))
 }
 
+#[derive(serde::Deserialize)]
+pub(super) struct Inbox {
+    pub muted: bool,
+    pub notices: Vec<crate::notifications::Notification>,
+}
+
 pub(super) fn rows(
     snapshot: &Snapshot,
+    notices: Vec<crate::notifications::Notification>,
     scope: Scope,
     filter: &mut Filter,
     inputs: &[workspace::Input],
@@ -101,17 +108,12 @@ pub(super) fn rows(
     }
     let approvals = rows.len();
     // The host keeps receiving desktop messages even with no component open.
-    let notices = workspace::call("notification.list", &serde_json::json!({}))
-        .ok()
-        .and_then(|v| serde_json::from_value::<Vec<crate::notifications::Notification>>(v).ok());
     // IDs increase on arrival and survive replacements. Advance even for
     // hidden messages so changing filters or scope never replays history.
     let previous = filter.newest_id;
-    if let Some(notices) = &notices {
-        let newest = notices.iter().map(|n| n.id).max().unwrap_or_default();
-        filter.newest_id = Some(previous.unwrap_or_default().max(newest));
-    }
-    for notice in notices.unwrap_or_default() {
+    let newest = notices.iter().map(|n| n.id).max().unwrap_or_default();
+    filter.newest_id = Some(previous.unwrap_or_default().max(newest));
+    for notice in notices {
         let origin = snapshot
             .panes
             .iter()
@@ -347,7 +349,14 @@ mod tests {
             "apps":[]
         }))
         .unwrap();
-        let rows = rows(&snapshot, Scope::Workspace, &mut Filter::default(), &[]).unwrap();
+        let rows = rows(
+            &snapshot,
+            vec![],
+            Scope::Workspace,
+            &mut Filter::default(),
+            &[],
+        )
+        .unwrap();
         assert_eq!(rows[0].label, "bee:work · Codex · Fix search");
         assert_eq!(rows[0].detail, "Testing");
     }
@@ -361,7 +370,14 @@ mod tests {
             ],
             "apps":[{"id":"app-3","pane":"pane-2","frontmost":true,"app_id":"Firefox"}]
         })).unwrap();
-        let rows = rows(&snapshot, Scope::Workspace, &mut Filter::default(), &[]).unwrap();
+        let rows = rows(
+            &snapshot,
+            vec![],
+            Scope::Workspace,
+            &mut Filter::default(),
+            &[],
+        )
+        .unwrap();
         assert_eq!(rows[0].target, "app-3");
         assert_eq!(rows[0].label, "Firefox");
         assert!(rows[0].detail.contains("Approve?"));

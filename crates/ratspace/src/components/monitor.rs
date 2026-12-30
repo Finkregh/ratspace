@@ -106,6 +106,8 @@ struct Monitor {
     review: Option<super::notifications::Review>,
     settings: Option<super::notifications::Settings>,
     settings_x: Option<u16>,
+    mute_button: Rect,
+    muted: bool,
     preview_events: Option<ratspace_component::EventSender<()>>,
 }
 
@@ -194,6 +196,8 @@ fn start(empty: &'static str, source: Source) -> anyhow::Result<()> {
         review: None,
         settings: None,
         settings_x: None,
+        mute_button: Rect::default(),
+        muted: false,
         preview_events: None,
     };
     if matches!(
@@ -290,7 +294,12 @@ impl Monitor {
                 } else {
                     "No notifications yet"
                 };
-                super::notifications::rows(&snapshot, self.scope, filter, &inputs)?
+                let inbox: super::notifications::Inbox = serde_json::from_value(workspace::call(
+                    "notification.list",
+                    &json!({"include_sound":true}),
+                )?)?;
+                self.muted = inbox.muted;
+                super::notifications::rows(&snapshot, inbox.notices, self.scope, filter, &inputs)?
             }
             Source::Processes => {
                 self.empty = "No live processes";
@@ -314,6 +323,7 @@ impl Monitor {
     }
 
     fn refresh(&mut self) -> bool {
+        let muted = self.muted;
         let detached = self.detached;
         let empty = self.empty;
         let (context, rows, error) = match self.read() {
@@ -323,7 +333,8 @@ impl Monitor {
         if let Source::Costs(tracker) = &self.source {
             self.empty = tracker.empty;
         }
-        if self.detached == detached
+        if self.muted == muted
+            && self.detached == detached
             && self.empty == empty
             && self.rows == rows
             && self.context == context
@@ -373,6 +384,15 @@ impl Monitor {
         self.selected = 0;
         self.rows.clear();
         self.refresh();
+    }
+
+    fn toggle_mute(&mut self) {
+        match super::notifications::Settings::toggle_mute() {
+            Ok(()) => {
+                self.refresh();
+            }
+            Err(error) => self.error = Some(error.to_string()),
+        }
     }
 
     fn settings(&mut self) {
@@ -513,6 +533,12 @@ impl Component for Monitor {
                         self.offset = 0;
                         self.refresh();
                     }
+                    KeyCode::Char('m')
+                        if matches!(self.source, Source::Notifications(_))
+                            && key.kind == crossterm::event::KeyEventKind::Press =>
+                    {
+                        self.toggle_mute()
+                    }
                     KeyCode::Char('s') if matches!(self.source, Source::Notifications(_)) => {
                         self.settings()
                     }
@@ -552,7 +578,9 @@ impl Component for Monitor {
                 MouseEventKind::ScrollUp => self.selected = self.selected.saturating_sub(1),
                 MouseEventKind::ScrollDown => self.selected = (self.selected + 1).min(last),
                 MouseEventKind::Down(MouseButton::Left) if mouse.row == 0 => {
-                    if self.settings_x.is_some_and(|x| mouse.column >= x) {
+                    if self.mute_button.contains((mouse.column, mouse.row).into()) {
+                        self.toggle_mute();
+                    } else if self.settings_x.is_some_and(|x| mouse.column >= x) {
                         self.settings();
                     } else {
                         self.toggle();
@@ -607,25 +635,39 @@ impl Component for Monitor {
             " Tab ⇄ "
         };
         let notifications = matches!(self.source, Source::Notifications(_));
-        let (filter_width, settings_width) = match (notifications, area.width) {
-            (true, 41..) => (10, 12),
-            (true, 32..) => (10, 3),
-            (true, 10..) => (3, 3),
-            _ => (0, 0),
+        let (sound_width, filter_width, settings_width) = match (notifications, area.width) {
+            (true, 51..) => (10, 10, 12),
+            (true, 32..) => (9, 10, 3),
+            (true, 25..) => (9, 3, 3),
+            (true, 10..) => (4, 3, 3),
+            _ => (0, 0, 0),
         };
-        let [title, hint, filter, settings] = Layout::horizontal([
+        let [title, hint, sound, filter, settings] = Layout::horizontal([
             Constraint::Fill(1),
-            Constraint::Length(if !toggle.is_empty() && area.width > 20 {
-                8
-            } else {
-                0
-            }),
+            Constraint::Length(
+                if !toggle.is_empty() && area.width > 20 && (!notifications || area.width >= 42) {
+                    8
+                } else {
+                    0
+                },
+            ),
+            Constraint::Length(sound_width),
             Constraint::Length(filter_width),
             Constraint::Length(settings_width),
         ])
         .areas(header);
         self.settings_x = (settings_width > 0).then_some(settings.x);
         if let Source::Notifications(state) = &mut self.source {
+            self.mute_button = sound;
+            let action = match (self.muted, sound.width) {
+                (true, 4) => " m× ",
+                (false, 4) => " m♪ ",
+                (true, _) => " m Unmute ",
+                (false, _) => " m Mute ",
+            };
+            Line::from(action)
+                .fg(if self.muted { GREEN } else { BLUE })
+                .render(sound, buf);
             state.button(filter, buf);
             Line::from(if settings_width == 3 {
                 " s "
