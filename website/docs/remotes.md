@@ -36,8 +36,6 @@ If the server needs Ratspace, press <kbd>y</kbd> to copy your local build to `~/
 
 </details>
 
-In an imported terminal or a full remote desktop, <kbd>Shift</kbd>+click opens a web link locally. Use <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> for Vi mode or <kbd>Super</kbd>+<kbd>E</kbd> to open the active terminal buffer in your local editor. Fullscreen programs show their current screen. Reviewing a copy leaves the remote shell running.
-
 ### Pair devices
 
 For P2P, [install Ratspace](./#install-ratspace) on both machines. Run `ratspace pair` on the server, then run the printed `ratspace join` command on your laptop.
@@ -49,6 +47,8 @@ For P2P, [install Ratspace](./#install-ratspace) on both machines. Run `ratspace
 Run `ratspace remotes` to see paired devices and SSH hosts. **Paired** means this computer trusts the device, even when it's offline. If a name matches both, Ratspace uses P2P.
 
 Use `ratspace devices` for full device IDs and `ratspace devices --revoke laptop` to revoke access.
+
+<span id="use-components-with-remote-panes"></span>
 
 ### Import into your current desktop
 
@@ -91,14 +91,6 @@ For a session on this machine, use `ratspace workspace import local:work`. To im
 
 </details>
 
-#### Give a machine a name and planet
-
-Select the machine in Remotes and press <kbd>e</kbd>. Type a name, choose a planet with <kbd>←</kbd> or <kbd>→</kbd> and press <kbd>Enter</kbd>. Each planet has its own color. Spacebar shows the planet next to the remote name and uses its color for tabs and activity.
-
-#### Use components with remote panes
-
-Press <kbd>Super</kbd>+<kbd>C</kbd> on an imported pane. [Explorer](components.md#explorer), [Processes and ports](components.md#processes-and-ports) and [Costs](components.md#costs) use remote data. [Notifications](notifications.md) brings remote alerts to your desktop.
-
 ### Open the full remote desktop
 
 [Open Remotes](#from-ratspace) and press <kbd>a</kbd> on a session to see its tabs, panes and apps. To open the session `work` on `server` from the command line, run this locally.
@@ -123,6 +115,8 @@ ratspace attach work
 
 <div data-remote-demo="ssh"></div>
 
+The terminal viewer uses <kbd>Alt</kbd> as its leader. To change it, set `tui_leader` under `[keyboard]` in [ratspace.toml](configuration.md) to `"alt"`, `"ctrl"` or `"super"`.
+
 Use <kbd>Alt</kbd>+<kbd>Space</kbd> to arrange panes and <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> to detach. Your programs keep running.
 
 To keep the terminal viewer running through a network outage, run `ratspace attach --tui server:work` **locally**. It reconnects to the same session and discards input while offline. If you ran the viewer inside SSH and lost that shell, SSH in and attach again.
@@ -141,7 +135,7 @@ To keep the terminal viewer running through a network outage, run `ratspace atta
 | Arrow keys | Pan in Space |
 | <kbd>=</kbd> / <kbd>-</kbd> / <kbd>Home</kbd> | Zoom in, out or reset |
 
-Set the [terminal leader](configuration.md#key-bindings) separately. Force terminal mode with `ratspace attach --tui work`.
+Force terminal mode with `ratspace attach --tui work`.
 
 Graphical apps use colored blocks and accept clicks and typing. For a sharper focused app on terminals with Kitty Unicode placeholders, try `RATSPACE_TUI_GRAPHICS=kitty ratspace attach --tui work`.
 

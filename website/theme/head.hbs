@@ -17,6 +17,16 @@
 {{/if}}
 <script defer src="https://umami.orhun.dev/script.js" data-website-id="5d2e5489-caa7-475b-92a9-470005d75c2c"></script>
 <script type="module">
+    // Keep recordings as linked images in the GitHub Markdown view.
+    for (const poster of document.querySelectorAll('main a[href$=".mp4"] > img')) {
+        const video = document.createElement('video')
+        video.controls = video.muted = video.playsInline = true
+        video.preload = 'none'
+        video.setAttribute('aria-label', poster.alt)
+        video.poster = poster.src
+        video.src = poster.parentElement.href
+        poster.parentElement.replaceWith(video)
+    }
     if (document.getElementById('component-picker')) import('{{path_to_root}}../demo/components.js')
     if (document.querySelector('[data-remote-demo]')) {
         const style = document.createElement('link')
