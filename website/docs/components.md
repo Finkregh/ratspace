@@ -127,59 +127,28 @@ Check the destination before sending. A connection from Prompt Builder sets the 
 
 ### Voice
 
-Press <kbd>Super</kbd>+<kbd>V</kbd> to start dictating. Press it again to paste into the original pane, even if you switched tabs. Press <kbd>Esc</kbd> to cancel. Dictation never presses Enter.
+Press <kbd>Super</kbd>+<kbd>V</kbd> to dictate into the focused pane. Press it again to paste the transcript or <kbd>Esc</kbd> to cancel. Dictation never presses Enter.
 
-Open **Voice** to check your setup. Press <kbd>m</kbd> to pick a microphone or <kbd>b</kbd> to switch engines. Both choices apply to quick dictation in this session. Recognition runs locally, even when you dictate into a remote terminal.
-
-| Backend | Live preview | Install separately |
-| --- | --- | --- |
-| [Whisper](https://github.com/ggml-org/whisper.cpp/tree/master/examples/cli) (default) | Revises short phrases as you speak | `whisper-cli` |
-| [Vosk](https://alphacephei.com/vosk/) | Words appear and change as you speak | Python 3 and the `vosk` package |
-
-<details>
-<summary>Set up your microphone and model</summary>
-
-1. Install one of the engines above and the PipeWire tools `pw-record` and `pw-dump`.
-2. Press <kbd>m</kbd> to list inputs. Use the arrow keys and <kbd>Enter</kbd> to select one. Press <kbd>m</kbd> again in the list to refresh.
-3. Press <kbd>d</kbd> to check the model size and location. Press <kbd>Enter</kbd> to download and verify the model, then <kbd>Esc</kbd> to go back.
-
-Setup uses `curl`, `sha256sum` and, for Vosk, `unzip`. It creates the model directory and leaves existing files alone. Each recording stops after 90 seconds.
-
-Whisper's model is multilingual. The included Vosk download is English. For another language, point `vosk_model` at an unpacked [Vosk model](https://alphacephei.com/vosk/models). If you installed Vosk in a virtual environment, set `vosk_python` to its Python executable.
-
-</details>
-
-Press <kbd>Space</kbd> to start and stop recording. Press <kbd>?</kbd> for all shortcuts.
-
-- **Edit** with <kbd>e</kbd> and keep the change with <kbd>Enter</kbd>. Or press <kbd>v</kbd> to open `$EDITOR` inside Voice. Save and quit to return to review.
-- **Publish** with <kbd>Enter</kbd> to send the draft to connected components or paste it into a linked terminal or app.
-- **Auto-publish** with <kbd>a</kbd> to send each finished recording automatically. Voice never submits a command or pastes a partial transcript. <kbd>Esc</kbd> turns automation off.
+For a draft you can edit, open **Voice**. Press <kbd>Space</kbd> to start and stop recording.
 
 <div class="component-demo" data-example="voice"></div>
 
-Connect **Voice → Prompt Builder** and use `{{text}}` in your prompt. Add **Window Capture** to include `{{screenshot}}` too.
-
-For read-aloud, install `espeak-ng` and connect a terminal or component **to Voice**. Press <kbd>Tab</kbd> to pick a source and <kbd>s</kbd> to read its selection, visible text or published value. <kbd>Esc</kbd> stops playback.
+| Key | Action |
+| --- | --- |
+| <kbd>m</kbd> / <kbd>b</kbd> | Choose a microphone or switch engines for this session |
+| <kbd>e</kbd> / <kbd>v</kbd> | Edit here or open `$EDITOR` inside Voice |
+| <kbd>Enter</kbd> | Publish to connected panes |
+| <kbd>a</kbd> | Auto-publish finished recordings |
+| <kbd>?</kbd> | Show all shortcuts |
 
 <details>
-<summary>Languages, history and custom providers</summary>
+<summary>Set up local dictation</summary>
 
-Set `backend` in `ratspace.toml` to keep your choice after a reload or restart. Whisper starts with the first language. Press <kbd>l</kbd> to cycle languages. History is off by default. Enable it to browse earlier drafts with <kbd>↑</kbd> and <kbd>↓</kbd> while the pane is open.
+1. Install PipeWire's `pw-record` and `pw-dump`.
+2. Install [Whisper](https://github.com/ggml-org/whisper.cpp/tree/master/examples/cli) (`whisper-cli`) for multilingual dictation or [Vosk](https://alphacephei.com/vosk/) (Python 3 and `vosk`) for streaming words.
+3. In Voice, press <kbd>b</kbd> to choose the engine, then <kbd>d</kbd> to check setup. Press <kbd>Enter</kbd> to download its model.
 
-```toml
-[voice]
-backend = "whisper" # or "vosk"
-device = "" # PipeWire node name, empty for the default input
-languages = ["auto", "en", "de", "tr"]
-history = 10
-partials = true
-```
-
-`recorder` writes raw 16 kHz mono signed 16-bit little-endian PCM. For Whisper, `provider` reads WAV from stdin and prints plain text. Its arguments can include `{model}` and `{language}`. `reader` takes text on stdin. Reopen Voice after changing its settings.
-
-For [whisrs](https://github.com/y0sif/whisrs), enable text-to-speech there and set `reader = ["whisrs", "speak", "--text", "-"]` in Ratspace. Check the backend first. Cloud readers send the text to their provider.
-
-Press <kbd>r</kbd> to let connected panes start, stop or cancel recording with the `record`, `stop` and `cancel` signals. This is off by default. Voice exposes `recording` as a boolean and `text` when you publish. Set `partials = false` to disable live previews and the `partial` stream.
+Recognition runs locally, including when you dictate into a remote terminal. See [voice settings](../../crates/ratspace/config/ratspace.toml) for custom models and commands.
 
 </details>
 
