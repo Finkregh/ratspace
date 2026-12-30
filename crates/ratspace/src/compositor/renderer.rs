@@ -371,6 +371,7 @@ impl TerminalRenderer {
     pub(super) fn draw_empty_tab(&mut self, stars: Option<u8>) -> Result<()> {
         self.pane_fonts.begin(false);
         let area = self.clear_cells();
+        self.renderer.set_transparent_reset_background(false);
         self.renderer
             .set_background_alpha(if stars.is_some() { 255 } else { 0 });
         if let Some(tick) = stars {
@@ -388,29 +389,43 @@ impl TerminalRenderer {
         space: &Space,
         mux: &Multiplexer,
         hidden: &[PaneId],
+        sky: bool,
     ) -> Result<()> {
         use super::state::space::Target;
         self.renderer.set_background_alpha(255);
+        self.renderer.set_transparent_reset_background(!sky);
         self.pane_fonts.begin(false);
         let area = self.clear_cells();
-        let [r, g, b] = self.ui.space_background;
-        for y in 0..area.height {
-            for x in 0..area.width {
-                self.cells[(x, y)].set_bg(Color::Rgb(r, g, b));
-            }
+        let world_x = space.x.floor() as i32;
+        let world_y = space.y.floor() as i32;
+        if sky {
+            self.cells
+                .set_style(area, Style::default().bg(self.ui.background()));
+            draw_space_stars(
+                &mut self.cells,
+                world_x,
+                world_y,
+                space.star_tick,
+                &self.ui,
+                self.ui.twinkle_strength,
+            );
         }
         self.renderer
             .set_bottom_margin_color(self.ui.space_background);
-        let world_x = space.x.floor() as i32;
-        let world_y = space.y.floor() as i32;
-        draw_space_stars(
-            &mut self.cells,
-            world_x,
-            world_y,
-            space.star_tick,
-            &self.ui,
-            self.ui.twinkle_strength,
-        );
+        // Reset backgrounds are transparent on the canvas, not inside panes.
+        let [r, g, b] = self.palette.background_rgb();
+        let pane_background = |cells: &mut RatatuiBuffer, x: i32, y: i32, w: u16, h: u16| {
+            if !sky {
+                for row in y.max(0)..(y + i32::from(h)).min(i32::from(area.height)) {
+                    for col in x.max(0)..(x + i32::from(w)).min(i32::from(area.width)) {
+                        let cell = &mut cells[(col as u16, row as u16)];
+                        if cell.bg == Color::Reset {
+                            cell.set_bg(Color::Rgb(r, g, b));
+                        }
+                    }
+                }
+            }
+        };
         let now = std::time::Instant::now();
         snapshots::draw(&mut self.cells, space, mux, &self.ui);
         let ports = connectors::draw_space(self, space, mux, hidden, now);
@@ -445,6 +460,7 @@ impl TerminalRenderer {
                 exit.title.as_str().into(),
                 None,
             );
+            pane_background(&mut self.cells, x, y, width, height);
         }
         let mut cursor = None;
         for item in &space.items {
@@ -518,6 +534,7 @@ impl TerminalRenderer {
                     focused,
                     scale,
                 )?;
+                pane_background(&mut self.cells, x, y, width, height);
                 continue;
             }
             let Some(terminal) = pane.terminal() else {
@@ -535,6 +552,7 @@ impl TerminalRenderer {
                     (content_width, content_height),
                     &mut self.cells,
                 );
+                pane_background(&mut self.cells, x, y, width, height);
                 continue;
             };
             let screen = terminal.screen();
@@ -544,6 +562,7 @@ impl TerminalRenderer {
                 (content_width, content_height),
                 &mut self.cells,
             );
+            pane_background(&mut self.cells, x, y, width, height);
             if focused
                 && !terminal.vi_active()
                 && terminal.scroll_offset() == 0
@@ -567,7 +586,12 @@ impl TerminalRenderer {
         }
         connectors::draw_wire(&mut self.cells, space, self.ui.text);
         let rows: Vec<_> = (0..area.height).collect();
-        self.palette.resolve_rows(&mut self.cells, &rows);
+        if sky {
+            self.palette.resolve_rows(&mut self.cells, &rows);
+        } else {
+            self.palette
+                .resolve_rows_with_background(&mut self.cells, &rows, Color::Reset);
+        }
         self.renderer.draw(&self.cells, &rows, cursor)
     }
 
@@ -785,6 +809,7 @@ impl TerminalRenderer {
         self.renderer
             .set_bottom_margin_color(self.palette.background_rgb());
         let area = self.clear_cells();
+        self.renderer.set_transparent_reset_background(false);
         self.renderer.set_background_alpha(self.pane_alpha);
         self.pane_fonts.begin(self.pane_alpha < 255);
         area

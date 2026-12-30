@@ -9,23 +9,55 @@ use smithay::{
 };
 use std::path::{Path, PathBuf};
 
+pub(crate) struct Wallpapers {
+    pub multiplexer: Wallpaper,
+    pub space: Wallpaper,
+}
+
+impl Wallpapers {
+    pub fn new(theme: &ThemeConfig) -> Self {
+        Self {
+            multiplexer: Wallpaper {
+                path: theme
+                    .background_image
+                    .clone()
+                    .filter(|_| theme.pane_alpha() < 255),
+                image: None,
+            },
+            space: Wallpaper {
+                path: theme.space.background_image.clone(),
+                image: None,
+            },
+        }
+    }
+
+    pub fn load(&mut self) -> Result<()> {
+        self.multiplexer.load()?;
+        self.space.load()
+    }
+
+    /// A moved or missing wallpaper must not prevent login or reattachment.
+    pub fn load_or_warn(&mut self) {
+        for wallpaper in [&mut self.multiplexer, &mut self.space] {
+            if let Err(error) = wallpaper.load() {
+                eprintln!("ratspace: {error:#}");
+            }
+        }
+    }
+
+    pub fn unload(&mut self) {
+        self.multiplexer.image = None;
+        self.space.image = None;
+    }
+}
+
 pub(crate) struct Wallpaper {
     path: Option<PathBuf>,
     pub image: Option<WallpaperImage>,
 }
 
 impl Wallpaper {
-    pub fn new(theme: &ThemeConfig) -> Self {
-        Self {
-            path: theme
-                .background_image
-                .clone()
-                .filter(|_| theme.pane_alpha() < 255),
-            image: None,
-        }
-    }
-
-    pub fn load(&mut self) -> Result<()> {
+    fn load(&mut self) -> Result<()> {
         if let Some(path) = &self.path {
             self.image = Some(
                 WallpaperImage::load(path)
@@ -33,13 +65,6 @@ impl Wallpaper {
             );
         }
         Ok(())
-    }
-
-    /// A moved or missing wallpaper must not prevent login or reattachment.
-    pub fn load_or_warn(&mut self) {
-        if let Err(error) = self.load() {
-            eprintln!("ratspace: {error:#}");
-        }
     }
 }
 

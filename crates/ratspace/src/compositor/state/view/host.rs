@@ -380,7 +380,7 @@ impl State {
         self.status_blocks.clear();
         self.status_ready_at = None;
         self.dismiss_splash();
-        self.wallpaper.image = None;
+        self.wallpapers.unload();
         if let Some(renderer) = &mut self.terminal_renderer {
             renderer.release_frames();
         }
@@ -479,7 +479,7 @@ impl State {
                 if first {
                     let tty = peer.tty;
                     self.activate_notifications(tty);
-                    self.wallpaper.load_or_warn();
+                    self.wallpapers.load_or_warn();
                 }
                 self.set_output_size(width, height, scale)?;
                 if first {

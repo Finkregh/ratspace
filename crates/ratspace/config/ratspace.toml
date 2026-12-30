@@ -209,6 +209,7 @@ selected = "#273344"
 inactive = "#1b2534"
 
 [theme.space]
+# background_image = "~/Pictures/space.jpg" # replaces the starfield
 background = "#111827"
 star_dim = "#39485b"
 star_medium = "#58697e"
