@@ -93,7 +93,31 @@ Pick a sender and a receiver to see what passes between them.
 
 </details>
 
-## Automate a project
+<span id="explore-a-project"></span>
+
+## Development
+
+### Explorer
+
+Browse the terminal's directory. <kbd>Enter</kbd> previews text, Markdown and images. <kbd>Esc</kbd> goes back. Use <kbd>Shift</kbd>+<kbd>C</kbd> for Git changes, <kbd>d</kbd> for a diff and <kbd>s</kbd> to sort by date or name.
+
+<div class="component-demo" data-example="explorer"></div>
+
+### Diff
+
+Review Git changes or compare files, screenshots, command output or published prompts. <kbd>b</kbd> pins a baseline. <kbd>g</kbd> returns to Git.
+
+<div class="component-demo" data-example="diff"></div>
+
+### Worktrees
+
+Press <kbd>Enter</kbd> to open a terminal in the selected Git worktree.
+
+<div class="component-demo" data-example="worktrees"></div>
+
+<span id="automate-a-project"></span>
+
+## Automation
 
 ### Watcher
 
@@ -109,15 +133,9 @@ To run on each matching save, press <kbd>Ctrl</kbd>+<kbd>A</kbd> while editing o
 
 <div class="component-demo" data-example="runner"></div>
 
-## Work with an agent
+<span id="work-with-an-agent"></span>
 
-### Window Capture
-
-Open Window Capture from an app, terminal or component to save and copy a screenshot of that pane. <kbd>Tab</kbd> switches targets, <kbd>Enter</kbd> captures again and <kbd>a</kbd> captures changes without replacing your clipboard.
-
-<div class="component-demo" data-example="window-capture"></div>
-
-Press <kbd>r</kbd> to crop. Move with the arrows and hold <kbd>Shift</kbd> to resize.
+## AI and input
 
 ### Prompt Builder
 
@@ -128,6 +146,14 @@ Connect an agent terminal and Window Capture. Type `Explain {{screenshot}}`. Rev
 Check the destination before sending. A connection from Prompt Builder sets the destination. Otherwise, press <kbd>Tab</kbd> to choose one. In review, <kbd>Enter</kbd> pastes a draft.
 
 **<kbd>Ctrl</kbd>+<kbd>P</kbd> submits once when the inputs are ready.** A shell may execute the prompt as a command.
+
+### Window Capture
+
+Open Window Capture from an app, terminal or component to save and copy a screenshot of that pane. <kbd>Tab</kbd> switches targets, <kbd>Enter</kbd> captures again and <kbd>a</kbd> captures changes without replacing your clipboard.
+
+<div class="component-demo" data-example="window-capture"></div>
+
+Press <kbd>r</kbd> to crop. Move with the arrows and hold <kbd>Shift</kbd> to resize.
 
 ### Voice
 
@@ -156,33 +182,15 @@ Recognition runs locally, including when you dictate into a remote terminal. See
 
 </details>
 
-### Notifications
+### Costs
 
-Press <kbd>Enter</kbd> to review a message or [approval](api.md#ask-for-approval). Press <kbd>f</kbd> to filter messages or <kbd>s</kbd> to change [banners and sounds](notifications.md#sound).
+Track Codex and Claude Code token usage, estimated costs and [reported totals](api.md#session-costs).
 
-<div class="component-demo" data-example="notifications"></div>
+<div class="component-demo" data-example="costs"></div>
 
-### Diff
+<span id="monitor-your-workspace"></span>
 
-Review Git changes or compare files, screenshots, command output or published prompts. <kbd>b</kbd> pins a baseline. <kbd>g</kbd> returns to Git.
-
-<div class="component-demo" data-example="diff"></div>
-
-## Explore a project
-
-### Explorer
-
-Browse the terminal's directory. <kbd>Enter</kbd> previews text, Markdown and images. <kbd>Esc</kbd> goes back. Use <kbd>c</kbd> for Git changes and <kbd>d</kbd> for a diff.
-
-<div class="component-demo" data-example="explorer"></div>
-
-### Worktrees
-
-Press <kbd>Enter</kbd> to open a terminal in the selected Git worktree.
-
-<div class="component-demo" data-example="worktrees"></div>
-
-## Monitor your workspace
+## Monitoring
 
 ### Processes and ports
 
@@ -190,25 +198,35 @@ Check memory use. Press <kbd>p</kbd> to see which processes own each port.
 
 <div class="component-demo" data-example="processes-and-ports"></div>
 
-### Costs
+### Notifications
 
-Track Codex and Claude Code token usage, estimated costs and [reported totals](api.md#session-costs).
+Press <kbd>Enter</kbd> to review a message or [approval](api.md#ask-for-approval). Press <kbd>f</kbd> to filter messages or <kbd>s</kbd> to change [banners and sounds](notifications.md#sound).
 
-<div class="component-demo" data-example="costs"></div>
+<div class="component-demo" data-example="notifications"></div>
 
-## Snapshots
+## Desktop
 
-[Save a group of panes](snapshots.md) with <kbd>n</kbd>. Press <kbd>Enter</kbd> to open a fresh copy.
-
-<div class="component-demo" data-example="snapshots"></div>
-
-## Sessions
+### Sessions
 
 [Switch desktops](sessions.md#switch-sessions) while your programs keep running.
 
 <div class="component-demo" data-example="sessions"></div>
 
-## Clipboard
+### Remotes
+
+Press <kbd>n</kbd> to add a [remote machine](remotes.md) or <kbd>S</kbd> to show SSH aliases. Select a pane and press <kbd>Enter</kbd> to import or focus it.
+
+Select a session, tab or pane and press <kbd>Shift</kbd>+<kbd>N</kbd> to open a new terminal there. Press <kbd>?</kbd> for shortcuts.
+
+<div class="component-demo" data-example="remotes"></div>
+
+### Snapshots
+
+[Save a group of panes](snapshots.md) with <kbd>n</kbd>. Press <kbd>Enter</kbd> to open a fresh copy.
+
+<div class="component-demo" data-example="snapshots"></div>
+
+### Clipboard
 
 Press <kbd>Super</kbd>+<kbd>Y</kbd> to search [text you copied](configuration.md#clipboard-history). <kbd>Enter</kbd> copies an entry again and <kbd>Delete</kbd> removes it.
 
@@ -218,21 +236,13 @@ Type words in any order to filter. Search covers the first 1 KiB of each entry.
 
 Copies marked as sensitive by a password manager stay inside Ratspace and aren't saved.
 
-## Emoji Picker
+### Emoji Picker
 
 Press <kbd>Super</kbd>+<kbd>.</kbd> and type to search. Use <kbd>←</kbd> and <kbd>→</kbd> to switch between emoji, kaomoji, Unicode and Nerd Font icons. Press <kbd>Enter</kbd> to insert or <kbd>Ctrl</kbd>+<kbd>Y</kbd> to copy.
 
 <div class="component-demo" data-example="emoji-picker"></div>
 
 Inspired by [latuicon](https://github.com/coko7/latuicon).
-
-## Remotes
-
-Press <kbd>n</kbd> to add a [remote machine](remotes.md) or <kbd>S</kbd> to show SSH aliases. Select a pane and press <kbd>Enter</kbd> to import or focus it.
-
-Select a session, tab or pane and press <kbd>Shift</kbd>+<kbd>N</kbd> to open a new terminal there. Press <kbd>?</kbd> for shortcuts.
-
-<div class="component-demo" data-example="remotes"></div>
 
 ## Connect Spacebar
 
@@ -248,4 +258,4 @@ The command runs when the charge level or charging status changes. Detaching pau
 
 ## Create a component
 
-Use the [CLI](api.md#component-ports) to send data from a script. To build a pane with its own interface, use the [component SDK](component-sdk.md) with [Ratatui](https://ratatui.rs/) and [ratcn](https://ratcn.com/).
+Use the [CLI](api.md#component-ports) to send data from a script. Build a pane using the [component SDK](component-sdk.md) with [Ratatui](https://ratatui.rs/) and [ratcn](https://ratcn.com/).

@@ -1,25 +1,24 @@
 // All actions affect only the example data in this page.
 import { pane } from './component-pane.js'
 
-const examples = document.querySelectorAll('.component-demo')
 const picker = document.querySelector('#component-picker')
-const jump = document.createElement('select')
-jump.setAttribute('aria-label', 'Jump to a component')
-jump.add(new Option('Jump to a component', ''))
-for (const example of examples) {
-  const title = document.getElementById(example.dataset.example)
-  jump.add(new Option(title.textContent, title.id))
-  example.setAttribute('role', 'group')
-  example.setAttribute('aria-label', title.textContent + ' example')
+if (picker) {
+  const jump = document.createElement('select')
+  jump.setAttribute('aria-label', 'Jump to a component')
+  jump.add(new Option('Jump to a component', ''))
+  for (const example of document.querySelectorAll('.component-demo')) {
+    const title = document.getElementById(example.dataset.example)
+    jump.add(new Option(title.textContent, title.id))
+  }
+  jump.onchange = () => {
+    if (!jump.value) return
+    const heading = document.getElementById(jump.value)
+    location.hash = heading.id
+    heading.querySelector('a').focus({ preventScroll: true })
+    jump.value = ''
+  }
+  picker.prepend(jump)
 }
-jump.onchange = () => {
-  if (!jump.value) return
-  const heading = document.getElementById(jump.value)
-  location.hash = heading.id
-  heading.querySelector('a').focus({ preventScroll: true })
-  jump.value = ''
-}
-picker.prepend(jump)
 
 function navigate(items, state) {
   const at = items.indexOf(state)

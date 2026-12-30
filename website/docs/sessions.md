@@ -14,7 +14,7 @@ Press <kbd>Super</kbd>+<kbd>C</kbd> and choose **Sessions**. Switching leaves th
 
 To use two sessions side by side, [import panes](remotes.md#import-into-your-current-desktop) from **Remotes → This machine**.
 
-[![Sessions with running and saved desktops](../components/sessions.png)](../components/sessions.png)
+<div class="component-demo" data-example="sessions"></div>
 
 | Key | Action |
 | --- | --- |
@@ -24,7 +24,8 @@ To use two sessions side by side, [import panes](remotes.md#import-into-your-cur
 | <kbd>r</kbd> | Reload settings |
 | <kbd>d</kbd> then <kbd>y</kbd> | Stop programs and delete the saved layout. Project files stay on disk. |
 
-## Upgrade a running session
+<details id="upgrade-a-running-session">
+<summary>Upgrade a running session</summary>
 
 Install the new binary at the same path, then run this on the machine hosting the session.
 
@@ -37,6 +38,8 @@ If apps are open, Ratspace lists them. Use `ratspace session upgrade work --clos
 Shells and terminal jobs keep running. The local viewer stays attached, built-in components reopen and imported panes reconnect. Relaunch graphical apps from their original shells. Detach and reattach to update the viewer itself.
 
 **Older hosts need a one-time restart.** If the running version lacks upgrade support, save your work before using `ratspace session restart work`. This closes programs and disconnects viewers.
+
+</details>
 
 ## Restore after a restart
 
