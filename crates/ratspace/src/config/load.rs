@@ -5,7 +5,7 @@ use toml::{Table, Value};
 
 use super::Config;
 
-const DEFAULT_CONFIG: &str = include_str!("../../config/ratspace.toml");
+pub(super) const DEFAULT_CONFIG: &str = include_str!("../../config/ratspace.toml");
 pub(super) const CONFIG_FILE: &str = "ratspace/ratspace.toml";
 
 impl Config {

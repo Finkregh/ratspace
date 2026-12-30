@@ -287,6 +287,8 @@ pub(crate) enum Command {
     },
     /// Stream workspace events.
     Events,
+    /// Configure Ratspace in an interactive terminal editor.
+    Config,
     /// Reload settings without restarting programs.
     Reload,
     /// Check that Ratspace is responding.
@@ -836,6 +838,14 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
         Command::Api {
             command: ApiCommand::List,
         } => ("api.list".into(), None),
+        Command::Config => {
+            if explicit_target || json_output {
+                bail!(
+                    "run ratspace config in an interactive terminal without target or JSON options"
+                );
+            }
+            return crate::config::editor::run();
+        }
         Command::Reload => ("config.reload".into(), None),
         Command::Ping => ("ping".into(), None),
         Command::Events => ("events.subscribe".into(), None),

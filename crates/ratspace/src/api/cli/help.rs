@@ -31,6 +31,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "component",
             "snapshot",
             "workspace",
+            "config",
             "reload",
         ],
     ),

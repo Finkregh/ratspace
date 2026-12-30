@@ -1,0 +1,270 @@
+use super::super::{Config, load::DEFAULT_CONFIG};
+use super::*;
+use crossterm::event::{KeyCode::*, KeyEvent, KeyModifiers};
+use ratatui::buffer::Buffer;
+use std::fs;
+
+fn editor() -> Editor {
+    Editor::new(Document::read("ratspace.toml".into(), None).unwrap())
+}
+
+fn key(app: &mut Editor, code: crossterm::event::KeyCode) {
+    assert!(!app.key(KeyEvent::new(code, KeyModifiers::NONE)).unwrap());
+}
+
+#[test]
+fn every_shipped_setting_is_reachable() {
+    fn visit(item: &toml_edit::Item, section: &str, doc: &Document) {
+        for (key, child) in item.as_table_like().unwrap().iter() {
+            if child.is_table() {
+                let path = if section.is_empty() {
+                    key.into()
+                } else {
+                    format!("{section}.{key}")
+                };
+                visit(child, &path, doc);
+            } else {
+                assert!(
+                    TABS.iter()
+                        .flat_map(|(_, groups)| groups.iter())
+                        .any(|(_, path)| *path == section),
+                    "{section}"
+                );
+                assert!(
+                    sections::fields(doc, section).contains(&key.to_string()),
+                    "{section}.{key}"
+                );
+            }
+        }
+    }
+    let app = editor();
+    visit(app.doc.defaults.as_item(), "", &app.doc);
+}
+
+#[test]
+fn presets_validate_and_ratspace_restores_exact_colors() {
+    let mut app = editor();
+    app.doc.draft = app.doc.defaults.clone();
+    assert_eq!(app.presets.len(), 21);
+    for idx in 1..app.presets.len() {
+        let next = themes::apply(&app.doc, idx).unwrap();
+        let config = Config::from_source(Some((app.doc.path.clone(), next.to_string()))).unwrap();
+        crate::compositor::validate_settings(&config).unwrap();
+        app.doc.draft = next;
+    }
+    let restored = themes::apply(&app.doc, 0).unwrap();
+    assert_eq!(restored.to_string(), DEFAULT_CONFIG);
+}
+
+#[test]
+fn saves_preserve_comments_sparse_overrides_and_each_previous_revision() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("ratspace.toml");
+    let original = "# my desktop\n[font]\nsize = 19 # keep this\n[other]\nkey = 'test'\n";
+    fs::write(&path, original).unwrap();
+    let mut doc = Document::read(path.clone(), Some((path.clone(), original.into()))).unwrap();
+    set(&mut doc.draft, "font", "size", Some(Value::from(20))).unwrap();
+    let first = doc.save().unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    assert_eq!(saved, original.replace("19", "20"));
+    set(
+        &mut doc.draft,
+        "theme.normal",
+        "blue",
+        Some(Value::from("#112233")),
+    )
+    .unwrap();
+    let second = doc.save().unwrap();
+    assert_ne!(first, second);
+    assert_eq!(fs::read_to_string(first).unwrap(), original);
+    assert_eq!(fs::read_to_string(second).unwrap(), saved);
+    fs::write(&path, "# external").unwrap();
+    assert!(doc.save().is_err());
+    assert_eq!(fs::read_to_string(path).unwrap(), "# external");
+}
+
+#[test]
+fn validation_precedes_disk_changes_and_first_save_backs_up_defaults() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("ratspace.toml");
+    let mut doc = Document::read(path.clone(), None).unwrap();
+    set(&mut doc.draft, "font", "size", Some(Value::from(0))).unwrap();
+    assert!(doc.save().is_err());
+    assert!(!path.exists());
+    set(&mut doc.draft, "font", "size", Some(Value::from(20))).unwrap();
+    let backup = doc.save().unwrap();
+    assert_eq!(fs::read_to_string(backup).unwrap(), DEFAULT_CONFIG);
+    let valid = fs::read_to_string(&path).unwrap();
+    doc.draft["bindings"] = doc.defaults["bindings"].clone();
+    let keys = doc.draft["bindings"]["multiplexer"]["keys"]
+        .as_array_mut()
+        .unwrap();
+    keys.push(keys.get(0).unwrap().clone());
+    assert!(doc.save().is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), valid);
+}
+
+#[test]
+fn preview_cancel_apply_and_undo_are_distinct() {
+    let mut app = editor();
+    for code in [Tab, Down, Char('1')] {
+        key(&mut app, code);
+    }
+    assert!(!app.dirty);
+    for code in [Tab, Down, Enter] {
+        key(&mut app, code);
+    }
+    assert!(app.dirty);
+    assert_eq!(
+        app.doc.get("theme", "background").unwrap().as_str(),
+        Some("#282828")
+    );
+    app.key(KeyEvent::new(Char('z'), KeyModifiers::CONTROL))
+        .unwrap();
+    assert!(!app.dirty);
+    for code in [Char('1'), Enter, Down, Enter, Right, Esc] {
+        key(&mut app, code);
+    }
+    assert!(!app.dirty);
+    for code in [
+        Enter,
+        Char('a'),
+        Char('b'),
+        Char('c'),
+        Char('d'),
+        Char('e'),
+        Char('f'),
+        Enter,
+    ] {
+        key(&mut app, code);
+    }
+    assert_eq!(app.value().as_str(), Some("#abcdef"));
+}
+
+#[test]
+fn layouts_clip_and_list_edits_work() {
+    let mut app = editor();
+    for tab in 0..TABS.len() {
+        app.select(tab, 0).unwrap();
+        for (w, h) in [(1, 1), (48, 12), (80, 24), (130, 42)] {
+            app.draw(&mut Buffer::empty(Rect::new(0, 0, w, h)));
+        }
+    }
+    for code in [
+        Char('3'),
+        Enter,
+        Down,
+        Enter,
+        Char('n'),
+        Char('c'),
+        Char('p'),
+        Char('u'),
+        Enter,
+    ] {
+        key(&mut app, code);
+    }
+    assert_eq!(
+        app.value()
+            .as_array()
+            .unwrap()
+            .iter()
+            .last()
+            .unwrap()
+            .as_str(),
+        Some("cpu")
+    );
+    key(&mut app, Delete);
+    assert_eq!(app.value().as_array().unwrap().len(), 4);
+}
+
+#[test]
+fn recording_a_shortcut_preserves_the_action_and_takes_one_undo() {
+    let mut app = editor();
+    for code in [Char('5'), Enter, Down, Enter, Char('r'), Char('B')] {
+        key(&mut app, code);
+    }
+    let value = app.value();
+    let binding = value
+        .as_array()
+        .unwrap()
+        .get(0)
+        .unwrap()
+        .as_inline_table()
+        .unwrap();
+    assert_eq!(binding.get("key").unwrap().as_str(), Some("b"));
+    assert_eq!(binding.get("with").unwrap().as_str(), Some("shift"));
+    assert_eq!(binding.get("action").unwrap().as_str(), Some("NewPane"));
+    assert_eq!(app.history.len(), 1);
+}
+
+#[test]
+fn personal_copy_preserves_system_wallpaper_location() {
+    let doc = Document::read(
+        "/user/ratspace.toml".into(),
+        Some((
+            "/system/ratspace.toml".into(),
+            "theme.background_image = 'space.png'".to_string(),
+        )),
+    )
+    .unwrap();
+    assert_eq!(
+        doc.get("theme", "background_image").unwrap().as_str(),
+        Some("/system/space.png")
+    );
+}
+
+#[test]
+fn preview_clicks_open_the_corresponding_settings() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let mut app = editor();
+    for section in ["theme", "compositor.style", "spacebar.tabs", "theme.normal"] {
+        app.draw(&mut Buffer::empty(Rect::new(0, 0, 110, 34)));
+        let (r, _) = app
+            .hits
+            .iter()
+            .find(|(_, hit)| matches!(hit,Target::Section(name) if *name==section))
+            .unwrap();
+        app.mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: r.x,
+            row: r.y,
+            modifiers: KeyModifiers::NONE,
+        })
+        .unwrap();
+        assert_eq!(app.section(), section);
+        assert!(app.focus == Focus::Fields);
+    }
+    assert!(!app.dirty);
+}
+
+#[test]
+fn editing_a_commented_shortcut_keeps_its_comment_and_neighbors() {
+    let mut app = editor();
+    let source = "[bindings.multiplexer]\nkeys = [\n  # primary\n  { key = 'n', action = 'NewPane' },\n  { key = 'q', action = 'ClosePane' },\n]\n";
+    app.doc.draft = source.parse().unwrap();
+    for code in [Char('5'), Enter, Down, Enter, Enter] {
+        key(&mut app, code);
+    }
+    let edit = app.edit.as_mut().unwrap();
+    edit.insert("{ key = 'b', action = 'NewPane' }");
+    key(&mut app, Enter);
+    assert_eq!(app.doc.draft.to_string(), source.replace("'n'", "'b'"));
+}
+
+#[test]
+fn saves_follow_personal_dotfile_symlinks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("ratspace.toml");
+    let target = tmp.path().join("dotfiles.toml");
+    fs::write(&target, "# dotfiles\n").unwrap();
+    std::os::unix::fs::symlink(&target, &path).unwrap();
+    let mut doc = Document::read(
+        path.clone(),
+        Some((path.clone(), fs::read_to_string(&target).unwrap())),
+    )
+    .unwrap();
+    set(&mut doc.draft, "font", "size", Some(Value::from(20))).unwrap();
+    doc.save().unwrap();
+    assert!(path.is_symlink());
+    assert!(fs::read_to_string(target).unwrap().contains("size = 20"));
+}

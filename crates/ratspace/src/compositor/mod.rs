@@ -1,4 +1,5 @@
 pub(crate) use renderer::toast::NotificationPreview;
+pub(crate) use renderer::validate_settings;
 mod animation;
 mod input;
 mod palette;

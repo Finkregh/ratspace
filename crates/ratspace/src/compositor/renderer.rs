@@ -254,6 +254,16 @@ struct StatusWidth {
     columns: u16,
 }
 
+pub(crate) fn validate_settings(config: &crate::config::Config) -> Result<()> {
+    super::input::Bindings::resolve(&config.bindings)?;
+    super::pane_style::PaneStyle::new(&config.compositor.style)?;
+    Palette::new(&config.theme)?;
+    UiPalette::new(&config.theme)?;
+    BarPalette::new(&config.theme.bar)?;
+    crate::output::wallpaper::Wallpaper::new(&config.theme).load()?;
+    Ok(())
+}
+
 impl BarPalette {
     fn new(colors: &UiThemeConfig) -> Result<Self> {
         Ok(Self {

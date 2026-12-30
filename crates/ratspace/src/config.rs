@@ -7,6 +7,7 @@ use crate::multiplexer::MultiplexerAction;
 mod animations;
 mod components;
 pub(crate) use components::{Components, Placement, RemoteRead, registered_id};
+pub(crate) mod editor;
 mod load;
 mod notifications;
 pub(crate) use notifications::{Corner, NotificationConfig};
