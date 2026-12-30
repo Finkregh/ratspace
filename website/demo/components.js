@@ -149,7 +149,8 @@ pane('clipboard', 'test', state => {
 
 let decision
 pane('notifications', 'list', state => {
-  if (state === 'list') return [['Enter', 'Review request', 'review'], ['ArrowDown', 'Discord message', 'selected'], ['f', 'Filter', 'filter'], ['s', 'Settings', 'settings']]
+  if (state === 'quiet') return [['m', 'Unmute', 'list']]
+  if (state === 'list') return [['m', 'Mute', 'quiet'], ['Enter', 'Review request', 'review'], ['ArrowDown', 'Discord message', 'selected'], ['f', 'Filter', 'filter'], ['s', 'Settings', 'settings']]
   if (state === 'filter') return [['ArrowDown', 'Needs attention', 'attention'], ['Escape', 'Cancel', 'list']]
   if (state === 'attention') return [['Enter', 'Apply', 'filtered'], ['ArrowUp', 'All notifications', 'filter'], ['Escape', 'Cancel', 'list']]
   if (state === 'filtered') return [['Escape', 'Clear filter', 'list'], ['Enter', 'Review request', 'review']]

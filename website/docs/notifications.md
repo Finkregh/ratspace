@@ -14,6 +14,8 @@ In Space, banners appear beside the source pane when possible. Otherwise they ap
 
 ## Sound
 
+Press <kbd>m</kbd> or click **Mute** to silence alerts across the session. Banners stay visible. Press <kbd>m</kbd> again to restore your sound.
+
 Open Notifications and press <kbd>s</kbd>. Select **Sound** with <kbd>↓</kbd>, then use <kbd>←</kbd> or <kbd>→</kbd> to choose a mode. Press <kbd>r</kbd> to preview and <kbd>Enter</kbd> to save.
 
 | Sound | What you hear |
@@ -36,6 +38,7 @@ Click a banner to focus its source and run the default action. Right-click to di
 | <kbd>y</kbd> / <kbd>n</kbd> | Approve or deny a request |
 | <kbd>o</kbd> / <kbd>d</kbd> | Open the source app or dismiss the message |
 | <kbd>f</kbd> | Filter by source or type |
+| <kbd>m</kbd> | Mute or unmute alerts |
 | <kbd>s</kbd> | Preview banners and sounds |
 | <kbd>Tab</kbd> | Switch between connected panes and the whole workspace |
 
@@ -47,6 +50,7 @@ Settings save to [ratspace.toml](configuration.md). Run `ratspace reload` after 
 [notifications]
 enabled = true
 sound = "space"        # space, voice, file or off
+muted = false
 sound_file = ""        # used with sound = "file"
 position = "top-right" # top-left, top-right, bottom-left or bottom-right
 timeout = 5            # seconds

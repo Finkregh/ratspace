@@ -152,6 +152,9 @@ impl Book {
             }
             if name == "notifications" {
                 assert_eq!(image.is_some(), state == "settings", "{state}: {text}");
+                if state == "quiet" {
+                    assert!(text.contains("m Unmute"), "{text}");
+                }
                 if state == "filter" {
                     assert!(
                         text.contains("From Discord") && text.contains("Needs attention"),
@@ -281,7 +284,8 @@ fn render_examples() {
             "notifications",
             17,
             &[
-                ("filter", &[Char('f')]),
+                ("quiet", &[Char('m')]),
+                ("filter", &[Char('m'), Char('f')]),
                 ("attention", &[Down]),
                 ("filtered", &[Enter]),
                 ("list", &[Esc]),

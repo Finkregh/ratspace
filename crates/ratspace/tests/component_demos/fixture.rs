@@ -218,6 +218,10 @@ fi
             if name == "processes" || name == "window-capture" {
                 snapshot["apps"] = json!([{"id":"app-1","pane":"pane-1","title":if name=="processes"{"Orbit"}else{"Ratspace · Firefox"},"app_id":"orbit","frontmost":true,"pid":pid}]);
             }
+            let mut settings = json!({
+                "enabled":true, "position":"top-right","timeout":5,
+                "width":46,"margin":12,"max_visible":3,"muted":false
+            });
             let mut notices = json!([{
                 "id":1, "revision":1, "app":"Discord", "summary":"Ada",
                 "body":"Can you review the expiry fix?", "urgent":false, "expired":false,
@@ -245,12 +249,13 @@ fi
                         json!([{"id":"pane-1","title":"Codex","data":{}},{"id":"pane-2","title":"Runner","component":"runner","data":{},"state":{"errors":"test expired failed: expected false, got true","diff":"-    now <= expiry\n+    now < expiry"}}])
                     }
                     "component.snapshot" | "workspace.snapshot" => snapshot.clone(),
-                    "notification.settings" => json!({
-                        "enabled":true, "position":"top-right","timeout":5,
-                        "width":46,"margin":12,"max_visible":3
-                    }),
+                    "notification.settings" => settings.clone(),
+                    "notification.configure" => {
+                        settings = req["params"].clone();
+                        settings.clone()
+                    }
                     "snapshot.list" => json!(["checks", "docs", "review"]),
-                    "notification.list" => notices.clone(),
+                    "notification.list" => json!({"muted":settings["muted"],"notices":notices}),
                     "notification.invoke" | "notification.dismiss" => {
                         notices = json!([]);
                         json!(true)
