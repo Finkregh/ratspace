@@ -167,7 +167,7 @@ fn record(
     };
     let mut recorder = Process::spawn(&settings.recorder, Stdio::null(), true)?;
     let start = Instant::now();
-    let mut next_level = start;
+    let mut next_level = start + Duration::from_millis(80);
     let mut peak = 0u16;
     let mut audible = false;
     let mut pcm = Vec::with_capacity(SECOND * 4);
@@ -183,21 +183,24 @@ fn record(
             );
             let begin = pcm.len() & !1;
             pcm.extend_from_slice(&chunk[..n]);
-            for pair in pcm[begin..].chunks_exact(2) {
-                peak = peak.max(i16::from_le_bytes([pair[0], pair[1]]).unsigned_abs());
+            for &pair in pcm[begin..].as_chunks::<2>().0 {
+                peak = peak.max(i16::from_le_bytes(pair).unsigned_abs());
             }
             audible |= peak > 64;
-            ensure!(pcm.len() <= LIMIT, "Recording cancelled at 90 seconds");
+            if pcm.len() >= LIMIT {
+                pcm.truncate(LIMIT);
+                stopping = true;
+                break;
+            }
         }
         // Drain the samples captured during the final wait before closing the mic.
         if stopping {
             break;
         }
         let now = Instant::now();
-        ensure!(
-            now.duration_since(start) < Duration::from_secs(90),
-            "Recording cancelled at 90 seconds"
-        );
+        if now.duration_since(start) >= Duration::from_secs(90) {
+            break;
+        }
         ensure!(
             !pcm.is_empty() || now.duration_since(start) < Duration::from_secs(4),
             "No audio from microphone. Check PipeWire"
@@ -210,7 +213,8 @@ fn record(
             next_level = now + Duration::from_millis(80);
         }
         if let Some(job) = &mut partial {
-            if let Some(text) = job.poll()? {
+            // A provider can reject an incomplete utterance. Always try the full clip.
+            if let Some(text) = job.poll().unwrap_or_else(|_| Some(String::new())) {
                 let text = clean(&text);
                 if !text.is_empty() {
                     send(Update::Partial(text));
