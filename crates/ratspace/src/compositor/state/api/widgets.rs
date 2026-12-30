@@ -1,7 +1,10 @@
 //! Spacebar sources feed typed component inputs without becoming terminal panes.
 use super::super::space::links::Endpoint;
 use super::{PaneId, RpcError, State, Value, json};
-use crate::{multiplexer::Pane, notifications::appearance::Kind};
+use crate::{
+    multiplexer::{Multiplexer, Pane},
+    notifications::appearance::Kind,
+};
 use ratspace_component::ports::{Message, Port, PortSpec, Update};
 use spacebar::Widget;
 use std::sync::Arc;
@@ -90,6 +93,21 @@ impl Widgets {
 }
 
 impl Entry {
+    // Live summaries and pinned notification counts can refer to a different
+    // inbox pane. A notification from either one would feed back into both.
+    fn inbox_summary(&self, mux: &Multiplexer) -> bool {
+        self.item.name.split('.').next() == Some("notifications")
+            || self
+                .item
+                .owner
+                .as_deref()
+                .and_then(|owner| owner.strip_prefix("pane-"))
+                .and_then(|n| n.parse().ok())
+                .and_then(PaneId::from_external)
+                .and_then(|id| mux.pane(id))
+                .is_some_and(|p| matches!(p.component_name(), Some("notifications" | "activity")))
+    }
+
     fn accepts(&self, id: PaneId, pane: &Pane) -> bool {
         pane.remote().is_none()
             && self
@@ -97,8 +115,6 @@ impl Entry {
                 .owner
                 .as_deref()
                 .is_none_or(|s| s != id.external())
-            && !(matches!(pane.component_name(), Some("notifications" | "activity"))
-                && self.item.name.split('.').next() == Some("notifications"))
     }
 
     fn payload(&self) -> Value {
@@ -178,6 +194,7 @@ impl State {
                     continue;
                 };
                 if pane.widget_sources.contains(&widget.item.name)
+                    && !(notify && widget.inbox_summary(mux))
                     && widget.send(target, pane, self.api.ports.inputs_for(target), changed)
                 {
                     if notify && changed && !notices.iter().any(|(key, _, _, _)| *key == id) {
@@ -224,8 +241,14 @@ impl State {
         id: u64,
         target: PaneId,
     ) -> Option<&'static str> {
-        let pane = self.multiplexer.as_ref()?.pane(target)?;
+        let mux = self.multiplexer.as_ref()?;
+        let pane = mux.pane(target)?;
         let widget = self.space.widgets.get(id)?;
+        if matches!(pane.component_name(), Some("notifications" | "activity"))
+            && widget.inbox_summary(mux)
+        {
+            return None;
+        }
         if !pane.is_open() || self.closing_panes.contains(&target) || !widget.accepts(target, pane)
         {
             return None;

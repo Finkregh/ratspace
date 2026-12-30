@@ -117,7 +117,19 @@ pub(super) fn rows(
             .iter()
             .find(|pane| Some(&pane.id) == notice.pane.as_ref());
         if scope == Scope::Pane && origin.is_none() {
-            continue;
+            // One shared notification can belong to several linked inboxes.
+            let from_widget = notice.app == "Ratspace"
+                && notice
+                    .summary
+                    .strip_prefix("Spacebar · ")
+                    .is_some_and(|name| {
+                        inputs
+                            .iter()
+                            .any(|i| i.id.strip_prefix("spacebar:") == Some(name))
+                    });
+            if !from_widget {
+                continue;
+            }
         }
         if !filter.include(
             Choice::Messages,

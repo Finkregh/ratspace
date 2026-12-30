@@ -259,14 +259,21 @@ impl Monitor {
             return Ok((context, rows));
         }
         let snapshot: Snapshot = serde_json::from_value(self.scope.snapshot()?)?;
-        let inputs = if self.scope == Scope::Workspace {
-            workspace::inputs()?
-        } else {
-            Vec::new()
-        };
+        let inputs =
+            if self.scope == Scope::Workspace || matches!(self.source, Source::Notifications(_)) {
+                workspace::inputs()?
+            } else {
+                Vec::new()
+            };
         self.detached = self.scope == Scope::Workspace && inputs.is_empty();
         let mut context = match self.scope {
             Scope::Workspace => "Workspace".to_owned(),
+            Scope::Pane
+                if snapshot.panes.is_empty()
+                    && inputs.iter().any(|i| i.id.starts_with("spacebar:")) =>
+            {
+                "Spacebar".into()
+            }
             Scope::Pane if snapshot.panes.len() > 1 => format!("{} panes", snapshot.panes.len()),
             Scope::Pane => {
                 let Some(pane) = snapshot.panes.first() else {
