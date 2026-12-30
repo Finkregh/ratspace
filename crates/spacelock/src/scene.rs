@@ -3,6 +3,7 @@ use font8x8::{BASIC_FONTS, UnicodeFonts};
 
 mod attractors;
 mod gpu;
+mod motion;
 #[cfg(feature = "preview")]
 mod preview;
 #[cfg(feature = "preview")]
@@ -237,6 +238,9 @@ impl Scene {
             effect
         };
         self.attractor(effect, frame.time, frame.fade);
+        if frame.fade < 1. {
+            frame.motion.wipe(self);
+        }
     }
 
     pub(super) fn draw(&mut self, frame: Frame, prompt: Prompt, position: Position) {

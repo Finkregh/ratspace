@@ -121,16 +121,24 @@ fn paint(
         let (left, top) = position.origin(dx, dy, 1);
         for (row, line) in art.iter().enumerate() {
             for (col, ch) in line.chars().enumerate().filter(|&(_, c)| c != ' ') {
+                let glyph = frame.motion.glyph(ch, col, row, width as usize, art.len());
+                if glyph.ch == ' ' {
+                    continue;
+                }
+                // Keep sub-cell idle motion from jittering the text by a whole cell.
+                let offset = |v: f32| (v * frame.motion.strength()).round() as i32;
+                let x = left + col as i32 + offset(glyph.dx);
+                let y = top + row as i32 + offset(glyph.dy);
+                if !(0..i32::from(area.width)).contains(&x) || !(0..i32::from(rows)).contains(&y) {
+                    continue;
+                }
                 let tint = scene.letter_color(
                     frame,
                     col * LOGO_WIDTH as usize / width as usize,
                     row * LOGO.len() / art.len(),
                 );
-                buf[(
-                    area.x + left as u16 + col as u16,
-                    area.y + top as u16 + row as u16,
-                )]
-                    .set_char(ch)
+                buf[(area.x + x as u16, area.y + y as u16)]
+                    .set_char(glyph.ch)
                     .set_fg(rgb(tint))
                     .set_bg(rgb(NIGHT));
             }
@@ -162,7 +170,7 @@ pub fn preview_at(animation: Animation, shader: Shader, position: Position) -> s
         let size = terminal.size()?;
         let mut scene = Scene::new(i32::from(size.width), i32::from(size.height) * 2);
         let mut show = Show::new(animation, shader);
-        let start = Instant::now();
+        let mut start = Instant::now();
         loop {
             let tick = Instant::now();
             let frame = show.frame(start.elapsed().as_secs_f32());
@@ -196,6 +204,7 @@ pub fn preview_at(animation: Animation, shader: Shader, position: Position) -> s
                 KeyCode::Char(' ') => Show::new(scene, ink),
                 _ => continue,
             };
+            start = Instant::now();
         }
     })
 }

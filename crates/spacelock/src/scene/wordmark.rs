@@ -87,8 +87,15 @@ impl Scene {
         for outline in [true, false] {
             for (row, line) in LOGO.iter().enumerate() {
                 for (col, ch) in line.chars().enumerate().filter(|&(_, c)| c != ' ') {
-                    let x = left + col as i32 * w;
-                    let y = top + row as i32 * h;
+                    let glyph = frame
+                        .motion
+                        .glyph(ch, col, row, LOGO_WIDTH as usize, LOGO.len());
+                    if glyph.ch == ' ' {
+                        continue;
+                    }
+                    let x = left + col as i32 * w + (glyph.dx * w as f32).round() as i32;
+                    let y = top + row as i32 * h + (glyph.dy * h as f32).round() as i32;
+                    let ch = glyph.ch;
                     if outline {
                         strokes(ch, w, h, |dx, dy| {
                             for (i, j) in [(0, -1), (-1, 0), (2, 0), (0, 2), (1, 1)] {
@@ -109,25 +116,27 @@ impl Scene {
             }
         }
     }
-}
 
-impl Scene {
     pub(super) fn letter_color(&self, frame: Frame, col: usize, row: usize) -> u32 {
         use super::{GOLD, ICE, Shader, mix, noise};
         if let Some(color) = self.ink(col, row) {
-            return color;
+            // Keep the dark bands of chrome and fire legible against busy backdrops.
+            let [_, r, g, b] = color.to_be_bytes();
+            let luma = (3. * f32::from(r) + 6. * f32::from(g) + f32::from(b)) / 10.;
+            return mix(color, 0xffffffff, (150. - luma) / (255. - luma).max(1.));
         }
         // Sample only the occupied ASCII cells when there is no Vulkan device.
         let (x, y, t) = (col as f32, row as f32, frame.time);
         let wave = |phase: f32| 0.5 + 0.5 * phase.sin();
         let glint = wave(x * 0.18 + y * 0.25 - t * 1.3);
-        let sparkle = wave(noise((col + 45 * row) as u32) * 32. + t * 3.).powi(10);
+        let sparkle =
+            || wave(noise((col + LOGO_WIDTH as usize * row) as u32) * 32. + t * 3.).powi(10);
         let tint = match frame.ink {
             Shader::Moonlight => mix(0xff82aaff, 0xffffffff, glint),
             Shader::Stardust => mix(0xffb69ceb, ICE, glint),
             Shader::Solar | Shader::Random => mix(GOLD, 0xffffefb8, glint),
             Shader::Gold => mix(0xffff9a43, 0xffffee88, glint),
-            Shader::Glitter => mix(GOLD, 0xffffffff, sparkle),
+            Shader::Glitter => mix(GOLD, 0xffffffff, sparkle()),
             Shader::Sheen => mix(0xff81c4ff, 0xffffffff, glint.powi(6)),
             Shader::Pulse => mix(0xffff89cb, ICE, wave((x - 22.).abs() * 0.32 - 2. * t)),
             Shader::Scanline => mix(0xff59debc, 0xffffffff, wave(y * 2. - t * 3.).powi(5)),

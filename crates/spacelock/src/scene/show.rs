@@ -1,4 +1,6 @@
 //! The same program and scene order drive all screens and the terminal preview.
+use super::motion::Motion;
+
 macro_rules! choices {
     ($name:ident, $($variant:ident),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, Default, serde::Deserialize, PartialEq, Eq)]
@@ -98,6 +100,7 @@ impl Animation {
 pub(crate) struct Show {
     scenes: Vec<Animation>,
     inks: Vec<Shader>,
+    seed: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -108,11 +111,13 @@ pub(crate) struct Frame {
     pub elapsed: f32,
     pub fade: f32,
     pub ink_fade: f32,
+    pub(super) motion: Motion,
 }
 
 impl Show {
     pub fn new(animation: Animation, shader: Shader) -> Self {
         Self {
+            seed: Motion::seed(),
             scenes: Animation::playlist(&[animation]),
             inks: Shader::playlist(&[shader]),
         }
@@ -120,6 +125,7 @@ impl Show {
 
     pub fn configured(config: &crate::Config) -> Self {
         Self {
+            seed: Motion::seed(),
             scenes: Animation::playlist(&config.animation),
             inks: Shader::playlist(&config.shader),
         }
@@ -130,7 +136,13 @@ impl Show {
         let index = (time / HOLD) as usize;
         let elapsed = time % HOLD;
         let rotate = self.scenes.len() > 1;
-        let phase = (elapsed.min(HOLD - elapsed) / 1.2).clamp(0., 1.);
+        let cycling = rotate || self.inks.len() > 1;
+        let distance = if cycling {
+            elapsed.min(HOLD - elapsed)
+        } else {
+            time
+        };
+        let phase = (distance / 1.45).clamp(0., 1.);
         let transition = phase * phase * (3. - 2. * phase);
         Frame {
             scene: self.scenes[index % self.scenes.len()],
@@ -138,11 +150,14 @@ impl Show {
             time,
             elapsed: if rotate { elapsed } else { time },
             fade: if rotate { transition } else { 1. },
-            ink_fade: if rotate || self.inks.len() > 1 {
-                transition
-            } else {
-                1.
-            },
+            ink_fade: transition,
+            motion: Motion::new(
+                self.seed,
+                if cycling { index } else { 0 },
+                time,
+                elapsed < HOLD / 2.,
+                1. - transition,
+            ),
         }
     }
 }
