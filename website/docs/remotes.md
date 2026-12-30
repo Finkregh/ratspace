@@ -145,7 +145,7 @@ You can also [send or receive files from the CLI](api.md#transfer-files).
 
 ### Paste a screenshot
 
-Copy an image, focus a remote terminal running Codex and press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd>. Ratspace pastes a path Codex can read on that host. Review your prompt before pressing <kbd>Enter</kbd>.
+Copy an image and press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> in a remote terminal. Ratspace saves it on the remote host and pastes the path. This works with any program that accepts a file path.
 
 Images up to 16 MiB work without clipboard sharing. For PNGs copied **outside** a nested Ratspace window, install `wl-paste` on Wayland or `xclip` on X11.
 
