@@ -4985,3 +4985,47 @@ fn nested_png_clipboard_is_lazy_and_tracks_selection_changes() {
         child.wait().unwrap();
     }
 }
+
+#[test]
+fn voice_edits_in_a_real_tty_and_returns_to_review_without_publishing() {
+    let home = Home::new();
+    let script = home.0.path().join("editor.sh");
+    std::fs::write(
+        &script,
+        r#"
+        test -t 0 && test -t 1 && test "$1" = --flag || exit 1
+        printf "Editing %s" "$(cat "$2")"
+        read -r line
+        printf '%s' "$line" > "$2"
+    "#,
+    )
+    .unwrap();
+    home.config(&format!(
+        "env.EDITOR = \"sh '{}' --flag\"",
+        script.display()
+    ));
+    let peer = Viewer::attach(&home.run(&["open", "work"]));
+    home.run(&["component", "run", "voice", "--pane", "pane-1"]);
+    let key = |k| home.run(&["send", "-b", "pane-2", "--key", k]);
+    let shows = |s: &str| {
+        home.run(&["component", "inspect", "pane-2"])["text"]
+            .as_str()
+            .unwrap()
+            .contains(s)
+    };
+    for k in ["e", "x", "Enter", "a", "v"] {
+        key(k);
+    }
+    until(|| shows("Editing x"));
+    home.run(&["pane", "focus", "pane-2"]);
+    for code in [54, 28, 36] {
+        // c, t, Enter
+        peer.key(code, true);
+        peer.key(code, false);
+    }
+    until(|| shows("Review") && shows("ct"));
+    let state = || home.run(&["component", "ports", "pane-2"])["state"].clone();
+    assert!(state()["text"].is_null());
+    key("Enter");
+    until(|| state()["text"] == "ct");
+}

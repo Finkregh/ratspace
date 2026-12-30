@@ -1,7 +1,7 @@
 //! A temporary foreground PTY. The pane keeps its original shell, identity and streams.
 use super::{Pane, PaneHost, PaneId, PtySession, Terminal};
 use crate::terminal::pty::{CommandSpec, OutputPoll};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use std::{
     env,
     fs::{File, Permissions},
@@ -30,24 +30,8 @@ impl Pane {
         if self.editor.is_some() {
             return Ok(());
         }
-        let command = ["EDITOR", "VISUAL"]
-            .into_iter()
-            .find_map(|name| {
-                host.environment
-                    .get(name)
-                    .cloned()
-                    .or_else(|| env::var(name).ok())
-                    .filter(|value| !value.trim().is_empty())
-            })
-            .or_else(|| {
-                ["vi", "vim", "nvim", "nano", "hx", "helix"]
-                    .into_iter()
-                    .find(|name| PtySession::resolve_program(name.as_ref()).is_some())
-                    .map(str::to_owned)
-            })
-            .context("set EDITOR to an installed terminal editor")?;
-        let mut argv = shell_words::split(&command).context("parse editor command")?;
-        ensure!(!argv.is_empty(), "missing editor command");
+        let mut argv =
+            crate::terminal::pty::editor_command(|name| host.environment.get(name).cloned())?;
         // Keep editor backups and swap files private too.
         let directory = tempfile::Builder::new()
             .prefix("ratspace-")

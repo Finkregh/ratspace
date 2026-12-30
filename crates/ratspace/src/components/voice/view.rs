@@ -7,6 +7,10 @@ const GOLD: Color = Color::Rgb(246, 196, 83);
 
 impl Voice {
     pub(super) fn draw(&mut self, buf: &mut Buffer) {
+        if let Some(editor) = &self.editor {
+            editor.render(buf);
+            return;
+        }
         let area = buf.area;
         buf.set_style(area, Style::default().bg(PANEL).fg(TEXT));
         let area = area.inner(Margin::new(u16::from(area.width > 8), 0));
@@ -37,7 +41,8 @@ impl Voice {
             Mode::Ready if editing => "Enter keep   Esc undo",
             Mode::Ready if needs_setup => "d setup   m mic   ? help",
             Mode::Ready if self.draft.text.is_empty() => "Space record   m mic   ? help",
-            Mode::Ready if area.width < 42 => "Space rec   Enter send   ?",
+            Mode::Ready if area.width < 26 => "Enter send  ? help",
+            Mode::Ready if area.width < 45 => "Space rec   Enter send   ?",
             Mode::Ready => "Space record   e edit   Enter publish   ? help",
             Mode::Recording => "Space stop   Esc discard",
             Mode::Transcribing | Mode::Reading => "Esc cancel",
@@ -88,14 +93,23 @@ impl Voice {
         }
         Line::from(heading).render(title, buf);
         if !options.is_empty() {
-            let mut toggles = vec![if self.auto_publish {
-                "Auto-publish on".fg(GOLD).bold()
-            } else {
-                "a Auto-publish off".fg(MUTED)
-            }];
+            let mut toggles = Vec::new();
             if self.signals {
-                toggles.insert(0, "Linked recording on  ".fg(GOLD).bold());
-            } else if self.settings.uses_pipewire() {
+                let linked = if options.width < 31 {
+                    "Linked  "
+                } else {
+                    "Linked recording on  "
+                };
+                toggles.push(linked.fg(GOLD).bold());
+            }
+            let compact = options.width < if self.signals { 40 } else { 18 };
+            toggles.push(match (self.auto_publish, compact) {
+                (true, true) => "Auto on".fg(GOLD).bold(),
+                (true, false) => "Auto-publish on".fg(GOLD).bold(),
+                (false, true) => "a Auto off".fg(MUTED),
+                (false, false) => "a Auto-publish off".fg(MUTED),
+            });
+            if !self.signals && self.settings.uses_pipewire() {
                 toggles.push(format!("   {}", self.check.label(&self.settings.device)).fg(MUTED));
             }
             Line::from(toggles).render(options, buf);
@@ -237,6 +251,7 @@ impl Voice {
                     key("Enter", "Publish the reviewed draft"),
                     key("a", "Auto-publish finished recordings"),
                     key("e", "Edit the draft here"),
+                    key("v", "Open the draft in $EDITOR"),
                     key("m", "Choose a microphone"),
                     key("d", "Check setup or download a model"),
                     key("b", "Switch Whisper / Vosk"),

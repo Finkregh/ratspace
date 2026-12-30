@@ -140,6 +140,7 @@ impl State {
                         | "picker"
                         | "clipboard"
                         | "emoji"
+                        | "voice"
                 )
             )
         {

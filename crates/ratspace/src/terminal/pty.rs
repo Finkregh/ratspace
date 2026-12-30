@@ -72,6 +72,27 @@ impl CommandSpec {
     }
 }
 
+/// Resolve terminal editors the same way for scrollback and component drafts.
+pub(crate) fn editor_command(overrides: impl Fn(&str) -> Option<String>) -> Result<Vec<String>> {
+    let command = ["EDITOR", "VISUAL"]
+        .into_iter()
+        .find_map(|name| {
+            overrides(name)
+                .or_else(|| env::var(name).ok())
+                .filter(|v| !v.trim().is_empty())
+        })
+        .or_else(|| {
+            ["vi", "vim", "nvim", "nano", "hx", "helix"]
+                .into_iter()
+                .find(|name| PtySession::resolve_program(name.as_ref()).is_some())
+                .map(str::to_owned)
+        })
+        .context("Set EDITOR to an installed terminal editor")?;
+    let argv = shell_words::split(&command).context("Cannot parse the editor command")?;
+    anyhow::ensure!(!argv.is_empty(), "Missing editor command");
+    Ok(argv)
+}
+
 impl PtySession {
     pub fn process_id(&self) -> Option<u32> {
         self.child.child.process_id()

@@ -1,6 +1,7 @@
 //! Publishing commits the draft. Only live samples use the partial stream.
 //! A signal can control the microphone only after this pane opts in.
 mod draft;
+mod editor;
 mod setup;
 mod view;
 
@@ -21,6 +22,8 @@ const PARTIAL: Port<String> = Port::stream("partial");
 enum Local {
     Audio(u64, Update),
     Checked(setup::Check),
+    EditorOutput(Vec<u8>),
+    EditorClosed(bool),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -49,6 +52,8 @@ struct Voice {
     wave: Wave,
     partial: String,
     draft: Draft,
+    editor: Option<Box<editor::Editor>>,
+    size: (u16, u16),
     language: usize,
     signals: bool,
     source: Option<String>,
@@ -74,6 +79,8 @@ pub(super) fn run() -> Result<()> {
             wave: Wave::default(),
             partial: String::new(),
             draft: Draft::default(),
+            editor: None,
+            size: (80, 24),
             language: 0,
             signals: false,
             source: None,
@@ -184,6 +191,20 @@ impl Voice {
 
     fn update(&mut self, event: Local) -> bool {
         let (generation, event) = match event {
+            Local::EditorOutput(bytes) => {
+                if let Some(editor) = &mut self.editor
+                    && let Err(e) = editor.output(&bytes)
+                {
+                    self.error(e);
+                }
+                return true;
+            }
+            Local::EditorClosed(success) => {
+                if let Err(e) = self.finish_edit(success) {
+                    self.error(e);
+                }
+                return true;
+            }
             Local::Checked(check) => {
                 self.checked(check);
                 return true;
@@ -319,7 +340,11 @@ impl Voice {
     }
 
     fn handle(&mut self, event: Event) -> Result<bool> {
-        if let Event::Resize(..) = event {
+        if let Event::Resize(w, h) = event {
+            self.size = (w.max(1), h.max(1));
+            if let Some(editor) = &mut self.editor {
+                editor.resize(self.size)?;
+            }
             if !self.initialized {
                 self.initialized = true;
                 self.session(None, None)?;
@@ -335,6 +360,9 @@ impl Voice {
         {
             self.disarm();
             return Ok(true);
+        }
+        if let Some(editor) = &mut self.editor {
+            return editor.input(event);
         }
         if self.mode == Mode::Ready && self.draft.editing() {
             return Ok(self.draft.edit(event));
@@ -422,6 +450,10 @@ impl Voice {
             }
             (Mode::Ready, KeyCode::PageUp) => self.page = self.page.saturating_sub(1),
             (Mode::Ready, KeyCode::PageDown) => self.page = self.page.saturating_add(1),
+            (Mode::Ready, KeyCode::Char('v')) => {
+                self.disarm();
+                self.editor = Some(Box::new(editor::Editor::open(self)?));
+            }
             (Mode::Ready, KeyCode::Char('e')) => {
                 self.note.clear();
                 self.draft.begin();
@@ -483,7 +515,7 @@ impl Component for Voice {
     }
 
     fn message(&mut self, msg: &PortMessage) -> bool {
-        if !self.signals || self.draft.editing() {
+        if !self.signals || self.draft.editing() || self.editor.is_some() {
             return false;
         }
         if RECORD.read(msg).ok().flatten().is_some() && self.mode == Mode::Ready {
