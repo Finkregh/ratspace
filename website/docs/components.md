@@ -15,14 +15,16 @@ In a Git project, connect **Explorer → Diff**. Select a modified file in Explo
 
 Press <kbd>Super</kbd>+<kbd>C</kbd> to open the picker over your workspace. Browse with the arrows or search with <kbd>/</kbd>.
 
-Press <kbd>Enter</kbd> or click to open a pane. Hold <kbd>Shift</kbd> while choosing to open a floating popup. Both stay connected to the original pane.
+Press <kbd>Enter</kbd> to open a pane or <kbd>Shift</kbd>+<kbd>Enter</kbd> for a popup. To run independently of the current pane, press <kbd>Space</kbd> to clear **Link pane** before opening.
+
+In components that support it, press <kbd>c</kbd> to collapse the pane to a live summary and <kbd>e</kbd> to expand it.
 
 </section>
 <section>
 
 ## Connect panes
 
-In Space (<kbd>Super</kbd>+<kbd>Space</kbd>), drag **⊕** from sender to receiver. Drag from an unconnected local pane to empty Space to choose a component. A yellow marker follows each update. Click **⊖**, then a new pane to reconnect or empty space to disconnect.
+In Space (<kbd>Super</kbd>+<kbd>Space</kbd>), drag **⊕** from sender to receiver. Drag from an unconnected local pane or a [Spacebar widget](#connect-spacebar) to empty Space to choose a component. A yellow marker follows each update. Click **⊖**, then a new pane to reconnect or empty space to disconnect.
 
 From a focused pane, press <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>. Use the arrows or <kbd>j</kbd>/<kbd>k</kbd> to select a connection. Press <kbd>Enter</kbd> to connect **⊕**, <kbd>Delete</kbd> to disconnect **⊖** or <kbd>Esc</kbd> to cancel.
 
@@ -130,6 +132,8 @@ Try `**/*.rs !**/generated/**` to watch Rust files outside generated directories
 ### Runner
 
 With Watcher focused, open Runner. Type `cargo test` or choose a preset with <kbd>Tab</kbd>. Press <kbd>Enter</kbd> to run once.
+
+Press <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line. Click a live input to insert its variable, such as `$RATSPACE_PERCENT` from the battery widget.
 
 To run on each matching save, press <kbd>Ctrl</kbd>+<kbd>A</kbd> while editing or <kbd>a</kbd> after a run. Press <kbd>Esc</kbd> to stop the command and turn off auto-run.
 
