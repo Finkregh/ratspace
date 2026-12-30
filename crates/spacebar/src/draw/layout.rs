@@ -12,6 +12,20 @@ fn width(items: &[Item], gap: u16) -> usize {
 }
 
 fn fit(mut items: Vec<Item>, room: u16, gap: u16) -> Vec<Run> {
+    // Give live components room before clipping their results mid-word.
+    // Approvals and blocked tasks keep their priority over ordinary readings.
+    if let Some(i) = items
+        .iter()
+        .position(|item| item.key == "activity" && !item.urgent)
+        && i + 1 < items.len()
+    {
+        let excess = width(&items, gap).saturating_sub(usize::from(room));
+        let activity = &mut items[i];
+        let current = activity.text.width().min(usize::from(activity.limit));
+        activity.limit = activity
+            .limit
+            .min(current.saturating_sub(excess).max(12) as u16);
+    }
     // Drop single-pane miniatures first, then scroll to the selected tab.
     for limit in [1, usize::MAX] {
         if width(&items, gap) <= room.into() {

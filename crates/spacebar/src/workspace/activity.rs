@@ -48,7 +48,13 @@ pub fn task_label<'a>(
                 title
             };
             let (program, task) = title.split_once(" · ")?;
-            let task = task.trim();
+            // A captured Codex footer can include padding and the next TUI column.
+            let task = if program.eq_ignore_ascii_case("codex") {
+                task.split_once("    │").map_or(task, |(title, _)| title)
+            } else {
+                task
+            }
+            .trim();
             (program.eq_ignore_ascii_case(app)
                 && !task.is_empty()
                 && !task.starts_with(['~', '/'])
@@ -119,12 +125,17 @@ impl Activity {
         if rank <= self.rank {
             return;
         }
-        let mut line = String::new();
+        let mut line = String::with_capacity(label.len().min(512));
         if let Some(percent) = progress {
-            line.push_str(&format!("{percent}%  "));
+            line.push_str(&format!("{percent}%"));
+        }
+        for word in label.split_whitespace() {
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
         }
         let remote = &pane["remote"];
-        line.push_str(label);
         let tone = if rank >= Priority::Blocked {
             Tone::Accent
         } else {

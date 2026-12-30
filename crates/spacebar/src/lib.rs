@@ -81,6 +81,8 @@ struct Item {
     key: String,
     value: Value,
     text: String,
+    // Display only. Connections and hover previews keep the original summary.
+    brief: Option<Box<str>>,
     tone: Tone,
     selected: bool,
     tiles: Vec<Tile>,
@@ -100,6 +102,7 @@ impl Item {
         Self {
             key: String::new(),
             value: Value::Null,
+            brief: None,
             text: text
                 .as_ref()
                 .chars()
@@ -206,6 +209,9 @@ impl Model {
             .filter(|item| !item.text.is_empty())
             .cloned()
             .map(|mut item| {
+                if let Some(brief) = item.brief.take() {
+                    item.text = brief.into_string();
+                }
                 if !self.panel.output.is_empty()
                     && !item.selected
                     && item.marker.is_none()

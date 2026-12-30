@@ -151,6 +151,30 @@ pub fn component(name: &str) -> Action {
     Action::Api("component.open", json!({"component":name, "popup":true}))
 }
 
+fn brief_summary(name: &str, summary: &str) -> Option<Box<str>> {
+    let (state, detail) = summary.split_once(" · ")?;
+    let label = match (name, state, detail) {
+        ("watcher", "Watching", count) => {
+            let count = count.strip_suffix(" recent")?.parse::<usize>().ok()?;
+            return Some(format!("Watch {count}").into_boxed_str());
+        }
+        ("watcher", "Watcher", "idle") => "Watch idle",
+        ("runner", "Runner", result) => match result.split(" · ").next()? {
+            "Exit 0" => "Run ✓",
+            "failed" => "Run failed",
+            "running" => "Running",
+            "Cancelled" => "Cancelled",
+            "idle" => "Run idle",
+            _ => return None,
+        },
+        ("window-capture", "Captured", _) => "Capture ✓",
+        ("window-capture", "Auto", _) => "Auto capture",
+        ("window-capture", "Waiting", _) => "Capture…",
+        _ => return None,
+    };
+    Some(label.into())
+}
+
 /// Only locally configured names can launch a program. Live labels always
 /// reference the exact pane, even when supplied by an imported component.
 fn summaries(panes: &[Value], config: &Settings) -> HashMap<String, Vec<Item>> {
@@ -177,6 +201,7 @@ fn summaries(panes: &[Value], config: &Settings) -> HashMap<String, Vec<Item>> {
             _ => continue,
         };
         let mut item = Item::new(summary, Tone::Normal).click(action("component.popup", id));
+        item.brief = brief_summary(name, summary);
         if remote.is_object() {
             item.tone = remote_color(remote).map_or(Tone::Muted, Tone::Color);
         }
@@ -665,12 +690,12 @@ mod tests {
     fn stale_results_do_not_hide_progress_or_replay_alerts() {
         let mut v = json!({"panes":[
             {"id":"p","statuses":[{"state":"error","message":"Old error"},
-                {"state":"working","title":"Index files","progress":42}]},
+                {"state":"working","title":"  Index  \t files  ","progress":42}]},
             {"id":"q","remote":{"target":"server:work","connected":false},
                 "approval":{"question":"Run tests?"}}
         ]});
         let w = Workspace::from_snapshot(&v, &Settings::default());
-        assert_eq!(w.modules["activity"][0].text, "42%  Index files");
+        assert_eq!(w.modules["activity"][0].text, "42% Index files");
         assert_eq!(w.modules["attention"][0].text, "! 1");
         v["panes"][0]["statuses"][1]["state"] = json!("done");
         let w = Workspace::from_snapshot(&v, &Settings::default());

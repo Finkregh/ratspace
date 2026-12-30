@@ -445,6 +445,60 @@ impl Painter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn busy_workspace_keeps_live_actions_and_full_widget_outputs() {
+        let cfg = Settings::default();
+        let mut model = Model::default();
+        model.update(crate::Update::Workspace(serde_json::json!({
+            "session": "main",
+            "tabs": [
+                {"id":"tab-1","number":"1","panes":["a"]},
+                {"id":"tab-2","number":"2","panes":["b","c"],"focused":true},
+                {"id":"tab-3","number":"3","panes":["d","e"]},
+                {"id":"tab-8","number":"8","panes":[]}
+            ],
+            "panes":[
+                {"id":"a","title":"host:work · Codex · Ratspace development           │  changes video",
+                 "remote":{"target":"host:work","planet":"◉"},"statuses":[{"app":"codex","state":"working"}]},
+                {"id":"b","component":"costs","compact":"≈ $3801.90"},
+                {"id":"c","component":"watcher","compact":"Watching · 2 recent"},
+                {"id":"d","component":"runner","compact":"Runner · Exit 0 · 0.17s"},
+                {"id":"e","component":"window-capture","compact":"Captured · Documentation — Browser"}
+            ]
+        })), &cfg);
+        let full = layout(210, 2, &cfg, &model);
+        let labels: Vec<_> = full.iter().take(7).map(|r| r.item.text.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "main",
+                "◉ host:work",
+                "Ratspace development",
+                "≈ $3801.90",
+                "Watch 2",
+                "Run ✓",
+                "Capture ✓"
+            ]
+        );
+        let narrow = layout(162, 2, &cfg, &model);
+        assert!(narrow[2].item.text.ends_with('…'));
+        assert!(
+            matches!(narrow[2].item.preview.as_deref(), Some(crate::preview::Preview::Detail(_, title)) if title == "Ratspace development")
+        );
+        assert_eq!(narrow[6].item.text, "Capture ✓");
+        assert!(
+            matches!(&narrow[6].item.action, Action::Api("component.popup", params) if params["id"] == "e")
+        );
+        assert!(
+            matches!(narrow[6].item.preview.as_deref(), Some(crate::preview::Preview::Detail(_, title)) if title == "Captured · Documentation — Browser")
+        );
+        let outputs = model.outputs(&cfg, None);
+        let runner = outputs.iter().find(|w| w.name == "live.d").unwrap();
+        assert_eq!(runner.text, "Runner · Exit 0 · 0.17s");
+        assert_eq!(runner.value, runner.text);
+    }
+
     #[test]
     fn background_output_marks_only_the_inactive_tab_without_shifting_labels() {
         let cfg = Settings::default();
