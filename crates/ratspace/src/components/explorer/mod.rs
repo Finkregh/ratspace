@@ -5,11 +5,23 @@ mod view;
 use super::{PANEL, automation};
 use project::{Entry, Project};
 use ratspace_component::prelude::*;
-use std::{path::Path, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 // Keep the pressed row stable while the pointer crosses the tree. A drop
 // must never copy the last row the pointer happened to pass over.
 const DRAG_FILE: Port<serde_json::Value> = Port::state("drag-file");
+
+// Remote viewers ask the host to open this selection, never a path supplied by the viewer.
+pub(crate) const DIRECTORY: Port<String> = Port::state("directory");
+
+pub(crate) fn terminal_key(key: &KeyEvent) -> bool {
+    key.code == KeyCode::Char('t')
+        && key.modifiers.is_empty()
+        && key.kind == crossterm::event::KeyEventKind::Press
+}
 
 const MUTED: Color = Color::Rgb(142, 158, 181);
 const TEXT: Color = Color::Rgb(213, 223, 236);
@@ -47,7 +59,9 @@ struct Explorer {
     list: Ratcn<Tree, Message>,
     theme: Theme,
     rows: usize,
-    published: Option<Option<std::path::PathBuf>>,
+    published: Option<Option<PathBuf>>,
+    published_directory: Option<PathBuf>,
+    embedded: bool,
 }
 
 pub(crate) fn run() -> anyhow::Result<()> {
@@ -91,6 +105,8 @@ impl Explorer {
             document: None,
             rows: 1,
             published: None,
+            published_directory: None,
+            embedded: false,
             theme,
         };
         explorer.rebuild();
@@ -207,6 +223,24 @@ impl Explorer {
         }
     }
 
+    fn selected_directory(&self) -> PathBuf {
+        if let Some(doc) = &self.document {
+            return doc
+                .selected()
+                .and_then(Path::parent)
+                .unwrap_or(&self.project.cwd)
+                .to_owned();
+        }
+        let Some(entry) = self.tree.entries.get(self.tree.cursor) else {
+            return self.project.cwd.clone();
+        };
+        let mut path = self.project.root.join(&entry.path);
+        if !entry.directory {
+            path.pop();
+        }
+        path
+    }
+
     fn follow_source(&mut self) -> bool {
         let Ok(inputs) = workspace::inputs() else {
             return false;
@@ -226,7 +260,10 @@ impl Explorer {
         project.changed_only = self.project.changed_only && project.git;
         project.recent = self.project.recent;
         // A preview and the retained list both refer to entries in the old directory.
-        *self = Self::new(project);
+        *self = Self {
+            embedded: self.embedded,
+            ..Self::new(project)
+        };
         true
     }
 
@@ -328,6 +365,7 @@ impl Component for Explorer {
             .input(super::SCREENSHOT)
             .input(super::DIFF)
             .output(super::FILE)
+            .output(DIRECTORY)
             .output(DRAG_FILE)
             .output(super::REFRESH)
     }
@@ -344,6 +382,16 @@ impl Component for Explorer {
                 .filter(|e| !e.directory)
                 .map(|e| self.project.root.join(&e.path))
         };
+        if !self.embedded {
+            let directory = self.selected_directory();
+            if self.published_directory.as_ref() != Some(&directory)
+                && DIRECTORY
+                    .send(&directory.to_str().unwrap_or_default().to_owned())
+                    .is_ok()
+            {
+                self.published_directory = Some(directory);
+            }
+        }
         if self.published.as_ref() != Some(&selected) {
             let path = selected.as_deref().and_then(Path::to_str);
             if super::FILE
@@ -416,6 +464,20 @@ impl Component for Explorer {
                 None
             };
             let _ = DRAG_FILE.send(&serde_json::json!({"row":mouse.row,"path":path}));
+        }
+        if let Event::Key(key) = &event
+            && !self.embedded
+            && terminal_key(key)
+        {
+            let directory = self.selected_directory();
+            let result = directory
+                .to_str()
+                .ok_or_else(|| std::io::Error::other("Directory name is not valid UTF-8"))
+                .and_then(|cwd| workspace::call("pane.spawn", &serde_json::json!({"cwd": cwd})));
+            if let Err(error) = result {
+                automation::status("Explorer", "error", &error.to_string());
+            }
+            return false;
         }
         if super::output::shortcut(&event, &["file"]) {
             return true;

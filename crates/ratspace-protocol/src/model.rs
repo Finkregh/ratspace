@@ -70,6 +70,11 @@ pub enum ComponentRequest {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         home: bool,
     },
+    /// The host resolves the selection. The viewer cannot supply a path.
+    SpawnExplorer {
+        token: u64,
+        tab: String,
+    },
 }
 
 impl ComponentRequest {
@@ -80,6 +85,9 @@ impl ComponentRequest {
             if *home {
                 required |= crate::SPAWN_HOME;
             }
+        }
+        if matches!(self, Self::SpawnExplorer { .. }) {
+            required |= crate::SPAWN | crate::SPAWN_EXPLORER;
         }
         caps & required == required
     }
@@ -109,5 +117,18 @@ fn home_spawn_requires_host_support_and_existing_spawn_permissions() {
     assert!(spawn(true).supported_by(CAPABILITIES));
     for required in [COMPONENTS, INPUT, SPAWN, SPAWN_HOME] {
         assert!(!spawn(true).supported_by(CAPABILITIES & !required));
+    }
+}
+
+#[test]
+fn explorer_spawn_requires_host_support_and_existing_spawn_permissions() {
+    use crate::{CAPABILITIES, COMPONENTS, INPUT, SPAWN, SPAWN_EXPLORER};
+    let request = ComponentRequest::SpawnExplorer {
+        token: 1,
+        tab: "tab-1".into(),
+    };
+    assert!(request.supported_by(CAPABILITIES));
+    for required in [COMPONENTS, INPUT, SPAWN, SPAWN_EXPLORER] {
+        assert!(!request.supported_by(CAPABILITIES & !required));
     }
 }

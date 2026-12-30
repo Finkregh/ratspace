@@ -7,6 +7,7 @@ mod saved;
 mod snapshot;
 mod spawn;
 mod suspend;
+pub(super) use spawn::ShellDirectory;
 pub(super) use suspend::SuspendClock;
 
 use super::{Kind, PaneId, State, Value, json};

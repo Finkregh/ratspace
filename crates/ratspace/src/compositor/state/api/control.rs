@@ -330,10 +330,14 @@ impl State {
                             return Err(RpcError::invalid("remote input unavailable"));
                         }
                     }
-                    if let Some(k) = key
-                        && !r.send(Event::Key(k))
-                    {
-                        return Err(RpcError::invalid("remote input unavailable"));
+                    if let Some(k) = key {
+                        if pane.component_name() == Some("explorer")
+                            && crate::components::explorer::terminal_key(&k)
+                        {
+                            self.open_imported_explorer_shell(id)?;
+                        } else if !r.send(Event::Key(k)) {
+                            return Err(RpcError::invalid("remote input unavailable"));
+                        }
                     }
                     self.output_pulse(source, id);
                 } else if let Some(terminal) = pane.terminal() {

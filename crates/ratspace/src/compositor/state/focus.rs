@@ -147,6 +147,20 @@ impl State {
             self.fold_component(id, true)?;
             return Ok(None);
         }
+        if pane.remote().is_some()
+            && pane.component_name() == Some("explorer")
+            && crate::components::explorer::terminal_key(&event)
+        {
+            if let Err(error) = self.open_imported_explorer_shell(id) {
+                self.notify(
+                    Kind::Warning,
+                    "Remote terminal unavailable",
+                    error.to_string(),
+                    Some(id),
+                );
+            }
+            return Ok(None);
+        }
         if let Some(r) = pane.remote_mut()
             && r.hold_review_key(event)
         {

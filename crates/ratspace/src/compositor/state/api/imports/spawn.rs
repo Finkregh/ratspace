@@ -8,12 +8,41 @@ use crate::{
 use ratspace_protocol::model::ComponentRequest;
 use std::{sync::mpsc::SyncSender, time::Instant};
 
+pub(in crate::compositor::state::api) enum ShellDirectory {
+    Inherit,
+    Home,
+    Explorer,
+}
+
 impl State {
+    pub(in crate::compositor::state) fn open_imported_explorer_shell(
+        &mut self,
+        id: PaneId,
+    ) -> Result<()> {
+        self.split_remote(id, ShellDirectory::Explorer)
+    }
+
     pub(in crate::compositor::state) fn split_imported_pane(&mut self, home: bool) -> Result<()> {
-        let source = self
+        let id = self
             .focused_pane_id()
-            .filter(|id| !self.closing_panes.contains(id))
-            .and_then(|id| self.multiplexer.as_ref()?.pane(id)?.remote())
+            .context("Focus an imported pane first")?;
+        self.split_remote(
+            id,
+            if home {
+                ShellDirectory::Home
+            } else {
+                ShellDirectory::Inherit
+            },
+        )
+    }
+
+    fn split_remote(&mut self, id: PaneId, directory: ShellDirectory) -> Result<()> {
+        let source = self
+            .multiplexer
+            .as_ref()
+            .and_then(|mux| mux.pane(id))
+            .filter(|_| !self.closing_panes.contains(&id))
+            .and_then(Pane::remote)
             .context("Focus an imported pane first")?;
         ensure!(!source.dimmed(), "Reconnect the remote pane first");
         let params = json!({
@@ -24,7 +53,7 @@ impl State {
         self.request_remote_shell(
             &params,
             None,
-            home,
+            directory,
             Launch {
                 token: Launch::next_token(),
                 kind: LaunchKind::Shell,
@@ -46,7 +75,7 @@ impl State {
         self.request_remote_shell(
             &request.params,
             opened.map(|o| (o, tx)),
-            false,
+            ShellDirectory::Inherit,
             Launch {
                 token: Launch::next_token(),
                 kind: LaunchKind::Shell,
@@ -61,7 +90,7 @@ impl State {
         &mut self,
         params: &Value,
         opened: Option<(Opened, channel::Sender<Dispatch>)>,
-        home: bool,
+        directory: ShellDirectory,
         launch: Launch,
     ) -> Result<()> {
         let key = params["target"].as_str().context("missing target")?;
@@ -98,10 +127,17 @@ impl State {
                 (n, Some(tab.id.clone()))
             }
         };
-        let request = ComponentRequest::Spawn {
-            token: launch.token,
-            tab,
-            home,
+        let token = launch.token;
+        let request = match directory {
+            ShellDirectory::Explorer => ComponentRequest::SpawnExplorer {
+                token,
+                tab: tab.context("Missing Explorer tab")?,
+            },
+            _ => ComponentRequest::Spawn {
+                token,
+                tab,
+                home: matches!(directory, ShellDirectory::Home),
+            },
         };
         ensure!(
             request.supported_by(caps),
@@ -132,7 +168,7 @@ impl State {
         &mut self,
         target: u64,
         tab: Option<&str>,
-        home: bool,
+        directory: ShellDirectory,
     ) -> Result<PaneId, RpcError> {
         if self.workspace_focus_blocked() {
             return Err(RpcError::invalid("Remote workspace is busy"));
@@ -158,6 +194,19 @@ impl State {
         {
             return Err(RpcError::not_found("remote pane"));
         }
+        let selected = if matches!(directory, ShellDirectory::Explorer) {
+            let id = source
+                .filter(|&id| mux.pane(id).and_then(Pane::component_name) == Some("explorer"))
+                .ok_or_else(|| RpcError::invalid("Expected an Explorer pane"))?;
+            let cwd = self.api.ports.state(id)[crate::components::explorer::DIRECTORY.name()]
+                .as_str()
+                .map(std::path::PathBuf::from)
+                .filter(|p| p.is_absolute() && p.is_dir())
+                .ok_or_else(|| RpcError::invalid("Explorer directory unavailable"))?;
+            Some(crate::terminal::pty::CommandSpec::shell(cwd))
+        } else {
+            None
+        };
         if let Some(tab) = tab {
             let index = mux
                 .tab_info()
@@ -178,10 +227,10 @@ impl State {
             mux.focus_pane(id);
         }
         // Like NewPaneHome, let the host PTY use its configured HOME.
-        let spec = if home {
-            None
-        } else {
-            self.shell_in_active_directory()
+        let spec = match directory {
+            ShellDirectory::Inherit => self.shell_in_active_directory(),
+            ShellDirectory::Home => None,
+            ShellDirectory::Explorer => selected,
         };
         let result = self.launch_terminal(None, spec.as_ref());
         if restore || result.is_err() {

@@ -37,7 +37,10 @@ impl Diff {
         let mut project = Project::new(cwd);
         project.changed_only = true;
         let mut diff = Self {
-            browser: Explorer::new(project),
+            browser: Explorer {
+                embedded: true,
+                ..Explorer::new(project)
+            },
             list: false,
             stamp: None,
             counts: (0, 0),

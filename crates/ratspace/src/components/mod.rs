@@ -5,7 +5,7 @@ mod compare;
 mod costs;
 mod document;
 mod emoji;
-mod explorer;
+pub(crate) mod explorer;
 mod images;
 mod monitor;
 mod notifications;

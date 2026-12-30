@@ -29,6 +29,8 @@ pub const FILE_STREAM: u32 = 2048;
 pub const LATENCY: u32 = 1024;
 /// The host understands the home-directory option on a shell spawn.
 pub const SPAWN_HOME: u32 = 4096;
+/// Open a shell at the host Explorer's current selection.
+pub const SPAWN_EXPLORER: u32 = 8192;
 pub const CAPABILITIES: u32 = CELLS
     | GRAPHICS
     | INPUT
@@ -38,6 +40,7 @@ pub const CAPABILITIES: u32 = CELLS
     | TERMINAL
     | SPAWN
     | SPAWN_HOME
+    | SPAWN_EXPLORER
     | SOURCE_READS
     | SOURCE_STREAMS
     | LATENCY;

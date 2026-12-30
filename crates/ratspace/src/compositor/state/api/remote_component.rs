@@ -1,6 +1,6 @@
 //! Run pane-scoped tools beside the process or files they inspect. The caller
 //! receives a local pane ID, even when only a single source pane was imported.
-use super::{PaneId, Request, Response, RpcError, State, Value, json};
+use super::{PaneId, Request, Response, RpcError, State, Value, imports::ShellDirectory, json};
 use crate::{
     components::{self, Builtin},
     session::remote::{ComponentLaunch, Launch, LaunchKind, selection::Pick},
@@ -174,16 +174,29 @@ impl State {
             let p = self.multiplexer.as_ref()?.pane(id)?;
             (p.is_open() && p.remote().is_none()).then_some(id)
         };
+        let spawn = |state: &mut Self, token, tab: Option<&str>, directory| {
+            let result = state
+                .serve_remote_shell(target, tab, directory)
+                .map(|id| OpenedComponent {
+                    id: id.number(),
+                    reloaded: false,
+                })
+                .map_err(|error| error.message);
+            Some(ComponentReply { token, result })
+        };
         match request {
-            ComponentRequest::Spawn { token, tab, home } => {
-                let result = self
-                    .serve_remote_shell(target, tab.as_deref(), home)
-                    .map(|id| OpenedComponent {
-                        id: id.number(),
-                        reloaded: false,
-                    })
-                    .map_err(|error| error.message);
-                Some(ComponentReply { token, result })
+            ComponentRequest::Spawn { token, tab, home } => spawn(
+                self,
+                token,
+                tab.as_deref(),
+                if home {
+                    ShellDirectory::Home
+                } else {
+                    ShellDirectory::Inherit
+                },
+            ),
+            ComponentRequest::SpawnExplorer { token, tab } => {
+                spawn(self, token, Some(&tab), ShellDirectory::Explorer)
             }
             ComponentRequest::Link { source, connect } => {
                 let (a, b) = (local(source)?, local(target)?);

@@ -866,3 +866,75 @@ exec "$TEST_RATSPACE" bridge work
     }
     assert_eq!(alpha.run(&["pane", "list"]).as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn explorer_terminal_opens_in_the_selected_directory_on_its_own_host() {
+    for (remote, mode) in [
+        (false, "multiplexer"),
+        (true, "multiplexer"),
+        (true, "space"),
+    ] {
+        let home = Home::new();
+        home.config("compositor.animations.enabled = false\nbar.command = []\nfont.size = 14");
+        let project = home.0.path().join("project");
+        let folder = project.join("selected folder");
+        std::fs::create_dir_all(&folder).unwrap();
+        let viewer = Viewer::attach(&home.run(&["open", "viewer"]));
+        viewer.send(json!("Ready"));
+        let local = |args: &[&str]| home.run(&[&["-s", "viewer"][..], args].concat());
+        let host = |args: &[&str]| {
+            home.run(&[&["-s", if remote { "server" } else { "viewer" }][..], args].concat())
+        };
+        if remote {
+            home.run(&["open", "server"]);
+        }
+        host(&[
+            "send",
+            "-b",
+            "pane-1",
+            "--submit",
+            "cd project && touch ready",
+        ]);
+        until(|| project.join("ready").exists());
+        let source = if remote {
+            local(&["workspace", "import", "local:server", "--pane", "pane-1"]);
+            "pane-2"
+        } else {
+            "pane-1"
+        };
+        local(&["mode", mode]);
+        let explorer = local(&["component", "run", "explorer", "--pane", source]);
+        let id = explorer["id"].as_str().unwrap();
+        until(|| {
+            local(&["component", "inspect", id])["text"]
+                .as_str()
+                .is_some_and(|s| s.contains("selected folder"))
+        });
+        if remote {
+            // A different tab is now active on the host. It must not be imported.
+            host(&["spawn", "--tab", "2"]);
+        }
+        viewer.key(28, true); // t
+        viewer.key(28, false);
+        let shell = if remote { "pane-4" } else { "pane-3" };
+        until(|| {
+            local(&["pane", "list"])
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["id"] == shell && p["focused"] == true)
+        });
+        if remote {
+            assert_eq!(
+                local(&["workspace", "imports"])[0]["panes"]["pane-4"],
+                shell
+            );
+            assert_eq!(
+                host(&["pane", "inspect", shell])["tab"],
+                host(&["pane", "inspect", "pane-1"])["tab"]
+            );
+        }
+        local(&["send", "-b", shell, "--submit", "touch opened"]);
+        until(|| folder.join("opened").exists());
+    }
+}
