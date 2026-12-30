@@ -179,6 +179,28 @@ impl Editor {
                         style
                     },
                 );
+                // Demonstrate a tab switch in the miniature without changing the layout.
+                if name == "tabs"
+                    && self.section() == "spacebar.theme"
+                    && self.name() == "particles"
+                    && self.animate()
+                    && width >= 9
+                {
+                    let elapsed = self.started.elapsed().as_millis();
+                    let selected = x + 1 + 3 * ((elapsed / 1500) % 3) as u16;
+                    let accent = self.color("spacebar.theme", "accent");
+                    buf[(selected, r.y)].set_style(
+                        style
+                            .bg(accent)
+                            .fg(self.color("spacebar.theme", "background")),
+                    );
+                    if self.flag("spacebar.theme", "particles") && elapsed % 1500 < 330 {
+                        let star = if elapsed % 1500 < 165 { "✦" } else { "·" };
+                        for edge in [selected - 1, selected + 1] {
+                            buf[(edge, r.y)].set_symbol(star).set_fg(accent);
+                        }
+                    }
+                }
                 self.hits.push((area, Target::Section(target)));
                 x = x.saturating_add(width + gap);
             }
