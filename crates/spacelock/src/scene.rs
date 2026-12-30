@@ -16,6 +16,7 @@ mod preview;
 #[cfg(feature = "wayland")]
 pub use preview::preview;
 mod show;
+mod space;
 pub use show::{Animation, Shader};
 pub(crate) use show::{Frame, Show};
 
@@ -211,7 +212,12 @@ impl Scene {
                     let y = self.h - 16 + row as i32;
                     let color = self.ink(u, row).unwrap_or_else(|| {
                         let glint = 0.5 + 0.5 * (u as f32 * 0.18 - frame.time * 1.3).sin();
-                        mix(GOLD, 0xffffffff, glint * 0.55)
+                        let tint = match frame.ink {
+                            Shader::Moonlight => ICE,
+                            Shader::Stardust => mix(0xffb69ceb, ICE, glint),
+                            _ => GOLD,
+                        };
+                        mix(tint, 0xffffffff, glint * 0.55)
                     });
                     self.dot(x + 1, y + 1, NIGHT);
                     self.dot(x, y, color);
@@ -228,7 +234,9 @@ impl Scene {
                 self.stars(t, false);
             }
             Animation::Rain => self.rain(t, fade),
-            mode => self.stars(t, mode == Animation::Warp),
+            Animation::Stars => self.stars(t, false),
+            Animation::Warp => self.stars(t, true),
+            mode => self.space(mode, t, fade),
         }
     }
 
@@ -415,7 +423,7 @@ mod tests {
 
     #[test]
     fn signature_stays_in_the_corner_while_typing() {
-        let frame = Show::new(Animation::Stars, Shader::Gold).frame(5.);
+        let frame = Show::new(Animation::Saturn, Shader::Moonlight).frame(5.);
         for (w, h) in [(1280, 720), (720, 1280), (3440, 1000)] {
             let mut scene = Scene::software(w, h);
             scene.wordmark(frame);
@@ -438,12 +446,16 @@ mod tests {
 
     #[test]
     fn scenes_are_opaque_and_animated() {
-        for mode in [Animation::Aurora, Animation::Warp, Animation::Rain] {
+        for mode in Animation::ROTATION.iter().copied().chain([
+            Animation::Aurora,
+            Animation::Warp,
+            Animation::Rain,
+        ]) {
             let mut scene = Scene::software(1280, 720);
             let show = Show::new(mode, Shader::Flow);
-            scene.draw(show.frame(2.), Prompt::Hidden);
+            scene.background(show.frame(2.));
             let first = scene.pixels.clone();
-            scene.draw(show.frame(3.), Prompt::Hidden);
+            scene.background(show.frame(3.));
             assert_ne!(first, scene.pixels);
             assert!(scene.pixels.iter().all(|p| p >> 24 == 255));
         }

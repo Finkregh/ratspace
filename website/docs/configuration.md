@@ -174,16 +174,20 @@ animation = "random" # background
 shader = "random"    # ratspace lettering
 ```
 
-Each `random` setting shuffles every 15 seconds. Set either one by name to keep it fixed.
+Every 15 seconds, `random` fades through the starfield to another scene. Pick a name to keep a scene or wordmark color fixed.
 
 <details>
 <summary>Scenes and shaders</summary>
 
-**Backgrounds** · `warp`, `aurora`, `rain`, `stars`, `grid`, `rays`, `julia`, `mandelbrot`, `ship`, `newton`, `kaleidoscope`, `tunnel`, `mandelbulb`, `menger`, `terrain`, `metaballs`, `voronoi`, `marble`, `apollonian`, `kleinian`, `hyperbolic`, `complex`, `mandelbox`, `kifs`.
+**Random scenes** · `saturn`, `eclipse`, `nebula`, `galaxy`, `horizon`, `comets`, `singularity`.
 
-**Lettering** · `flow`, `plasma`, `pulse`, `sheen`, `rainbow`, `scanline`, `chrome`, `holo`, `fire`, `stripes`, `marble`, `lava`, `gold`, `glitter`.
+**Random lettering** · `moonlight`, `stardust`, `solar`.
 
-With the standalone Spacelock binary, run `spacelock --preview --animation tunnel --shader chrome` to try effects without locking. Without a hardware Vulkan device, Spacelock uses simpler CPU animations.
+**Other scenes** · `warp`, `aurora`, `rain`, `stars`, `grid`, `rays`, `julia`, `mandelbrot`, `ship`, `newton`, `kaleidoscope`, `tunnel`, `mandelbulb`, `menger`, `terrain`, `metaballs`, `voronoi`, `marble`, `apollonian`, `kleinian`, `hyperbolic`, `complex`, `mandelbox`, `kifs`.
+
+**Other lettering** · `flow`, `plasma`, `pulse`, `sheen`, `rainbow`, `scanline`, `chrome`, `holo`, `fire`, `stripes`, `marble`, `lava`, `gold`, `glitter`.
+
+With the standalone Spacelock binary, run `spacelock --preview --animation saturn --shader moonlight` to try effects without locking. Without a hardware Vulkan device, Spacelock uses simpler CPU animations.
 
 </details>
 

@@ -12,7 +12,7 @@ fn sample(s: u32, t: f32) -> vec3<f32> {
         vec4(0x58ffcau, 0x078daeu, 0x68b4ffu, 0xe9ffa1u),
         vec4(0xff9dceu, 0x915affu, 0xfc4055u, 0xffde74u)
     );
-    let stops = themes[cfg.scene % 6u];
+    let stops = themes[(cfg.scene + 6u - B_SINGULARITY) % 6u];
     let u = fract(t) * 4.0;
     let i = u32(u) % 4u;
     return mix(hex(stops[i]), hex(stops[(i + 1u) % 4u]), smoothstep(0.0, 1.0, fract(u)));
@@ -34,6 +34,18 @@ fn sparkle(u: f32, v: f32, t: f32, density: f32) -> f32 {
 fn shade_ink(s: u32, u: f32, v: f32, t: f32, row: u32) -> vec3<f32> {
     let d = length(vec2(u, v) - 0.5);
     switch cfg.ink {
+        case SH_MOONLIGHT: {
+            return mix(hex(0x82aaffu), WHITE, 0.5 + 0.5 * sin(5.0 * u + v - 1.25 * t));
+        }
+        case SH_SOLAR: {
+            let beam = 0.5 + 0.5 * cos(6.0 * u + v - 1.9 * t);
+            return mix(hex(0xf6a744u), hex(0xfff0b5u), beam);
+        }
+        case SH_STARDUST: {
+            let dust = 0.5 + 0.5 * cos(4.0 * u - 1.2 * t);
+            let star = pow(0.5 + 0.5 * sin(31.0 * u + v * 9.0 + t * 2.0), 8.0);
+            return mix(mix(hex(0xb69cebu), hex(0x96defau), dust), WHITE, star);
+        }
         case SH_FLOW: { return sample(s, 0.6 * u + 0.4 * v - 0.08 * t); }
         case SH_PLASMA: {
             // Plasma: interfering waves in a space that itself flows (domain

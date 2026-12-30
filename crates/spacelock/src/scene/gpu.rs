@@ -34,6 +34,8 @@ fn program() -> String {
         "\n",
         include_str!("shaders/backdrop.wgsl"),
         "\n",
+        include_str!("shaders/cosmos.wgsl"),
+        "\n",
         include_str!("shaders/render.wgsl")
     ));
     source

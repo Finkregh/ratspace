@@ -13,10 +13,14 @@ fn render(@builtin(global_invocation_id) id: vec3<u32>) {
         let colour = shade_ink(cfg.scene, u, v, cfg.time, row);
         c = mix(hex(0xffe6adu), mixl(colour, WHITE, 0.10 + 0.12 * (1.0 - v)), cfg.ink_fade);
     } else {
-        let uv = (vec2<f32>(id.xy) + 0.5) / vec2(f32(cfg.width),f32(cfg.height));
-        let field = backdrop(cfg.scene, uv.x, uv.y, id.x, id.y, cfg.time);
-        let vignette = 1.0 - 0.85 * dot(uv - 0.5, uv - 0.5);
-        c = mix(background(cfg.scene), field * vignette, cfg.fade);
+        let uv = (vec2<f32>(id.xy) + 0.5) / vec2(f32(cfg.width), f32(cfg.height));
+        if cfg.scene <= B_SINGULARITY {
+            c = cosmos(uv, id.xy);
+        } else {
+            let field = backdrop(cfg.scene, uv.x, uv.y, id.x, id.y, cfg.time);
+            let vignette = 1.0 - 0.85 * dot(uv - 0.5, uv - 0.5);
+            c = mix(background(cfg.scene), field * vignette, cfg.fade);
+        }
     }
     image[index] = pack4x8unorm(vec4(c.bgr, 1.0));
 }

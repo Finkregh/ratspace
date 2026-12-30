@@ -1,6 +1,6 @@
 //! The same program and scene order drive all screens and the terminal preview.
 macro_rules! choices {
-    ($name:ident, $($variant:ident),+ $(,)?) => {
+    ($name:ident, [$($space:ident),+], $($variant:ident),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, Default, serde::Deserialize, PartialEq, Eq)]
         #[cfg_attr(feature = "wayland", derive(clap::ValueEnum))]
         #[serde(rename_all = "lowercase")]
@@ -8,15 +8,19 @@ macro_rules! choices {
         pub enum $name {
             #[default]
             Random,
+            $($space,)+
             $($variant,)+
         }
 
         impl $name {
-            pub const ALL: &'static [Self] = &[$(Self::$variant,)+];
+            pub const ALL: &'static [Self] = &[$(Self::$space,)+ $(Self::$variant,)+];
+            pub(super) const ROTATION: &'static [Self] = &[$(Self::$space,)+];
 
             fn playlist(self) -> Vec<Self> {
-                if self != Self::Random { return vec![self]; }
-                let mut all = Self::ALL.to_vec();
+                if self != Self::Random {
+                    return vec![self];
+                }
+                let mut all = Self::ROTATION.to_vec();
                 fastrand::shuffle(&mut all);
                 all
             }
@@ -26,6 +30,15 @@ macro_rules! choices {
 
 choices!(
     Animation,
+    [
+        Saturn,
+        Eclipse,
+        Nebula,
+        Galaxy,
+        Horizon,
+        Comets,
+        Singularity
+    ],
     Warp,
     Aurora,
     Rain,
@@ -52,13 +65,34 @@ choices!(
     Kifs
 );
 choices!(
-    Shader, Flow, Plasma, Pulse, Sheen, Rainbow, Scanline, Chrome, Holo, Fire, Stripes, Marble,
-    Lava, Gold, Glitter
+    Shader,
+    [Moonlight, Stardust, Solar],
+    Flow,
+    Plasma,
+    Pulse,
+    Sheen,
+    Rainbow,
+    Scanline,
+    Chrome,
+    Holo,
+    Fire,
+    Stripes,
+    Marble,
+    Lava,
+    Gold,
+    Glitter
 );
 
 impl Animation {
     pub(super) fn software(self) -> Self {
         match self {
+            Self::Saturn
+            | Self::Eclipse
+            | Self::Nebula
+            | Self::Galaxy
+            | Self::Horizon
+            | Self::Comets
+            | Self::Singularity => self,
             Self::Aurora
             | Self::Marble
             | Self::Terrain
@@ -102,7 +136,8 @@ impl Show {
         let index = (time / HOLD) as usize;
         let elapsed = time % HOLD;
         let rotate = self.scenes.len() > 1;
-        let transition = (elapsed.min(HOLD - elapsed) * 2.).clamp(0., 1.);
+        let phase = (elapsed.min(HOLD - elapsed) / 1.2).clamp(0., 1.);
+        let transition = phase * phase * (3. - 2. * phase);
         Frame {
             scene: self.scenes[index % self.scenes.len()],
             ink: self.inks[index % self.inks.len()],
@@ -121,9 +156,13 @@ impl Show {
 #[test]
 fn no_repeats_until_each_backdrop_has_played() {
     let show = Show::new(Animation::Random, Shader::Holo);
-    for &scene in Animation::ALL {
+    assert_eq!(show.scenes.len(), Animation::ROTATION.len());
+    for &scene in Animation::ROTATION {
         assert_eq!(show.scenes.iter().filter(|&&s| s == scene).count(), 1);
     }
+    let random = Show::new(Animation::Random, Shader::Random);
+    assert_eq!(random.inks.len(), Shader::ROTATION.len());
+    assert!(random.inks.iter().all(|ink| Shader::ROTATION.contains(ink)));
     assert_eq!(show.frame(17.).ink, Shader::Holo);
     assert_ne!(show.frame(13.).scene, show.frame(17.).scene);
     let pinned = Show::new(Animation::Menger, Shader::Random);
