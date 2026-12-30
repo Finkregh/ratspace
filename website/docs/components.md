@@ -58,6 +58,7 @@ In Notifications, Processes and Costs, press <kbd>Tab</kbd> to switch between co
 | Watcher or Runner → Explorer, Diff or Worktrees | The view refreshes on file changes or command exits. |
 | Explorer → [Diff](#diff) | Select a modified file to see its patch. |
 | Runner → [Prompt Builder](#prompt-builder) | Use `{{errors}}` to include the last failure in a prompt. |
+| [Voice](#voice) → Prompt Builder | Dictate a prompt and press <kbd>Enter</kbd> to fill `{{text}}`. |
 | Window Capture → Prompt Builder | Use `{{screenshot}}` to attach the latest capture. |
 | Prompt Builder → Diff | Press <kbd>b</kbd> in Diff to compare the next published prompt with the current one. |
 | [Spacebar](#connect-spacebar) → Runner | Run a command when the reading changes. Use `$RATSPACE_WIDGET`, `$RATSPACE_TEXT` and `$RATSPACE_VALUE` (JSON) in your script. |
@@ -74,6 +75,7 @@ In Notifications, Processes and Costs, press <kbd>Tab</kbd> to switch between co
 | [Watcher](#watcher) | Directory and glob | Watched root and file changes (signal) |
 | [Runner](#runner) | Root, file or Spacebar changes, notifications, successful exit or run signal | Directory, logs, latest output, errors and exit signal |
 | [Window Capture](#window-capture) | App, terminal, component or capture trigger | PNG screenshot |
+| [Voice](#voice) | Microphone, connected text or recording signals | Recording status, live partials and published text |
 | [Prompt Builder](#prompt-builder) | Files, screenshots, diffs, logs or text | Reviewed prompt |
 | [Diff](#diff) | Git changes, files, prompts, text or screenshots | Patch or image comparison |
 | [Explorer](#explorer) | Directory, file, screenshot, diff or refresh signal | Selected path and refresh signal |
@@ -122,6 +124,53 @@ Connect an agent terminal and Window Capture. Type `Explain {{screenshot}}`. Rev
 Check the destination before sending. A connection from Prompt Builder sets the destination. Otherwise, press <kbd>Tab</kbd> to choose one. In review, <kbd>Enter</kbd> pastes a draft.
 
 **<kbd>Ctrl</kbd>+<kbd>P</kbd> submits once when the inputs are ready.** A shell may execute the prompt as a command.
+
+### Voice
+
+Press <kbd>Super</kbd>+<kbd>V</kbd> to start dictating. Press it again to paste into the original pane, even if you switched tabs. Press <kbd>Esc</kbd> to cancel. Dictation never presses Enter.
+
+<details>
+<summary>Set up local speech recognition</summary>
+
+Install PipeWire's `pw-record` and [whisper.cpp](https://github.com/ggml-org/whisper.cpp/tree/master/examples/cli) (`whisper-cli`). Download a multilingual model once.
+
+```sh
+mkdir -p ~/.local/share/ratspace/voice
+curl -fL https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin \
+  -o ~/.local/share/ratspace/voice/ggml-base.bin
+```
+
+The default provider runs locally. When you dictate into a remote terminal, only the text crosses the connection. Each recording stops after 90 seconds.
+
+</details>
+
+Open **Voice** in the component picker to review a draft. Press <kbd>Space</kbd> to start and stop, <kbd>e</kbd> to edit and <kbd>Enter</kbd> to keep the edit. Press <kbd>Enter</kbd> in review to publish to connected components or paste into a connected terminal or app.
+
+<div class="component-demo" data-example="voice"></div>
+
+Connect **Voice → Prompt Builder** and use `{{text}}` in your prompt. Add **Window Capture** to include `{{screenshot}}` too.
+
+For read-aloud, install `espeak-ng` and connect a terminal or component **to Voice**. Press <kbd>Tab</kbd> to pick a source and <kbd>s</kbd> to read its selection, visible text or published value. <kbd>Esc</kbd> stops playback.
+
+<details>
+<summary>Languages, history and custom providers</summary>
+
+In `ratspace.toml`, the first language is the shortcut default. Press <kbd>l</kbd> in Voice to cycle languages. History is off by default. Enable it to browse earlier drafts with <kbd>↑</kbd> and <kbd>↓</kbd> while the pane is open.
+
+```toml
+[voice]
+languages = ["auto", "en", "de", "tr"]
+history = 10
+partials = true
+```
+
+`recorder` writes raw 16 kHz mono signed 16-bit little-endian PCM. `provider` reads WAV from stdin and prints plain text. Its arguments can include `{model}` and `{language}`. `reader` takes text on stdin. Reopen Voice after changing its settings.
+
+For [whisrs](https://github.com/y0sif/whisrs), enable text-to-speech there and set `reader = ["whisrs", "speak", "--text", "-"]` in Ratspace. Check the backend first. Cloud readers send the text to their provider.
+
+For automation, press <kbd>a</kbd> to allow connected panes to send `record`, `stop` and `cancel` signals. <kbd>Esc</kbd> disables them. Voice exposes `recording` as a boolean and `text` when you publish. Set `partials = false` to disable live previews and the `partial` stream.
+
+</details>
 
 ### Notifications
 

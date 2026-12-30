@@ -78,6 +78,9 @@ impl Book {
                 send(Event::Key(KeyEvent::new(key, KeyModifiers::empty())));
             }
             let mut timeout = 3000;
+            // A live recording keeps sending level updates. Capture the first
+            // complete transcript, without waiting for the meter to go idle.
+            let waiting_for_voice = name == "voice" && matches!(state, "recording" | "review");
             while let Ok(mut update) = rx.recv_timeout(Duration::from_millis(timeout)) {
                 if let Some(new) = update.image.take() {
                     if name == "notifications"
@@ -105,6 +108,22 @@ impl Book {
                         new.map(|im| json!([im.area.x, im.area.y, im.area.width, im.area.height]))
                 }
                 update.apply(&mut grid).unwrap();
+                if waiting_for_voice {
+                    let buf: &Buffer = grid.as_ref().unwrap();
+                    let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+                    if state == "recording" && text.contains("Explain why") {
+                        break;
+                    }
+                    if state == "review" && text.contains("Review before sending") {
+                        break;
+                    }
+                    assert!(
+                        !text.contains("failed") && !text.contains("Cancelled"),
+                        "{text}"
+                    );
+                    timeout = 1000;
+                    continue;
+                }
                 timeout = match name {
                     "watcher" => 500,
                     "runner" => 100,
@@ -115,6 +134,9 @@ impl Book {
             assert_ne!(timeout, 3000, "missing update for {name}/{state}");
             let buf: &Buffer = grid.as_ref().unwrap();
             let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+            if name == "voice" && matches!(state, "recording" | "review") {
+                assert!(text.contains("Explain why"), "{text}");
+            }
             assert!(!text.contains("invalid type"), "{name}/{state}: {text}");
             if name == "remotes" && state == "spawned" {
                 assert!(
@@ -421,6 +443,34 @@ fn render_examples() {
                         .chain("yellow circle".chars().map(Char))
                         .collect::<Vec<_>>(),
                 ),
+            ],
+        );
+    }
+    for width in [72, 38] {
+        let w = fixture::Workspace::new();
+        // Demo audio and transcript are local fixtures. Never access a real microphone.
+        let config = w.root.path().join(".config/ratspace");
+        fs::create_dir_all(&config).unwrap();
+        fs::write(
+            config.join("ratspace.toml"),
+            r#"
+            [voice]
+            recorder = ["sh", "-c", "for x in 0 3 6 1 7 5 2 4; do head -c 12000 /dev/zero | tr '\\000' \\\\0${x}0; sleep 0.1; done; sleep 10"]
+            provider = ["printf", "Explain why the session expires too early."]
+        "#,
+        )
+        .unwrap();
+        book.record(
+            &w,
+            "voice",
+            width,
+            11,
+            &[
+                ("ready", &[]),
+                ("recording", &[Char(' ')]),
+                ("review", &[Char(' ')]),
+                ("edit", &[Char('e')]),
+                ("sent", &[Enter, Enter]),
             ],
         );
     }

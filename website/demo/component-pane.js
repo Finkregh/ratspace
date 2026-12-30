@@ -74,7 +74,7 @@ export function pane(name, initial, actions, update, aliases = {}) {
       button.dataset.key = key
       if (key) {
         const kbd = document.createElement('kbd')
-        kbd.textContent = ({ ArrowDown: '↓', ArrowUp: '↑', ArrowRight: '→', ArrowLeft: '←', Escape: 'Esc' })[key] || key
+        kbd.textContent = ({ ' ': 'Space', ArrowDown: '↓', ArrowUp: '↑', ArrowRight: '→', ArrowLeft: '←', Escape: 'Esc' })[key] || key
         button.append(kbd)
       }
       button.append(label)

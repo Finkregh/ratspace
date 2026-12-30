@@ -49,6 +49,7 @@ Hold <kbd>Super</kbd> and press a key below. To change the modifier, edit `leade
 | <kbd>Shift</kbd> + <kbd>B</kbd> | Toggle the Bluetooth popup ([bluetui](https://github.com/pythops/bluetui)) |
 | <kbd>Shift</kbd> + <kbd>V</kbd> | Toggle the volume mixer popup ([wiremix](https://github.com/tsowell/wiremix)) |
 | <kbd>C</kbd> | Open the [component picker](components.md#open-a-component) |
+| <kbd>V</kbd> | Start or stop [dictation](components.md#voice) |
 | <kbd>Y</kbd> | Open the [clipboard history](components.md#clipboard) |
 | <kbd>.</kbd> | Open the [emoji picker](components.md#emoji-picker) |
 | <kbd>Space</kbd> | Toggle Space |

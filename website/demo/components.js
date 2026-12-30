@@ -34,6 +34,14 @@ function clickable(line, action) {
   line.onclick = action
 }
 
+pane('voice', 'ready', state => ({
+  ready: [[' ', 'Start sample', 'recording']],
+  recording: [[' ', 'Stop', 'review'], ['Escape', 'Cancel', 'ready']],
+  review: [['e', 'Edit', 'edit'], ['Enter', 'Publish', 'sent']],
+  edit: [['Enter', 'Keep', 'review'], ['Escape', 'Cancel', 'review']],
+  sent: [['', 'Try again', 'ready']]
+})[state])
+
 pane('costs', 'pane', state => state === 'pane'
   ? [['Tab', 'Show workspace', 'workspace']]
   : [['Tab', 'Show connected pane', 'pane']])
