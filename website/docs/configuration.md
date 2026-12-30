@@ -239,7 +239,7 @@ shader = "random"    # lettering, e.g. "moonlight", "stardust" or "solar"
 position = "center"  # center, top, bottom or a corner such as bottom-left
 ```
 
-A single effect stays fixed. Lists rotate every 15 seconds.
+With `"random"`, the ASCII logo animates between scenes every 15 seconds. Use a list to rotate through favorites or a single name to keep an effect fixed.
 
 > Spacelock locks the local display only. In windowed mode it covers just the Ratspace window. Other connected devices keep their access.
 
