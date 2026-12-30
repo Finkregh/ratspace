@@ -197,12 +197,8 @@ impl Scene {
         })
     }
 
-    fn prompt_y(&self, position: Position) -> i32 {
-        if position == Position::Center {
-            self.h / 2 + LOGO_HEIGHT * position.cell_size().1 / 2 + 10 + PROMPT_HALF_HEIGHT
-        } else {
-            self.h / 2
-        }
+    fn prompt_y(&self) -> i32 {
+        self.h - PROMPT_HALF_HEIGHT - (self.h / 16).clamp(8, 36)
     }
 
     fn fallback(&mut self, mode: Animation, t: f32, fade: f32) {
@@ -268,24 +264,28 @@ impl Scene {
         }
         self.background(frame);
         self.wordmark(frame, position);
-        self.prompt(prompt, t, position);
+        self.prompt(prompt, t);
     }
 
     // Extend the prompt's edges into two scanlines, then open them vertically.
     // Each frame covers the previous one, even when the display skips a tick.
-    pub(super) fn unlock(&mut self, progress: f32, position: Position) {
+    pub(super) fn unlock(&mut self, progress: f32) {
         let ease = |p: f32| {
             let p = p.clamp(0., 1.);
             p * p * (3. - 2. * p)
         };
         let spread = ease(progress / 0.4);
-        let open = ease((progress - 0.4) / 0.6);
-        let (cx, cy) = (self.w / 2, self.prompt_y(position));
+        let open = ease((progress - 0.4) / 0.57);
+        let (cx, cy) = (self.w / 2, self.prompt_y());
         let width = PROMPT_HALF_WIDTH + ((cx - PROMPT_HALF_WIDTH) as f32 * spread) as i32;
-        let height = PROMPT_HALF_HEIGHT + ((cy + 5 - PROMPT_HALF_HEIGHT) as f32 * open) as i32;
+        let reach = |distance| {
+            PROMPT_HALF_HEIGHT + ((distance + 5 - PROMPT_HALF_HEIGHT) as f32 * open) as i32
+        };
+        let top = cy - reach(cy);
+        let bottom = cy + reach(self.h - cy);
         let glow = mix(NIGHT, SUCCESS, 0.7 + 0.3 * spread);
-        for y in (cy - height).max(0)..=(cy + height).min(self.h - 1) {
-            let distance = height - (y - cy).abs();
+        for y in top.max(0)..=bottom.min(self.h - 1) {
+            let distance = (y - top).min(bottom - y);
             let color = match distance {
                 0 => glow,
                 1..=4 => mix(NIGHT, glow, (5 - distance) as f32 * 0.09),
@@ -308,14 +308,14 @@ impl Scene {
         }
     }
 
-    fn prompt(&mut self, prompt: Prompt, t: f32, position: Position) {
+    fn prompt(&mut self, prompt: Prompt, t: f32) {
         let (label, color) = match prompt {
             Prompt::Hidden | Prompt::Accepted => return,
             Prompt::Password(_) => ("Password", GOLD),
             Prompt::Checking => ("Checking", ICE),
             Prompt::Rejected => ("Try again", 0xffff8888),
         };
-        let (cx, cy) = (self.w / 2, self.prompt_y(position));
+        let (cx, cy) = (self.w / 2, self.prompt_y());
         let edge = mix(NIGHT, color, 0.66);
         for y in -PROMPT_HALF_HEIGHT..=PROMPT_HALF_HEIGHT {
             let start = ((cy + y) * self.w + cx - PROMPT_HALF_WIDTH) as usize;
@@ -356,6 +356,7 @@ mod tests {
     #[test]
     fn compact_prompt_keeps_long_passwords_and_feedback_inside_the_box() {
         let mut scene = Scene::software(1280, 720);
+        assert!(scene.prompt_y() > scene.h * 9 / 10);
         for prompt in [
             Prompt::Password(0),
             Prompt::Password(usize::MAX),
@@ -363,12 +364,12 @@ mod tests {
             Prompt::Rejected,
         ] {
             scene.pixels.fill(NIGHT);
-            scene.prompt(prompt, 0., Position::Center);
+            scene.prompt(prompt, 0.);
             let mut painted = 0;
             for (i, &pixel) in scene.pixels.iter().enumerate() {
                 if pixel != NIGHT {
                     let x = i as i32 % scene.w - scene.w / 2;
-                    let y = i as i32 / scene.w - scene.prompt_y(Position::Center);
+                    let y = i as i32 / scene.w - scene.prompt_y();
                     assert!((-44..44).contains(&x) && (-12..=12).contains(&y));
                     painted += 1;
                 }
@@ -381,25 +382,22 @@ mod tests {
     fn unlock_opens_from_the_prompt_and_stays_opaque() {
         let mut scene = Scene::software(1280, 720);
         scene.pixels.fill(ICE);
-        scene.unlock(0., Position::Center);
+        scene.unlock(0.);
         assert!(scene.pixels.contains(&SUCCESS));
         assert_eq!(scene.pixels[0], ICE);
-        scene.unlock(0.4, Position::Center);
-        assert_eq!(
-            scene.pixels[(scene.prompt_y(Position::Center) * scene.w) as usize],
-            NIGHT
-        );
+        scene.unlock(0.4);
+        assert_eq!(scene.pixels[(scene.prompt_y() * scene.w) as usize], NIGHT);
         assert_eq!(scene.pixels[0], ICE);
-        scene.unlock(0.75, Position::Center);
+        scene.unlock(0.75);
         assert!(scene.pixels.iter().all(|pixel| pixel >> 24 == 255));
         assert!(
             !scene.pixels[(scene.h / 3 * scene.w) as usize..(scene.h / 2 * scene.w) as usize]
                 .contains(&ICE)
         );
         scene.resize(720, 1440);
-        scene.unlock(0.76, Position::Center);
+        scene.unlock(0.76);
         assert!(!scene.pixels.contains(&ICE));
-        scene.unlock(1.05, Position::Center);
+        scene.unlock(1.05);
         assert!(scene.pixels.iter().all(|&pixel| pixel == NIGHT));
     }
 
@@ -424,7 +422,7 @@ mod tests {
                 scene.pixels.fill(NIGHT);
                 scene.wordmark(frame, position);
                 let before = scene.pixels.clone();
-                scene.prompt(Prompt::Password(4), 0., position);
+                scene.prompt(Prompt::Password(4), 0.);
                 let mut lit = 0;
                 for (i, &pixel) in before.iter().enumerate() {
                     if pixel != NIGHT {

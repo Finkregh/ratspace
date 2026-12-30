@@ -75,7 +75,14 @@ fn strokes(ch: char, w: i32, h: i32, mut point: impl FnMut(i32, i32)) {
 impl Scene {
     pub(super) fn wordmark(&mut self, frame: Frame, position: Position) {
         let (w, h) = position.cell_size();
-        let (left, top) = position.origin(self.w - LOGO_WIDTH * w, self.h - LOGO_HEIGHT * h, 10);
+        // Keep the bottom anchors clear of the password even before typing.
+        let height = match position {
+            Position::Bottom | Position::BottomLeft | Position::BottomRight => {
+                self.prompt_y() - super::PROMPT_HALF_HEIGHT
+            }
+            _ => self.h,
+        };
+        let (left, top) = position.origin(self.w - LOGO_WIDTH * w, height - LOGO_HEIGHT * h, 10);
         // Outline first so neighboring glyphs stay joined over bright scenes.
         for outline in [true, false] {
             for (row, line) in LOGO.iter().enumerate() {

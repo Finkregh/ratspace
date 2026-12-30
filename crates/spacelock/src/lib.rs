@@ -199,7 +199,7 @@ impl Lock {
         // Sweep across the last locked frame. No desktop readback or shader work.
         if self.prompt == Prompt::Accepted {
             let progress = self.changed.elapsed().as_secs_f32() / UNLOCK_DURATION.as_secs_f32();
-            scene.unlock(progress, self.position);
+            scene.unlock(progress);
             return;
         }
         scene.draw(
