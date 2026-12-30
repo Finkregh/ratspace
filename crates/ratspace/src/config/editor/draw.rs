@@ -8,13 +8,49 @@ use ratatui::{
 use toml_edit::{Item, Value};
 use unicode_width::UnicodeWidthStr;
 
-pub(super) const NIGHT: Color = Color::Rgb(13, 20, 34);
-pub(super) const PANEL: Color = Color::Rgb(24, 35, 54);
-pub(super) const ACTIVE: Color = Color::Rgb(40, 57, 81);
-pub(super) const GOLD: Color = Color::Rgb(246, 196, 83);
-pub(super) const INK: Color = Color::Rgb(219, 230, 245);
-pub(super) const DIM: Color = Color::Rgb(145, 165, 191);
-pub(super) const SKY: Color = Color::Rgb(134, 191, 255);
+#[derive(Clone, Copy)]
+struct Palette {
+    bg: Color,
+    panel: Color,
+    selected: Color,
+    accent: Color,
+    text: Color,
+    muted: Color,
+    value: Color,
+    comment: Color,
+}
+
+impl Editor {
+    fn palette(&self) -> Palette {
+        let bg = self.color("theme", "background");
+        let text = self.color("theme", "foreground");
+        // Muted Base16 colors are sometimes intended for dividers only.
+        // Keep navigation and help legible on both light and dark backgrounds.
+        let legible = |color| match (color, bg, text) {
+            (Color::Rgb(r, g, b), Color::Rgb(x, y, z), Color::Rgb(tr, tg, tb)) => {
+                let luma = |r: u8, g: u8, b: u8| {
+                    (54 * i32::from(r) + 183 * i32::from(g) + 19 * i32::from(b)) / 256
+                };
+                if (luma(r, g, b) - luma(x, y, z)).abs() >= 95 {
+                    return color;
+                }
+                let blend = |a: u8, b: u8| ((u16::from(a) + 2 * u16::from(b)) / 3) as u8;
+                Color::Rgb(blend(r, tr), blend(g, tg), blend(b, tb))
+            }
+            _ => color,
+        };
+        Palette {
+            bg,
+            text,
+            panel: self.color("theme.ui", "inactive"),
+            selected: self.color("theme.ui", "selected"),
+            accent: legible(self.color("spacebar.theme", "accent")),
+            muted: legible(self.color("theme.ui", "muted")),
+            value: legible(self.color("theme.normal", "blue")),
+            comment: legible(self.color("theme.normal", "green")),
+        }
+    }
+}
 
 pub(super) fn line(buf: &mut Buffer, r: Rect, text: &str, style: Style) {
     if !r.is_empty() {
@@ -72,31 +108,32 @@ fn short(value: &Value) -> String {
 impl Editor {
     pub(super) fn draw(&mut self, buf: &mut Buffer) {
         self.hits.clear();
+        let p = self.palette();
         let area = buf.area;
         let (w, h) = (area.width, area.height);
-        buf.set_style(area, Style::new().bg(NIGHT).fg(INK));
+        buf.set_style(area, Style::new().bg(p.bg).fg(p.text));
         if w < 48 || h < 12 {
             line(
                 buf,
                 area,
                 "Enlarge to 48 × 12 to configure Ratspace",
-                Style::new().fg(GOLD),
+                Style::new().fg(p.accent),
             );
             return;
         }
-        let plain = Style::new().fg(INK);
+        let plain = Style::new().fg(p.text);
         line(
             buf,
             Rect::new(1, 0, 20, 1),
             "✦ ratspace",
-            plain.fg(GOLD).bold(),
+            plain.fg(p.accent).bold(),
         );
         if w >= 72 {
             line(
                 buf,
                 Rect::new(15, 0, w - 41, 1),
                 &self.doc.path.to_string_lossy(),
-                plain.fg(DIM),
+                plain.fg(p.muted),
             );
         }
         let save = Rect::new(w - 24, 0, 23, 1);
@@ -108,7 +145,7 @@ impl Editor {
             } else {
                 "           Ctrl+S Save"
             },
-            plain.fg(if self.dirty { GOLD } else { SKY }),
+            plain.fg(if self.dirty { p.accent } else { p.value }),
         );
         self.hits.push((save, Target::Save));
         let compact = w < 76;
@@ -130,9 +167,9 @@ impl Editor {
                 rect,
                 &text,
                 if self.tab == i {
-                    plain.fg(NIGHT).bg(GOLD).bold()
+                    plain.fg(p.bg).bg(p.accent).bold()
                 } else {
-                    plain.fg(DIM).bg(PANEL)
+                    plain.fg(p.muted).bg(p.panel)
                 },
             );
             self.hits.push((rect, Target::Tab(i)));
@@ -144,17 +181,27 @@ impl Editor {
         let side = if w < 64 { 14 } else { (w / 4).clamp(18, 24) };
         let nav = Rect::new(1, body.y, side, body.height);
         let main = Rect::new(nav.right() + 1, body.y, body.width - side - 1, body.height);
-        self.groups(buf, nav);
+        self.groups(buf, nav, p);
         let themes = self.tab == THEMES;
         let preview_h = if themes {
             main.height.saturating_sub(2)
-        } else if self.tab < 3 && main.height >= 8 {
-            (main.height / 2 + 1).min(main.height.saturating_sub(3))
+        } else if self.tab < 3 && main.height >= 10 {
+            (main.height / 2 + 1).clamp(7, main.height - 3)
         } else {
             0
         };
         if preview_h >= 5 {
-            self.desktop(buf, Rect::new(main.x, main.y, main.width, preview_h));
+            let frame = Block::bordered()
+                .border_type(BorderType::Rounded)
+                .border_style(plain.fg(p.muted))
+                .title(ratatui::text::Span::styled(
+                    " Live preview ",
+                    plain.fg(p.accent).bold(),
+                ));
+            let outer = Rect::new(main.x, main.y, main.width, preview_h);
+            let inner = frame.inner(outer);
+            frame.render(outer, buf);
+            self.desktop(buf, inner);
         }
         if themes {
             let text = if self.preview.is_some() {
@@ -162,7 +209,7 @@ impl Editor {
             } else {
                 "Palette in draft · Ctrl+Z to undo"
             };
-            line(buf, row(main, main.height - 1), text, plain.fg(SKY));
+            line(buf, row(main, main.height - 1), text, plain.fg(p.value));
         } else {
             self.settings(
                 buf,
@@ -172,6 +219,7 @@ impl Editor {
                     main.width,
                     main.height - preview_h,
                 ),
+                p,
             );
         }
         if let Some(edit) = &self.edit {
@@ -189,7 +237,7 @@ impl Editor {
                     buf.set_style(swatch, Style::new().bg(Color::Rgb(red, green, blue)));
                 }
             }
-            line(buf, area, &label, plain.fg(GOLD));
+            line(buf, area, &label, plain.fg(p.accent));
             let x = area.x + label.width().min(usize::from(w / 2)) as u16;
             let width = (w - 1 - x) as usize;
             let mut start = 0;
@@ -202,18 +250,18 @@ impl Editor {
                 col = col.saturating_sub(unicode_width::UnicodeWidthChar::width(c).unwrap_or(0));
             }
             let r = Rect::new(x, area.y, width as u16, 1);
-            buf.set_style(r, plain.bg(PANEL));
+            buf.set_style(r, plain.bg(p.panel));
             line(
                 buf,
                 r,
                 &edit.text[start..],
                 if edit.selected() {
-                    plain.bg(ACTIVE)
+                    plain.bg(p.selected)
                 } else {
                     plain
                 },
             );
-            buf[(x + col as u16, r.y)].set_style(plain.bg(GOLD).fg(NIGHT));
+            buf[(x + col as u16, r.y)].set_style(plain.bg(p.accent).fg(p.bg));
         }
         let hint = if self.recording {
             "Press the new shortcut without the leader   Esc cancel"
@@ -240,7 +288,7 @@ impl Editor {
         };
         if let Some(message) = &self.message {
             Paragraph::new(message.replace('\n', " "))
-                .style(plain.fg(SKY))
+                .style(plain.fg(p.value))
                 .wrap(Wrap { trim: true })
                 .render(Rect::new(1, h - footer, w - 2, footer - 1), buf);
         } else if self.focus == Focus::Groups && self.tab != THEMES && preview_h >= 5 {
@@ -248,14 +296,19 @@ impl Editor {
                 buf,
                 Rect::new(1, h - 2, w - 2, 1),
                 "Click a part of the preview to configure it.",
-                plain.fg(DIM),
+                plain.fg(p.muted),
             );
         } else if self.focus != Focus::Groups && self.edit.is_none() && !self.recording {
-            let comment = super::document::table(&self.doc.defaults, self.section())
-                .and_then(|t| t.get(self.name()))
-                .and_then(Item::as_value)
-                .and_then(|v| v.decor().suffix())
-                .and_then(|s| s.as_str())
+            let comment = [&self.doc.draft, &self.doc.panel, &self.doc.defaults]
+                .into_iter()
+                .find_map(|doc| {
+                    super::document::table(doc, self.section())
+                        .and_then(|t| t.get(self.name()))
+                        .and_then(Item::as_value)
+                        .and_then(|v| v.decor().suffix())
+                        .and_then(|s| s.as_str())
+                        .filter(|s| s.contains('#'))
+                })
                 .unwrap_or("")
                 .trim_start_matches([' ', '#']);
             let help = match (self.section(), self.name()) {
@@ -274,21 +327,28 @@ impl Editor {
                 ("window_groups", _) => "Assign an app ID to a tab, a list of tabs or \"*\".",
                 _ => comment,
             };
-            line(buf, Rect::new(1, h - 2, w - 2, 1), help, plain.fg(DIM));
+            if !help.is_empty() {
+                line(
+                    buf,
+                    Rect::new(1, h - 2, w - 2, 1),
+                    &format!("# {help}"),
+                    plain.fg(p.comment),
+                );
+            }
         }
         line(
             buf,
             Rect::new(1, h - 1, w - 2, 1),
             hint,
             plain.fg(if self.discard || self.recording {
-                GOLD
+                p.accent
             } else {
-                INK
+                p.text
             }),
         );
     }
 
-    fn groups(&mut self, buf: &mut Buffer, area: Rect) {
+    fn groups(&mut self, buf: &mut Buffer, area: Rect, p: Palette) {
         let themes = self.tab == THEMES;
         let count = if themes {
             self.presets.len()
@@ -303,9 +363,9 @@ impl Editor {
             let r = row(area, offset as u16);
             let selected = i == self.group;
             let style = if selected {
-                Style::new().fg(GOLD).bg(ACTIVE).bold()
+                Style::new().fg(p.accent).bg(p.selected).bold()
             } else {
-                Style::new().fg(DIM)
+                Style::new().fg(p.muted)
             };
             let name = if themes {
                 self.presets[i]
@@ -323,11 +383,11 @@ impl Editor {
         }
         if count > area.height as usize {
             let y = area.y + ((area.height as usize - 1) * self.group / (count - 1)) as u16;
-            buf[(area.right() - 1, y)].set_symbol("┃").set_fg(GOLD);
+            buf[(area.right() - 1, y)].set_symbol("┃").set_fg(p.accent);
         }
     }
 
-    fn settings(&mut self, buf: &mut Buffer, area: Rect) {
+    fn settings(&mut self, buf: &mut Buffer, area: Rect, p: Palette) {
         let items = self.focus == Focus::Items;
         let value = items.then(|| self.value());
         let array = value.as_ref().and_then(Value::as_array);
@@ -342,9 +402,9 @@ impl Editor {
             .border_type(BorderType::Rounded)
             .title(title)
             .border_style(Style::new().fg(if self.focus == Focus::Groups {
-                DIM
+                p.muted
             } else {
-                SKY
+                p.value
             }));
         let body = frame.inner(area);
         frame.render(area, buf);
@@ -352,7 +412,7 @@ impl Editor {
             return;
         }
         if count == 0 {
-            line(buf, body, "  + Add entry", Style::new().fg(SKY));
+            line(buf, body, "  + Add entry", Style::new().fg(p.value));
             self.hits.push((row(body, 0), Target::Row(0)));
             return;
         }
@@ -370,7 +430,7 @@ impl Editor {
                     1,
                 ),
                 &label,
-                Style::new().fg(SKY),
+                Style::new().fg(p.value),
             );
         }
         let top = window(current, count, body.height as usize);
@@ -378,9 +438,9 @@ impl Editor {
             let r = row(body, offset as u16);
             let selected = current == i && self.focus != Focus::Groups;
             let style = if selected {
-                Style::new().bg(ACTIVE).fg(GOLD)
+                Style::new().bg(p.selected).fg(p.accent)
             } else {
-                Style::new().fg(INK)
+                Style::new().fg(p.text)
             };
             buf.set_style(r, style);
             self.hits.push((r, Target::Row(i)));
@@ -419,7 +479,7 @@ impl Editor {
                     if selected {
                         style.bold()
                     } else {
-                        style.fg(SKY)
+                        style.fg(p.value)
                     },
                 );
             }

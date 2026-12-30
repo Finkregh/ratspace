@@ -1,7 +1,7 @@
 //! Interactive miniature desktop. Use the draft for visuals without touching the running session.
 use super::{
     Editor, THEMES, Target,
-    draw::{GOLD, INK, line, row},
+    draw::{line, row},
     themes,
 };
 use ratatui::{
@@ -63,8 +63,10 @@ impl Editor {
             .unwrap_or_default()
     }
 
-    fn color(&self, section: &str, key: &str) -> Color {
-        self.text(section, key).parse().unwrap_or(INK)
+    pub(super) fn color(&self, section: &str, key: &str) -> Color {
+        self.text(section, key)
+            .parse()
+            .unwrap_or(Color::Rgb(219, 230, 245))
     }
 
     fn number(&self, section: &str, key: &str) -> u16 {
@@ -147,7 +149,12 @@ impl Editor {
             } else {
                 " •"
             };
-            buf.set_string(left.right(), y + slide, symbol, Style::new().fg(GOLD));
+            buf.set_string(
+                left.right(),
+                y + slide,
+                symbol,
+                Style::new().fg(self.color("spacebar.theme", "accent")),
+            );
         }
 
         for (area, title, active) in [(left, "⠿  ~/orbit", true), (right, "⠿  Explorer", false)]
@@ -198,11 +205,22 @@ impl Editor {
             } else {
                 Block::bordered().border_type(kind)
             };
-            let block = block
-                .title(format!(" {title} "))
-                .border_style(style.fg(border));
-            let body = block.inner(area);
+            let block = block.border_style(style.fg(border));
+            let mut body = block.inner(area);
             block.render(area, buf);
+            // The desktop reserves a title row even with borders disabled.
+            let header = Rect::new(body.x, area.y, body.width, 1);
+            let tint = self.color("theme.ui", if active { "active" } else { "inactive" });
+            let title_style = Style::new()
+                .bg(tint)
+                .fg(self.color("theme.ui", if active { "text" } else { "muted" }));
+            Clear.render(header, buf);
+            buf.set_style(header, title_style);
+            line(buf, header, title, title_style);
+            if body.y == area.y {
+                body.y += 1;
+                body.height -= 1;
+            }
             self.hits.push((area, Target::Section("compositor.style")));
             if active {
                 self.hits.push((body, Target::Section("theme")));

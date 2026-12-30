@@ -45,7 +45,7 @@ fn every_shipped_setting_is_reachable() {
 fn presets_validate_and_ratspace_restores_exact_colors() {
     let mut app = editor();
     app.doc.draft = app.doc.defaults.clone();
-    assert_eq!(app.presets.len(), 21);
+    assert_eq!(app.presets.len(), 41);
     for idx in 1..app.presets.len() {
         let next = themes::apply(&app.doc, idx).unwrap();
         let config = Config::from_source(Some((app.doc.path.clone(), next.to_string()))).unwrap();
@@ -267,4 +267,50 @@ fn saves_follow_personal_dotfile_symlinks() {
     doc.save().unwrap();
     assert!(path.is_symlink());
     assert!(fs::read_to_string(target).unwrap().contains("size = 20"));
+}
+
+#[test]
+fn editor_and_desktop_follow_the_preview_before_applying() {
+    use ratatui::style::Color;
+    let mut app = editor();
+    for code in [Tab, Down] {
+        key(&mut app, code);
+    }
+    let render = |app: &mut Editor| {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 110, 34));
+        app.draw(&mut buf);
+        let panes = app
+            .hits
+            .iter()
+            .filter_map(|(area, hit)| {
+                matches!(hit, Target::Section("compositor.style")).then_some(*area)
+            })
+            .collect::<Vec<_>>();
+        let [left, right] = panes[..] else {
+            panic!("missing panes");
+        };
+        assert_eq!(buf[(0, 0)].bg, Color::Rgb(40, 40, 40));
+        assert_eq!(buf[(left.x, left.y + 1)].fg, Color::Rgb(250, 189, 47));
+        assert_ne!(buf[(left.x + 1, left.y)].bg, buf[(right.x + 1, right.y)].bg);
+        assert!(
+            buf.content
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<String>()
+                .contains("Live preview")
+        );
+    };
+    render(&mut app);
+    assert!(!app.dirty);
+    key(&mut app, Enter);
+    render(&mut app);
+    key(&mut app, Char('1'));
+    render(&mut app);
+    assert_eq!(
+        app.doc
+            .get("compositor.style", "active_border_color")
+            .unwrap()
+            .as_str(),
+        Some("#fabd2f")
+    );
 }
