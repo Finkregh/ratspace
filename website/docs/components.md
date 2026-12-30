@@ -235,10 +235,10 @@ Select a session, tab or pane and press <kbd>Shift</kbd>+<kbd>N</kbd> to open a 
 Run a command when your battery level changes.
 
 1. Open [Runner](#runner) and switch to Space.
-2. Drag the battery icon from [Spacebar](spacebar.md) onto Runner.
+2. Drag the battery icon from [Spacebar](configuration.md#status-bar) onto Runner.
 3. Type `echo "Battery at $RATSPACE_PERCENT%"` and press <kbd>Ctrl</kbd>+<kbd>A</kbd> to enable auto-run.
 
-[![Dragging the battery widget onto Runner and printing the new charge level](../demo/recordings/workflow.webp)](../demo/recordings/workflow.mp4)
+<div id="widget-demo"></div>
 
 The command runs when the charge level or charging status changes. Detaching pauses updates.
 

@@ -20,7 +20,7 @@
 
 body { font-family: "Space Grotesk", sans-serif }
 main { line-height: 1.65 }
-main video { display: block; width: 100%; border-radius: 9px }
+main :is(h2,h3,[id="status-bar"],[id="screen-lock"]) { scroll-margin-top: calc(var(--menu-bar-height) + 1rem) }
 main h1, main h2, main h3 { line-height: 1.2; letter-spacing: -.035em }
 main h2, main h3 { margin-block: 1.5em .75em }
 main kbd {

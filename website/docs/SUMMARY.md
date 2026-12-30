@@ -2,8 +2,6 @@
 
 - [Getting started](README.md)
 - [Configuration](configuration.md)
-  - [Screen lock (spacelock)](spacelock.md)
-  - [Status bar (spacebar)](spacebar.md)
 - [Components](components.md)
 - [Sessions](sessions.md)
 - [Remotes](remotes.md)

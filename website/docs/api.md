@@ -117,7 +117,7 @@ To paste output, use the same order. For example, `ratspace component connect pa
 
 ### Connect a Spacebar item
 
-Use `spacebar:` followed by the [module name](spacebar.md#choose-a-layout). This example connects the battery to [Runner](components.md#connect-spacebar) in `pane-2`, reads its value and disconnects it.
+Use `spacebar:` followed by the [module name](configuration.md#choose-a-layout). This example connects the battery to [Runner](components.md#connect-spacebar) in `pane-2`, reads its value and disconnects it.
 
 ```sh
 ratspace component connect spacebar:battery pane-2
