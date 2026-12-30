@@ -2298,6 +2298,37 @@ fn spacebar_click_raises_the_live_component_and_pinned_costs_can_reopen() {
 }
 
 #[test]
+fn spacebar_command_opens_a_regular_pane_in_the_current_tab() {
+    let home = Home::new();
+    home.config(r#"
+        compositor.animations.enabled = false
+        spacebar.left = []
+        spacebar.center = ["clock"]
+        spacebar.right = []
+        spacebar.on_click.clock = ["sh", "-c", 'echo "$1" > clicked; exec sh', "test", "literal $HOME"]
+    "#);
+    let viewer = Viewer::attach(&home.run(&["open", "work"]));
+    viewer.send(json!("Ready"));
+    let panes = || home.run(&["pane", "list"]);
+    until(|| panes()[0]["geometry"]["y"].as_u64().unwrap() > 0);
+    viewer.send(json!({"Pointer":{"Motion":{"time":1,"data":[0.50,0.03]}}}));
+    for pressed in [true, false] {
+        thread::sleep(Duration::from_millis(100));
+        viewer.send(json!({"Pointer":{"Button":{"time":2,"data":{"code":272,"pressed":pressed}}}}));
+    }
+    until(|| {
+        fs::read_to_string(home.0.path().join("clicked"))
+            .as_deref()
+            .ok()
+            == Some("literal $HOME\n")
+    });
+    let open = panes();
+    assert_eq!(open[1]["tab"], open[0]["tab"]);
+    assert_eq!(open[1]["floating"], false);
+    assert_eq!(open[1]["focused"], true);
+}
+
+#[test]
 fn spacebar_hover_shows_a_calendar_without_resizing_the_desktop() {
     use std::os::unix::fs::FileExt;
     let home = Home::new();

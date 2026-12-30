@@ -104,6 +104,7 @@ impl Editor {
                         "memory" => "4 GiB",
                         "battery" => return (name, self.battery()),
                         "network" => "WiFi",
+                        "bluetooth" => "BT",
                         "volume" => "♪ 40%",
                         "disk" => return (name, self.disk()),
                         "live" | "activity" => "",

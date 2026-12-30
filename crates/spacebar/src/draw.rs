@@ -624,6 +624,32 @@ mod tests {
     }
 
     #[test]
+    fn compact_bar_keeps_both_radio_launchers_clickable() {
+        let cfg = Settings::default();
+        let mut model = Model::default();
+        for (name, text) in [
+            ("tabs", "1"),
+            ("network", "↗ 192.168.10.13"),
+            ("bluetooth", "BT"),
+            ("cpu", "CPU 10%"),
+            ("volume", "♪ 41%"),
+            ("battery", "   89%"),
+            ("clock", "29-12-2026 13:24:52"),
+        ] {
+            model.update(
+                crate::Update::Module(name.into(), Some(Item::new(text, Tone::Normal))),
+                &cfg,
+            );
+        }
+        let runs = layout(92, 2, &cfg, &model);
+        for text in ["Net", "BT"] {
+            assert!(runs.iter().any(
+                |r| r.item.text == text && matches!(r.item.action, Action::Api("pane.run", _))
+            ));
+        }
+    }
+
+    #[test]
     fn small_screens_keep_clock_and_never_overlap() {
         let settings = Settings::default();
         let mut model = Model::default();

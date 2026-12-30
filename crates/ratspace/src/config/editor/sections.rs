@@ -34,6 +34,7 @@ pub(super) const TABS: &[(&str, &[(&str, &str)])] = &[
             ("Battery", "spacebar.battery"),
             ("Disk", "spacebar.disk"),
             ("Volume", "spacebar.volume"),
+            ("Click actions", "spacebar.on_click"),
             ("Custom widgets", "spacebar.custom"),
             ("i3status", "spacebar.i3status"),
             ("Overlay colors", "theme.bar"),
@@ -126,6 +127,7 @@ pub(super) fn example(section: &str) -> Option<&'static str> {
         "window_groups" => Some("firefox = [1, 2]"),
         "env" => Some("EDITOR = \"vim\""),
         "components.registered" => Some("example = { executable = \"/usr/bin/example\" }"),
+        "spacebar.on_click" => Some(r#"cpu = ["htop"]"#),
         "spacebar.custom" => Some("host = { command = \"hostname\", interval = 60 }"),
         _ => None,
     }

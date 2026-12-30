@@ -170,6 +170,15 @@ impl Model {
             }
             Update::Module(name, mut item) => {
                 if let Some(item) = &mut item {
+                    if let Some(argv) = settings.on_click.get(&name)
+                        && !argv.is_empty()
+                        && let Some(cwd) = dirs::home_dir()
+                    {
+                        item.action = Action::Api(
+                            "pane.run",
+                            serde_json::json!({"argv":argv, "cwd":cwd, "tab":"current"}),
+                        );
+                    }
                     item.identify(&name, 0);
                     item.quiet = matches!(
                         name.as_str(),
@@ -263,4 +272,30 @@ pub fn standalone() -> Result<()> {
     };
     settings.integration &= integrated;
     panel::run(settings, true, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn system_clicks_use_literal_arguments_and_can_be_disabled() {
+        let mut settings = Settings::default();
+        for (name, args) in [
+            ("network", vec!["sudo", "impala"]),
+            ("bluetooth", vec!["bluetui"]),
+        ] {
+            let mut model = Model::default();
+            let update = || Update::Module(name.into(), Some(Item::new("test", Tone::Normal)));
+            model.update(update(), &settings);
+            let Action::Api("pane.run", params) = &model.modules[name][0].action else {
+                panic!("expected a pane command");
+            };
+            assert_eq!(params["argv"], serde_json::json!(args));
+            assert_eq!(params["tab"], "current");
+            settings.on_click.insert(name.into(), vec![]);
+            model.update(update(), &settings);
+            assert_eq!(model.modules[name][0].action, Action::None);
+        }
+    }
 }

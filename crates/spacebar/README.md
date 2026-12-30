@@ -12,6 +12,8 @@ A green dot under a tab marks recent terminal output. A pulsing dot marks a runn
 
 The `network` module shows the local IPv4 address. Hover to see the interface, traffic totals and round-trip time in milliseconds for each connected remote session.
 
+Inside Ratspace, click the network address for [Impala](https://github.com/pythops/impala) or the Bluetooth radio indicator for [bluetui](https://github.com/pythops/bluetui). Install the tools separately. Set a command for any system widget under `[spacebar.on_click]`, for example `volume = ["alsamixer"]`. Arguments are passed literally.
+
 Hover over a tab or remote to see its panes, or the session name for a list of tabs. Hover over a task or live component to read a longer summary.
 
 Hover over the clock for a calendar, volume for the output device or battery for the remaining charge. Disk shows usage and free space. Hover over CPU or memory to see the last minute of readings. Add `"temperature"` for a similar chart.
@@ -32,7 +34,7 @@ position = "top"      # top or bottom
 integration = true
 left = ["session", "remotes", "activity", "live"]
 center = ["tabs"]
-right = ["network", "cpu", "memory", "disk", "volume", "battery", "clock"]
+right = ["network", "bluetooth", "cpu", "memory", "disk", "volume", "battery", "clock"]
 details = [] # while holding the leader
 
 [spacebar.theme]
@@ -52,6 +54,11 @@ accent = "#f6c453"
 muted = "#91a4bc"
 success = "#a3be8c"
 warning = "#eca09a"
+
+# Click a system widget to open a pane in the current tab. Use [] to disable.
+[spacebar.on_click]
+network = ["sudo", "impala"]
+bluetooth = ["bluetui"]
 
 [spacebar.tabs]
 layout_preview = true

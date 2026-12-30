@@ -268,6 +268,85 @@ fn selects_lowest_metric_active_default_route() {
     assert_eq!(default_interface("no routes"), None);
 }
 
+fn network() -> Option<Item> {
+    let root = Path::new("/sys/class/net");
+    let (path, address) = if let Some((interface, ip)) = local_ipv4() {
+        (root.join(interface), Some(ip.to_string()))
+    } else {
+        // Leave Wi-Fi clickable when there's no route or address yet.
+        let path = first_device("/sys/class/net", |p| {
+            p.file_name().is_some_and(|s| s != "lo")
+                && read(p, "operstate").as_deref() == Some("up")
+        })
+        .or_else(|| {
+            first_device("/sys/class/net", |p| {
+                p.join("wireless").exists() || p.join("phy80211").exists()
+            })
+        })?;
+        (path, None)
+    };
+    let interface = path.file_name()?.to_str()?;
+    let offline = address.is_none() && read(&path, "operstate").as_deref() != Some("up");
+    let label = address.as_deref().unwrap_or(interface);
+    let item = if offline {
+        Item::new("Wi-Fi offline", Tone::Muted)
+    } else {
+        Item::new(format!("↗ {label}"), Tone::Normal)
+    }
+    .value(json!({"interface":interface,"address":address}));
+    let mut rows = vec![];
+    if let Some(ip) = address {
+        rows.push(format!("IPv4       {ip}"));
+    }
+    for (file, label) in [("rx_bytes", "Received"), ("tx_bytes", "Sent")] {
+        if let Some(bytes) =
+            read(&path.join("statistics"), file).and_then(|v| v.parse::<u64>().ok())
+        {
+            rows.push(format!("{label:<10} {}", capacity(bytes)));
+        }
+    }
+    Some(item.preview(Preview::Network {
+        interface: interface.to_owned(),
+        traffic: rows,
+        sessions: vec![],
+    }))
+}
+
+fn bluetooth(root: &Path) -> Option<Item> {
+    // rfkill reports whether the radio is blocked, not BlueZ pairing or power.
+    let mut radios = fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if read(&path, "type")?.as_str() != "bluetooth" {
+                return None;
+            }
+            let name = read(&path, "name")?;
+            let blocked = read(&path, "state")? != "1";
+            Some((blocked, name))
+        })
+        .collect::<Vec<_>>();
+    radios.sort_unstable();
+    let blocked = radios.first()?.0;
+    let item = if blocked {
+        Item::new("BT off", Tone::Muted)
+    } else {
+        Item::new("BT", Tone::Normal)
+    };
+    let rows = radios
+        .into_iter()
+        .map(|(blocked, name)| {
+            let state = if blocked { "blocked" } else { "available" };
+            format!("{name} · {state}")
+        })
+        .collect();
+    Some(
+        item.value(json!({"blocked":blocked}))
+            .preview(Preview::List("Bluetooth".into(), rows)),
+    )
+}
+
 fn sample(
     name: &str,
     cfg: &Settings,
@@ -296,45 +375,8 @@ fn sample(
         "memory" => memory(cfg, &mut samples.memory),
         "disk" => disk(cfg),
         "battery" => battery(cfg),
-        "network" => {
-            let (path, label) = if let Some((interface, ip)) = local_ipv4() {
-                (Path::new("/sys/class/net").join(interface), ip.to_string())
-            } else {
-                let path = first_device("/sys/class/net", |p| {
-                    p.file_name().is_some_and(|s| s != "lo")
-                        && read(p, "operstate").as_deref() == Some("up")
-                })?;
-                let label = path.file_name()?.to_str()?.to_owned();
-                (path, label)
-            };
-            let interface = path.file_name()?.to_str()?;
-            let item = Item::new(format!("↗ {label}"), Tone::Normal)
-                .value(serde_json::json!({"interface":interface,"address":label}));
-            let mut rows = vec![];
-            for (file, label) in [("rx_bytes", "Received"), ("tx_bytes", "Sent")] {
-                if let Some(bytes) =
-                    read(&path.join("statistics"), file).and_then(|v| v.parse::<u64>().ok())
-                {
-                    rows.push(format!("{label:<10} {}", capacity(bytes)));
-                }
-            }
-            Some(item.preview(Preview::Network {
-                interface: interface.to_owned(),
-                traffic: rows,
-                sessions: vec![],
-            }))
-        }
-        "bluetooth" => {
-            let path = first_device("/sys/class/rfkill", |p| {
-                read(p, "type").as_deref() == Some("bluetooth")
-            })?;
-            let text = if read(&path, "state")? == "1" {
-                "BT on"
-            } else {
-                "BT off"
-            };
-            Some(Item::new(text, Tone::Normal))
-        }
+        "network" => network(),
+        "bluetooth" => bluetooth(Path::new("/sys/class/rfkill")),
         "temperature" => {
             let path = first_device("/sys/class/thermal", |p| p.join("temp").exists())?;
             let degrees = read(&path, "temp")?.parse::<i32>().ok()? as f64 / 1000.;

@@ -79,7 +79,7 @@ struct Panel {
 }
 
 pub(super) fn run(
-    settings: Settings,
+    mut settings: Settings,
     exclusive: bool,
     provider: Option<super::SummaryProvider>,
 ) -> Result<()> {
@@ -115,6 +115,9 @@ pub(super) fn run(
     let socket = std::env::var_os("RATSPACE_SOCKET")
         .filter(|_| settings.integration)
         .map(PathBuf::from);
+    if socket.is_none() {
+        settings.on_click.clear();
+    }
     if let Some(path) = &socket
         && settings.modules().any(|name| {
             matches!(

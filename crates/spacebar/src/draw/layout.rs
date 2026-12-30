@@ -53,7 +53,7 @@ fn right_edge(
     );
     let network = module("network");
     let cpu = module("cpu");
-    let keep = |item: &Item| Some(item) == network || Some(item) == cpu;
+    let keep = |item: &Item| item.key == "network" || Some(item) == network || Some(item) == cpu;
     if items.iter().any(keep) {
         for name in ["disk", "memory"] {
             if width(&items, gap) <= room.into() {
@@ -80,6 +80,12 @@ fn right_edge(
         {
             last.text = time.to_owned();
             break;
+        }
+        // Preserve the launcher on small screens. Its preview still has the address.
+        if items[0].key == "network" && items[0].text.width() > 3 && items[0].action != Action::None
+        {
+            items[0].text = "Net".into();
+            continue;
         }
         items.remove(0);
     }

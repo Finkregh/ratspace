@@ -169,6 +169,9 @@ impl State {
             .params
             .get("tab")
             .map(|value| {
+                if req.method == "pane.run" && value == "current" {
+                    return Ok(mux.active_tab_number());
+                }
                 value
                     .as_u64()
                     .and_then(|n| usize::try_from(n).ok())

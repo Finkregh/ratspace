@@ -226,7 +226,7 @@ position = "top"
 [spacebar]
 left = ["session", "remotes", "activity", "live"]
 center = ["tabs"]
-right = ["network", "cpu", "memory", "disk", "volume", "battery", "clock"]
+right = ["network", "bluetooth", "cpu", "memory", "disk", "volume", "battery", "clock"]
 details = []
 ```
 
@@ -243,6 +243,8 @@ Battery and disk warn when charge or free space falls to 20% and 5% respectively
 In Space, [drag a bar item onto a component](components.md#connect-spacebar) to share its value or trigger a command.
 
 The `live` module shows one-line summaries from open components across tabs. Open Costs to see its total. Click the total to float that pane. Close it to remove the summary. Remote summaries use the color of the [planet you picked in Remotes](remotes.md#give-a-machine-a-name-and-planet).
+
+Click the network address or Bluetooth indicator to open `sudo impala` or `bluetui` in a regular pane. Install the tools separately. Customize system widget commands under `[spacebar.on_click]`, for example `cpu = ["htop"]`. Use `network = []` to disable a click action.
 
 Add `"costs"` to `left` to keep Costs visible even when closed. The `network` item shows your local IPv4 address. Hover to see the interface, traffic totals and round-trip time in milliseconds for each connected remote session.
 

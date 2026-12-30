@@ -11,6 +11,7 @@ pub struct Settings {
     pub right: Vec<String>,
     pub details: Vec<String>,
     pub integration: bool,
+    pub on_click: BTreeMap<String, Vec<String>>,
     pub position: Position,
     pub theme: Theme,
     pub tabs: Tabs,
@@ -46,6 +47,21 @@ pub(crate) fn component_label(name: &str) -> Option<&str> {
     })
 }
 
+fn system_widget(name: &str) -> bool {
+    matches!(
+        name,
+        "clock"
+            | "battery"
+            | "network"
+            | "volume"
+            | "cpu"
+            | "memory"
+            | "temperature"
+            | "disk"
+            | "bluetooth"
+    )
+}
+
 fn names(input: &str) -> Vec<String> {
     input.split_whitespace().map(str::to_owned).collect()
 }
@@ -55,9 +71,13 @@ impl Default for Settings {
         Self {
             left: names("session remotes activity live"),
             center: names("tabs"),
-            right: names("network cpu memory disk volume battery clock"),
+            right: names("network bluetooth cpu memory disk volume battery clock"),
             details: vec![],
             integration: true,
+            on_click: BTreeMap::from([
+                ("network".into(), names("sudo impala")),
+                ("bluetooth".into(), names("bluetui")),
+            ]),
             position: Position::Top,
             theme: Theme::default(),
             tabs: Tabs::default(),
@@ -357,12 +377,22 @@ impl Settings {
                 .any(|i| i == chrono::format::Item::Error),
             "invalid clock format"
         );
+        for (name, args) in &self.on_click {
+            ensure!(
+                system_widget(name),
+                "unsupported Spacebar click target {name:?}"
+            );
+            ensure!(
+                args.first().is_none_or(|s| !s.trim().is_empty())
+                    && args.iter().all(|arg| !arg.contains('\0')),
+                "invalid on_click command for {name}"
+            );
+        }
         for name in self.modules() {
             match name {
-                "clock" | "battery" | "network" | "volume" | "cpu" | "memory" | "temperature"
-                | "disk" | "bluetooth" | "tabs" | "session" | "mode" | "layout" | "activity"
-                | "attention" | "remotes" | "live" | "components" | "pane" | "panes"
-                | "i3status" => {}
+                name if system_widget(name) => {}
+                "tabs" | "session" | "mode" | "layout" | "activity" | "attention" | "remotes"
+                | "live" | "components" | "pane" | "panes" | "i3status" => {}
                 name if component_label(name).is_some() => {}
                 other => {
                     let custom = other
@@ -423,6 +453,9 @@ mod tests {
             "memory.warning = 101",
             "volume.warning_color = 'red'",
             "temperature.warning_color = '#abc'",
+            "on_click.tabs = ['test']",
+            "on_click.volume = ['  ']",
+            r#"on_click.network = ["oops\u0000"]"#,
         ] {
             assert!(Settings::from_path(None, toml::from_str(text).unwrap()).is_err());
         }
