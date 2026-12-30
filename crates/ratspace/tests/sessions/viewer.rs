@@ -3466,10 +3466,55 @@ fn snapshot_selection_and_management_are_separate() {
             .any(|name| name.as_str().unwrap().contains('-'))
     );
     tap(36); // Open the saved workflow in a fresh tab.
-    until(|| list().as_array().unwrap().len() == 5);
+    until(|| {
+        let panes = list();
+        panes.as_array().unwrap().len() == 4 && panes[2]["id"] != "pane-3"
+    });
     let panes = list();
-    assert_eq!(panes[4]["source_panes"], json!([panes[3]["id"]]));
+    assert_eq!(panes[3]["source_panes"], json!([panes[2]["id"]]));
     assert_eq!(panes[1]["source_panes"], json!(["pane-1"]));
+}
+
+#[test]
+fn snapshot_picker_stays_on_failure_and_yields_focus_to_the_restored_workflow() {
+    let home = Home::new();
+    home.config("compositor.animations.enabled=false");
+    let peer = Viewer::attach(&home.run(&["open", "work"]));
+    home.run(&["mode", "space"]);
+    home.run(&["snapshot", "save", "demo", "--panes", "pane-1"]);
+    let panes = || home.run(&["pane", "list"]);
+    let tap = |key| {
+        peer.key(key, true);
+        peer.key(key, false);
+    };
+    peer.shortcut(54, false); // Super+C
+    until(|| panes()[1]["component_ready"] == true);
+    for key in [61, 39, 57, 38, 33, 36] {
+        // /snap, Enter
+        tap(key);
+    }
+    let shows = |text: &str| {
+        home.run(&["component", "inspect", "pane-2"])["text"]
+            .as_str()
+            .is_some_and(|s| s.contains(text))
+    };
+    until(|| shows("✦ demo"));
+    let file = home.0.path().join("state/ratspace/snapshots/demo.json");
+    let saved = fs::read(&file).unwrap();
+    fs::write(&file, "{").unwrap();
+    tap(36);
+    until(|| shows("EOF"));
+    assert_eq!(panes()[1]["focused"], true);
+    fs::write(file, saved).unwrap();
+    tap(36);
+    until(|| {
+        let list = panes();
+        list.as_array().unwrap().len() == 2 && list[1]["id"] == "pane-3"
+    });
+    let list = panes();
+    assert_eq!(list[0]["id"], "pane-1");
+    assert_eq!(list[1]["focused"], true);
+    assert_ne!(list[0]["tab"], list[1]["tab"]);
 }
 
 #[test]

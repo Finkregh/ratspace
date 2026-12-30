@@ -66,6 +66,7 @@ impl Snapshots {
                 match key {
                     Enter => {
                         workspace::call("snapshot.restore", &json!({"name": name}))?;
+                        std::process::exit(0);
                     }
                     Char('d') => self.mode = Mode::Duplicate(name.clone(), String::new()),
                     Char('x') => self.mode = Mode::Close(name.clone()),
