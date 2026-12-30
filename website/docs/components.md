@@ -258,4 +258,4 @@ The command runs when the charge level or charging status changes. Detaching pau
 
 ## Create a component
 
-Use the [CLI](api.md#component-ports) to send data from a script. Build a pane using the [component SDK](component-sdk.md) with [Ratatui](https://ratatui.rs/) and [ratcn](https://ratcn.com/).
+Use the [CLI](api.md#component-ports) to send data from a script. [Build your first component](build-a-component.md) with [Ratatui](https://ratatui.rs/) and [ratcn](https://ratcn.com/).

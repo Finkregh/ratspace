@@ -18,7 +18,7 @@ The **local display** uses a [private Unix socket](../../crates/ratspace/src/ses
 
 ## What crosses the connection?
 
-[ratspace-protocol](../../crates/ratspace-protocol/src/lib.rs) defines the [handshake and packets](protocol.md#session-stream). After negotiating capabilities, the host sends the workspace layout. The viewer replies with visible pane IDs and an image size limit.
+[ratspace-protocol](../../crates/ratspace-protocol/src/lib.rs) defines the [handshake and packets](wire-protocol.md#session-stream). After negotiating capabilities, the host sends the workspace layout. The viewer replies with visible pane IDs and an image size limit.
 
 - **Terminals and components** send an initial grid, then changed cells. Components can also send images.
 - **Graphical apps** send scaled captures when their surfaces change. A pending capture leaves the encoder free to process terminal updates.

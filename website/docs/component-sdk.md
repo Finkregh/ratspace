@@ -1,116 +1,10 @@
-# Build a component
+# Component SDK
 
-A component is a Rust program that draws a [Ratatui](https://ratatui.rs/) interface
-in its own pane. In this guide, you'll build one that shows the filename
-you select in [Explorer](components.md#explorer).
+Start with [Build a component](build-a-component.md) to create a pane that follows Explorer's selection. Use this page when you want to add features to your own component.
 
-- **Build** · [Your first component](#your-first-component) · [Drawing and input](#draw-a-widget) · [Background work](#background-work)
+- **Build** · [Drawing and input](#draw-a-widget) · [Background work](#background-work)
 - **Connect** · [Ports](#connect-panes-and-share-data) · [Local and remote files](#read-local-and-remote-inputs) · [Commands](#run-an-approved-command) · [Remote execution](#run-a-component-on-the-source-machine)
 - **Integrate** · [Snapshots](#snapshot-settings) · [Shortcuts](#add-a-shortcut) · [Coding agents](#give-an-agent-a-task) · [Troubleshooting](#troubleshooting)
-
-## Your first component
-
-### 1. Run the counter
-
-With Rust and Cargo installed, run these commands in a Ratspace terminal.
-
-```sh
-ratspace component new my-panel
-cd my-panel
-ratspace component run .
-```
-
-<details>
-<summary>Ratspace can't find the SDK?</summary>
-
-If you installed a release binary, run these commands instead. Keep the
-checkout around. Cargo uses it to build your panel.
-
-```sh
-git clone --depth 1 https://github.com/orhun/ratspace
-ratspace component new my-panel --sdk ratspace/crates/ratspace-component
-cd my-panel
-ratspace component run .
-```
-
-</details>
-
-Click the [ratcn](https://ratcn.com/) button or press <kbd>Enter</kbd>.
-The count should go up. Note the pane ID printed in the terminal, such as `pane-2`.
-
-The [starter](../../crates/ratspace-component/examples/counter.rs) is a standalone
-Cargo project. Ratspace runs the compiled binary in its own process, sends it
-input and displays the cells it draws. It doesn't start a shell or allocate a PTY.
-Only run components you trust. They have your user's permissions.
-
-### 2. Listen for a file
-
-From `my-panel`, replace `src/main.rs` with the code below. The SDK includes Ratatui and ratcn.
-
-```rust
-use ratspace_component::prelude::*;
-
-const FILE: Port<String> = Port::state("file");
-
-#[derive(Default)]
-struct Selection(String);
-
-impl Component for Selection {
-    fn ports(&self) -> Ports {
-        Ports::new().input(FILE)
-    }
-
-    fn message(&mut self, message: &PortMessage) -> bool {
-        let Ok(Some(path)) = FILE.read(message) else { return false };
-        self.0 = path.rsplit('/').next().unwrap_or_default().to_owned();
-        true
-    }
-
-    fn render(&mut self, buffer: &mut Buffer) {
-        let text = if self.0.is_empty() {
-            "Select a file in Explorer"
-        } else {
-            &self.0
-        };
-        Paragraph::new(text).render(buffer.area, buffer);
-    }
-}
-
-fn main() -> std::io::Result<()> {
-    run(Selection::default())
-}
-```
-
-`ports` declares the input. When a path arrives, `message` keeps the filename and
-returns `true` so Ratspace calls `render` again.
-
-### 3. Connect Explorer
-
-Return to the same terminal in `my-panel`. Reload your pane and open Explorer.
-
-```sh
-ratspace component run .
-ratspace component run explorer
-```
-
-The first command rebuilds your panel in place. If compilation fails, the
-previous version keeps running. After a successful build, you should see
-**Select a file in Explorer**. Connect the two panes using the IDs printed
-above. Put Explorer first and your panel second.
-
-```sh
-ratspace component connect pane-3 pane-2
-```
-
-Select `Cargo.toml` in Explorer, then `Cargo.lock`. The filename in your panel
-should change immediately. You can also [draw the connection in Space](components.md#connect-panes).
-
-To test without Explorer, send a sample path from the terminal you used
-to launch the panel. You should see **main.rs**.
-
-```sh
-ratspace component state "$RATSPACE_PANE" file --text src/main.rs
-```
 
 ## Draw a widget
 
@@ -195,7 +89,7 @@ Return `None` to clear the summary. Use data you already have. Ratspace calls th
   Pass an empty string to clear the caption.
 - For a native image, call `ratspace_component::protocol::draw_image` on each
   render. Reuse the pixel `Arc` while the image stays the same. Skip the call
-  to clear it. See the [image format](protocol.md#display-protocol).
+  to clear it. See the [image format](wire-protocol.md#display-protocol).
 
 ## Connect panes and share data
 
@@ -209,7 +103,7 @@ A port is a named input or output. Both ends must agree on its name, kind and da
 
 ### Send and receive updates
 
-In the tutorial, `FILE.read(message)` returns `Ok(Some(path))` for a matching
+In the [tutorial](build-a-component.md#2-listen-for-a-file), `FILE.read(message)` returns `Ok(Some(path))` for a matching
 selection, `Ok(None)` for another port and an error for malformed data.
 An empty string means Explorer has cleared the selection.
 
@@ -217,18 +111,20 @@ To publish a path, declare `Ports::new().output(FILE)` and call `FILE.send(&path
 The [meter example](../../crates/ratspace-component/examples/meter.rs) shows
 all three kinds, including how to clear data when a pane disconnects.
 
+The JSON examples use `ratspace_component::serde_json::Value`.
+
 | What you want to receive | Input declaration |
 | --- | --- |
 | Explorer or Diff selection | `Port::<String>::state("file")` |
 | Diff's patch excerpt | `Port::<String>::state("diff")` |
 | Window Capture's local PNG path | `Port::<String>::state("screenshot")` |
 | Prompt Builder's confirmed text | `Port::<String>::state("prompt")` |
-| Watcher's batch of changed paths | `Port::<ratspace_component::serde_json::Value>::signal("changed")` |
+| Watcher's batch of changed paths | `Port::<Value>::signal("changed")` |
 | Runner's output | `Port::<String>::stream("stdout")` or `"stderr"` |
 | Runner's exit code | `Port::<i64>::signal("exit")` |
-| Spacebar reading | `Port::<ratspace_component::serde_json::Value>::state("spacebar")` |
+| Spacebar reading | `Port::<Value>::state("spacebar")` |
 | Spacebar display text | `Port::<String>::state("text")` |
-| Spacebar change | `Port::<ratspace_component::serde_json::Value>::signal("changed")` |
+| Spacebar change | `Port::<Value>::signal("changed")` |
 
 A [Spacebar connection](components.md#connect-spacebar) has a source ID like
 `spacebar:battery`. Both `spacebar` and `changed` carry the same object.
@@ -477,7 +373,7 @@ ask before running commands.
 
 Run `ratspace component run . --json` and copy the executable path from
 `component`. Add this entry to the `keys` array under `[bindings.multiplexer]`
-in [your config](configuration.md#key-bindings). If the array doesn't exist,
+in [your config](configuration.md#shortcuts). If the array doesn't exist,
 copy the [default bindings](../../crates/ratspace/config/ratspace.toml) first
 so you keep the other shortcuts.
 
@@ -504,5 +400,5 @@ Try this prompt in a Ratspace terminal with your coding agent.
 | --- | --- |
 | The panel doesn't update | Use `ratspace component inputs ID` to check the source. Compare both panes with `ratspace component ports ID --json`. |
 | The CLI timed out waiting for a frame | Check `ratspace pane list` before retrying. The CLI waits five seconds for the first frame. Move slow startup work to a worker. |
-| The panel disappears after logging | Use `eprintln!` for diagnostics. Ratspace owns stdin and stdout for the [display protocol](protocol.md#display-protocol). |
+| The panel disappears after logging | Use `eprintln!` for diagnostics. Ratspace owns stdin and stdout for the [display protocol](wire-protocol.md#display-protocol). |
 | A remote operation is denied | Check the config on the machine that owns the pane and run `ratspace reload` there. |
