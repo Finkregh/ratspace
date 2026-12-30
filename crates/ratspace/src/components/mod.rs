@@ -23,6 +23,7 @@ mod window_capture;
 mod worktrees;
 
 use clap::ValueEnum;
+pub(crate) use emoji::valid_icon;
 pub(crate) use images::fit_image;
 pub(crate) use monitor::{PANEL, pinned_monitors};
 pub(crate) use notifications::signal_notice;
@@ -129,7 +130,7 @@ pub(crate) enum Builtin {
     Costs,
     /// Search and reuse recent copies
     Clipboard,
-    /// Find and insert an emoji
+    /// Insert emoji, kaomoji, Unicode or Nerd Font icons
     Emoji,
     /// Switch or create sessions
     Sessions,

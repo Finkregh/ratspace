@@ -53,7 +53,7 @@ impl State {
     }
 
     // The popup owns focus until the user picks a glyph. Recheck its original
-    // target so a closed window never sends the emoji into the shell below it.
+    // target so a closed window never sends the selection into the shell below it.
     pub(super) fn choose_emoji(
         &mut self,
         picker: PaneId,
@@ -62,9 +62,8 @@ impl State {
     ) -> Result<Value, RpcError> {
         let text = params["emoji"]
             .as_str()
-            .and_then(emojis::get)
-            .ok_or_else(|| RpcError::invalid("expected one emoji"))?
-            .as_str();
+            .filter(|text| crate::components::valid_icon(text))
+            .ok_or_else(|| RpcError::invalid("expected one icon"))?;
         if self.closing_panes.contains(&picker) || self.focused_pane_id() != Some(picker) {
             return Err(RpcError::invalid("Focus the emoji picker first"));
         }
@@ -88,7 +87,7 @@ impl State {
                 self.copy_text(text);
                 self.notify(
                     super::Kind::Message,
-                    "Emoji copied",
+                    "Selection copied",
                     "Paste it with Ctrl+V",
                     Some(id),
                 );

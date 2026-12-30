@@ -269,6 +269,19 @@ fn emoji_shortcut_inserts_into_the_original_pane_and_can_copy_in_space() {
     press(36);
     closed();
     until(|| text().contains("🟡"));
+    for (keys, glyph) in [
+        (&[114][..], r"¯\_(ツ)_/¯"), // Right to Kaomoji
+        (&[114, 114, 116][..], "◆"), // Right twice, then Down
+        (&[113][..], "\u{ea85}"),    // Left wraps to Nerd Font
+    ] {
+        open();
+        for &code in keys {
+            press(code);
+        }
+        press(36);
+        closed();
+        until(|| text().contains(glyph));
+    }
     viewer.shortcut(65, false); // Space
     until(|| home.run(&["workspace", "snapshot"])["mode"] == "space");
     open();

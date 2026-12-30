@@ -1,13 +1,13 @@
 //! Searchable list inspired by latuicon. Only the picker builds a list of matches.
+mod catalog;
+
 use super::monitor::{BLUE, MUTED, PANEL, SELECTED, TEXT};
+pub(crate) use catalog::valid_icon;
+use catalog::{Icon, Set};
 use crossterm::event::KeyEventKind;
-use emojis::{Emoji, Group};
+use emojis::Group;
 use ratspace_component::prelude::*;
 use serde_json::json;
-
-const COMMON: &[&str] = &[
-    "🐀", "🌌", "🧀", "👍", "🧡", "😂", "🎉", "🔥", "🚀", "👀", "✅", "🙏",
-];
 
 const CATEGORIES: &[(Option<Group>, &str)] = &[
     (None, "All"),
@@ -26,7 +26,8 @@ const CATEGORIES: &[(Option<Group>, &str)] = &[
 struct Picker {
     target: Option<workspace::Input>,
     query: String,
-    matches: Vec<&'static Emoji>,
+    set: Set,
+    matches: Vec<Icon>,
     category: usize,
     selected: usize,
     tone: usize,
@@ -50,73 +51,76 @@ pub(super) fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
+fn cycle(index: usize, len: usize, back: bool) -> usize {
+    (index + if back { len - 1 } else { 1 }) % len
+}
+
 impl Picker {
     fn filter(&mut self) {
         self.selected = 0;
         self.tone = 0;
         self.offset = 0;
         self.pressed = None;
-        self.matches.clear();
-        let query = self.query.trim().trim_matches(':');
-        let group = CATEGORIES[self.category].0;
-        let common = group.is_none() && query.is_empty();
-        if common {
-            self.matches
-                .extend(COMMON.iter().filter_map(|s| emojis::get(s)));
-        }
-        let mut exact = None;
-        let mut name = String::new();
-        let words = query.split_whitespace();
-        for emoji in emojis::iter() {
-            if group.is_some_and(|g| g != emoji.group())
-                || (common && COMMON.contains(&emoji.as_str()))
-            {
-                continue;
-            }
-            if !query.is_empty() {
-                name.clear();
-                name.push_str(emoji.name());
-                name.make_ascii_lowercase();
-                if name == query
-                    || emoji.as_str() == query
-                    || emoji.shortcodes().any(|s| s == query)
-                {
-                    exact = Some(self.matches.len());
-                } else if !words
-                    .clone()
-                    .all(|word| name.contains(word) || emoji.shortcodes().any(|s| s.contains(word)))
-                {
-                    continue;
-                }
-            }
-            self.matches.push(emoji);
-        }
-        if let Some(i) = exact {
-            self.matches[..=i].rotate_right(1);
-        }
+        self.set
+            .search(&self.query, CATEGORIES[self.category].0, &mut self.matches);
     }
 
-    fn cycle(&mut self, backwards: bool) {
-        let n = CATEGORIES.len();
-        self.category = (self.category + if backwards { n - 1 } else { 1 }) % n;
-        self.filter();
+    fn choice(&self) -> Option<Icon> {
+        let icon = *self.matches.get(self.selected)?;
+        if let Icon::Emoji(e) = icon
+            && let Some(tone) = e.skin_tones().and_then(|mut t| t.nth(self.tone))
+        {
+            return Some(Icon::Emoji(tone));
+        }
+        Some(icon)
     }
 
-    fn choice(&self) -> Option<&'static Emoji> {
-        let e = *self.matches.get(self.selected)?;
-        Some(
-            e.skin_tones()
-                .and_then(|mut t| t.nth(self.tone))
-                .unwrap_or(e),
-        )
+    fn header(&self, buf: &mut Buffer, tabs: Rect, search: Rect) {
+        let mut line = Line::from("← ".fg(MUTED));
+        for set in Set::ALL {
+            if self.set == set {
+                line.push_span(set.label().fg(BLUE).bold().underlined());
+            } else {
+                line.push_span(set.label().fg(MUTED));
+            }
+            line.push_span(if set == Set::NerdFont { " " } else { "  " });
+        }
+        line.push_span("→".fg(MUTED));
+        if line.width() > usize::from(tabs.width) {
+            line = Line::from(format!("← {} →", self.set.label())).fg(BLUE);
+        }
+        line.centered().render(tabs, buf);
+
+        let mut line = Line::from(format!(" {}▏", self.query)).fg(BLUE);
+        if self.query.is_empty() {
+            line.push_span(" Search".fg(MUTED));
+        }
+        let count = self.matches.len();
+        let info = if self.set == Set::Emoji {
+            format!(
+                "{} · {count}   Tab Categories ",
+                CATEGORIES[self.category].1
+            )
+        } else {
+            format!("{count} ")
+        };
+        let spare = usize::from(search.width).saturating_sub(line.width());
+        if spare > info.len() {
+            line.push_span(" ".repeat(spare - info.len()));
+            line.push_span(info.fg(MUTED));
+        }
+        if spare == 0 {
+            line = line.right_aligned();
+        }
+        line.render(search, buf);
     }
 
     fn choose(&mut self, copy: bool) {
-        let Some(emoji) = self.choice() else { return };
+        let Some(icon) = self.choice() else { return };
         let target = self.target.as_ref();
         let params = json!({
             "id": std::env::var("RATSPACE_PANE").ok(),
-            "emoji": emoji.as_str(), "copy": copy || target.is_none(),
+            "emoji": icon.text(), "copy": copy || target.is_none(),
             "source": target.map(|p| &p.id), "app": target.and_then(|p| p.app.as_ref()),
             "graphical": target.and_then(|p| p.remote.as_ref()).is_some_and(|r| r.graphical),
         });
@@ -139,7 +143,7 @@ impl Picker {
 impl Component for Picker {
     fn render(&mut self, buf: &mut Buffer) {
         buf.set_style(buf.area, Style::default().bg(PANEL).fg(TEXT));
-        let [search, group, list, footer] = Layout::vertical([
+        let [tabs, search, list, footer] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Fill(1),
@@ -147,21 +151,7 @@ impl Component for Picker {
         ])
         .areas(buf.area);
         self.list = list;
-        let label = CATEGORIES[self.category].1;
-        let input = format!(" {}▏", self.query);
-        let mut line = Line::from(input).fg(BLUE);
-        if self.query.is_empty() {
-            line.push_span(" Search emoji".fg(MUTED));
-        } else if line.width() > usize::from(search.width) {
-            line = line.right_aligned();
-        }
-        line.render(search, buf);
-        Line::from(format!(
-            " {label} · {}   Tab Categories",
-            self.matches.len()
-        ))
-        .fg(MUTED)
-        .render(group, buf);
+        self.header(buf, tabs, search);
         let height = usize::from(list.height);
         let count = self.matches.len();
         self.offset = self
@@ -174,7 +164,7 @@ impl Component for Picker {
         }
         for (row, index) in list.rows().zip(self.offset..count) {
             let selected = index == self.selected;
-            let emoji = if selected {
+            let icon = if selected {
                 self.choice().unwrap()
             } else {
                 self.matches[index]
@@ -184,19 +174,17 @@ impl Component for Picker {
             if selected {
                 buf.set_style(row, Style::default().bg(SELECTED).fg(BLUE).bold());
             }
-            let mut line = Line::from(vec![
-                " ".into(),
-                emoji.as_str().into(),
-                "  ".into(),
-                emoji.name().into(),
-            ]);
-            if selected && emoji.skin_tones().is_some() {
-                line.push_span("  ← → tone".fg(MUTED));
+            let mut line = Line::from(vec![" ".into(), icon.text().into()]);
+            let column: usize = if self.set == Set::Kaomoji { 20 } else { 5 };
+            line.push_span(" ".repeat(column.saturating_sub(line.width()).max(2)));
+            line.push_span(icon.name());
+            if selected && matches!(icon, Icon::Emoji(e) if e.skin_tones().is_some()) {
+                line.push_span("  Shift+←/→ tone".fg(MUTED));
             }
-            if let Some(code) = emoji.shortcode()
+            if let Some(code) = icon.code()
                 && line.width() + code.len() + 6 <= usize::from(row.width)
             {
-                let label = format!(":{code}: ");
+                let label = format!("{code} ");
                 let x = row.right() - label.len() as u16;
                 buf.set_string(x, row.y, label, Style::default().fg(MUTED));
             }
@@ -237,23 +225,26 @@ impl Component for Picker {
                     (KeyCode::PageDown, _) => self.selected = (self.selected + page).min(last),
                     (KeyCode::Home, _) => self.selected = 0,
                     (KeyCode::End, _) => self.selected = last,
-                    (KeyCode::Tab | KeyCode::BackTab, _) => self.cycle(
-                        key.code == KeyCode::BackTab || key.modifiers.contains(KeyModifiers::SHIFT),
-                    ),
+                    (KeyCode::Tab | KeyCode::BackTab, _) if self.set == Set::Emoji => {
+                        let back = key.code == KeyCode::BackTab
+                            || key.modifiers.contains(KeyModifiers::SHIFT);
+                        self.category = cycle(self.category, CATEGORIES.len(), back);
+                        self.filter();
+                    }
                     (KeyCode::Left | KeyCode::Right, _) => {
-                        let Some(tones) =
-                            self.matches.get(self.selected).and_then(|e| e.skin_tones())
-                        else {
-                            return false;
-                        };
-                        let len = tones.count();
-                        self.tone = (self.tone
-                            + if key.code == KeyCode::Left {
-                                len - 1
-                            } else {
-                                1
-                            })
-                            % len;
+                        let back = key.code == KeyCode::Left;
+                        if key.modifiers.contains(KeyModifiers::SHIFT) {
+                            let Some(Icon::Emoji(e)) = self.matches.get(self.selected) else {
+                                return false;
+                            };
+                            let Some(tones) = e.skin_tones() else {
+                                return false;
+                            };
+                            self.tone = cycle(self.tone, tones.count(), back);
+                        } else {
+                            self.set = Set::ALL[cycle(self.set as usize, Set::ALL.len(), back)];
+                            self.filter();
+                        }
                     }
                     (KeyCode::Backspace, _) => {
                         self.query.pop();
@@ -266,7 +257,7 @@ impl Component for Picker {
                     (KeyCode::Char(c), false)
                         if self.query.chars().count() < 96 && !c.is_control() =>
                     {
-                        self.query.push(c.to_ascii_lowercase());
+                        self.query.push(c);
                         self.filter();
                     }
                     _ => return false,
@@ -274,12 +265,8 @@ impl Component for Picker {
             }
             Event::Paste(text) => {
                 let room = 96usize.saturating_sub(self.query.chars().count());
-                self.query.extend(
-                    text.chars()
-                        .filter(|c| !c.is_control())
-                        .take(room)
-                        .map(|c| c.to_ascii_lowercase()),
-                );
+                self.query
+                    .extend(text.chars().filter(|c| !c.is_control()).take(room));
                 self.filter();
             }
             Event::Mouse(mouse) => match mouse.kind {
@@ -324,28 +311,58 @@ mod tests {
         {
             picker.query.clear();
             picker.event(Event::Paste(query.into()));
-            assert_eq!(picker.choice().unwrap().as_str(), expected);
+            assert_eq!(picker.choice().unwrap().text(), expected);
         }
         press(&mut picker, KeyCode::Char('z'));
         assert!(picker.choice().is_none());
         press(&mut picker, KeyCode::Backspace);
-        assert_eq!(picker.choice().unwrap().as_str(), "🟡");
+        assert_eq!(picker.choice().unwrap().text(), "🟡");
     }
 
     #[test]
     fn browsing_categories_wraps_and_tones_do_not_leak_between_rows() {
         let mut picker = Picker::default();
         press(&mut picker, KeyCode::BackTab);
-        assert_eq!(picker.choice().unwrap().group(), Group::Flags);
+        assert!(matches!(picker.choice(), Some(Icon::Emoji(e)) if e.group() == Group::Flags));
         press(&mut picker, KeyCode::Tab);
         picker.event(Event::Paste("thumbs up".into()));
-        press(&mut picker, KeyCode::Left);
-        assert_eq!(picker.choice().unwrap().as_str(), "👍🏿");
-        press(&mut picker, KeyCode::Right);
-        assert_eq!(picker.choice().unwrap().as_str(), "👍");
-        press(&mut picker, KeyCode::Right);
+        picker.event(Event::Key(KeyEvent::new(
+            KeyCode::Left,
+            KeyModifiers::SHIFT,
+        )));
+        assert_eq!(picker.choice().unwrap().text(), "👍🏿");
+        picker.event(Event::Key(KeyEvent::new(
+            KeyCode::Right,
+            KeyModifiers::SHIFT,
+        )));
+        assert_eq!(picker.choice().unwrap().text(), "👍");
+        picker.event(Event::Key(KeyEvent::new(
+            KeyCode::Right,
+            KeyModifiers::SHIFT,
+        )));
         press(&mut picker, KeyCode::Backspace);
         assert_eq!(picker.tone, 0);
+    }
+
+    #[test]
+    fn arrows_wrap_sets_keep_search_and_reset_the_list() {
+        let mut picker = Picker::default();
+        picker.filter();
+        press(&mut picker, KeyCode::End);
+        press(&mut picker, KeyCode::Right);
+        assert_eq!(picker.set, Set::Kaomoji);
+        assert_eq!(picker.selected, 0);
+        press(&mut picker, KeyCode::Down);
+        assert_eq!(picker.choice().unwrap().name(), "table flip");
+        picker.event(Event::Paste("rocket".into()));
+        assert!(picker.choice().is_none());
+        for set in [Set::Unicode, Set::NerdFont, Set::Emoji] {
+            press(&mut picker, KeyCode::Right);
+            assert_eq!(picker.set, set);
+            assert!(picker.choice().unwrap().name().contains("rocket"));
+        }
+        press(&mut picker, KeyCode::Left);
+        assert_eq!(picker.set, Set::NerdFont);
     }
 
     #[test]
@@ -363,7 +380,7 @@ mod tests {
             modifiers: KeyModifiers::NONE,
         };
         picker.event(Event::Mouse(mouse));
-        assert_eq!(picker.choice().unwrap().as_str(), buf[(1, 2)].symbol());
+        assert_eq!(picker.choice().unwrap().text(), buf[(1, 2)].symbol());
         assert!(picker.row_at(&MouseEvent { row: 8, ..mouse }).is_none());
     }
 }
