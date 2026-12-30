@@ -1,5 +1,7 @@
 //! Desktop notifications, agent requests and program reports.
 mod filter;
+mod list;
+pub(super) use list::draw_row;
 mod review;
 mod settings;
 use super::monitor::{BLUE, GREEN, MUTED, Row, Snapshot};
@@ -57,17 +59,15 @@ pub(crate) fn signal_notice(
     Some(Notification::program(report, component))
 }
 
-fn timed_label(label: String, time: Option<i64>, today: chrono::NaiveDate) -> String {
-    let Some(utc) = time.and_then(|t| chrono::DateTime::from_timestamp(t, 0)) else {
-        return label;
-    };
+fn timestamp(time: Option<i64>, today: chrono::NaiveDate) -> Option<String> {
+    let utc = chrono::DateTime::from_timestamp(time?, 0)?;
     let local = utc.with_timezone(&chrono::Local);
     let format = if local.date_naive() == today {
         "%H:%M"
     } else {
         "%d %b %H:%M"
     };
-    format!("{}  {label}", local.format(format))
+    Some(local.format(format).to_string())
 }
 
 #[derive(serde::Deserialize)]
@@ -115,11 +115,12 @@ pub(super) fn rows(
                 continue;
             }
             rows.push(Row {
+                time: timestamp(event["time"].as_i64(), today),
                 review: None,
                 key: format!("event-{}", event["sequence"]),
                 target: id.into(),
                 color: MUTED,
-                label: timed_label(title.to_owned(), event["time"].as_i64(), today),
+                label: title.to_owned(),
                 detail: if detail.starts_with("app-") {
                     String::new()
                 } else {
@@ -148,6 +149,7 @@ fn ordered_rows(
             && filter.include(Choice::Approvals, snapshot.title(&pane.id), true)
         {
             rows.push(Row {
+                time: None,
                 key: format!("approval-{}-{}", pane.id, approval.request),
                 target: pane.id.clone(),
                 review: Some(Kind::Approval(approval.request)),
@@ -241,6 +243,7 @@ fn ordered_rows(
             (label, value.to_owned())
         };
         rows.push(Row {
+            time: timestamp(notice.time, today),
             key: format!("desktop-{}-{}", notice.id, notice.revision),
             target,
             color: if notice.expired {
@@ -248,7 +251,7 @@ fn ordered_rows(
             } else {
                 notice.kind.color()
             },
-            label: timed_label(label, notice.time, today),
+            label,
             detail: notice.body,
             value,
             review: Some(Kind::Desktop {
@@ -310,6 +313,7 @@ fn ordered_rows(
             detail = format!("{pane_title}  {detail}");
         }
         rows.push(Row {
+            time: None,
             review: None,
             key: format!("{}:{}", pane.id, report.id.as_deref().unwrap_or_default()),
             target: app.map_or(&pane.id, |a| &a.id).clone(),
@@ -343,14 +347,14 @@ mod tests {
         let today = local.date_naive();
         let stamp = Some(local.timestamp());
         assert_eq!(
-            timed_label("Hi".into(), stamp, today),
-            format!("{}  Hi", local.format("%H:%M"))
+            timestamp(stamp, today).unwrap(),
+            local.format("%H:%M").to_string()
         );
         assert_eq!(
-            timed_label("Hi".into(), stamp, today.succ_opt().unwrap()),
-            format!("{}  Hi", local.format("%d %b %H:%M"))
+            timestamp(stamp, today.succ_opt().unwrap()).unwrap(),
+            local.format("%d %b %H:%M").to_string()
         );
-        assert_eq!(timed_label("Hi".into(), None, today), "Hi");
+        assert_eq!(timestamp(None, today), None);
     }
 
     #[test]

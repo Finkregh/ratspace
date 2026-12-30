@@ -87,6 +87,13 @@ pub(super) fn resolve(
     )
 }
 
+/// A narrow Codex pane can include the padded border of an adjacent status column.
+pub(crate) fn thread_title(text: &str) -> &str {
+    text.split_once("    │")
+        .map_or(text, |(title, _)| title)
+        .trim()
+}
+
 /// Recognize the model, directory and optional thread name in a Codex status line.
 pub(crate) fn footer(text: &str) -> Option<(&str, Option<&str>)> {
     text.lines().rev().take(4).find_map(|line| {
@@ -98,7 +105,10 @@ pub(crate) fn footer(text: &str) -> Option<(&str, Option<&str>)> {
         if dir != "~" && !dir.starts_with("~/") && !dir.starts_with('/') {
             return None;
         }
-        Some((dir, fields.next().map(str::trim).filter(|s| !s.is_empty())))
+        Some((
+            dir,
+            fields.next().map(thread_title).filter(|s| !s.is_empty()),
+        ))
     })
 }
 

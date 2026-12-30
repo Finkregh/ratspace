@@ -253,6 +253,7 @@ impl Tracker {
                     s.micros.unwrap_or_default() as f64
                 });
                 Row {
+                    time: None,
                     review: None,
                     key: format!("{}/{}", s.pane, s.name),
                     target: s.pane.clone(),
