@@ -55,18 +55,18 @@ impl View {
         let Some(tab) = meta.tabs.get(self.tab) else {
             return;
         };
-        let panes = meta.panes.iter().filter(|p| tab.panes.contains(&p.id));
-        let w = panes
-            .clone()
-            .map(|p| p.area.x.max(0) as u32 + u32::from(p.area.width))
-            .max()
-            .unwrap_or(1)
-            .max(1);
-        let h = panes
-            .map(|p| p.area.y.max(0) as u32 + u32::from(p.area.height))
-            .max()
-            .unwrap_or(1)
-            .max(1);
+        let mut tiled = tab
+            .panes
+            .iter()
+            .filter_map(|id| self.pane_index.get(id).map(|&i| &meta.panes[i]));
+        let mut w = 1;
+        let mut h = 1;
+        if !self.space {
+            for pane in tiled.clone() {
+                w = w.max(pane.area.x.max(0) as u32 + u32::from(pane.area.width));
+                h = h.max(pane.area.y.max(0) as u32 + u32::from(pane.area.height));
+            }
+        }
         let camera = &mut self.camera;
         if self.space {
             let stride = meta
@@ -99,7 +99,9 @@ impl View {
                 camera.fit(bounds, &tab.panes);
             }
         }
-        for pane in &meta.panes {
+        let mut all = meta.panes.iter();
+        let visible: &mut dyn Iterator<Item = _> = if self.space { &mut all } else { &mut tiled };
+        for pane in visible {
             let r = pane.area;
             let mut extent = None;
             let area = if self.space {
@@ -119,9 +121,6 @@ impl View {
                     (bottom - y.max(0.)) as u16,
                 )
             } else {
-                if !tab.panes.contains(&pane.id) {
-                    continue;
-                }
                 let scale = |x: i32, size: u16, max: u32| {
                     (u64::from(x.max(0) as u32) * u64::from(size) / u64::from(max)) as u16
                 };

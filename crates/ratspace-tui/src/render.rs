@@ -30,6 +30,7 @@ pub(super) fn crop(grid: &Buffer, r: Rect) -> (u16, u16) {
 
 impl View {
     pub(super) fn draw(&mut self, b: &mut Buffer) {
+        self.animating_connector = false;
         let Some(meta) = &self.meta else { return };
         if b.area.width < 3 || b.area.height < 2 {
             return;
@@ -62,6 +63,7 @@ impl View {
                             .and_then(|s| s.changed)
                             .map(|t| t.elapsed().as_secs_f32() / 0.32)
                             .unwrap_or(1.);
+                        self.animating_connector |= progress < 1.;
                         connector(b, a, z, progress);
                     }
                 }
@@ -69,7 +71,7 @@ impl View {
         }
         let kitty = self.kitty_pane();
         for r in &self.regions {
-            let Some(pane) = meta.panes.iter().find(|p| p.id == r.id) else {
+            let Some(pane) = self.pane_index.get(&r.id).map(|&i| &meta.panes[i]) else {
                 continue;
             };
             let area = r.area;
