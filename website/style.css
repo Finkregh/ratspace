@@ -185,16 +185,6 @@ main#first-look { max-width: 1000px; padding-block: 12px clamp(24px, 4vw, 56px) 
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(24px, 3vw, 44px);
 }
-.video-card figcaption {
-  display: grid; grid-template-columns: 1fr auto; align-items: center;
-  margin-bottom: 12px; gap: 12px;
-}
-.video-card a:not(.video-version) { justify-self: start; font-weight: 700; font-size: clamp(21px, 2vw, 30px); line-height: 1.25; letter-spacing: -.035em }
-.video-version {
-  color: var(--gold); font: 13px var(--mono); padding: 4px 8px;
-  background: color-mix(in srgb, currentColor 9%, transparent); border-radius: 5px;
-}
-.video-version:hover { text-decoration: underline; text-underline-offset: 3px }
 @media (max-width: 740px) {
   .videos { grid-template-columns: 1fr; max-width: 550px; gap: 32px }
 }
