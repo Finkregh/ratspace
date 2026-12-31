@@ -137,8 +137,13 @@ impl NotificationConfig {
                     contents = text;
                     if source != personal {
                         let mut doc = contents.parse::<DocumentMut>()?;
-                        if let Some(image) = Config::load()?.theme.background_image {
+                        let theme = Config::load()?.theme;
+                        if let Some(image) = theme.background_image {
                             doc["theme"]["background_image"] =
+                                value(image.to_str().context("wallpaper path is not UTF-8")?);
+                        }
+                        if let Some(image) = theme.space.background_image {
+                            doc["theme"]["space"]["background_image"] =
                                 value(image.to_str().context("wallpaper path is not UTF-8")?);
                         }
                         contents = doc.to_string();

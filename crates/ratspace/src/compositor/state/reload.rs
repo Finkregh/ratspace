@@ -2,7 +2,7 @@
 //! Wayland seat, component processes and viewer connection intact.
 use super::{Config, PaneStyle, State, TerminalRenderer, bar, compositor_input};
 use crate::notifications::appearance::Kind;
-use crate::output::wallpaper::Wallpaper;
+use crate::output::wallpaper::Wallpapers;
 use anyhow::{Context, Result};
 use smithay::reexports::calloop::LoopHandle;
 use std::time::Duration;
@@ -10,15 +10,15 @@ use std::time::Duration;
 /// Prepare fallible file I/O on the API worker before changing the live desktop.
 pub(crate) struct Reload {
     config: Config,
-    wallpaper: Wallpaper,
+    wallpapers: Wallpapers,
 }
 
 impl Reload {
     pub(crate) fn load() -> Result<Self> {
         let config = Config::load()?;
-        let mut wallpaper = Wallpaper::new(&config.theme);
-        wallpaper.load()?;
-        Ok(Self { config, wallpaper })
+        let mut wallpapers = Wallpapers::new(&config.theme);
+        wallpapers.load()?;
+        Ok(Self { config, wallpapers })
     }
 
     pub(crate) fn history_entries(&self) -> usize {
@@ -31,7 +31,7 @@ impl State {
         &mut self,
         Reload {
             mut config,
-            mut wallpaper,
+            mut wallpapers,
         }: Reload,
         handle: &LoopHandle<'static, Self>,
     ) -> Result<()> {
@@ -94,9 +94,9 @@ impl State {
             self.reload_viewer_pointer()?;
         }
         if self.detached() {
-            wallpaper.image = None;
+            wallpapers.unload();
         }
-        self.wallpaper = wallpaper;
+        self.wallpapers = wallpapers;
         if bar_changed {
             self.status_provider = provider;
             self.status_blocks.clear();

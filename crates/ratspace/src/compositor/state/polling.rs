@@ -38,7 +38,7 @@ impl State {
             self.animate_space()?;
         }
         if self.fullscreen.is_none()
-            && (self.space.visible || self.empty_tab_sky())
+            && (self.space_sky() || self.empty_tab_sky())
             && self.space.transition.is_none()
             && self.animations.enabled
             && let Some(interval) = self.star_interval

@@ -155,15 +155,20 @@ Session rendering follows the display refresh rate up to 60 FPS. Change `max_fps
 
 ## Wallpaper
 
-Use a PNG, JPEG or WebP in the multiplexer. Space keeps its starfield.
+Use a center-cropped PNG, JPEG, or WebP. Set the multiplexer and Space wallpapers independently:
 
 ```toml
 [theme]
 background_image = "~/Pictures/wallpaper.jpg"
 pane_opacity = 0.8
+
+[theme.space]
+background_image = "~/Pictures/space.jpg"
 ```
 
-`pane_opacity` ranges from `0.0` (transparent) to `1.0` (opaque). Relative paths start at the config directory.
+`pane_opacity` ranges from `0.0` (transparent) to `1.0` (opaque) and only affects the multiplexer. Space shows its starfield when `theme.space.background_image` is unset or the image can't be loaded on attach. The splash and session picker are unchanged.
+
+Relative paths start at the config directory. Run `ratspace reload` to apply changes; if an image can't be loaded during reload, the current settings stay in effect.
 
 ## X11 applications
 

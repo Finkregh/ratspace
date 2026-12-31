@@ -166,6 +166,7 @@ impl State {
             }
         }
         if self.space.visible {
+            let sky = self.space_sky();
             let hidden: Vec<_> = self
                 .window_panes
                 .iter()
@@ -182,11 +183,12 @@ impl State {
                 .terminal_renderer
                 .as_mut()
                 .context("terminal renderer not initialized")?
-                .draw_space(&self.space, multiplexer, &hidden);
+                .draw_space(&self.space, multiplexer, &hidden, sky);
         }
         if multiplexer.active_tab_empty() {
             let stars = self
-                .wallpaper
+                .wallpapers
+                .multiplexer
                 .image
                 .is_none()
                 .then_some(self.space.star_tick);
