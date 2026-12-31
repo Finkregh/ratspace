@@ -1,6 +1,6 @@
 //! Feed one recognizer for the whole recording. Never block microphone reads
 //! on model loading or a full pipe. The 90-second PCM buffer bounds the backlog.
-use super::{Process, Receiver, RecvTimeoutError, STEP, Update, clean};
+use super::{Process, Receiver, RecvTimeoutError, STEP, Update, clean_into};
 use anyhow::{Context, Result, ensure};
 use std::{
     io::{ErrorKind, Write},
@@ -13,6 +13,7 @@ pub(super) struct Stream {
     sent: usize,
     line: Vec<u8>,
     latest: String,
+    next: String,
     changed: bool,
 }
 
@@ -23,14 +24,15 @@ impl Stream {
             sent: 0,
             line: Vec::new(),
             latest: String::new(),
+            next: String::new(),
             changed: false,
         })
     }
 
     fn line(&mut self) -> Result<()> {
-        let next = clean(std::str::from_utf8(&self.line)?);
-        self.changed |= next != self.latest;
-        self.latest = next;
+        clean_into(std::str::from_utf8(&self.line)?, &mut self.next);
+        self.changed |= self.next != self.latest;
+        std::mem::swap(&mut self.latest, &mut self.next);
         self.line.clear();
         Ok(())
     }
@@ -54,7 +56,12 @@ impl Stream {
         }
         let mut buf = [0; 4096];
         if self.child.0.stdout.is_some() {
-            while let Some(n) = self.child.read(&mut buf)? {
+            // Yield to microphone input, cancellation and the finish deadline
+            // even if the recognizer keeps writing complete partial results.
+            for _ in 0..4 {
+                let Some(n) = self.child.read(&mut buf)? else {
+                    break;
+                };
                 if n == 0 {
                     self.child.0.stdout = None;
                     if !self.line.is_empty() {
@@ -103,4 +110,16 @@ impl Stream {
         }
         Ok(self.latest)
     }
+}
+
+#[test]
+fn finishing_drains_multiple_batches_and_keeps_the_last_unterminated_line() {
+    let stream = Stream::new(&[
+        "sh".into(),
+        "-c".into(),
+        "cat >/dev/null; yes interim | head -n 3000; printf '  final  words'".into(),
+    ])
+    .unwrap();
+    let (_tx, rx) = std::sync::mpsc::channel();
+    assert_eq!(stream.finish(&[0; 3200], &rx).unwrap(), "final words");
 }

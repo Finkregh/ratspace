@@ -148,11 +148,25 @@ fn finish(mut filter: Filter, rx: &Receiver<()>) -> Result<String> {
 
 /// Dictation should never inject a control sequence or submit a shell command.
 pub(crate) fn clean(text: &str) -> String {
-    text.split_whitespace()
-        .map(|s| s.replace(char::is_control, ""))
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut result = String::with_capacity(text.len());
+    clean_into(text, &mut result);
+    result
+}
+
+fn clean_into(text: &str, result: &mut String) {
+    result.clear();
+    let mut space = false;
+    for ch in text.chars() {
+        if ch.is_whitespace() {
+            space = !result.is_empty();
+        } else if !ch.is_control() {
+            if space {
+                result.push(' ');
+                space = false;
+            }
+            result.push(ch);
+        }
+    }
 }
 
 fn record(
@@ -194,11 +208,13 @@ fn record(
             );
             let begin = pcm.len() & !1;
             pcm.extend_from_slice(&chunk[..n]);
+            let mut chunk_peak = 0;
             for &pair in pcm[begin..].as_chunks::<2>().0 {
-                peak = peak.max(i16::from_le_bytes(pair).unsigned_abs());
+                chunk_peak = chunk_peak.max(i16::from_le_bytes(pair).unsigned_abs());
             }
-            if peak > 64 {
-                last_speech = pcm.len();
+            peak = peak.max(chunk_peak);
+            if chunk_peak > 64 {
+                last_speech = pcm.len() & !1;
             }
             if pcm.len() >= LIMIT {
                 pcm.truncate(LIMIT);
@@ -301,6 +317,7 @@ mod tests {
     fn transcripts_cannot_submit_or_send_control_keys() {
         assert_eq!(clean("  hello\r\nworld\t\x03!\x1b\0  "), "hello world !");
         assert_eq!(clean("ein\n 🐀  "), "ein 🐀");
+        assert_eq!(clean("\x01  a\x1bb \x03  🐀\u{2003}c\r"), "ab 🐀 c");
     }
 
     #[test]
