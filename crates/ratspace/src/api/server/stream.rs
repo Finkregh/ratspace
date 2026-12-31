@@ -21,7 +21,7 @@ use std::{
 };
 
 pub(crate) enum Sample {
-    Workspace(Workspace),
+    Workspace(std::sync::Arc<Workspace>),
     Source(Packet),
     Component(wire::model::ComponentReply),
     Clipboard(std::sync::Arc<str>),
@@ -225,9 +225,12 @@ fn write(
                 continue;
             }
             Sample::Workspace(meta) => {
-                links.retain(|p, _| meta.panes.iter().any(|e| e.id == *p && !e.graphical));
-                grids.retain(|p, _| meta.panes.iter().any(|e| e.id == *p));
-                Packet::new(Kind::Workspace, 0, serde_json::to_vec(&meta)?).write(&mut out)?;
+                // Host metadata follows the multiplexer's BTreeMap order.
+                let find = |id: &u64| meta.panes.binary_search_by_key(id, |p| p.id);
+                links.retain(|p, _| find(p).is_ok_and(|i| !meta.panes[i].graphical));
+                grids.retain(|p, _| find(p).is_ok());
+                Packet::new(Kind::Workspace, 0, serde_json::to_vec(meta.as_ref())?)
+                    .write(&mut out)?;
                 continue;
             }
             Sample::History(n, data) => {
