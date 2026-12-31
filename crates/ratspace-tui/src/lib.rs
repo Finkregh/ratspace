@@ -74,6 +74,7 @@ impl Drop for Restore {
     fn drop(&mut self) {
         let _ = execute!(
             stdout(),
+            event::PopKeyboardEnhancementFlags,
             event::DisableFocusChange,
             DisableMouseCapture,
             DisableBracketedPaste
@@ -108,8 +109,13 @@ fn run_inner(client: Client, leader: &str, dial: Option<reconnect::Dial>) -> Res
     let inputs = tx.clone();
     let mut term = ratatui::try_init()?;
     let _restore = Restore;
+    // Keep Shift+Enter distinct from Enter. The host encodes each key for the
+    // focused program's keyboard mode, even when it uses legacy input.
     execute!(
         stdout(),
+        event::PushKeyboardEnhancementFlags(
+            event::KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+        ),
         event::EnableFocusChange,
         EnableMouseCapture,
         EnableBracketedPaste

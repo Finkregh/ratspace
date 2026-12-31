@@ -3,6 +3,39 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use ratspace_client::{Change, Client, local};
 use std::{path::Path, time::Duration};
 
+#[test]
+fn tui_forwards_shift_enter_separately_from_enter() {
+    let home = Home::new();
+    home.run(&["open", "inner"]);
+    home.run(&["open", "outer"]);
+    // Request extended keys like Codex does, then read the exact bytes from the PTY.
+    home.run(&[
+        "-s", "inner", "send", "-b", "pane-1", "--submit",
+        r#"stty raw -echo; printf '\033[>7u%s%s' key ready; dd bs=1 count=8 of="$HOME/keys" 2>/dev/null"#,
+    ]);
+    home.run(&[
+        "-s",
+        "outer",
+        "send",
+        "-b",
+        "pane-1",
+        "--submit",
+        r#""$RATSPACE_BIN" attach --tui inner"#,
+    ]);
+    super::until(|| {
+        home.run(&["-s", "outer", "capture", "-b", "pane-1"])["text"]
+            .as_str()
+            .unwrap()
+            .contains("keyready")
+    });
+    for key in ["Shift+Enter", "Enter"] {
+        home.run(&["-s", "outer", "send", "-b", "pane-1", "--key", key]);
+    }
+    let keys = home.0.path().join("keys");
+    super::until(|| std::fs::metadata(&keys).is_ok_and(|f| f.len() == 8));
+    assert_eq!(std::fs::read(keys).unwrap(), b"\x1b[13;2u\r");
+}
+
 fn connect(info: &serde_json::Value) -> Client {
     let mut c =
         Client::connect(local(Path::new(info["socket"].as_str().unwrap())).unwrap()).unwrap();
