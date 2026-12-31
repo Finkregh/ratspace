@@ -603,8 +603,19 @@ fn clipboard_selection_shares_only_the_chosen_copy_after_both_sides_opt_in() {
     let revision =
         call(&viewer, "clipboard.list", json!({"if_revision": null}))["revision"].clone();
     assert!(call(&viewer, "clipboard.list", json!({"if_revision": revision})).is_null());
+    // Pairing invitations must stay private even with sync enabled in both directions.
+    call(
+        &viewer,
+        "clipboard.copy",
+        json!({"text":"rs1-viewer","invitation":true}),
+    );
     select(&viewer, "clip-1");
     until(|| list(&server)[0]["text"] == "from viewer");
+    call(
+        &server,
+        "clipboard.copy",
+        json!({"text":"rs1-server","invitation":true}),
+    );
     select(&server, "clip-2");
     until(|| list(&viewer)[0]["text"] == "from server");
     until(|| contents().contains("from server"));

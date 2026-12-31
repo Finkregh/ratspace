@@ -333,6 +333,7 @@ fn emoji_picker_pastes_once_into_the_launching_app() {
 fn components_can_copy_text_to_the_clipboard() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);
+    let viewer = Viewer::attach(&info);
     let call = |method: &str, params: Value| {
         let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
         request(socket, method, &params).map(|(result, _)| result)
@@ -352,6 +353,20 @@ fn components_can_copy_text_to_the_clipboard() {
     let notifications = call("notification.list", json!({})).unwrap();
     assert_eq!(notifications[0]["summary"], "Pairing invitation copied");
     assert!(!notifications.to_string().contains("rs1-invite"));
+    // A private copy is still pasteable in the session.
+    for key in [37, 64, 55] {
+        // Ctrl+Alt+V
+        viewer.key(key, true);
+    }
+    for key in [55, 64, 37] {
+        viewer.key(key, false);
+    }
+    until(|| {
+        home.run(&["capture", "-b", "pane-1"])["text"]
+            .as_str()
+            .unwrap()
+            .contains("rs1-invite")
+    });
     call("clipboard.copy", json!({"text":"rs1-legacy"})).unwrap();
     call("clipboard.copy", json!({"text":"ordinary text"})).unwrap();
     until(|| {
