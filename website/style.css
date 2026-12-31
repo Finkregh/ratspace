@@ -187,15 +187,12 @@ main#first-look { max-width: 1000px; padding-block: 12px clamp(24px, 4vw, 56px) 
 }
 .video-card figcaption {
   display: grid; grid-template-columns: 1fr auto; align-items: center;
-  margin-top: 16px; gap: 5px 12px;
+  margin-bottom: 12px; gap: 12px;
 }
 .video-card a { justify-self: start; font-weight: 700; font-size: clamp(21px, 2vw, 30px); line-height: 1.25; letter-spacing: -.035em }
 .video-version {
   color: var(--gold); font: 13px var(--mono); padding: 4px 8px;
   background: color-mix(in srgb, currentColor 9%, transparent); border-radius: 5px;
-}
-.video-description {
-  grid-column: 1 / -1; color: var(--dim); font-size: clamp(15px, 1.3vw, 18px); text-wrap: balance;
 }
 @media (max-width: 740px) {
   .videos { grid-template-columns: 1fr; max-width: 550px; gap: 32px }
