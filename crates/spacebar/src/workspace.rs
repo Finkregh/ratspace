@@ -56,8 +56,9 @@ pub fn subscribe(path: &Path, tx: SyncSender<Update>) -> Result<()> {
             loop {
                 let watch = || -> Result<()> {
                     let mut stream = connect(&path, "events.subscribe", json!({}))?;
+                    let mut data = receive(&mut stream)?;
+                    stream.get_ref().set_read_timeout(None)?;
                     loop {
-                        let mut data = receive(&mut stream)?;
                         let snapshot = data
                             .get_mut("workspace")
                             .context("missing workspace")?
@@ -65,7 +66,7 @@ pub fn subscribe(path: &Path, tx: SyncSender<Update>) -> Result<()> {
                         if tx.send(Update::Workspace(snapshot)).is_err() {
                             return Ok(());
                         }
-                        stream.get_ref().set_read_timeout(None)?;
+                        data = receive(&mut stream)?;
                     }
                 };
                 if watch().is_ok() || tx.send(Update::Workspace(Value::Null)).is_err() {

@@ -161,15 +161,19 @@ struct Model {
 }
 
 impl Model {
-    fn update(&mut self, update: Update, settings: &Settings) {
+    fn update(&mut self, update: Update, settings: &Settings) -> bool {
         match update {
             Update::Workspace(data) => {
-                self.workspace = Workspace::from_snapshot(&data, settings);
-                for (module, items) in &mut self.workspace.modules {
+                let mut workspace = Workspace::from_snapshot(&data, settings);
+                for (module, items) in &mut workspace.modules {
                     for (i, item) in items.iter_mut().enumerate() {
                         item.identify(module, i);
                     }
                 }
+                if self.workspace == workspace {
+                    return false;
+                }
+                self.workspace = workspace;
             }
             Update::Module(name, mut item) => {
                 if let Some(item) = &mut item {
@@ -188,12 +192,18 @@ impl Model {
                         "memory" | "cpu" | "disk" | "temperature" | "clock"
                     );
                 }
-                self.modules.insert(name, item.into_iter().collect());
+                let items = self.modules.entry(name).or_default();
+                if items.as_slice() == item.as_slice() {
+                    return false;
+                }
+                items.clear();
+                items.extend(item);
             }
-            Update::Panel(state) => self.panel = state,
-            Update::Latencies(values) => self.latencies = values,
-            Update::Exit => {}
+            Update::Panel(state) if self.panel != state => self.panel = state,
+            Update::Latencies(values) if self.latencies != values => self.latencies = values,
+            _ => return false,
         }
+        true
     }
 
     fn items(&self, names: &[String]) -> Vec<Item> {
@@ -283,6 +293,29 @@ pub fn standalone() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unchanged_samples_skip_layout_but_new_widget_values_are_delivered() {
+        let settings = Settings::default();
+        let mut model = Model::default();
+        let sample = |value| {
+            Update::Module(
+                "battery".into(),
+                Some(
+                    Item::new("charging", Tone::Normal)
+                        .value(serde_json::json!({"percent": value})),
+                ),
+            )
+        };
+        assert!(model.update(sample(60), &settings));
+        assert!(!model.update(sample(60), &settings));
+        assert!(model.update(sample(61), &settings));
+        assert!(model.update(Update::Module("battery".into(), None), &settings));
+        assert!(!model.update(Update::Module("battery".into(), None), &settings));
+        let snapshot = || Update::Workspace(serde_json::json!({"session":"work","panes":[]}));
+        assert!(model.update(snapshot(), &settings));
+        assert!(!model.update(snapshot(), &settings));
+    }
 
     #[test]
     fn system_clicks_use_literal_arguments_and_can_be_disabled() {

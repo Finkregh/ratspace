@@ -5,7 +5,7 @@ use serde_json::json;
 use smithay_client_toolkit::reexports::calloop::channel::SyncSender;
 use std::{
     fs,
-    io::Read,
+    io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
@@ -157,19 +157,29 @@ struct Samples {
     temperature: History,
 }
 
+fn cpu_ticks(line: &str) -> Option<(u64, u64)> {
+    let mut fields = line.split_whitespace();
+    if fields.next()? != "cpu" {
+        return None;
+    }
+    // Guest time is already counted in user and nice.
+    let mut ticks = [0u64; 8];
+    for (i, tick) in ticks.iter_mut().enumerate() {
+        match fields.next() {
+            Some(value) => *tick = value.parse().ok()?,
+            None if i < 4 => return None,
+            None => break,
+        }
+    }
+    Some((ticks.iter().sum(), ticks[3] + ticks[4]))
+}
+
 fn cpu(cfg: &Settings, samples: &mut Samples) -> Option<Item> {
-    let raw = fs::read_to_string("/proc/stat").ok()?;
-    let values = raw
-        .lines()
-        .next()?
-        .split_whitespace()
-        .skip(1)
-        .take(8)
-        .map(str::parse::<u64>)
-        .collect::<Result<Vec<_>, _>>()
-        .ok()?;
-    let idle = *values.get(3)? + values.get(4).copied().unwrap_or_default();
-    let total = values.into_iter().sum::<u64>();
+    // Only the aggregate line is needed, regardless of CPU and IRQ count.
+    let mut reader = BufReader::with_capacity(512, fs::File::open("/proc/stat").ok()?);
+    let mut line = String::new();
+    reader.read_line(&mut line).ok()?;
+    let (total, idle) = cpu_ticks(&line)?;
     let (a, b) = samples.cpu_ticks.replace((total, idle))?;
     let delta = total.saturating_sub(a).max(1);
     let usage = 100. * delta.saturating_sub(idle.saturating_sub(b)) as f64 / delta as f64;
@@ -496,6 +506,14 @@ pub fn start(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aggregate_cpu_excludes_guests_and_accepts_optional_fields() {
+        assert_eq!(cpu_ticks("cpu  1 2 3 4 5 6 7 8 9 10\n"), Some((36, 9)));
+        assert_eq!(cpu_ticks("cpu 1 2 3 4"), Some((10, 4)));
+        assert_eq!(cpu_ticks("cpu 1 2"), None);
+        assert_eq!(cpu_ticks("cpu0 1 2 3 4"), None);
+    }
 
     #[test]
     fn warnings_follow_thresholds_and_widget_colors() {

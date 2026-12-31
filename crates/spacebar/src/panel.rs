@@ -265,8 +265,7 @@ pub(super) fn run(
                         Instant::now(),
                     );
                 }
-                panel.model.update(msg, &panel.settings);
-                panel.dirty = true;
+                panel.dirty |= panel.model.update(msg, &panel.settings);
             }
         })
         .map_err(|e| e.error)?;
@@ -284,7 +283,7 @@ pub(super) fn run(
             if let Ok(date) = time::Date::from_ordinal_date(time.year(), time.ordinal() as u16) {
                 item = item.preview(super::preview::Preview::Calendar(date));
             }
-            panel
+            panel.dirty |= panel
                 .model
                 .update(Update::Module("clock".into(), Some(item)), &panel.settings);
             let period = if matches!(fmt.as_str(), "%H:%M" | "%a %d %b  %H:%M") {
@@ -297,7 +296,6 @@ pub(super) fn run(
                     (period - time.timestamp_millis().rem_euclid(period)) as u64,
                 ),
             );
-            panel.dirty = true;
         }
         let twinkle = panel.twinkle.is_some_and(|t| t <= now);
         let changed = panel.dirty;
