@@ -2,6 +2,8 @@
 
 ### ratspace v0.6.0 🐀🌌
 
+Watch [Ratspace in Action](https://www.youtube.com/watch?v=2uRFdvZN07o) to see how to send a voice prompt and a screenshot to a remote coding agent, automate tasks with Spacebar and customize your desktop.
+
 - **[Spacebar](https://ratspace.io/docs/configuration.html#status-bar)**: The new default status bar shows running tasks, component summaries and system stats. Hold `Super` and click a pane on the live minimap to focus it, or press `Super+I` to jump to a running task.
 - **[Spacelock](https://ratspace.io/docs/configuration.html#screen-lock)**: Lock with `Super+Shift+L` or after five minutes of inactivity. The animated ASCII logo has eight transitions, 34 backgrounds and 17 lettering effects. Spacelock and Spacebar also run standalone.
 - **[Voice](https://ratspace.io/docs/components.html#voice)**: Dictate into a local or remote pane with `Super+V`. See words appear as you speak, edit the transcript in `$EDITOR` or publish it automatically. Whisper and Vosk run locally.
