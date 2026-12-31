@@ -33,15 +33,25 @@ impl Wallpapers {
 
     pub fn load(&mut self) -> Result<()> {
         self.multiplexer.load()?;
+        self.load_space()
+    }
+
+    fn load_space(&mut self) -> Result<()> {
+        if self.space.path == self.multiplexer.path {
+            // Smithay clones share the backing pixels and renderer texture cache.
+            self.space.image.clone_from(&self.multiplexer.image);
+            return Ok(());
+        }
         self.space.load()
     }
 
     /// A moved or missing wallpaper must not prevent login or reattachment.
     pub fn load_or_warn(&mut self) {
-        for wallpaper in [&mut self.multiplexer, &mut self.space] {
-            if let Err(error) = wallpaper.load() {
-                eprintln!("ratspace: {error:#}");
-            }
+        if let Err(error) = self.multiplexer.load() {
+            eprintln!("ratspace: {error:#}");
+        }
+        if let Err(error) = self.load_space() {
+            eprintln!("ratspace: {error:#}");
         }
     }
 
@@ -68,6 +78,7 @@ impl Wallpaper {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct WallpaperImage {
     pub pixels: MemoryRenderBuffer,
     pub size: Size<i32, Logical>,
@@ -138,6 +149,27 @@ pub(super) fn cover(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identical_paths_share_the_decoded_image_until_detach() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shared.png");
+        image::RgbaImage::new(2, 1).save(&path).unwrap();
+        let wallpaper = || Wallpaper {
+            path: Some(path.clone()),
+            image: None,
+        };
+        let mut pair = Wallpapers {
+            multiplexer: wallpaper(),
+            space: wallpaper(),
+        };
+        pair.multiplexer.load().unwrap();
+        std::fs::remove_file(&path).unwrap();
+        pair.load_space().unwrap();
+        assert_eq!(pair.space.image.as_ref().unwrap().size, (2, 1).into());
+        pair.unload();
+        assert!(pair.multiplexer.image.is_none() && pair.space.image.is_none());
+    }
 
     #[test]
     fn center_crop_preserves_landscape_and_portrait_aspect_ratios() {
