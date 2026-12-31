@@ -17,7 +17,13 @@ impl Remotes {
         }
         if let Some(ticket) = &self.ticket {
             ratatui::widgets::Clear.render(buf.area, buf);
-            let copy = if self.copied { "Copied" } else { "y Copy" };
+            let copy = if !self.message.is_empty() {
+                "Copy failed · y Retry"
+            } else if self.copied {
+                "Copied"
+            } else {
+                "y Copy"
+            };
             Paragraph::new(format!(
                 "One use · 5 minutes · {copy} · Esc to hide\n\nratspace join {ticket}"
             ))
@@ -393,6 +399,10 @@ mod tests {
         assert!(frame.contains("y Copy") && frame.contains("ratspace join rs1-abc"));
         ui.copied = true;
         assert!(render(&mut ui, 80, 8).contains("Copied"));
+        ui.message = "Clipboard unavailable".into();
+        assert!(render(&mut ui, 80, 8).contains("Copy failed"));
+        let invalid = "ratspace join rs1-abc extra";
+        assert_eq!(super::super::invitation(invalid), invalid);
         for text in ["rs1-abc", " rs1-abc\n", "ratspace join rs1-abc"] {
             assert_eq!(super::super::invitation(text), "rs1-abc");
         }

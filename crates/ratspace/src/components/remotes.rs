@@ -282,6 +282,8 @@ impl Remotes {
         if let Some(ticket) = &self.ticket
             && matches!(key, Char('y' | 'c'))
         {
+            self.copied = false;
+            self.message.clear();
             copy(ticket)?;
             self.copied = true;
             return Ok(());
@@ -411,7 +413,9 @@ impl Remotes {
                 v.as_str().unwrap_or("Done").into()
             }
         };
-        if let Err(e) = self.refresh() {
+        if self.ticket.is_none()
+            && let Err(e) = self.refresh()
+        {
             self.message = e.to_string();
         }
         true
@@ -420,15 +424,18 @@ impl Remotes {
 
 /// Stdout carries the component frame protocol, so copies go through the API.
 fn copy(text: &str) -> Result<()> {
-    workspace::call("clipboard.copy", &json!({"text":text}))?;
+    workspace::call("clipboard.copy", &json!({"text":text,"invitation":true}))?;
     Ok(())
 }
 
 /// Accepts a bare invitation or the whole `ratspace join` line around it.
+#[cfg(any(feature = "p2p", test))]
 fn invitation(text: &str) -> &str {
-    text.split_whitespace()
-        .find(|word| word.starts_with("rs1-"))
-        .unwrap_or(text.trim())
+    let mut words = text.split_whitespace();
+    match (words.next(), words.next(), words.next(), words.next()) {
+        (Some("ratspace"), Some("join"), Some(code), None) if code.starts_with("rs1-") => code,
+        _ => text.trim(),
+    }
 }
 
 impl Component for Remotes {
