@@ -244,6 +244,18 @@ impl State {
         self.clipboard.host_focused && !self.viewing_session()
     }
 
+    /// Keep one-use credentials out of history and remote clipboard sync.
+    pub(super) fn copy_invitation(&mut self, text: Arc<str>) {
+        if self.exports_copies() {
+            self.clipboard
+                .worker
+                .transfer(Input::Text(text.clone()), Destination::Host);
+        }
+        let mut types: Vec<_> = TEXT_TYPES.iter().map(|ty| ty.to_string()).collect();
+        types.push(PASSWORD_MANAGER_HINT.into());
+        self.set_offer(Offer::Text(text), types);
+    }
+
     pub(super) fn offer_text(&mut self, text: Arc<str>) {
         let export = self.exports_copies();
         self.clipboard.worker.transfer(
@@ -396,6 +408,7 @@ impl SelectionHandler for State {
                 Input::Host
             }
             Offer::Host => return,
+            Offer::Text(_) if mime == PASSWORD_MANAGER_HINT => Input::Text("secret".into()),
             Offer::Text(text) => Input::Text(text.clone()),
         };
         self.clipboard

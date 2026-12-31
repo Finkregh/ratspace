@@ -223,6 +223,39 @@ fn a_locked_clipboard_history_does_not_block_other_requests() {
 }
 
 #[test]
+fn components_can_copy_text_to_the_clipboard() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let call = |method: &str, params: Value| {
+        let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
+        request(socket, method, &params).map(|(result, _)| result)
+    };
+    assert!(call("clipboard.copy", json!({"text": ""})).is_err());
+    assert!(call("clipboard.copy", json!({"text":"rs1-", "invitation":true})).is_err());
+    assert_eq!(
+        call("notification.list", json!({})).unwrap()[0]["summary"],
+        "Could not copy invitation"
+    );
+    let copied = call(
+        "clipboard.copy",
+        json!({"text": "rs1-invite", "invitation":true}),
+    )
+    .unwrap();
+    assert_eq!(copied, json!({"copied": true}));
+    let notifications = call("notification.list", json!({})).unwrap();
+    assert_eq!(notifications[0]["summary"], "Pairing invitation copied");
+    assert!(!notifications.to_string().contains("rs1-invite"));
+    call("clipboard.copy", json!({"text":"rs1-legacy"})).unwrap();
+    call("clipboard.copy", json!({"text":"ordinary text"})).unwrap();
+    until(|| {
+        let entries = call("clipboard.list", json!({})).unwrap();
+        entries[0]["text"] == "ordinary text"
+    });
+    let entries = call("clipboard.list", json!({})).unwrap();
+    assert_eq!(entries.as_array().unwrap().len(), 1);
+}
+
+#[test]
 fn holding_delete_removes_one_clipboard_entry() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);

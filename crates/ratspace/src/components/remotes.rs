@@ -39,6 +39,7 @@ struct Remotes {
     message: String,
     message_scroll: Option<u16>,
     ticket: Option<String>,
+    copied: bool,
 }
 
 pub(super) fn run() -> Result<()> {
@@ -204,7 +205,7 @@ impl Remotes {
             'p' | '+' | 'x' | 'g' => {
                 let req = match key {
                     'p' => json!({"cmd":"pair"}),
-                    '+' => json!({"cmd":"join","ticket":text.trim()}),
+                    '+' => json!({"cmd":"join","ticket":invitation(&text)}),
                     'g' => {
                         json!({"cmd":"allow","host":host,"port":text.trim_start_matches('-').parse::<u16>()?,"remove":text.starts_with('-')})
                     }
@@ -278,6 +279,15 @@ impl Remotes {
             }
             return Ok(());
         }
+        if let Some(ticket) = &self.ticket
+            && matches!(key, Char('y' | 'c'))
+        {
+            self.copied = false;
+            self.message.clear();
+            copy(ticket)?;
+            self.copied = true;
+            return Ok(());
+        }
         if self.pending || self.ticket.is_some() {
             return Ok(());
         }
@@ -346,6 +356,7 @@ impl Remotes {
             }
             Ok(Reply::Data(v)) if v["invitation"].is_string() => {
                 self.ticket = v["invitation"].as_str().map(String::from);
+                self.copied = false;
                 String::new()
             }
             Ok(Reply::Data(v)) if v["sessions"].is_array() => {
@@ -402,10 +413,28 @@ impl Remotes {
                 v.as_str().unwrap_or("Done").into()
             }
         };
-        if let Err(e) = self.refresh() {
+        if self.ticket.is_none()
+            && let Err(e) = self.refresh()
+        {
             self.message = e.to_string();
         }
         true
+    }
+}
+
+/// Stdout carries the component frame protocol, so copies go through the API.
+fn copy(text: &str) -> Result<()> {
+    workspace::call("clipboard.copy", &json!({"text":text,"invitation":true}))?;
+    Ok(())
+}
+
+/// Accepts a bare invitation or the whole `ratspace join` line around it.
+#[cfg(any(feature = "p2p", test))]
+fn invitation(text: &str) -> &str {
+    let mut words = text.split_whitespace();
+    match (words.next(), words.next(), words.next(), words.next()) {
+        (Some("ratspace"), Some("join"), Some(code), None) if code.starts_with("rs1-") => code,
+        _ => text.trim(),
     }
 }
 
