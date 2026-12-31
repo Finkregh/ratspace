@@ -70,7 +70,7 @@ pub(super) struct WorkspaceApi {
     capture: Option<capture::Capture>,
     next_app_id: u64,
     subscribers: Vec<Subscriber>,
-    snapshot: Option<Value>,
+    last_event: Option<std::sync::Arc<Value>>,
     sequence: u64,
     last_check: Option<Instant>,
 }
