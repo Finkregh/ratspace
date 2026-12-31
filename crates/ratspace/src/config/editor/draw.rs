@@ -226,7 +226,9 @@ impl Editor {
                 }
                 ("spacelock", "animation") => "Enter to preview and select backgrounds.",
                 ("spacelock", "shader") => "Enter to preview colors for the ASCII logo.",
-                ("theme", "background_image") => "Path to a PNG, JPEG or WebP wallpaper",
+                ("theme" | "theme.space", "background_image") => {
+                    "Path to a PNG, JPEG or WebP wallpaper"
+                }
                 ("theme", "pane_opacity") => "0.0 transparent to 1.0 opaque",
                 (_, "keys") if self.focus == Focus::Items => {
                     "Record just the keys or edit the whole binding as TOML."

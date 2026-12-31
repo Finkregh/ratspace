@@ -96,6 +96,7 @@ pub(super) fn fields(doc: &Document, section: &str) -> Vec<String> {
         "keyboard" => &["layout", "options"],
         "pointer" => &["cursor_theme"],
         "theme" => &["background_image", "pane_opacity"],
+        "theme.space" => &["background_image"],
         "bar" => &["backend"],
         "components" => &["remote_reads", "commands"],
         "spacebar.cpu"

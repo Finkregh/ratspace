@@ -206,7 +206,8 @@ fn personal_copy_preserves_system_wallpaper_location() {
         "/user/ratspace.toml".into(),
         Some((
             "/system/ratspace.toml".into(),
-            "theme.background_image = 'space.png'".to_string(),
+            "theme.background_image = 'space.png'\ntheme.space.background_image = 'stars.png'"
+                .to_string(),
         )),
     )
     .unwrap();
@@ -214,6 +215,37 @@ fn personal_copy_preserves_system_wallpaper_location() {
         doc.get("theme", "background_image").unwrap().as_str(),
         Some("/system/space.png")
     );
+    assert_eq!(
+        doc.get("theme.space", "background_image").unwrap().as_str(),
+        Some("/system/stars.png")
+    );
+}
+
+#[test]
+fn wallpaper_previews_follow_the_selected_view() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = editor();
+    app.doc.path = dir.path().join("ratspace.toml");
+    let area = Rect::new(0, 0, 80, 30);
+    for (group, red) in [(1, 100), (3, 200)] {
+        app.select(0, group).unwrap();
+        assert!(app.fields.iter().any(|name| name == "background_image"));
+        let name = format!("wallpaper-{red}.png");
+        image::RgbImage::from_pixel(1, 1, image::Rgb([red, 30, 50]))
+            .save(dir.path().join(&name))
+            .unwrap();
+        let section = app.section();
+        document::set(
+            &mut app.doc.draft,
+            section,
+            "background_image",
+            Some(Value::from(name)),
+        )
+        .unwrap();
+        let mut buf = Buffer::empty(area);
+        app.desktop(&mut buf, area);
+        assert_eq!(buf[(0, 4)].bg, ratatui::style::Color::Rgb(red, 30, 50));
+    }
 }
 
 #[test]

@@ -96,20 +96,24 @@ impl Document {
         let original = (origin == path).then_some(text);
         // A system configuration becomes a personal copy. Keep relative wallpaper paths working.
         if original.is_none()
-            && let Some(image) = table(&draft, "theme")
-                .and_then(|t| t.get("background_image"))
-                .and_then(Item::as_str)
-            && !Path::new(image).is_absolute()
-            && !image.starts_with("~/")
             && let Some(dir) = origin.parent()
         {
-            let path = dir.join(image);
-            set(
-                &mut draft,
-                "theme",
-                "background_image",
-                Some(Value::from(path.to_string_lossy().as_ref())),
-            )?;
+            for section in ["theme", "theme.space"] {
+                if let Some(image) = table(&draft, section)
+                    .and_then(|t| t.get("background_image"))
+                    .and_then(Item::as_str)
+                    && !Path::new(image).is_absolute()
+                    && !image.starts_with("~/")
+                {
+                    let path = dir.join(image);
+                    set(
+                        &mut draft,
+                        section,
+                        "background_image",
+                        Some(Value::from(path.to_string_lossy().as_ref())),
+                    )?;
+                }
+            }
         }
         Ok(Self {
             path,

@@ -129,9 +129,8 @@ impl Editor {
         let split = (u32::from(content.width) * 55 / 100) as u16;
         let left = Rect::new(r.x + inset, y, split - inset - 1, h);
         let right = Rect::new(r.x + split + 1, y, r.width - split - inset - 1, h);
-        if self.section() != "theme.space" {
-            self.wallpaper(buf, content);
-        }
+        let in_space = self.section() == space;
+        self.wallpaper(buf, content, if in_space { space } else { "theme" });
         if self.tab == 2 && self.widget(buf, content) {
             return;
         }
@@ -162,14 +161,13 @@ impl Editor {
                 },
             );
             let style = Style::new().fg(self.color("theme", "foreground"));
-            let opacity = self
-                .numeric("theme", "pane_opacity")
-                .unwrap_or(if self.sample.wallpaper.is_some() {
-                    0.8
-                } else {
-                    1.0
-                })
-                .clamp(0., 1.);
+            let opacity = if in_space {
+                1.0
+            } else {
+                self.numeric("theme", "pane_opacity")
+                    .unwrap_or_else(|| self.opacity())
+                    .clamp(0., 1.)
+            };
             let pane = self.color("theme", "background");
             for pos in area.positions() {
                 let cell = &mut buf[pos];
@@ -351,8 +349,8 @@ impl Editor {
         }
     }
 
-    fn wallpaper(&mut self, buf: &mut Buffer, r: Rect) {
-        let name = self.text("theme", "background_image");
+    fn wallpaper(&mut self, buf: &mut Buffer, r: Rect, section: &str) {
+        let name = self.text(section, "background_image");
         if name.is_empty() {
             self.sample.wallpaper = None;
             return;

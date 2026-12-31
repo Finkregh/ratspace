@@ -272,7 +272,7 @@ Session rendering follows the display refresh rate up to 60 FPS. Change `max_fps
 
 ### Wallpaper
 
-Use a center-cropped PNG, JPEG, or WebP. Set the multiplexer and Space wallpapers independently:
+In `ratspace config`, open **Desktop > Terminal** or **Desktop > Space** to preview a PNG, JPEG or WebP wallpaper. Each view has its own setting.
 
 ```toml
 [theme]
