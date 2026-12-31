@@ -88,6 +88,7 @@ fn open(path: &Path) -> Result<File> {
 }
 
 struct Inbox {
+    expected: u64,
     file: tempfile::NamedTempFile,
     path: PathBuf,
 }
@@ -119,23 +120,34 @@ impl Inbox {
             "invalid transfer directory"
         );
         Ok(Self {
+            expected: size,
             file: tempfile::NamedTempFile::new_in(dir)?,
             path: dir.join(name),
         })
     }
 
     fn finish(self) -> Result<PathBuf> {
-        let mut path = self.path;
+        ensure!(
+            self.file.as_file().metadata()?.len() == self.expected,
+            "incomplete transfer"
+        );
+        let mut path = self.path.clone();
         let mut file = self.file;
+        let mut attempt = 0;
         loop {
             match file.persist_noclobber(&path) {
                 Ok(_) => return Ok(path),
                 Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
                     file = e.file;
-                    let prefix = file.path().file_name().unwrap().to_string_lossy();
-                    let name = filename(&path)?;
-                    ensure!(name.len() < 235, "file already exists");
-                    path.set_file_name(format!("{}-{name}", prefix.trim_start_matches('.')));
+                    attempt += 1;
+                    ensure!(attempt <= 16, "file already exists");
+                    // Preserve the extension even for 255-byte UTF-8 names.
+                    let temp = filename(file.path())?;
+                    let prefix = format!("{}-{attempt}-", temp.trim_start_matches('.'));
+                    let name = filename(&self.path)?;
+                    let skip =
+                        name.ceil_char_boundary((name.len() + prefix.len()).saturating_sub(255));
+                    path.set_file_name(format!("{prefix}{}", &name[skip..]));
                 }
                 Err(e) => return Err(e.error.into()),
             }
@@ -258,13 +270,32 @@ mod tests {
         for name in ["..", "../a", "/etc/passwd", "a/b", "a\nb", ".profile", ""] {
             assert!(create(name).is_err());
         }
-        drop(create("incomplete").unwrap());
+        assert!(create("incomplete").unwrap().finish().is_err());
         assert_eq!(dir.path().read_dir().unwrap().count(), 0);
         let mut first = create("photo.png").unwrap();
         first.file.write_all(b"one").unwrap();
         let a = first.finish().unwrap();
-        let b = create("photo.png").unwrap().finish().unwrap();
+        let mut second = create("photo.png").unwrap();
+        second.file.write_all(b"two").unwrap();
+        let b = second.finish().unwrap();
         assert_ne!(a, b);
         assert_eq!(fs::read(a).unwrap(), b"one");
+        assert_eq!(fs::read(b).unwrap(), b"two");
+    }
+
+    #[test]
+    fn repeated_long_unicode_names_keep_the_extension() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = format!("{}abc.png", "🐀".repeat(62));
+        assert_eq!(name.len(), 255);
+        for _ in 0..3 {
+            let path = Inbox::in_dir(dir.path(), &name, 0)
+                .unwrap()
+                .finish()
+                .unwrap();
+            assert_eq!(path.extension().unwrap(), "png");
+            assert!(path.file_name().unwrap().to_str().unwrap().len() <= 255);
+        }
+        assert_eq!(dir.path().read_dir().unwrap().count(), 3);
     }
 }
