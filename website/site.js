@@ -90,3 +90,29 @@ twinkle()
 addEventListener('resize', resize)
 reduced.addEventListener('change', twinkle)
 document.addEventListener('visibilitychange', twinkle)
+
+// Keep the cards usable as direct links and load YouTube only on demand.
+const player = $('.video-player')
+if (player?.showModal) {
+  for (const card of document.querySelectorAll('.video-card')) {
+    card.addEventListener('click', event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+      event.preventDefault()
+      const id = new URL(card.href).searchParams.get('v')
+      const title = card.querySelector('strong').textContent
+      $('#video-title').textContent = title
+      const frame = document.createElement('iframe')
+      frame.title = title + ': ' + card.querySelector('.video-description').textContent
+      frame.allow = 'autoplay; encrypted-media; picture-in-picture; web-share'
+      frame.allowFullscreen = true
+      frame.referrerPolicy = 'strict-origin-when-cross-origin'
+      frame.src = `https://www.youtube-nocookie.com/embed/${id}?playsinline=1&autoplay=1`
+      player.append(frame)
+      player.showModal()
+    })
+  }
+  player.addEventListener('click', event => {
+    if (event.target === player) player.close()
+  })
+  player.addEventListener('close', () => player.querySelector('iframe')?.remove())
+}
