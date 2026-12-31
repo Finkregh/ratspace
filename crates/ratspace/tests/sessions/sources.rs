@@ -365,6 +365,7 @@ fn every_builtin_draws_for_local_and_imported_terminals_without_sdk_grants() {
                 "picker"
                     | "clipboard"
                     | "emoji"
+                    | "voice" // Capture audio on the viewer even for an imported shell.
                     | "notifications"
                     | "sessions"
                     | "remotes"
