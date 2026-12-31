@@ -330,6 +330,39 @@ fn emoji_picker_pastes_once_into_the_launching_app() {
 }
 
 #[test]
+fn components_can_copy_text_to_the_clipboard() {
+    let home = Home::new();
+    let info = home.run(&["open", "work"]);
+    let call = |method: &str, params: Value| {
+        let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
+        request(socket, method, &params).map(|(result, _)| result)
+    };
+    assert!(call("clipboard.copy", json!({"text": ""})).is_err());
+    assert!(call("clipboard.copy", json!({"text":"rs1-", "invitation":true})).is_err());
+    assert_eq!(
+        call("notification.list", json!({})).unwrap()[0]["summary"],
+        "Could not copy invitation"
+    );
+    let copied = call(
+        "clipboard.copy",
+        json!({"text": "rs1-invite", "invitation":true}),
+    )
+    .unwrap();
+    assert_eq!(copied, json!({"copied": true}));
+    let notifications = call("notification.list", json!({})).unwrap();
+    assert_eq!(notifications[0]["summary"], "Pairing invitation copied");
+    assert!(!notifications.to_string().contains("rs1-invite"));
+    call("clipboard.copy", json!({"text":"rs1-legacy"})).unwrap();
+    call("clipboard.copy", json!({"text":"ordinary text"})).unwrap();
+    until(|| {
+        let entries = call("clipboard.list", json!({})).unwrap();
+        entries[0]["text"] == "ordinary text"
+    });
+    let entries = call("clipboard.list", json!({})).unwrap();
+    assert_eq!(entries.as_array().unwrap().len(), 1);
+}
+
+#[test]
 fn holding_delete_removes_one_clipboard_entry() {
     let home = Home::new();
     let info = home.run(&["open", "work"]);
@@ -2325,6 +2358,95 @@ fn wallpaper_blends_once_across_panes_and_stays_out_of_space() {
     home.run(&["reload"]);
     next_frame();
     assert_eq!(pixel(600), [0, 0, 0, 255]);
+}
+
+#[test]
+fn space_wallpaper_reloads_without_changing_multiplexer() {
+    use std::os::unix::fs::FileExt;
+    let home = Home::new();
+    let base = "compositor.animations.enabled = false\nbar.command = []\n\
+                theme.background = '#060708'";
+    let wallpaper = format!("{base}\ntheme.space.background_image = 'space.png'");
+    // The file doesn't exist at attach time: Space must still open on the starfield.
+    home.config(&wallpaper);
+    let peer = Viewer::connect(&home.run(&["open", "work"]));
+    assert_eq!(peer.receive().0, json!({"Hello":1}));
+    peer.send(json!({"Resize":{"width":800,"height":480,"scale":1.0}}));
+    let (_, file) = peer.receive();
+    let file = file.unwrap();
+    let next_frame = || {
+        peer.send(json!("Ready"));
+        assert!(peer.receive().0["Frame"].is_object());
+    };
+    let pixel = |x: u64, y: u64| {
+        let mut rgba = [0; 4];
+        file.read_exact_at(&mut rgba, (800 * y + x) * 4).unwrap();
+        rgba
+    };
+    let grid = pixel(400, 479);
+    home.run(&["mode", "space", "--fit"]);
+    next_frame();
+    let sky = pixel(400, 479);
+    assert_eq!(pixel(400, 240), [6, 7, 8, 255]);
+    let path = home.0.path().join("ratspace/space.png");
+    image::RgbImage::from_pixel(32, 24, image::Rgb([200, 150, 100]))
+        .save(&path)
+        .unwrap();
+    home.run(&["reload"]);
+    next_frame();
+    assert_eq!(pixel(400, 479), [200, 150, 100, 255]);
+    assert_eq!(pixel(400, 240), [6, 7, 8, 255]);
+    std::fs::write(&path, "broken image").unwrap();
+    let error = home.command(&["reload"]).output().unwrap();
+    assert!(!error.status.success());
+    assert!(String::from_utf8_lossy(&error.stderr).contains("space.png"));
+    home.run(&["mode", "multiplexer"]);
+    next_frame();
+    assert_eq!(pixel(400, 479), grid);
+    home.run(&["mode", "space", "--fit"]);
+    next_frame();
+    assert_eq!(pixel(400, 479), [200, 150, 100, 255]);
+    home.config(base);
+    home.run(&["reload"]);
+    next_frame();
+    assert_eq!(pixel(400, 479), sky);
+}
+
+#[test]
+fn space_wallpaper_path_survives_saving_a_system_config() {
+    let home = Home::new();
+    let system = home.0.path().join("system");
+    let config_dir = system.join("ratspace");
+    std::fs::create_dir_all(&config_dir).unwrap();
+    std::fs::write(
+        config_dir.join("ratspace.toml"),
+        "theme.space.background_image = 'space.png'",
+    )
+    .unwrap();
+    let path = config_dir.join("space.png");
+    image::RgbImage::new(1, 1).save(&path).unwrap();
+    let open = home
+        .command(&["open", "work"])
+        .env("XDG_CONFIG_DIRS", &system)
+        .output()
+        .unwrap();
+    assert!(
+        open.status.success(),
+        "{}",
+        String::from_utf8_lossy(&open.stderr)
+    );
+    let info: serde_json::Value = serde_json::from_slice(&open.stdout).unwrap();
+    let socket = UnixStream::connect(info["socket"].as_str().unwrap()).unwrap();
+    ratspace_component::workspace::request(socket, "notification.configure", &json!({
+        "position":"bottom-left", "timeout":5, "font_size":22, "margin":12, "max_visible":2, "width":24, "enabled":true
+    })).unwrap();
+    let personal = std::fs::read_to_string(home.0.path().join("ratspace/ratspace.toml")).unwrap();
+    let config: toml::Table = toml::from_str(&personal).unwrap();
+    assert_eq!(
+        config["theme"]["space"]["background_image"].as_str(),
+        path.to_str()
+    );
+    home.run(&["reload"]);
 }
 
 #[test]

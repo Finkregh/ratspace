@@ -271,7 +271,7 @@ pub(crate) struct State {
     pub(super) multiplexer: Option<Multiplexer>,
     /// Pixel renderer for the shell's terminal cells.
     pub(super) terminal_renderer: Option<TerminalRenderer>,
-    pub(super) wallpaper: crate::output::wallpaper::Wallpaper,
+    wallpapers: crate::output::wallpaper::Wallpapers,
     space: space::Space,
     animations: crate::config::Animations,
     star_interval: Option<Duration>,
@@ -600,7 +600,7 @@ impl State {
             pane_style,
             multiplexer: None,
             terminal_renderer: None,
-            wallpaper: crate::output::wallpaper::Wallpaper::new(&config.theme),
+            wallpapers: crate::output::wallpaper::Wallpapers::new(&config.theme),
             space: space::Space::default(),
             animations: config.compositor.animations,
             star_interval: config.theme.space.interval(),
@@ -879,18 +879,22 @@ impl State {
     fn empty_tab_sky(&self) -> bool {
         !self.space.visible
             && self.splash.is_none()
-            && self.wallpaper.image.is_none()
+            && self.wallpapers.multiplexer.image.is_none()
             && self
                 .multiplexer
                 .as_ref()
                 .is_some_and(Multiplexer::active_tab_empty)
     }
 
+    fn space_sky(&self) -> bool {
+        self.space.visible && self.wallpapers.space.image.is_none()
+    }
+
     pub(crate) fn wallpaper(&self) -> Option<&crate::output::wallpaper::WallpaperImage> {
-        if self.space.visible {
-            None
-        } else {
-            self.wallpaper.image.as_ref()
+        match (self.space.visible, self.fullscreen.is_some()) {
+            (false, _) => self.wallpapers.multiplexer.image.as_ref(),
+            (true, false) => self.wallpapers.space.image.as_ref(),
+            (true, true) => None,
         }
     }
 

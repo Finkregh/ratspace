@@ -184,6 +184,7 @@ impl State {
             }
         }
         if self.space.visible {
+            let sky = self.space_sky();
             let hidden: Vec<_> = self
                 .window_panes
                 .iter()
@@ -205,11 +206,13 @@ impl State {
                     multiplexer,
                     &hidden,
                     self.animations.transfer_style,
+                    sky,
                 );
         }
         if multiplexer.active_tab_empty() {
             let stars = self
-                .wallpaper
+                .wallpapers
+                .multiplexer
                 .image
                 .is_none()
                 .then_some(self.space.star_tick);

@@ -2,8 +2,8 @@ use std::sync::OnceLock;
 
 use anyhow::{Context, Result, anyhow};
 use ratatui::{
-    buffer::{Buffer, CellDiffOption, CellWidth},
-    style::Modifier,
+    buffer::{Buffer, Cell, CellDiffOption, CellWidth},
+    style::{Color, Modifier},
 };
 use smithay::{
     backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
@@ -30,6 +30,7 @@ pub struct RatatuiSmithay {
     colors: ColorResolver,
     bottom_margin_color: Option<[u8; 3]>,
     background_pixel: [u8; 4],
+    transparent_reset_background: bool,
     cursor: Option<(u16, u16)>,
     needs_full_redraw: bool,
 }
@@ -59,6 +60,7 @@ impl RatatuiSmithay {
             colors: ColorResolver::new(default_foreground, default_background),
             bottom_margin_color: None,
             background_pixel: pixels::rgba(default_background, 255),
+            transparent_reset_background: false,
             cursor: None,
             needs_full_redraw: true,
         })
@@ -79,6 +81,15 @@ impl RatatuiSmithay {
     pub fn set_background_alpha(&mut self, alpha: u8) {
         if self.background_pixel[3] != alpha {
             self.background_pixel = pixels::rgba(self.colors.background(), alpha);
+            self.needs_full_redraw = true;
+        }
+    }
+
+    /// Let the layer below show through reset backgrounds and a fixed bottom margin.
+    /// Explicit cell backgrounds keep their normal alpha.
+    pub fn set_transparent_reset_background(&mut self, transparent: bool) {
+        if self.transparent_reset_background != transparent {
+            self.transparent_reset_background = transparent;
             self.needs_full_redraw = true;
         }
     }
@@ -197,6 +208,16 @@ impl RatatuiSmithay {
                 pixels::rgba(rgb, 255)
             }
         };
+        let cell_background = |cell: &Cell, rgb| {
+            if self.transparent_reset_background
+                && cell.bg == Color::Reset
+                && !cell.modifier.contains(Modifier::REVERSED)
+            {
+                [0; 4]
+            } else {
+                background_pixel(rgb)
+            }
+        };
         let mut paint_cells = Vec::new();
         let mut spans = vec![0..0; usize::from(rows)];
         for &y in &rows_to_check {
@@ -247,7 +268,7 @@ impl RatatuiSmithay {
                 *previous = cell.clone();
                 let edge = edges.get(usize::from(x)).copied().flatten();
                 let (foreground, background) = self.colors.cell_colors(cell);
-                let background = background_pixel(background);
+                let background = cell_background(cell, background);
                 let modifiers = cell.modifier;
                 let underline = modifiers.contains(Modifier::UNDERLINED);
                 let strikeout = modifiers.contains(Modifier::CROSSED_OUT);
@@ -323,8 +344,11 @@ impl RatatuiSmithay {
         let pixel_height = self.height as usize;
         let grid_width = cell_width * usize::from(cols);
         let grid_height = cell_height * usize::from(rows);
-        let outside =
-            background_pixel(self.bottom_margin_color.unwrap_or(self.colors.background()));
+        let outside = if self.transparent_reset_background {
+            [0; 4]
+        } else {
+            background_pixel(self.bottom_margin_color.unwrap_or(self.colors.background()))
+        };
         let mut right_edge_backgrounds = Vec::new();
         if grid_width < pixel_width {
             for (row, span) in spans.iter().enumerate() {
@@ -335,7 +359,8 @@ impl RatatuiSmithay {
                 let background = if self.previous_edges.ends_in_corner(row) {
                     outside
                 } else {
-                    background_pixel(self.colors.cell_colors(&cells[(cols - 1, row)]).1)
+                    let cell = &cells[(cols - 1, row)];
+                    cell_background(cell, self.colors.cell_colors(cell).1)
                 };
                 right_edge_backgrounds.push((row, background));
             }
@@ -345,7 +370,10 @@ impl RatatuiSmithay {
             if grid_height < pixel_height && self.bottom_margin_color.is_none() {
                 bottom
                     .clone()
-                    .map(|col| background_pixel(self.colors.cell_colors(&cells[(col, rows - 1)]).1))
+                    .map(|col| {
+                        let cell = &cells[(col, rows - 1)];
+                        cell_background(cell, self.colors.cell_colors(cell).1)
+                    })
                     .collect()
             } else {
                 Vec::new()

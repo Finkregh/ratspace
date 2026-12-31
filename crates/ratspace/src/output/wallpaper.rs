@@ -9,23 +9,65 @@ use smithay::{
 };
 use std::path::{Path, PathBuf};
 
+pub(crate) struct Wallpapers {
+    pub multiplexer: Wallpaper,
+    pub space: Wallpaper,
+}
+
+impl Wallpapers {
+    pub fn new(theme: &ThemeConfig) -> Self {
+        Self {
+            multiplexer: Wallpaper {
+                path: theme
+                    .background_image
+                    .clone()
+                    .filter(|_| theme.pane_alpha() < 255),
+                image: None,
+            },
+            space: Wallpaper {
+                path: theme.space.background_image.clone(),
+                image: None,
+            },
+        }
+    }
+
+    pub fn load(&mut self) -> Result<()> {
+        self.multiplexer.load()?;
+        self.load_space()
+    }
+
+    fn load_space(&mut self) -> Result<()> {
+        if self.space.path == self.multiplexer.path {
+            // Smithay clones share the backing pixels and renderer texture cache.
+            self.space.image.clone_from(&self.multiplexer.image);
+            return Ok(());
+        }
+        self.space.load()
+    }
+
+    /// A moved or missing wallpaper must not prevent login or reattachment.
+    pub fn load_or_warn(&mut self) {
+        if let Err(error) = self.multiplexer.load() {
+            eprintln!("ratspace: {error:#}");
+        }
+        if let Err(error) = self.load_space() {
+            eprintln!("ratspace: {error:#}");
+        }
+    }
+
+    pub fn unload(&mut self) {
+        self.multiplexer.image = None;
+        self.space.image = None;
+    }
+}
+
 pub(crate) struct Wallpaper {
     path: Option<PathBuf>,
     pub image: Option<WallpaperImage>,
 }
 
 impl Wallpaper {
-    pub fn new(theme: &ThemeConfig) -> Self {
-        Self {
-            path: theme
-                .background_image
-                .clone()
-                .filter(|_| theme.pane_alpha() < 255),
-            image: None,
-        }
-    }
-
-    pub fn load(&mut self) -> Result<()> {
+    fn load(&mut self) -> Result<()> {
         if let Some(path) = &self.path {
             self.image = Some(
                 WallpaperImage::load(path)
@@ -34,15 +76,9 @@ impl Wallpaper {
         }
         Ok(())
     }
-
-    /// A moved or missing wallpaper must not prevent login or reattachment.
-    pub fn load_or_warn(&mut self) {
-        if let Err(error) = self.load() {
-            eprintln!("ratspace: {error:#}");
-        }
-    }
 }
 
+#[derive(Clone)]
 pub(crate) struct WallpaperImage {
     pub pixels: MemoryRenderBuffer,
     pub size: Size<i32, Logical>,
@@ -118,6 +154,27 @@ pub(super) fn cover(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identical_paths_share_the_decoded_image_until_detach() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shared.png");
+        image::RgbaImage::new(2, 1).save(&path).unwrap();
+        let wallpaper = || Wallpaper {
+            path: Some(path.clone()),
+            image: None,
+        };
+        let mut pair = Wallpapers {
+            multiplexer: wallpaper(),
+            space: wallpaper(),
+        };
+        pair.multiplexer.load().unwrap();
+        std::fs::remove_file(&path).unwrap();
+        pair.load_space().unwrap();
+        assert_eq!(pair.space.image.as_ref().unwrap().size, (2, 1).into());
+        pair.unload();
+        assert!(pair.multiplexer.image.is_none() && pair.space.image.is_none());
+    }
 
     #[test]
     fn center_crop_preserves_landscape_and_portrait_aspect_ratios() {

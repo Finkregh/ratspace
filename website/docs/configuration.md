@@ -272,12 +272,15 @@ Session rendering follows the display refresh rate up to 60 FPS. Change `max_fps
 
 ### Wallpaper
 
-Use a PNG, JPEG or WebP in the multiplexer. Space keeps its starfield.
+Use a center-cropped PNG, JPEG, or WebP. Set the multiplexer and Space wallpapers independently:
 
 ```toml
 [theme]
 background_image = "~/Pictures/wallpaper.jpg"
 pane_opacity = 0.8
+
+[theme.space]
+background_image = "~/Pictures/space.jpg"
 ```
 
-`pane_opacity` ranges from `0.0` (transparent) to `1.0` (opaque). Relative paths start at the config directory.
+`pane_opacity` ranges from `0.0` (transparent) to `1.0` (opaque). It only affects the multiplexer. Remove the Space wallpaper to restore the starfield. Relative paths start at the config directory.

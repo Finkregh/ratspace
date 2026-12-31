@@ -401,6 +401,8 @@ impl Default for UiThemeConfig {
 #[serde(default)]
 pub(crate) struct SpaceThemeConfig {
     pub(crate) background: String,
+    /// Center-cropped wallpaper in place of the Space starfield.
+    pub(crate) background_image: Option<std::path::PathBuf>,
     pub(crate) star_dim: String,
     pub(crate) star_medium: String,
     pub(crate) star_bright: String,
@@ -419,6 +421,7 @@ impl Default for SpaceThemeConfig {
     fn default() -> Self {
         Self {
             background: "#111827".into(),
+            background_image: None,
             star_dim: "#39485b".into(),
             star_medium: "#58697e".into(),
             star_bright: "#8292a5".into(),

@@ -74,7 +74,13 @@ impl Config {
         config
             .validate()
             .with_context(|| format!("invalid config {}", path.display()))?;
-        if let Some(image) = &mut config.theme.background_image {
+        for image in [
+            config.theme.background_image.as_mut(),
+            config.theme.space.background_image.as_mut(),
+        ]
+        .into_iter()
+        .flatten()
+        {
             *image = if let Ok(rest) = image.strip_prefix("~") {
                 dirs::home_dir()
                     .context("resolve wallpaper home directory")?
