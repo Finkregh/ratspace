@@ -41,7 +41,9 @@ If the server needs Ratspace, press <kbd>y</kbd> to copy your local build to `~/
 For P2P, [install Ratspace](./#install-ratspace) on both machines.
 
 - **With SSH access**, select the unpaired host in [Remotes](components.md#remotes), press <kbd>Shift</kbd>+<kbd>P</kbd> and confirm with <kbd>y</kbd>.
-- **Without SSH**, run `ratspace pair` on the server, then run the printed `ratspace join` command on your laptop.
+- **Without SSH**, press <kbd>p</kbd> in Remotes, then <kbd>y</kbd> to copy the invitation. On the other machine, press <kbd>+</kbd> in Remotes and paste the code or the full `ratspace join` command.
+
+From a shell, run `ratspace pair` on the server and run the printed `ratspace join` command on your laptop.
 
 > Only pair devices you trust. Either can see your screen and run commands. Keep the single-use invitation private. It expires in five minutes.
 
