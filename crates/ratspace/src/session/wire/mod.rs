@@ -1,7 +1,9 @@
 //! Private, versioned local viewer protocol. Each packet and its optional file
 //! descriptor arrive together. Pixels and clipboard text never go through JSON.
 mod pointer;
+mod touch;
 pub(crate) use pointer::Pointer;
+pub(crate) use touch::Touch;
 
 use super::Info;
 use anyhow::{Context, Result, bail};
@@ -39,6 +41,16 @@ pub enum Request {
         /// Only a viewer advertising its DRM render node can receive GPU frames.
         #[serde(default)]
         render_node: Option<u64>,
+        /// The viewer can return a PNG on an explicit paste request.
+        #[serde(default)]
+        image_paste: bool,
+        /// Reload display-local settings when the session config changes.
+        #[serde(default)]
+        reload_display: bool,
+        /// Send touch only after the host acknowledges support. Older hosts
+        /// ignore this field and would disconnect on an unknown request.
+        #[serde(default)]
+        touch: bool,
     },
     Ready,
     /// Reject the pending buffer and use shared memory for this attachment.
@@ -59,6 +71,7 @@ pub enum Request {
         time: u32,
     },
     Pointer(Pointer),
+    Touch(Touch),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -89,11 +102,13 @@ pub enum Reply {
         stride: Option<u32>,
     },
     Cursor(Option<String>),
-    /// Ask a TTY viewer to re-read its own local pointer settings.
+    /// Ask the viewer to re-read its local pointer and screen lock settings.
     ReloadPointer,
+    TouchReady,
     ClipboardOffers,
     ReadHostPng,
     ReadClipboard,
+    ReadPaste,
     WriteClipboard,
 }
 
@@ -106,7 +121,7 @@ fn socket() -> io::Result<OwnedFd> {
     )?)
 }
 
-fn path(info: &Info) -> io::Result<PathBuf> {
+pub(super) fn path(info: &Info) -> io::Result<PathBuf> {
     let id = info
         .socket
         .file_name()
@@ -167,7 +182,9 @@ pub fn send(
     Ok(())
 }
 
-pub fn receive<T: DeserializeOwned>(socket: &UnixStream) -> io::Result<(T, Option<OwnedFd>)> {
+pub fn receive<T: DeserializeOwned>(
+    socket: &impl std::os::fd::AsFd,
+) -> io::Result<(T, Option<OwnedFd>)> {
     let mut bytes = [0; 1024];
     let mut storage = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
     let mut ancillary = RecvAncillaryBuffer::new(&mut storage);

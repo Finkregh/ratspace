@@ -124,8 +124,9 @@ impl State {
         if self.layer_at_pointer(location).is_some() || self.exclusive_layer().is_some() {
             return true;
         }
-        if self.leader_pressed_at.is_some()
-            && (self.tab_at_pointer(location).is_some() || self.status_hit(location).is_some())
+        if self.over_minimap(location)
+            || (self.legacy_bar_visible()
+                && (self.tab_at_pointer(location).is_some() || self.status_hit(location).is_some()))
         {
             return true;
         }
@@ -166,6 +167,14 @@ impl State {
     fn hover_focus_suppressed(&self) -> bool {
         self.fullscreen.is_some()
             || self.splash.is_some()
+            || self.locked()
+            || self.touchscreen.active()
+            || self.keyboard_link_active()
+            || self.space.widget_press.is_some()
+            || self
+                .multiplexer
+                .as_ref()
+                .is_some_and(|mux| mux.popup_size(mux.active_pane_id()).is_some())
             || self.dragged_pane.is_some()
             || self.resize_drag.is_some()
             || self.space.drag.is_some()

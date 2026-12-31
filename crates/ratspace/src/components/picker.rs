@@ -17,8 +17,11 @@ struct Picker {
     selected: usize,
     offset: usize,
     rows: Vec<Rect>,
-    pressed: Option<usize>,
+    pressed: Option<(usize, bool)>,
     error: Option<String>,
+    link: Option<bool>,
+    link_button: Rect,
+    widget: Option<String>,
 }
 
 pub(super) fn run() -> anyhow::Result<()> {
@@ -26,14 +29,87 @@ pub(super) fn run() -> anyhow::Result<()> {
         serde_json::from_value(workspace::call("component.list", &json!({}))?)?;
     // Ports remains a direct launch shortcut into the Processes pane.
     entries.retain(|entry| !matches!(entry.name.as_str(), "picker" | "ports"));
+    let inputs = workspace::inputs().unwrap_or_default();
+    let widget = inputs.first().and_then(|i| i.id.strip_prefix("spacebar:"));
+    if let Some(name) = widget {
+        // Only offer tools with a widget input. Avoid feeding an inbox its own summary.
+        entries.retain(|entry| match entry.name.as_str() {
+            "notifications" => name.split('.').next() != Some("notifications"),
+            "runner" | "prompt-builder" | "voice" | "explorer" | "diff" | "worktrees"
+            | "processes" | "window-capture" => true,
+            _ => false,
+        });
+    }
+    let suggested = inputs.first().map(suggestions).unwrap_or_default();
+    let mut has_recent = false;
     entries.sort_by_cached_key(|e| {
-        std::cmp::Reverse(recent(&e.name).and_then(|path| path.metadata().ok()?.modified().ok()))
+        let used = recent(&e.name).and_then(|path| path.metadata().ok()?.modified().ok());
+        has_recent |= used.is_some();
+        std::cmp::Reverse(used)
     });
+    rank(&mut entries, has_recent, suggested);
     ratspace_component::run(Picker {
         entries,
+        link: (widget.is_none() && !inputs.is_empty()).then_some(true),
+        widget: widget.map(str::to_owned),
         ..Default::default()
     })?;
     Ok(())
+}
+
+fn suggestions(input: &workspace::Input) -> &'static [&'static str] {
+    if input.id.starts_with("spacebar:") {
+        return &["runner", "notifications", "prompt-builder"];
+    }
+    if input.app.is_some() || input.remote.as_ref().is_some_and(|r| r.graphical) {
+        return &["window-capture", "notifications", "processes"];
+    }
+    match input.component.as_deref() {
+        Some("voice") => &["prompt-builder"],
+        Some("prompt-builder") => &["voice"],
+        Some("notifications") => &["runner"],
+        Some("watcher") => &["runner", "notifications"],
+        Some("runner") => &["prompt-builder", "notifications", "diff"],
+        Some("window-capture" | "diff") => &["prompt-builder", "notifications"],
+        Some("explorer" | "worktrees") => &["diff", "watcher", "prompt-builder"],
+        Some("remotes") => &["sessions"],
+        Some(_) => &[],
+        None => {
+            let title = input.title.to_ascii_lowercase();
+            if ["claude", "codex", "gemini", "opencode"]
+                .iter()
+                .any(|name| title.contains(name))
+            {
+                &["costs", "notifications", "diff", "prompt-builder"]
+            } else {
+                &["explorer", "processes", "watcher", "runner"]
+            }
+        }
+    }
+}
+
+// Stable sort preserves recency within each group. Never reorder under the cursor.
+fn rank(entries: &mut [Entry], has_recent: bool, suggested: &[&str]) {
+    let keep = usize::from(has_recent && !entries.is_empty());
+    entries[keep..].sort_by_key(|e| {
+        suggested
+            .iter()
+            .position(|name| *name == e.name)
+            .unwrap_or(usize::MAX)
+    });
+}
+
+#[test]
+fn most_recent_precedes_suggestions() {
+    let mut entries = ["costs", "diff", "runner", "explorer"].map(|s| Entry {
+        name: s.into(),
+        description: String::new(),
+    });
+    rank(&mut entries, true, &["runner", "costs"]);
+    assert_eq!(
+        entries.map(|e| e.name),
+        ["costs", "runner", "diff", "explorer"]
+    );
 }
 
 fn recent(name: &str) -> Option<std::path::PathBuf> {
@@ -46,7 +122,9 @@ fn recent(name: &str) -> Option<std::path::PathBuf> {
 }
 
 pub(crate) fn remember(name: &str) {
-    if name == "picker" || !super::Builtin::recognizes(name) {
+    if name == "picker"
+        || (!super::Builtin::recognizes(name) && crate::config::registered_id(name).is_none())
+    {
         return;
     }
     if let Some(path) = recent(name)
@@ -62,7 +140,7 @@ pub(crate) fn remember(name: &str) {
 enum MouseOutcome {
     Ignore,
     Redraw,
-    Choose,
+    Choose(bool),
 }
 
 impl Picker {
@@ -71,13 +149,22 @@ impl Picker {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.error = None;
                 let point = (mouse.column, mouse.row).into();
+                if self.link_button.contains(point)
+                    && let Some(link) = &mut self.link
+                {
+                    self.pressed = None;
+                    *link = !*link;
+                    return MouseOutcome::Redraw;
+                }
                 let Some(index) = self.choice_at(point) else {
                     self.pressed = None;
                     return MouseOutcome::Ignore;
                 };
-                if self.selected == index {
+                let popup = mouse.modifiers.contains(KeyModifiers::SHIFT);
+                if self.selected == index || popup {
+                    self.selected = index;
                     // Launch on release so the compositor clears its button grab first.
-                    self.pressed = Some(index);
+                    self.pressed = Some((index, popup));
                 } else {
                     self.selected = index;
                     self.pressed = None;
@@ -85,14 +172,14 @@ impl Picker {
                 MouseOutcome::Redraw
             }
             MouseEventKind::Up(MouseButton::Left) => {
-                let Some(index) = self.pressed.take() else {
+                let Some((index, popup)) = self.pressed.take() else {
                     return MouseOutcome::Ignore;
                 };
                 if self.choice_at((mouse.column, mouse.row).into()) == Some(index)
                     && self.selected == index
                 {
                     self.error = None;
-                    MouseOutcome::Choose
+                    MouseOutcome::Choose(popup)
                 } else {
                     MouseOutcome::Ignore
                 }
@@ -138,7 +225,7 @@ impl Picker {
         self.selected = selected.unwrap_or(0);
     }
 
-    fn choose(&mut self) {
+    fn choose(&mut self, popup: bool) {
         let Some(entry) = self.choices().nth(self.selected) else {
             return;
         };
@@ -149,7 +236,11 @@ impl Picker {
         };
         self.error = workspace::call(
             "component.open",
-            &json!({"id":std::env::var("RATSPACE_PANE").ok(),"component":entry.name, "scope":scope}),
+            &json!({
+                "id": std::env::var("RATSPACE_PANE").ok(),
+                "component": entry.name, "scope": scope, "popup": popup,
+                "standalone": self.link == Some(false),
+            }),
         )
         .err()
         .map(|e| e.to_string());
@@ -159,6 +250,7 @@ impl Picker {
 impl Component for Picker {
     fn render(&mut self, buf: &mut Buffer) {
         self.rows.clear();
+        self.link_button = Rect::default();
         let area = buf.area;
         if area.is_empty() {
             return;
@@ -168,11 +260,34 @@ impl Component for Picker {
             Some(query) => format!("/{query}▏").fg(BLUE),
             None => "/ Search".fg(MUTED),
         };
+        let mut header = area.rows().next().unwrap();
+        let source = if let Some(link) = self.link {
+            let key = if self.query.is_none() && area.width >= 30 {
+                "Space "
+            } else {
+                ""
+            };
+            format!("{key}[{}] Link pane", if link { "x" } else { " " })
+        } else if let Some(widget) = &self.widget {
+            format!("Spacebar · {widget}")
+        } else {
+            String::new()
+        };
+        let source = Line::from(source).fg(BLUE);
+        if source.width() > 0 && header.width >= 20 {
+            let width = source.width().min(usize::from(header.width - 9)) as u16;
+            let button = Rect::new(header.right() - width, header.y, width, 1);
+            if self.link.is_some() {
+                self.link_button = button;
+            }
+            source.render(button, buf);
+            header.width -= width + 1;
+        }
         let mut search = Line::from(search);
-        if search.width() > usize::from(area.width) {
+        if search.width() > usize::from(header.width) {
             search = search.right_aligned();
         }
-        search.render(area.rows().next().unwrap(), buf);
+        search.render(header, buf);
 
         let footer = u16::from(area.height >= 5);
         let height = area.height - 1 - footer;
@@ -181,8 +296,9 @@ impl Component for Picker {
         }
         if footer != 0 {
             let help = match (self.query.is_some(), area.width) {
-                (true, 28..) => "Tab Next   ↵ Open   Esc Back",
-                (false, 27..) => "↑↓ j/k   Enter/l Open   Esc",
+                (true, 43..) => "Tab Next   ↵ Open   Shift+↵ Popup   Esc Back",
+                (false, 41..) => "↑↓ j/k   ↵ Open   Shift+↵ Popup   Esc",
+                (_, 24..) => "↵ Open   Shift+↵ Popup",
                 (true, 17..) => "Tab Next   ↵ Open",
                 (false, 17..) => "↑↓   Enter Open",
                 _ => "↵ Open",
@@ -249,6 +365,12 @@ impl Component for Picker {
                 self.error = None;
                 self.pressed = None;
                 match (key.code, &mut self.query) {
+                    (KeyCode::Char(' '), None) if self.link.is_some() => {
+                        if key.kind == crossterm::event::KeyEventKind::Press {
+                            self.link = self.link.map(|link| !link);
+                        }
+                    }
+                    (KeyCode::Char('c'), None) => super::collapse(),
                     (KeyCode::Char('/'), None) => self.query = Some(String::new()),
                     (KeyCode::Esc, Some(_)) => self.cancel_search(),
                     (KeyCode::Esc | KeyCode::Char('h') | KeyCode::Left, None) => {
@@ -262,7 +384,7 @@ impl Component for Picker {
                         self.selected = (self.selected + 1).min(last);
                     }
                     (KeyCode::Char('l') | KeyCode::Right, None) | (KeyCode::Enter, _) => {
-                        self.choose()
+                        self.choose(key.modifiers.contains(KeyModifiers::SHIFT))
                     }
                     (KeyCode::Backspace, Some(query)) => {
                         query.pop();
@@ -278,7 +400,7 @@ impl Component for Picker {
             Event::Mouse(mouse) => match self.handle_mouse(mouse, last) {
                 MouseOutcome::Ignore => return false,
                 MouseOutcome::Redraw => {}
-                MouseOutcome::Choose => self.choose(),
+                MouseOutcome::Choose(popup) => self.choose(popup),
             },
             Event::FocusLost | Event::Resize(..) => {
                 self.pressed = None;
@@ -304,6 +426,30 @@ mod tests {
                 .into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn link_checkbox_works_with_mouse_and_keyboard_without_consuming_search_spaces() {
+        let mut picker = picker();
+        picker.link = Some(true);
+        let mut buf = Buffer::empty(Rect::new(0, 0, 40, 6));
+        picker.render(&mut buf);
+        let space = || Event::Key(KeyCode::Char(' ').into());
+        picker.event(space());
+        assert_eq!(picker.link, Some(false));
+        picker.event(Event::Key(KeyCode::Char('/').into()));
+        picker.event(space());
+        assert_eq!(picker.query.as_deref(), Some(" "));
+        assert_eq!(picker.link, Some(false));
+        picker.render(&mut buf);
+        picker.event(Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 34,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        }));
+        assert_eq!(picker.link, Some(true));
+        assert_eq!(picker.pressed, None);
     }
 
     #[test]
@@ -404,7 +550,7 @@ mod tests {
             picker.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), row1), last),
             MouseOutcome::Redraw
         );
-        assert_eq!(picker.pressed, Some(1));
+        assert_eq!(picker.pressed, Some((1, false)));
         assert_eq!(
             picker.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), row2), last),
             MouseOutcome::Ignore
@@ -416,10 +562,10 @@ mod tests {
             picker.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), row1), last),
             MouseOutcome::Redraw
         );
-        assert_eq!(picker.pressed, Some(1));
+        assert_eq!(picker.pressed, Some((1, false)));
         assert_eq!(
             picker.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), row1), last),
-            MouseOutcome::Choose
+            MouseOutcome::Choose(false)
         );
         assert_eq!(picker.pressed, None);
     }

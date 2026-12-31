@@ -1,4 +1,6 @@
+mod handoff;
 mod remote;
+pub(crate) use handoff::LiveShell;
 pub(crate) use remote::RemotePane;
 mod editor;
 mod title;
@@ -21,6 +23,7 @@ use crate::terminal::{
 
 /// Explicit commands may change directory after launch. Keep their arguments
 /// and starting directory together until the user dismisses the recipe.
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub(crate) struct Resume {
     pub(super) argv: Vec<String>,
     pub(super) cwd: PathBuf,
@@ -51,10 +54,12 @@ pub(crate) struct Pane {
     pub resume: Option<Resume>,
     pub destination: Option<Destination>,
     pub sources: Vec<PaneId>,
+    pub widget_sources: Vec<String>,
     pub output: serde_json::Value,
     title: String,
     content: Content,
     editor: Option<Box<editor::Editor>>,
+    pub(crate) collapsed: bool,
     open: bool,
 }
 
@@ -89,6 +94,7 @@ impl Pane {
             title: if dialog { "Dialog" } else { "Window" }.into(),
             label: None,
             destination: None,
+            widget_sources: Vec::new(),
             sources: vec![parent],
             output: serde_json::Value::Null,
             resume: None,
@@ -98,6 +104,7 @@ impl Pane {
                 statuses: Box::default(),
             },
             editor: None,
+            collapsed: false,
             open: true,
         }
     }
@@ -135,6 +142,7 @@ impl Pane {
             },
             label: spec.and_then(|s| s.label.clone()),
             destination: None,
+            widget_sources: Vec::new(),
             sources: vec![],
             output: serde_json::Value::Null,
             resume: spec.filter(|s| s.resume).map(|s| Resume {
@@ -148,6 +156,7 @@ impl Pane {
                 reaped: false,
             },
             editor: None,
+            collapsed: false,
             open: true,
         })
     }
@@ -169,10 +178,12 @@ impl Pane {
             command: None,
             resume: None,
             destination: None,
+            widget_sources: Vec::new(),
             sources: source.into_iter().collect(),
             output: serde_json::Value::Null,
             content: Content::Component(Box::new(component)),
             editor: None,
+            collapsed: false,
             open: true,
         })
     }
@@ -248,12 +259,22 @@ impl Pane {
     pub(crate) fn deliver(&self, update: ratspace_component::ports::Update) -> bool {
         match &self.content {
             Content::Component(c) => c.deliver(update),
-            Content::Remote(r) => r
-                .sender
-                .as_ref()
-                .is_some_and(|s| s.send(ratspace_protocol::Kind::Port, r.id, &update).is_ok()),
+            Content::Remote(r) => r.sender.as_ref().is_some_and(|s| {
+                r.deliveries.send(r.id, update, |id, item| {
+                    s.send(ratspace_protocol::Kind::Port, id, item).is_ok()
+                })
+            }),
             _ => false,
         }
+    }
+
+    pub(crate) fn compact(&self) -> Option<&str> {
+        let text = match &self.content {
+            Content::Component(c) => &c.compact,
+            Content::Remote(r) if r.component.is_some() && !r.dimmed() => &r.compact,
+            _ => return None,
+        };
+        (!text.is_empty()).then_some(text)
     }
 
     pub(crate) fn component_name(&self) -> Option<&str> {
@@ -267,7 +288,15 @@ impl Pane {
     pub(crate) fn can_paste(&self) -> bool {
         matches!(
             self.component_name(),
-            Some("window-capture" | "explorer" | "prompt-builder" | "runner" | "diff" | "watcher")
+            Some(
+                "voice"
+                    | "window-capture"
+                    | "explorer"
+                    | "prompt-builder"
+                    | "runner"
+                    | "diff"
+                    | "watcher"
+            )
         )
     }
 
@@ -289,13 +318,14 @@ impl Pane {
     pub(crate) fn component_revision(&self) -> u64 {
         match &self.content {
             Content::Component(c) => c.revision,
+            Content::Remote(r) => r.revision,
             _ => 0,
         }
     }
 
     pub(crate) fn component_frame(&self) -> Option<&Buffer> {
         match &self.content {
-            Content::Remote(r) => r.grid(),
+            Content::Remote(r) if self.terminal().is_none() => r.grid(),
             Content::Component(c) => c
                 .frame
                 .as_ref()
@@ -320,6 +350,7 @@ impl Pane {
         }
         match &self.content {
             Content::Shell { terminal, .. } => Some(terminal),
+            Content::Remote(r) => r.review.as_deref(),
             _ => None,
         }
     }
@@ -330,6 +361,7 @@ impl Pane {
         }
         match &mut self.content {
             Content::Shell { terminal, .. } => Some(terminal),
+            Content::Remote(r) => r.review.as_deref_mut(),
             _ => None,
         }
     }
@@ -360,13 +392,18 @@ impl Pane {
         }
     }
 
-    pub(crate) fn process_output(&mut self, bytes: &[u8], focused: bool) -> Result<Vec<String>> {
+    pub(crate) fn process_output(
+        &mut self,
+        bytes: &[u8],
+        focused: bool,
+        streaming: bool,
+    ) -> Result<Vec<crate::notifications::Notification>> {
         if let Content::Shell { terminal, pty, .. } = &mut self.content {
             let replies = terminal.process_output(bytes)?;
             if !replies.is_empty() {
                 pty.write(&replies)?;
             }
-            return Ok(terminal.take_alerts(focused));
+            return Ok(terminal.take_alerts(focused, streaming));
         }
         Ok(Vec::new())
     }
@@ -450,6 +487,9 @@ impl Pane {
 
     /// Fit the pane's own grid inside its allocated workspace cells.
     pub(crate) fn fit(&mut self, width: u16, height: u16, global_scale: f32) -> Result<()> {
+        if self.collapsed {
+            return Ok(());
+        }
         let (cols, rows) = grid_size(width, height, self.font_scale * global_scale);
         if self.size() != (cols, rows) {
             self.resize(cols, rows)?;
@@ -475,7 +515,12 @@ impl Pane {
                 }
             }
             Content::Component(c) => c.resize(cols, rows),
-            Content::Remote(r) => r.resize(cols, rows),
+            Content::Remote(r) => {
+                if let Some(t) = &mut r.review {
+                    t.resize(cols, rows)?;
+                }
+                r.resize(cols, rows)
+            }
             Content::Window { .. } => {}
         }
         Ok(())

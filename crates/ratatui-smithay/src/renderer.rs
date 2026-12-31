@@ -85,31 +85,12 @@ impl RatatuiSmithay {
         }
     }
 
-    fn background(&self, rgb: [u8; 3]) -> [u8; 4] {
-        if rgb == self.colors.background() {
-            self.background_pixel
-        } else {
-            pixels::rgba(rgb, 255)
-        }
-    }
-
     /// Let the layer below show through reset backgrounds and a fixed bottom margin.
     /// Explicit cell backgrounds keep their normal alpha.
     pub fn set_transparent_reset_background(&mut self, transparent: bool) {
         if self.transparent_reset_background != transparent {
             self.transparent_reset_background = transparent;
             self.needs_full_redraw = true;
-        }
-    }
-
-    fn cell_background(&self, cell: &Cell, rgb: [u8; 3]) -> [u8; 4] {
-        if self.transparent_reset_background
-            && cell.bg == Color::Reset
-            && !cell.modifier.contains(Modifier::REVERSED)
-        {
-            [0; 4]
-        } else {
-            self.background(rgb)
         }
     }
 
@@ -220,6 +201,23 @@ impl RatatuiSmithay {
         rows_to_check.sort_unstable();
         rows_to_check.dedup();
 
+        let background_pixel = |rgb| {
+            if rgb == self.colors.background() {
+                self.background_pixel
+            } else {
+                pixels::rgba(rgb, 255)
+            }
+        };
+        let cell_background = |cell: &Cell, rgb| {
+            if self.transparent_reset_background
+                && cell.bg == Color::Reset
+                && !cell.modifier.contains(Modifier::REVERSED)
+            {
+                [0; 4]
+            } else {
+                background_pixel(rgb)
+            }
+        };
         let mut paint_cells = Vec::new();
         let mut spans = vec![0..0; usize::from(rows)];
         for &y in &rows_to_check {
@@ -229,60 +227,48 @@ impl RatatuiSmithay {
             let edges = self.edges.row(y);
             let previous_edges = self.previous_edges.row(y);
             let span = &mut spans[usize::from(y)];
-            let mut previous_covered_until = 0u16;
-            let mut covered_until = 0u16;
-            for x in 0..cols {
-                let previous = &self.previous_cells[(x, y)];
-                let was_covered = x < previous_covered_until;
-                if !full_redraw && !was_covered && previous.diff_option != CellDiffOption::Skip {
-                    let previous_columns = previous.cell_width().clamp(1, cols - x);
-                    if previous_columns > 1 {
-                        previous_covered_until = x + previous_columns;
-                    }
+            let start = usize::from(y) * usize::from(cols);
+            let range = start..start + usize::from(cols);
+            let old_row = &mut self.previous_cells.content[range.clone()];
+            let row = &cells.content[range];
+            let cursor_row = cursor_changed
+                && (previous_cursor.is_some_and(|(_, cy)| cy == y)
+                    || cursor.is_some_and(|(_, cy)| cy == y));
+            let edges_changed = edges != previous_edges;
+            let mut covered_until = 0;
+            for (x, (cell, previous)) in row.iter().zip(old_row).enumerate() {
+                let x = x as u16;
+                if x < covered_until || cell.diff_option == CellDiffOption::Skip {
+                    // A trailing cell has no pixels of its own. Invalidate its cache
+                    // so it repaints even if a wide glyph uncovers a blank cell.
+                    previous.diff_option = CellDiffOption::Skip;
+                    continue;
                 }
-
-                let cell = &cells[(x, y)];
-                let covered = x < covered_until;
-                let skipped = covered || cell.diff_option == CellDiffOption::Skip;
-                let columns = if skipped {
-                    0
-                } else {
-                    cell.cell_width().clamp(1, cols - x)
-                };
-                if columns > 1 {
-                    covered_until = x + columns;
-                }
-
-                let edge = edges.get(usize::from(x)).copied().flatten();
-                let cursor_cell = cursor_changed
+                let columns = cell.cell_width().clamp(1, cols - x);
+                covered_until = x + columns;
+                let cursor_cell = cursor_row
                     && [previous_cursor, cursor]
                         .into_iter()
                         .flatten()
-                        .any(|(cx, cy)| cy == y && cx >= x && cx < x + columns.max(1));
-                let edge_changed = edge != previous_edges.get(usize::from(x)).copied().flatten()
-                    || (columns > 1
-                        && (x + 1..x + columns).any(|cx| {
-                            edges.get(usize::from(cx)).copied().flatten()
-                                != previous_edges.get(usize::from(cx)).copied().flatten()
-                        }));
-                // Trailing columns of a vanished wide glyph keep the old right half
-                // even when their own cell value is still blank.
+                        .any(|(cx, cy)| cy == y && cx >= x && cx < covered_until);
+                let edge_changed = edges_changed
+                    && (x..covered_until).any(|cx| {
+                        edges.get(usize::from(cx)).copied().flatten()
+                            != previous_edges.get(usize::from(cx)).copied().flatten()
+                    });
                 if !full_redraw
                     && !cursor_cell
                     && !edge_changed
-                    && was_covered == covered
                     && cell.diff_option != CellDiffOption::AlwaysUpdate
                     && *previous == *cell
                 {
                     continue;
                 }
 
-                self.previous_cells[(x, y)] = cell.clone();
-                if skipped {
-                    continue;
-                }
+                *previous = cell.clone();
+                let edge = edges.get(usize::from(x)).copied().flatten();
                 let (foreground, background) = self.colors.cell_colors(cell);
-                let background = self.cell_background(cell, background);
+                let background = cell_background(cell, background);
                 let modifiers = cell.modifier;
                 let underline = modifiers.contains(Modifier::UNDERLINED);
                 let strikeout = modifiers.contains(Modifier::CROSSED_OUT);
@@ -361,7 +347,7 @@ impl RatatuiSmithay {
         let outside = if self.transparent_reset_background {
             [0; 4]
         } else {
-            self.background(self.bottom_margin_color.unwrap_or(self.colors.background()))
+            background_pixel(self.bottom_margin_color.unwrap_or(self.colors.background()))
         };
         let mut right_edge_backgrounds = Vec::new();
         if grid_width < pixel_width {
@@ -374,7 +360,7 @@ impl RatatuiSmithay {
                     outside
                 } else {
                     let cell = &cells[(cols - 1, row)];
-                    self.cell_background(cell, self.colors.cell_colors(cell).1)
+                    cell_background(cell, self.colors.cell_colors(cell).1)
                 };
                 right_edge_backgrounds.push((row, background));
             }
@@ -386,7 +372,7 @@ impl RatatuiSmithay {
                     .clone()
                     .map(|col| {
                         let cell = &cells[(col, rows - 1)];
-                        self.cell_background(cell, self.colors.cell_colors(cell).1)
+                        cell_background(cell, self.colors.cell_colors(cell).1)
                     })
                     .collect()
             } else {
@@ -672,5 +658,16 @@ mod tests {
         assert!(!cell_all(&renderer, 2, clear));
         assert!(!cell_all(&renderer, 3, clear));
         assert!(cell_all(&renderer, 4, clear));
+
+        // A wide cell can hide another wide cell. When the first disappears,
+        // the second must paint even if its own contents never changed.
+        let mut overlap = Buffer::empty(area);
+        overlap.set_string(3, 0, "📎", style);
+        overlap[(2, 0)] = cells[(2, 0)].clone();
+        renderer.draw(&overlap, &[0], None).unwrap();
+        assert!(cell_all(&renderer, 4, clear));
+        overlap[(2, 0)].reset();
+        renderer.draw(&overlap, &[0], None).unwrap();
+        assert!(!cell_all(&renderer, 4, clear));
     }
 }

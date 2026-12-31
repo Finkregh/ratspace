@@ -103,7 +103,7 @@ impl Dispatch<WlDataDevice, ()> for Locks {
 
 impl State {
     pub(in crate::compositor) fn sync_host_selection(&mut self, initial: bool) {
-        let focused = self.host_clipboard_focus() == Some(true);
+        let focused = !self.locked() && self.host_clipboard_focus() == Some(true);
         let Some(host) = &mut self.host_locks else {
             return;
         };

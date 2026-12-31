@@ -9,6 +9,10 @@ pub(super) struct Compose(Option<compose::State>);
 
 impl Compose {
     pub(super) fn new() -> Self {
+        Self(Self::new_state())
+    }
+
+    pub(super) fn new_state() -> Option<compose::State> {
         let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
             .into_iter()
             .filter_map(std::env::var_os)
@@ -17,7 +21,7 @@ impl Compose {
         let context = xkb::Context::new(0);
         let table = compose::Table::new_from_locale(&context, &locale, 0)
             .or_else(|_| compose::Table::new_from_locale(&context, "C.UTF-8".as_ref(), 0));
-        Self(table.ok().map(|table| compose::State::new(&table, 0)))
+        table.ok().map(|table| compose::State::new(&table, 0))
     }
 
     pub(super) fn reset(&mut self) {

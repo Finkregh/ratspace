@@ -39,6 +39,10 @@ pub(in crate::compositor::state) struct Attachment {
     refresh_mhz: u32,
     render_node: Option<u64>,
     tty: bool,
+    image_paste: bool,
+    clipboard_offers: bool,
+    reload_display: bool,
+    touch: bool,
     switching: bool,
     pending: bool,
     dirty: bool,
@@ -55,6 +59,16 @@ struct FrameStats {
 }
 
 impl State {
+    pub(in crate::compositor::state) fn viewer_clipboard_stream(
+        &self,
+        reply: Reply,
+    ) -> Option<UnixStream> {
+        let peer = self.attachment.as_ref().filter(|a| a.image_paste)?;
+        let (reader, writer) = UnixStream::pair().ok()?;
+        wire::send(&peer.socket, &reply, Some(writer.as_fd())).ok()?;
+        Some(reader)
+    }
+
     pub(in crate::compositor::state) fn frame_rate_mhz(&self) -> u32 {
         self.attachment
             .as_ref()
@@ -117,8 +131,16 @@ impl State {
             wire::send(&socket, &Reply::Busy, None)?;
             return Ok(());
         }
-        let socket = Arc::new(socket);
         wire::send(&socket, &Reply::Hello(wire::VERSION), None)?;
+        self.watch_viewer(handle, socket)
+    }
+
+    fn watch_viewer(
+        &mut self,
+        handle: &LoopHandle<'static, State>,
+        socket: UnixStream,
+    ) -> Result<()> {
+        let socket = Arc::new(socket);
         let weak = Arc::downgrade(&socket);
         handle
             .insert_source(
@@ -159,7 +181,9 @@ impl State {
                 },
             )
             .map_err(|e| anyhow!("watch viewer input: {e:?}"))?;
-        self.status_provider = Self::start_status(handle, &self.bar_command);
+        self.update_widgets(vec![]);
+        self.status_provider = self.start_status(handle);
+        self.alerts.focus(true);
         self.attachment = Some(Attachment {
             socket,
             buttons: HashSet::new(),
@@ -169,6 +193,10 @@ impl State {
             refresh_mhz: 60_000,
             render_node: None,
             tty: false,
+            image_paste: false,
+            clipboard_offers: false,
+            reload_display: false,
+            touch: false,
             switching: false,
             pending: false,
             dirty: false,
@@ -193,9 +221,9 @@ impl State {
         Ok(())
     }
 
-    pub(in crate::compositor::state) fn reload_viewer_pointer(&self) -> Result<()> {
+    pub(in crate::compositor::state) fn reload_viewer_settings(&self) -> Result<()> {
         if let Some(viewer) = &self.attachment
-            && viewer.tty
+            && (viewer.tty || viewer.reload_display)
             && !viewer.switching
         {
             wire::send(&viewer.socket, &Reply::ReloadPointer, None)?;
@@ -232,12 +260,22 @@ impl State {
                 tty,
                 render_node,
                 refresh_mhz,
+                image_paste,
+                reload_display,
+                touch,
                 clipboard_offers,
             } => {
+                if touch && !attachment.touch {
+                    wire::send(&attachment.socket, &Reply::TouchReady, None)?;
+                    attachment.touch = true;
+                }
+                attachment.image_paste = image_paste;
+                attachment.reload_display = reload_display;
                 shared::check_size(width, height)?;
                 ensure!(width >= 320 && height >= 200, "viewer resolution too small");
                 ensure!((0.5..=8.).contains(&scale), "invalid display scale");
-                if clipboard_offers && !tty {
+                if clipboard_offers && !tty && !attachment.clipboard_offers {
+                    attachment.clipboard_offers = true;
                     wire::send(&attachment.socket, &Reply::ClipboardOffers, None)?;
                 }
                 if attachment.surface.is_none() {
@@ -321,10 +359,25 @@ impl State {
                 }
                 self.display_handle.flush_clients()?;
             }
+            Request::Touch(event) => {
+                ensure!(attachment.touch, "touch input was not negotiated");
+                if !attachment.buttons.is_empty() && matches!(event, wire::Touch::Down { .. }) {
+                    return Ok(());
+                }
+                let tty = attachment.tty;
+                self.handle_touch(event, tty);
+                self.sync_viewer_cursor()?;
+                self.display_handle.flush_clients()?;
+            }
             Request::Pointer(pointer) => {
                 if self.cast_pointer(&pointer) {
                     self.sync_viewer_cursor()?;
                     return Ok(());
+                }
+                if self.touchscreen.active()
+                    && matches!(&pointer, Pointer::Button(event) if event.data.pressed)
+                {
+                    self.cancel_touches();
                 }
                 let attachment = self.attachment.as_mut().unwrap();
                 if let Pointer::Button(event) = &pointer {
@@ -375,6 +428,7 @@ impl State {
         }
         self.release_buttons();
         self.host_focus(false);
+        self.seat.remove_touch();
         self.cast.stop();
         self.remove_viewer_clipboard();
         if let Some(writer) = &mut self.checkpoints {
@@ -387,7 +441,9 @@ impl State {
         // belongs to this host and survives the viewer going away.
         self.viewer_left_inbox();
         self.inbox.hide_banners();
+        self.update_widgets(vec![]);
         self.status_provider = None;
+        self.edge_revealed = false;
         self.status_blocks.clear();
         self.status_ready_at = None;
         self.dismiss_splash();
@@ -411,6 +467,7 @@ impl State {
         self.tab_swipe = Default::default();
         self.terminal_scroll = Default::default();
         self.space.drag = None;
+        self.space.marquee = Default::default();
         self.space.last_blank_click = None;
         self.space.pointer_to_app.clear();
         self.space.pinch_scale = None;
@@ -430,6 +487,7 @@ impl State {
         self.pane_animations.clear();
         self.floating_exit = None;
         self.tab_transition = None;
+        self.fullscreen_zoom = None;
         self.window_fade = None;
         if self.space.visible
             && let Err(e) = self.animate_space()
@@ -527,6 +585,75 @@ impl State {
             if self.cast.active() {
                 self.present_cast(pending);
             }
+        }
+        Ok(())
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(in crate::compositor) struct LiveViewer {
+    resize: Request,
+    pending: bool,
+    clipboard: Option<bool>,
+}
+
+impl State {
+    pub(in crate::compositor::state) fn live_viewer(
+        &self,
+    ) -> Result<Option<(LiveViewer, UnixStream)>> {
+        let Some(peer) = &self.attachment else {
+            return Ok(None);
+        };
+        ensure!(
+            !peer.switching
+                && peer.surface.is_some()
+                && peer.buttons.is_empty()
+                && !self.touchscreen.active(),
+            "finish switching or dragging before upgrading"
+        );
+        let (width, height, scale) = peer.resize.unwrap_or((
+            self.output_size.0,
+            self.output_size.1,
+            self.output
+                .as_ref()
+                .context("missing output")?
+                .current_scale()
+                .fractional_scale(),
+        ));
+        Ok(Some((
+            LiveViewer {
+                resize: Request::Resize {
+                    width,
+                    height,
+                    scale,
+                    tty: peer.tty,
+                    image_paste: peer.image_paste,
+                    clipboard_offers: peer.clipboard_offers,
+                    reload_display: peer.reload_display,
+                    touch: peer.touch,
+                    render_node: peer.render_node,
+                    refresh_mhz: peer.refresh_mhz,
+                },
+                pending: peer.pending,
+                clipboard: self.host_clipboard_focus(),
+            },
+            peer.socket.try_clone()?,
+        )))
+    }
+
+    pub(in crate::compositor) fn resume_viewer(
+        &mut self,
+        event_loop: &EventLoop<'static, State>,
+        viewer: LiveViewer,
+        socket: UnixStream,
+    ) -> Result<()> {
+        self.watch_viewer(&event_loop.handle(), socket)?;
+        // An acknowledgement for the old host's final frame may still be in flight.
+        self.attachment.as_mut().unwrap().pending = viewer.pending;
+        self.handle_viewer(viewer.resize)?;
+        if let Some(focused) = viewer.clipboard {
+            self.handle_viewer(Request::Clipboard)?;
+            self.handle_viewer(Request::Focus(focused))?;
         }
         Ok(())
     }

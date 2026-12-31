@@ -84,24 +84,29 @@ pub(crate) struct WallpaperImage {
     pub size: Size<i32, Logical>,
 }
 
+pub(crate) fn decode(path: &Path) -> Result<DynamicImage> {
+    ensure!(path.is_file(), "expected a regular image file");
+    let mut reader = ImageReader::open(path)?.with_guessed_format()?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(16384);
+    limits.max_image_height = Some(16384);
+    limits.max_alloc = Some(256 * 1024 * 1024);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder()?;
+    let (w, h) = decoder.dimensions();
+    ensure!(
+        w > 0 && h > 0 && u64::from(w) * u64::from(h) <= 8192 * 4320,
+        "wallpaper exceeds 8K pixel budget"
+    );
+    let orientation = decoder.orientation()?;
+    let mut image = DynamicImage::from_decoder(decoder)?;
+    image.apply_orientation(orientation);
+    Ok(image)
+}
+
 impl WallpaperImage {
     fn load(path: &Path) -> Result<Self> {
-        ensure!(path.is_file(), "expected a regular image file");
-        let mut reader = ImageReader::open(path)?.with_guessed_format()?;
-        let mut limits = Limits::default();
-        limits.max_image_width = Some(16384);
-        limits.max_image_height = Some(16384);
-        limits.max_alloc = Some(256 * 1024 * 1024);
-        reader.limits(limits);
-        let mut decoder = reader.into_decoder()?;
-        let (w, h) = decoder.dimensions();
-        ensure!(
-            w > 0 && h > 0 && u64::from(w) * u64::from(h) <= 8192 * 4320,
-            "wallpaper exceeds 8K pixel budget"
-        );
-        let orientation = decoder.orientation()?;
-        let mut image = DynamicImage::from_decoder(decoder)?;
-        image.apply_orientation(orientation);
+        let image = decode(path)?;
         let has_alpha = image.color().has_alpha();
         let mut rgba = image.into_rgba8();
         let size = (rgba.width() as i32, rgba.height() as i32);

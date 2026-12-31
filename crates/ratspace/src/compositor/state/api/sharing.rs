@@ -35,7 +35,7 @@ impl State {
                 None,
             );
         } else {
-            self.copy_text(text.to_string());
+            self.copy_text(text);
         }
         Ok(json!({"copied": true}))
     }

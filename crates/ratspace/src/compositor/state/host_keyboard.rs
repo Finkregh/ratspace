@@ -21,6 +21,14 @@ use wayland_client::{
 
 impl State {
     pub(crate) fn host_focus(&mut self, focused: bool) {
+        self.alerts.focus(focused);
+        if !focused {
+            self.silence_voice();
+            #[cfg(feature = "lock")]
+            self.locker.clear_password();
+        }
+        // Preserve the actual window focus for unlock. Only the session
+        // behind the lock should remain unfocused.
         self.clipboard_focus(focused);
         let keyboard = self.seat.get_keyboard().expect("keyboard was created");
         let time = Clock::<Monotonic>::new().now().as_micros() as u32;
@@ -44,6 +52,7 @@ impl State {
                 }
             }
         } else {
+            self.cancel_touches();
             self.pending_hover = None;
             self.compose.reset();
             if self.selecting.take().is_some() {
@@ -58,7 +67,9 @@ impl State {
             self.pane_repeat = None;
             self.forwarded_keys.clear();
         }
-        self.forward(crate::session::wire::Request::Focus(focused));
+        self.forward(crate::session::wire::Request::Focus(
+            focused && !self.locked(),
+        ));
         let _ = self.display_handle.flush_clients();
     }
 
@@ -67,6 +78,13 @@ impl State {
         backend: Rc<RefCell<WinitGraphicsBackend<GlesRenderer>>>,
     ) {
         self.host_locks = HostLocks::new(backend);
+        if self
+            .host_locks
+            .as_ref()
+            .is_some_and(|host| host.locks.touch)
+        {
+            self.touch_input(crate::session::wire::Touch::Available, false);
+        }
     }
 
     /// Apply a host lock change before resolving the next key for either client.
@@ -74,7 +92,9 @@ impl State {
         let Some(caps) = self.host_locks.as_mut().and_then(HostLocks::before_press) else {
             return;
         };
-        self.forward(crate::session::wire::Request::CapsLock(caps));
+        if !self.locked() {
+            self.forward(crate::session::wire::Request::CapsLock(caps));
+        }
         self.apply_caps_lock(caps);
     }
 
@@ -185,6 +205,7 @@ impl HostLocks {
 
 #[derive(Default)]
 struct Locks {
+    touch: bool,
     selection: selection::Selection,
     keyboard: Option<(u32, wl_keyboard::WlKeyboard)>,
     // Keep rapid leave/enter pairs in the same order as winit's focus events.
@@ -238,6 +259,7 @@ impl Dispatch<wl_seat::WlSeat, u32> for Locks {
             capabilities: WEnum::Value(caps),
         } = event
         {
+            this.touch |= caps.contains(wl_seat::Capability::Touch);
             if !caps.contains(wl_seat::Capability::Keyboard) {
                 this.remove_keyboard(*name);
             } else if this.keyboard.is_none() {
