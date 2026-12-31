@@ -185,11 +185,11 @@ main#first-look { max-width: 1000px; padding-block: 12px clamp(24px, 4vw, 56px) 
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(24px, 3vw, 44px);
 }
-.video-card {
+.video-card figcaption {
   display: grid; grid-template-columns: 1fr auto; align-items: center;
-  align-content: start; gap: 5px 12px; border-radius: 10px;
+  margin-top: 16px; gap: 5px 12px;
 }
-.video-card strong { font-size: clamp(21px, 2vw, 30px); line-height: 1.25; letter-spacing: -.035em }
+.video-card a { justify-self: start; font-weight: 700; font-size: clamp(21px, 2vw, 30px); line-height: 1.25; letter-spacing: -.035em }
 .video-version {
   color: var(--gold); font: 13px var(--mono); padding: 4px 8px;
   background: color-mix(in srgb, currentColor 9%, transparent); border-radius: 5px;
@@ -197,37 +197,9 @@ main#first-look { max-width: 1000px; padding-block: 12px clamp(24px, 4vw, 56px) 
 .video-description {
   grid-column: 1 / -1; color: var(--dim); font-size: clamp(15px, 1.3vw, 18px); text-wrap: balance;
 }
-.video-cover {
-  grid-column: 1 / -1; position: relative; display: grid; place-items: center;
-  border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-bottom: 12px;
-  background: #101727;
-}
-/* Both screen recordings have a 16:10 desktop inside a 16:9 YouTube frame. */
-.video-cover img { width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover }
-.video-cover::before, .video-cover::after { content: ""; position: absolute }
-.video-cover::before {
-  width: 54px; aspect-ratio: 1; border-radius: 50%; border: 1px solid #ffffff59;
-  background: #101727d9; box-shadow: 0 3px 20px #0005;
-}
-.video-cover::after {
-  border-block: 10px solid transparent; border-left: 16px solid #fff; margin-left: 4px;
-}
-.video-card:is(:hover, :focus-visible) .video-cover { border-color: var(--gold) }
-.video-card:is(:hover, :focus-visible) .video-cover::before { background: #ffca76; border-color: #ffca76 }
-.video-card:is(:hover, :focus-visible) .video-cover::after { border-left-color: #101727 }
 @media (max-width: 740px) {
   .videos { grid-template-columns: 1fr; max-width: 550px; gap: 32px }
 }
-html:has(.video-player[open]) { overflow: hidden }
-.video-player {
-  width: min(94vw, 1200px, calc((100dvh - 88px) * 16 / 9));
-  border: 1px solid var(--line); border-radius: 12px; padding: 0;
-  background: var(--bg); color: var(--text);
-}
-.video-player::backdrop { background: #040912df }
-.video-player form { display: flex; align-items: center; justify-content: space-between; padding: 3px 6px 3px 16px }
-.video-player button { display: grid; place-items: center; width: 44px; height: 44px; outline-offset: -5px }
-#first-look .video-player iframe { border: 0; border-radius: 0; background: #000 }
 
 .workflow {
   position: relative; aspect-ratio: 5 / 4; container-type: inline-size;

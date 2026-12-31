@@ -190,28 +190,26 @@
     </div>
 
     <section class="wrap videos" id="first-look" aria-label="Ratspace videos">
-      <a class="video-card" href="https://www.youtube.com/watch?v=bAwZyfR4qH8" aria-haspopup="dialog">
-        <span class="video-cover"><img src="assets/first-look-video.jpg" width="1280" height="720" loading="lazy" alt=""></span>
-        <strong>First Look</strong>
-        <span class="video-version">v0.5.0</span>
-        <span class="video-description">A Linux Desktop with Superpowers</span>
-      </a>
-      <a class="video-card" href="https://www.youtube.com/watch?v=2uRFdvZN07o" aria-haspopup="dialog">
-        <span class="video-cover"><img src="assets/in-action.jpg" width="1280" height="720" loading="lazy" alt=""></span>
-        <strong>Ratspace in Action</strong>
-        <span class="video-version">v0.6.0</span>
-        <span class="video-description">Voice Control, Remote Workflows &amp; More</span>
-      </a>
-      <dialog class="video-player" aria-labelledby="video-title">
-        <form method="dialog">
-          <strong id="video-title"></strong>
-          <button aria-label="Close video" autofocus>
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M4 4l12 12M4 16L16 4"/>
-            </svg>
-          </button>
-        </form>
-      </dialog>
+      <figure class="video-card">
+        <iframe src="https://www.youtube-nocookie.com/embed/bAwZyfR4qH8?playsinline=1" loading="lazy"
+          title="Ratspace First Look: A Linux Desktop with Superpowers" allow="encrypted-media; picture-in-picture; web-share"
+          referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+        <figcaption>
+          <a href="https://www.youtube.com/watch?v=bAwZyfR4qH8">First Look</a>
+          <span class="video-version">v0.5.0</span>
+          <span class="video-description">A Linux Desktop with Superpowers</span>
+        </figcaption>
+      </figure>
+      <figure class="video-card">
+        <iframe src="https://www.youtube-nocookie.com/embed/2uRFdvZN07o?playsinline=1" loading="lazy"
+          title="Ratspace: A Fully Programmable Linux Desktop (Voice Control, Remote Workflows &amp; More)"
+          allow="encrypted-media; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+        <figcaption>
+          <a href="https://www.youtube.com/watch?v=2uRFdvZN07o">Ratspace in Action</a>
+          <span class="video-version">v0.6.0</span>
+          <span class="video-description">Voice Control, Remote Workflows &amp; More</span>
+        </figcaption>
+      </figure>
     </section>
 
     <section id="architecture" class="wrap" aria-label="Ratspace architecture">
